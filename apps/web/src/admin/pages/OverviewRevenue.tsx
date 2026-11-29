@@ -2,7 +2,9 @@
 // Today and the pending refunds come with the dashboard (`today`, `refunds`: the server only sends them with that
 // permission); the 7 days are GET /reports/sales/summary for the same range as the report the link opens, so the numbers
 // equal the report's by construction. Same definitions as the report: a sale is a delivered order at completed_at.
-import { Banknote } from 'lucide-react'
+import { Activity, Banknote, TrendingUp } from 'lucide-react'
+import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { ApiError, serverNow } from '../../api/client.ts'
 import type { DashboardOverview, SalesSummary } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
@@ -12,7 +14,9 @@ import { Link, Loading } from '../kit.tsx'
 import { vietnamDate } from '../maintenance-schedules.ts'
 import { OVERVIEW_POLL_MS, REFUNDS_PATH, versusYesterday } from '../overview.ts'
 import { LINK } from '../payment-parts.tsx'
-import { loadWeekSummary, overviewWeek, revenueHref } from '../revenue.ts'
+import { BarChart } from '../chart-parts.tsx'
+import { bucketKey, bucketLabel, bucketShortLabel, busiestHours, compactMoney, hourLabel, hoursOfDay, OVERVIEW_PERIODS, loadOverviewCharts, loadWeekSummary, overviewChartRange, overviewWeek, revenueHref } from '../revenue.ts'
+import type { OverviewCharts as ChartsData, OverviewPeriod } from '../revenue.ts'
 import { errorMessage, useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -67,6 +71,76 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
           : <p className="text-[13px] text-muted-foreground">—</p>}
       </div>
     </div>
+  </section>
+}
+
+const count = (value: number) => value.toLocaleString('vi-VN')
+
+/**
+ * Two charts under the revenue block, grouped by day (7 days), ISO week (8 weeks) or month (12 months): "Đồ thị doanh
+ * thu" (GET /reports/sales/timeseries) and "Đồ thị hoạt động" (GET /reports/sales/peak-hours). Same definitions as the report.
+ */
+export function OverviewCharts({ dashboard, refresh }: { dashboard: DashboardOverview; refresh: number }) {
+  const [period, setPeriod] = useState<OverviewPeriod>('day')
+  const today = dashboard.today?.date ?? vietnamDate(serverNow())
+  const range = overviewChartRange(period, today)
+  const state = useApi(signal => loadOverviewCharts(period, today, signal), `overview-charts|${period}|${today}|${refresh}`, { pollMs: OVERVIEW_POLL_MS })
+  const charts = state.data && state.data.from === range.from && state.data.to === range.to && state.data.granularity === range.granularity ? state.data : undefined
+  const span = `${formatDate(range.from)} – ${formatDate(range.to)}`
+  const periodLabel = OVERVIEW_PERIODS.find(item => item.key === period)?.span ?? ''
+  const unit = range.granularity === 'MONTH' ? 'tháng' : range.granularity === 'WEEK' ? 'tuần' : 'ngày'
+    const report = revenueHref({ from: range.from, to: range.to, granularity: range.granularity })
+  return <div className="grid min-w-0 gap-4 md:col-span-2 md:grid-cols-2">
+    <div role="group" aria-label="Khoảng thời gian của đồ thị" data-control="chart-period" className="flex flex-wrap items-center gap-2 md:col-span-2">
+      <span className="text-[13px] text-muted-foreground">Xem theo:</span>
+      {OVERVIEW_PERIODS.map(item => <Button key={item.key} type="button" size="sm" variant={item.key === period ? 'default' : 'outline'} aria-pressed={item.key === period}
+        className="max-sm:h-11" onClick={() => setPeriod(item.key)}>{item.label}</Button>)}
+    </div>
+    <ChartBlock id="revenue-chart" icon={TrendingUp} title="Đồ thị doanh thu" hint={`Doanh thu thuần từng ${unit}, ${periodLabel} (${span})${unit === 'tuần' ? '; tuần bắt đầu thứ Hai' : ''}.`}
+      state={state} charts={charts} link={{ to: report, label: 'Mở báo cáo doanh thu' }}
+      render={data => {
+        const buckets = data.series.buckets ?? []
+        return <BarChart title={`Doanh thu thuần theo ${unit}`} className="border-0 p-0! shadow-none" room={range.granularity === 'DAY' ? 8 : 6}
+          legend="Doanh thu thuần (doanh số sau giảm − hoàn đơn đã giao)" negativeLegend="Âm: tiền hoàn nhiều hơn doanh số"
+          bars={buckets.map(bucket => ({ key: bucketKey(bucket), label: bucketLabel(bucket, data.granularity), short: bucketShortLabel(bucket, data.granularity), value: bucket.netRevenue ?? 0 }))}
+          format={formatMoney} axis={compactMoney} />
+      }} />
+    <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn giao xong theo giờ trong ngày, cộng dồn ${periodLabel} (${span}).`}
+      state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm trong báo cáo' }}
+      render={data => {
+        const busiest = busiestHours(data.peak)
+        return <BarChart title="Số đơn theo giờ" className="border-0 p-0! shadow-none" room={8}
+          note={busiest.length ? `Đông nhất: ${busiest.map(row => `${hourLabel(row.hour)} (${count(row.ordersSold)} đơn)`).join(', ')}.` : 'Chưa có đơn nào được giao trong khoảng này.'}
+          legend="Số đơn đã giao trong khung giờ"
+          bars={hoursOfDay(data.peak).map(row => ({ key: `h${row.hour}`, label: hourLabel(row.hour), short: `${row.hour}h`, value: row.ordersSold }))}
+          format={value => `${count(value)} đơn`} axis={count} />
+      }} />
+  </div>
+}
+
+function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render }: {
+  id: string; icon: typeof Activity; title: string; hint: string; state: ApiState<ChartsData>; charts: ChartsData | undefined
+  link: { to: string; label: string }; render: (charts: ChartsData) => ReactNode
+}) {  const status = state.error instanceof ApiError ? state.error.status : undefined
+  let body: ReactNode
+  if (charts) body = render(charts)
+  else if (status === 403) body = <p role="alert" className="text-[13px] text-muted-foreground">Máy chủ từ chối: tài khoản của bạn không có quyền xem báo cáo bán hàng. Liên hệ quản trị viên để được cấp quyền, rồi đăng nhập lại.</p>
+  else if (state.error) body = <div role="alert" className="grid justify-items-start gap-2 text-[13px] text-destructive">
+    <p>Không tải được đồ thị: {errorMessage(state.error)}</p>
+    <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={state.reload}>Thử lại</Button>
+  </div>
+  else body = <Loading label="Đang tải đồ thị…" rows={4} />
+  return <section aria-labelledby={`overview-${id}`} data-block={id} className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4">
+    <header className="flex items-start gap-3">
+      <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4.5" /></span>
+      <div className="min-w-0 flex-1">
+        <h2 id={`overview-${id}`} className="text-base font-semibold">{title}</h2>
+        <p className="mt-0.5! text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </header>
+    {body}
+    {charts && state.error && <p role="status" className="text-xs text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số lần trước.</p>}
+    <Link to={link.to} className={cn(LINK, 'mt-auto w-fit text-[13px]')}>{link.label}</Link>
   </section>
 }
 

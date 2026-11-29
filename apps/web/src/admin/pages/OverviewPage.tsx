@@ -26,7 +26,7 @@ import { LINK } from '../payment-parts.tsx'
 import { errorMessage, useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
-import { OverviewRevenue } from './OverviewRevenue.tsx'
+import { OverviewCharts, OverviewRevenue } from './OverviewRevenue.tsx'
 
 const isMissing = (error: unknown) => alertsAvailability(error) === 'missing'
 const nothing = () => Promise.resolve(undefined)
@@ -110,6 +110,8 @@ function OverviewPage() {
         body={<Counts rows={workOrderRows(dashboard.workOrders)} label="Phiếu công việc" />} />}
 
       {canRevenue && <OverviewRevenue dashboard={dashboard} refresh={tick} />}
+
+      {canRevenue && <OverviewCharts dashboard={dashboard} refresh={tick} />}
 
       <MachinesTable machines={details} />
     </div>
