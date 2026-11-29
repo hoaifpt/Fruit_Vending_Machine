@@ -142,6 +142,36 @@ export function loadWeekSummary(today: string, signal?: AbortSignal): Promise<Sa
   return salesReportsApi.summary(salesQuery({ ...overviewWeek(today), machineId: '', productId: '' }), signal)
 }
 
+/** Grouping of the overview charts: by day (last 7 days), by ISO week (last 8 weeks), by month (last 12 months). */
+export type OverviewPeriod = 'day' | 'week' | 'month'
+export const OVERVIEW_PERIODS: { key: OverviewPeriod; label: string; span: string }[] = [
+  { key: 'day', label: 'Ngày', span: '7 ngày qua' }, { key: 'week', label: 'Tuần', span: '8 tuần qua' }, { key: 'month', label: 'Tháng', span: '12 tháng qua' },
+]
+/** Range and bucket size of a grouping, ending today (Vietnam date); weeks start on Monday, months on the 1st. */
+export function overviewChartRange(period: OverviewPeriod, today: string): { from: string; to: string; granularity: SalesGranularity } {
+  if (period === 'month') {
+    const months = Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7)) - 1 - 11
+    return { from: `${Math.floor(months / 12)}-${String(months % 12 + 1).padStart(2, '0')}-01`, to: today, granularity: 'MONTH' }
+  }
+  if (period === 'week') {
+    const weekday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7 // 0 = Monday
+    return { from: addDays(today, -weekday - 7 * 7), to: today, granularity: 'WEEK' }
+  }
+  return { ...overviewWeek(today), granularity: 'DAY' }
+}
+
+/** The two charts of the overview for one period: net revenue per bucket and orders per hour of the day. */
+export interface OverviewCharts { from: string; to: string; granularity: SalesGranularity; series: SalesSeries; peak: PeakHours }
+export async function loadOverviewCharts(period: OverviewPeriod, today: string, signal?: AbortSignal): Promise<OverviewCharts> {
+  const range = overviewChartRange(period, today)
+  const query = salesQuery({ ...range, machineId: '', productId: '' })
+  const [series, peak] = await Promise.all([
+    salesReportsApi.timeseries({ ...query, granularity: range.granularity }, signal),
+    salesReportsApi.peakHours(query, signal),
+  ])
+  return { ...range, series, peak }
+}
+
 /**
  * 400 of the report API: the range or an id was refused (the message names the id). Field errors, when the server
  * sends them, are keyed by query parameter (from, to, machineId, productId).
