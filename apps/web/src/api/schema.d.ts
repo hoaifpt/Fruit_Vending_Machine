@@ -553,7 +553,7 @@ export interface paths {
         };
         /**
          * Identify the machine of the current kiosk key
-         * @description KIOSK only. Lets the kiosk team verify a configured key. Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases.
+         * @description KIOSK only. Lets the kiosk setup screen verify a stored key (issue #78: with credentialId, deviceLabel and issuedVia). Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases.
          */
         get: operations["getKioskIdentity"];
         put?: never;
@@ -2228,6 +2228,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/machines/{machineId}/kiosk-pairing-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Pairing code history of a machine
+         * @description KIOSK_PAIRING_MANAGE. Newest first: status OPEN, USED, CANCELLED or EXPIRED, times and users; never the code.
+         */
+        get: operations["listKioskPairingCodes"];
+        put?: never;
+        /**
+         * Create a one-time pairing code for a machine
+         * @description KIOSK_PAIRING_MANAGE (ADMIN). 8 Crockford base32 characters shown once as XXXX-XXXX, valid KIOSK_PAIRING_TTL (default 10 min), single use; only its HMAC is stored. Replaces (cancels) the machine's previous open code. 409 MACHINE_INACTIVE. Audited without the code.
+         */
+        post: operations["createKioskPairingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an open pairing code
+         * @description KIOSK_PAIRING_MANAGE. 409 PAIRING_CODE_CLOSED when already used or cancelled. Audited.
+         */
+        post: operations["cancelKioskPairingCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/kiosk-pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Exchange a pairing code for the machine's kiosk key
+         * @description Public (no credential). The code is normalised (case, spaces, dashes, O as 0, I/L as 1). On success the machine's previous key is revoked and a new key (issuedVia PAIRING) is returned once: store it on the device and send it as X-Kiosk-Key. Unknown, used, cancelled and expired codes and INACTIVE machines all give the same 400 INVALID_PAIRING_CODE. 5 attempts per minute per address; while 30 attempts failed in 10 minutes every attempt is 429. Unknown fields are 400.
+         */
+        post: operations["pairKiosk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kiosk/orders/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The machine's open order, to resume after a reload
+         * @description KIOSK only (issue #78). The newest order of this machine in PENDING_PAYMENT, PAID or DISPENSING with its current payment, or 204 when there is none. Lets a reloaded or crashed kiosk resume the order instead of leaving its reservation stuck.
+         */
+        get: operations["getCurrentKioskOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kiosk/unpair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke this kiosk's own key
+         * @description KIOSK only (issue #78). The tablet was moved or reset: the calling key becomes REVOKED at once and every later request with it is 401. Other machines are unaffected. Pair again with a new code.
+         */
+        post: operations["unpairKiosk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3105,8 +3209,23 @@ export interface components {
             createdBy?: string;
             /** Format: date-time */
             revokedAt?: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description null when the kiosk unpaired itself.
+             */
             revokedBy?: string;
+            /**
+             * @description Issue #78: ADMIN (issued by an administrator) or PAIRING (exchanged for a pairing code).
+             * @enum {string}
+             */
+            issuedVia?: "ADMIN" | "PAIRING";
+            /** @description Label the device gave when pairing; null otherwise. */
+            deviceLabel?: string;
+            /**
+             * Format: date-time
+             * @description Last successful kiosk authentication, updated at most once per minute; null when never used since #78.
+             */
+            lastUsedAt?: string;
         };
         ApiResponseIssuedKioskCredentialResponse: {
             /** Format: date-time */
@@ -3154,6 +3273,11 @@ export interface components {
             machineName?: string;
             /** @enum {string} */
             machineStatus?: "ACTIVE" | "INACTIVE" | "MAINTENANCE";
+            /** Format: uuid */
+            credentialId?: string;
+            deviceLabel?: string;
+            /** @enum {string} */
+            issuedVia?: "ADMIN" | "PAIRING";
         };
         ApiResponseKioskCatalogResponse: {
             /** Format: date-time */
@@ -5551,6 +5675,95 @@ export interface components {
             deliveredRefunds?: number;
             /** Format: int64 */
             netRevenue?: number;
+        };
+        ApiResponseListPairingCodeResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["PairingCodeResponse"][];
+        };
+        /** @description Pairing code history entry; never contains the code. */
+        PairingCodeResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** @description OPEN (usable), USED, CANCELLED or EXPIRED. */
+            status?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            createdBy?: string;
+            /** Format: date-time */
+            usedAt?: string;
+            /** Format: uuid */
+            usedCredentialId?: string;
+            /** Format: date-time */
+            cancelledAt?: string;
+            /**
+             * Format: uuid
+             * @description null when cancelled by the system (a new code replaced an expired one).
+             */
+            cancelledBy?: string;
+        };
+        ApiResponsePairingCodeCreatedResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["PairingCodeCreatedResponse"];
+        };
+        /** @description A new pairing code: shown once, only its HMAC is stored. Type it on the kiosk setup screen before expiresAt. */
+        PairingCodeCreatedResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** @example K7QF-2M9A */
+            code?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            machineId?: string;
+            /** @example FV-01 */
+            machineCode?: string;
+        };
+        ApiResponsePairingCodeResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["PairingCodeResponse"];
+        };
+        KioskPairingRequest: {
+            /**
+             * @description Case-insensitive; spaces and dashes ignored; O is read as 0 and I / L as 1.
+             * @example K7QF-2M9A
+             */
+            code: string;
+            /**
+             * @description Optional label of the device, stored with the key.
+             * @example Tablet Thư viện
+             */
+            deviceLabel?: string | null;
+        };
+        ApiResponseKioskPairingResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["KioskPairingResponse"];
+        };
+        /** @description The machine's new kiosk key, returned once: store it on the device and send it as X-Kiosk-Key. Never embed it in a build. */
+        KioskPairingResponse: {
+            /** @example fvk_ab12cd34ef56_... */
+            kioskKey?: string;
+            /** Format: uuid */
+            credentialId?: string;
+            machine?: components["schemas"]["PairedMachine"];
+        };
+        PairedMachine: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            name?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE" | "MAINTENANCE";
         };
     };
     responses: never;
@@ -10172,6 +10385,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": [
                      *         {
                      *           "credentialId": "4f6c0000-0000-4000-8000-000000000001",
@@ -10182,9 +10397,7 @@ export interface operations {
                      *           "revokedAt": "2026-10-15T05:00:00Z",
                      *           "revokedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
                      *         }
-                     *       ],
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Success"
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseListKioskCredentialResponse"];
@@ -10200,10 +10413,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Unauthorized",
+                     *       "status": 401,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 401
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10218,10 +10431,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Forbidden",
+                     *       "status": 403,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 403
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10236,10 +10449,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Order not found",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Not Found",
+                     *       "status": 404,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 404
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10254,10 +10467,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Internal Server Error",
+                     *       "status": 500,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 500
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10286,16 +10499,16 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "data": {
-                     *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
-                     *         "status": "ACTIVE",
-                     *         "createdAt": "2026-10-15T04:00:00Z",
-                     *         "keyPrefix": "a1b2c3d4e5f6",
-                     *         "apiKey": "fvk_a1b2c3d4e5f6_<shown-once>",
-                     *         "credentialId": "4f6c0000-0000-4000-8000-000000000001"
-                     *       },
+                     *       "message": "Success",
                      *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Success"
+                     *       "data": {
+                     *         "credentialId": "4f6c0000-0000-4000-8000-000000000001",
+                     *         "apiKey": "fvk_a1b2c3d4e5f6_<shown-once>",
+                     *         "keyPrefix": "a1b2c3d4e5f6",
+                     *         "createdAt": "2026-10-15T04:00:00Z",
+                     *         "status": "ACTIVE",
+                     *         "machineId": "9b1e0000-0000-4000-8000-000000000001"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseIssuedKioskCredentialResponse"];
@@ -10311,10 +10524,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Unauthorized",
+                     *       "status": 401,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 401
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10329,10 +10542,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Forbidden",
+                     *       "status": 403,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 403
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10347,10 +10560,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Order not found",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Not Found",
+                     *       "status": 404,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 404
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10365,10 +10578,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Internal Server Error",
+                     *       "status": 500,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials",
-                     *       "status": 500
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10399,6 +10612,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": {
                      *         "credentialId": "4f6c0000-0000-4000-8000-000000000001",
                      *         "keyPrefix": "a1b2c3d4e5f6",
@@ -10407,9 +10622,7 @@ export interface operations {
                      *         "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
                      *         "revokedAt": "2026-10-15T05:00:00Z",
                      *         "revokedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                     *       },
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Success"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseKioskCredentialResponse"];
@@ -10425,10 +10638,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Unauthorized",
+                     *       "status": 401,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke",
-                     *       "status": 401
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10443,10 +10656,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Forbidden",
+                     *       "status": 403,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke",
-                     *       "status": 403
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10461,10 +10674,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Order not found",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Not Found",
+                     *       "status": 404,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke",
-                     *       "status": 404
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10479,10 +10692,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "error": "Internal Server Error",
+                     *       "status": 500,
                      *       "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke",
-                     *       "status": 500
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10509,13 +10722,13 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": {
-                     *         "machineStatus": "ACTIVE",
                      *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
-                     *         "machineName": "Fruit Machine - Campus A",
-                     *         "machineCode": "FV-HCM-001"
-                     *       },
-                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *         "machineStatus": "ACTIVE",
+                     *         "machineCode": "FV-HCM-001",
+                     *         "machineName": "Fruit Machine - Campus A"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseKioskIdentityResponse"];
@@ -10530,11 +10743,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 401,
                      *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 401,
+                     *       "path": "/api/v1/kiosk/me",
                      *       "error": "Unauthorized",
-                     *       "path": "/api/v1/kiosk/me"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10548,11 +10761,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 403,
                      *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 403,
+                     *       "path": "/api/v1/kiosk/me",
                      *       "error": "Forbidden",
-                     *       "path": "/api/v1/kiosk/me"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10566,11 +10779,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 500,
                      *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 500,
+                     *       "path": "/api/v1/kiosk/me",
                      *       "error": "Internal Server Error",
-                     *       "path": "/api/v1/kiosk/me"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10981,6 +11194,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": {
                      *         "id": "e0f1a2b3-0000-4000-8000-000000000001",
                      *         "orderCode": "ORD-20261015-7K3QF9XA",
@@ -10988,12 +11202,12 @@ export interface operations {
                      *         "status": "PENDING_PAYMENT",
                      *         "items": [
                      *           {
-                     *             "unitPrice": 35000,
-                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
-                     *             "productName": "Mixed Fruit Bowl",
-                     *             "totalPrice": 35000,
+                     *             "quantity": 1,
                      *             "sku": "BOWL-MIX",
-                     *             "quantity": 1
+                     *             "totalPrice": 35000,
+                     *             "productName": "Mixed Fruit Bowl",
+                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
+                     *             "unitPrice": 35000
                      *           }
                      *         ],
                      *         "subtotal": 35000,
@@ -11002,8 +11216,7 @@ export interface operations {
                      *         "expiresAt": "2026-10-15T04:05:00Z",
                      *         "cancelledAt": null,
                      *         "currentPayment": null
-                     *       },
-                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseKioskOrderResponse"];
@@ -11017,11 +11230,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 400,
                      *       "message": "Request validation failed",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 400,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Bad Request",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -11036,11 +11249,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 401,
                      *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 401,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Unauthorized",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -11054,11 +11267,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 403,
                      *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 403,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Forbidden",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -11072,17 +11285,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 404,
                      *       "message": "Order not found",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 404,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Not Found",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Inactive product, machine not ACTIVE or no slot whose head is a sellable bowl of the product; nothing reserved */
+            /** @description Inactive product, machine not ACTIVE, no slot whose head is a sellable bowl of the product, or KIOSK_ORDER_IN_PROGRESS (issue #78: the machine already holds an unexpired PENDING_PAYMENT order; fieldErrors carry its orderId and status, resume it with GET /kiosk/orders/current or cancel it); nothing reserved */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11090,11 +11303,29 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 409,
                      *       "message": "Requested product is not available on this machine",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 409,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Conflict",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Issue #78: more than 10 orders per minute with this key; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 429,
+                     *       "path": "/api/v1/kiosk/orders",
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -11108,11 +11339,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 500,
                      *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "status": 500,
+                     *       "path": "/api/v1/kiosk/orders",
                      *       "error": "Internal Server Error",
-                     *       "path": "/api/v1/kiosk/orders"
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18558,6 +18789,524 @@ export interface operations {
                 content: {
                     "text/csv": components["schemas"]["ApiErrorResponse"];
                     "application/pdf": components["schemas"]["ApiErrorResponse"];
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listKioskPairingCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description History */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListPairingCodeResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing KIOSK_PAIRING_MANAGE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine or code not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createKioskPairingCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code (shown once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePairingCodeCreatedResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing KIOSK_PAIRING_MANAGE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine or code not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MACHINE_INACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelKioskPairingCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+                /** @description Pairing code UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cancelled code */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePairingCodeResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing KIOSK_PAIRING_MANAGE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine or code not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description PAIRING_CODE_CLOSED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    pairKiosk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KioskPairingRequest"];
+            };
+        };
+        responses: {
+            /** @description Paired: the key (shown once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseKioskPairingResponse"];
+                };
+            };
+            /** @description INVALID_PAIRING_CODE or invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Too many attempts; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCurrentKioskOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The open order */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "data": {
+                     *         "id": "e0f1a2b3-0000-4000-8000-000000000001",
+                     *         "orderCode": "ORD-20261015-7K3QF9XA",
+                     *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
+                     *         "machineCode": "FV-HCM-001",
+                     *         "status": "CANCELLED",
+                     *         "subtotal": 35000,
+                     *         "totalAmount": 35000,
+                     *         "createdAt": "2026-10-15T04:00:00Z",
+                     *         "expiresAt": "2026-10-15T04:05:00Z",
+                     *         "paidAt": null,
+                     *         "completedAt": null,
+                     *         "cancelledAt": "2026-10-15T04:01:00Z",
+                     *         "refundedAt": null,
+                     *         "items": [
+                     *           {
+                     *             "quantity": 1,
+                     *             "sku": "BOWL-MIX",
+                     *             "totalPrice": 35000,
+                     *             "productName": "Mixed Fruit Bowl",
+                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
+                     *             "unitPrice": 35000,
+                     *             "id": "01100000-0000-4000-8000-000000000001",
+                     *             "allocations": [
+                     *               {
+                     *                 "id": "a110c000-0000-4000-8000-000000000001",
+                     *                 "inventoryItemId": "1e000000-0000-4000-8000-000000000001",
+                     *                 "slotCode": "A",
+                     *                 "batchCode": "B20261014-01",
+                     *                 "batchExpiresAt": "2026-10-17T00:00:00Z",
+                     *                 "status": "RELEASED",
+                     *                 "releasedAt": "2026-10-15T04:01:00Z"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ],
+                     *         "payments": [
+                     *           {
+                     *             "id": "5d6e0000-0000-4000-8000-000000000001",
+                     *             "provider": "MOCK",
+                     *             "status": "EXPIRED",
+                     *             "amount": 35000,
+                     *             "createdAt": "2026-10-15T04:00:05Z",
+                     *             "paidAt": null,
+                     *             "expiredAt": "2026-10-15T04:05:00Z"
+                     *           }
+                     *         ],
+                     *         "refunds": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseKioskOrderResponse"];
+                };
+            };
+            /** @description No open order */
+            204: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing, malformed, unknown, revoked or wrong X-Kiosk-Key */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/kiosk/orders/current",
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated as a user, not a kiosk */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/kiosk/orders/current",
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/kiosk/orders/current",
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    unpairKiosk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The revoked credential (metadata only) */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "data": {
+                     *         "id": "e0f1a2b3-0000-4000-8000-000000000001",
+                     *         "orderCode": "ORD-20261015-7K3QF9XA",
+                     *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
+                     *         "machineCode": "FV-HCM-001",
+                     *         "status": "CANCELLED",
+                     *         "subtotal": 35000,
+                     *         "totalAmount": 35000,
+                     *         "createdAt": "2026-10-15T04:00:00Z",
+                     *         "expiresAt": "2026-10-15T04:05:00Z",
+                     *         "paidAt": null,
+                     *         "completedAt": null,
+                     *         "cancelledAt": "2026-10-15T04:01:00Z",
+                     *         "refundedAt": null,
+                     *         "items": [
+                     *           {
+                     *             "quantity": 1,
+                     *             "sku": "BOWL-MIX",
+                     *             "totalPrice": 35000,
+                     *             "productName": "Mixed Fruit Bowl",
+                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
+                     *             "unitPrice": 35000,
+                     *             "id": "01100000-0000-4000-8000-000000000001",
+                     *             "allocations": [
+                     *               {
+                     *                 "id": "a110c000-0000-4000-8000-000000000001",
+                     *                 "inventoryItemId": "1e000000-0000-4000-8000-000000000001",
+                     *                 "slotCode": "A",
+                     *                 "batchCode": "B20261014-01",
+                     *                 "batchExpiresAt": "2026-10-17T00:00:00Z",
+                     *                 "status": "RELEASED",
+                     *                 "releasedAt": "2026-10-15T04:01:00Z"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ],
+                     *         "payments": [
+                     *           {
+                     *             "id": "5d6e0000-0000-4000-8000-000000000001",
+                     *             "provider": "MOCK",
+                     *             "status": "EXPIRED",
+                     *             "amount": 35000,
+                     *             "createdAt": "2026-10-15T04:00:05Z",
+                     *             "paidAt": null,
+                     *             "expiredAt": "2026-10-15T04:05:00Z"
+                     *           }
+                     *         ],
+                     *         "refunds": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseKioskCredentialResponse"];
+                };
+            };
+            /** @description Missing, malformed, unknown, revoked or wrong X-Kiosk-Key */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/kiosk/unpair",
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated as a user, not a kiosk */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/kiosk/unpair",
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/kiosk/unpair",
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
