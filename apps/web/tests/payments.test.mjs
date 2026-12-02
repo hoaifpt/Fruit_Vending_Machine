@@ -2,8 +2,6 @@
 // one payment, the amount inside a webhook body, verbatim payloads and the mock rows that prove the done criterion.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
 import { configureClient } from '../src/api/client.ts'
 import { authApi, ordersApi, paymentsApi, webhookLogsApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -14,9 +12,11 @@ import {
   sameAmount, webhookAmountCheck, webhookEventText, webhookListQuery, webhookLogPath, webhookLogsByReferencePath,
 } from '../src/admin/payments.ts'
 import { jsonResponse } from './helpers.mjs'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 
 const UUID = '90000000-0000-0000-0000-000000000004'
-const contract = fs.readFileSync(path.resolve(import.meta.dirname, '../../../api-contract/api.yaml'), 'utf8')
+const contract = readMonorepoFile('api-contract/api.yaml')
+const NEEDS_CONTRACT = needsMonorepo('api-contract/api.yaml')
 /** Query parameter names of one operation, read from api-contract/api.yaml. */
 function contractParams(operationId) {
   const start = contract.indexOf(`"operationId": "${operationId}"`)
@@ -25,7 +25,7 @@ function contractParams(operationId) {
   return [...block.matchAll(/"name": "([^"]+)"\s+"in": "query"/g)].map(match => match[1])
 }
 
-test('payment filters: values the API would reject are dropped, the query only has contract parameters', () => {
+test('payment filters: values the API would reject are dropped, the query only has contract parameters', NEEDS_CONTRACT, () => {
   const filters = readPaymentFilters(new URLSearchParams('status=NOPE&orderId=abc&machineId=<x>&from=2026-13&sort=qrCode,asc&page=-2&requiresAttention=yes&provider= payos '))
   assert.deepEqual({ ...filters, sort: undefined }, { status: '', provider: 'payos', orderId: '', machineId: '', from: '', to: '', attention: false, sort: undefined, page: 0 })
   assert.deepEqual(filters.sort, { field: 'createdAt', direction: 'desc' }, 'unknown sort falls back to the default')
@@ -41,7 +41,7 @@ test('payment filters: values the API would reject are dropped, the query only h
   assert.equal(paymentListQuery(readPaymentFilters(new URLSearchParams()), 20).requiresAttention, undefined, 'not sent unless in effect')
 })
 
-test('webhook filters: verified is a boolean, reference is exact, only contract parameters', () => {
+test('webhook filters: verified is a boolean, reference is exact, only contract parameters', NEEDS_CONTRACT, () => {
   const filters = readWebhookFilters(new URLSearchParams('verified=maybe&reference= MOCKREF000001 &sort=reference,asc'))
   assert.equal(filters.verified, '')
   assert.equal(filters.reference, 'MOCKREF000001')

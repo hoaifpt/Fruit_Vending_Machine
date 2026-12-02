@@ -4,8 +4,7 @@
 // complete with lineVariances; the health check closes the stock alerts of the filled slot).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { alertsApi, authApi, batchesApi, inventoryApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -20,8 +19,8 @@ import {
   restockStep, shownStep, stepProgress, stepState, suggestionText, updateLineBody, validateLine, varianceField,
 } from '../src/admin/restock.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
-const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
+const NEEDS_CONTRACT = needsMonorepo('api-contract/api.yaml')
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const MACHINE_1 = id('20000000', 1)
 const A2 = id('30000000', 2), B1 = id('30000000', 3)
@@ -54,7 +53,7 @@ const line = (planned, loaded, extra = {}) => ({ id: `l-${planned}-${loaded}`, s
 
 // ---- contract
 
-test('contract: restock view, lines (POST/PATCH/DELETE), loads, suggestions, restock work orders; permissions per role', () => {
+test('contract: restock view, lines (POST/PATCH/DELETE), loads, suggestions, restock work orders; permissions per role', NEEDS_CONTRACT, () => {
   for (const path of ['/work-orders/{id}/restock', '/work-orders/{id}/restock-lines', '/work-orders/{id}/restock-lines/{lineId}', '/work-orders/{id}/restock-lines/{lineId}/loads', '/machines/{machineId}/restock-suggestions', '/machines/{machineId}/restock-work-orders']) {
     assert.ok(yaml.includes(`"/api/v1${path}":`), path)
   }

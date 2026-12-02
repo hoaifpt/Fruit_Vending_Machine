@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { alertsApi, authApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -21,7 +21,6 @@ import { createAlertBell, notifyAlertsChanged, onAlertsChanged } from '../src/ad
 import { PERMISSIONS, can, permissionsOf } from '../src/admin/permissions.ts'
 import { NAV, canOpen, matchRoute, navFor } from '../src/admin/routes.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const MACHINE_1 = '20000000-0000-0000-0000-000000000001'
 const SEEDED = '60000000-0000-0000-0000-000000000001'
 const alertId = n => `60000000-0000-0000-0000-${String(n).padStart(12, '0')}`
@@ -29,7 +28,7 @@ const STAFF_ID = '11000000-0000-0000-0000-000000000002'
 
 /** Constant names of a backend alert enum, comments stripped (AlertType documents HARDWARE_FAULT with a Javadoc). */
 function javaEnum(name) {
-  const body = readFileSync(`${root}backend/src/main/java/com/fruitmachine/backend/alert/enums/${name}.java`, 'utf8').match(new RegExp(`enum\\s+${name}\\s*\\{([^}]*)\\}`))
+  const body = readMonorepoFile(`backend/src/main/java/com/fruitmachine/backend/alert/enums/${name}.java`).match(new RegExp(`enum\\s+${name}\\s*\\{([^}]*)\\}`))
   return body[1].replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, '').split(';')[0].split(',').map(item => item.trim()).filter(Boolean)
 }
 
@@ -49,7 +48,7 @@ async function rejects(promise, status, check = () => true) {
 
 // ---- names follow the backend
 
-test('types, severities and statuses are the backend enums AlertType (with HARDWARE_FAULT), AlertSeverity, AlertStatus', () => {
+test('types, severities and statuses are the backend enums AlertType (with HARDWARE_FAULT), AlertSeverity, AlertStatus', needsMonorepo('backend/src/main/java/com/fruitmachine/backend/alert/enums/{AlertType,AlertSeverity,AlertStatus}.java'), () => {
   assert.deepEqual([...ALERT_TYPES], javaEnum('AlertType'))
   assert.ok(ALERT_TYPES.includes('HARDWARE_FAULT'))
   assert.deepEqual([...ALERT_SEVERITIES], javaEnum('AlertSeverity'))
@@ -57,10 +56,10 @@ test('types, severities and statuses are the backend enums AlertType (with HARDW
   for (const type of ALERT_TYPES) { assert.ok(ALERT_TYPE_LABELS[type], type); assert.ok(ALERT_TYPE_HINTS[type], type) }
   assert.equal(ALERT_TYPE_LABELS.HARDWARE_FAULT, 'Lỗi phần cứng')
 })
-test('the web calls the alert paths of api.yaml, never a draft', () => {
-  const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8')
+test('the web calls the alert paths of api.yaml, never a draft', needsMonorepo('api-contract/api.yaml'), () => {
+  const yaml = readMonorepoFile('api-contract/api.yaml')
   for (const path of ['"/api/v1/alerts":', '"/api/v1/alerts/{id}":', '"/api/v1/alerts/{id}/acknowledge":', '"/api/v1/alerts/{id}/resolve":', '"/api/v1/alerts/{alertId}/work-orders":']) assert.ok(yaml.includes(path), path)
-  const resources = readFileSync(`${root}apps/web/src/api/resources.ts`, 'utf8')
+  const resources = readFileSync(webFile('src/api/resources.ts'), 'utf8')
   assert.doesNotMatch(resources, /drafts\/alerts/)
   assert.match(resources, /\/alerts\/\$\{id\(alertId\)\}\/work-orders/)
 })

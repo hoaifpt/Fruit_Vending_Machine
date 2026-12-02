@@ -4,8 +4,7 @@
 // (PENDING → SENT → ACCEPTED → COMPLETED, ACCEPT_TIMEOUT, NEEDS_RECONCILIATION → RECONCILED, effects on stock and gates).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, inventoryApi, machinesApi, maintenanceCommandsApi, slotsApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -19,8 +18,8 @@ import {
   validateCommand,
 } from '../src/admin/maintenance-commands.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
-const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
+const NEEDS_CONTRACT = needsMonorepo('api-contract/api.yaml')
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const MACHINE_1 = id('20000000', 1)
 const MACHINE_2 = id('20000000', 2)
@@ -51,7 +50,7 @@ async function toMaintenance(state, machineId = MACHINE_1) {
 
 // ---- contract and vocabulary
 
-test('contract: five operations, seven statuses, column POST + RESET + reconcile paths, permissions, no delete', () => {
+test('contract: five operations, seven statuses, column POST + RESET + reconcile paths, permissions, no delete', NEEDS_CONTRACT, () => {
   assert.deepEqual([...MAINTENANCE_OPERATIONS].sort(), ['CLOSE_REFILL', 'EMPTY_COLUMN', 'OPEN_REFILL', 'REMOVE_ITEM', 'RESET'])
   assert.deepEqual([...COLUMN_OPERATIONS], ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN'])
   assert.deepEqual(Object.keys(STATUS_CATALOG.maintenanceCommand), ['PENDING', 'SENT', 'ACCEPTED', 'COMPLETED', 'FAILED', 'NEEDS_RECONCILIATION', 'RECONCILED'])

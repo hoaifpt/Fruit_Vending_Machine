@@ -5,7 +5,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
 import { ApiError, configureClient, noteServerTime, serverClockOffset, serverNow } from '../src/api/client.ts'
 import { authApi, machinesApi, telemetryApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -21,7 +21,6 @@ import {
 } from '../src/admin/telemetry.ts'
 import { STATUS_CATALOG } from '../src/lib/status.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const T0 = Date.parse('2026-11-30T06:00:00Z') // 13:00 in Vietnam
 const ago = seconds => new Date(T0 - seconds * 1000).toISOString()
 const MACHINE_1 = '20000000-0000-0000-0000-000000000001'
@@ -166,16 +165,16 @@ test('uptime, units and the dispense controller state in Vietnamese', () => {
   assert.equal(dispenseStateLabel('NEW_STATE'), 'NEW_STATE')
 })
 
-test('firmware DispenseState names are the ones the web knows', () => {
-  const header = readFileSync(`${root}firmware/fruit/src/application/DispenseState.h`, 'utf8')
+test('firmware DispenseState names are the ones the web knows', needsMonorepo('firmware/fruit/src/application/DispenseState.h'), () => {
+  const header = readMonorepoFile('firmware/fruit/src/application/DispenseState.h')
   const states = header.match(/enum class DispenseState\s*\{([^}]*)\}/)[1].split('\n').map(line => line.replace(/\/\/.*/, '').trim().replace(/,$/, '')).filter(Boolean)
   for (const state of states) assert.notEqual(dispenseStateLabel(state), state, state)
 })
 
 // ---- FAULT and events
 
-test('FAULT codes of mqtt-contract §6.2 in Vietnamese with the next step; unknown or missing codes are named, never hidden', () => {
-  const contract = readFileSync(`${root}api-contract/mqtt-contract.md`, 'utf8').replaceAll('\r\n', '\n')
+test('FAULT codes of mqtt-contract §6.2 in Vietnamese with the next step; unknown or missing codes are named, never hidden', needsMonorepo('api-contract/mqtt-contract.md'), () => {
+  const contract = readMonorepoFile('api-contract/mqtt-contract.md').replaceAll('\r\n', '\n')
   const section = contract.match(/### 6\.2 `FAULT` event `details\.code`\n([\s\S]*?)\n### /)[1]
   const codes = [...section.matchAll(/^\| `([A-Z_]+)` \|/gm)].map(match => match[1])
   assert.ok(codes.length >= 5)
@@ -226,12 +225,12 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   assert.equal(payloadText({}), '')
 })
 
-test('event vocabulary: firmware events, status messages and the backend decisions of docs/machine-event-logging.md', () => {
-  const main = readFileSync(`${root}firmware/fruit/src/main.cpp`, 'utf8')
+test('event vocabulary: firmware events, status messages and the backend decisions of docs/machine-event-logging.md', needsMonorepo('firmware/fruit/src/main.cpp', 'docs/machine-event-logging.md'), () => {
+  const main = readMonorepoFile('firmware/fruit/src/main.cpp')
   const published = [...main.matchAll(/publishEvent\("([A-Z_]+)"/g)].map(match => match[1])
   assert.ok(published.length >= 4)
   for (const type of published) assert.ok(EVENT_TYPES.includes(type), type)
-  const doc = readFileSync(`${root}docs/machine-event-logging.md`, 'utf8')
+  const doc = readMonorepoFile('docs/machine-event-logging.md')
   const backend = [...new Set([...doc.matchAll(/`(BACKEND_[A-Z_]+|STATUS_(?:ONLINE|OFFLINE))`/g)].map(match => match[1]))]
   assert.ok(backend.length >= 7)
   for (const type of backend) assert.ok(EVENT_TYPES.includes(type), type)
@@ -283,10 +282,10 @@ test('availability: 404/405/501 is a backend without the paths; 403 and 401 apar
   assert.equal(telemetryAvailability(new TypeError('Failed to fetch')), 'error')
 })
 
-test('the web calls the telemetry paths of api.yaml (no heartbeat endpoint, no sensor-readings)', () => {
-  const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8')
+test('the web calls the telemetry paths of api.yaml (no heartbeat endpoint, no sensor-readings)', needsMonorepo('api-contract/api.yaml'), () => {
+  const yaml = readMonorepoFile('api-contract/api.yaml')
   for (const path of ['"/api/v1/machines/{machineId}/telemetry":', '"/api/v1/machines/{machineId}/telemetry/latest":', '"/api/v1/machines/{machineId}/events":']) assert.ok(yaml.includes(path), path)
-  const resources = readFileSync(`${root}apps/web/src/api/resources.ts`, 'utf8')
+  const resources = readFileSync(webFile('src/api/resources.ts'), 'utf8')
   assert.doesNotMatch(resources, /\/heartbeat|sensor-readings|drafts\/machine-telemetry/)
 })
 
