@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { MONOREPO_ROOT } from './monorepo.mjs'
 import { PERMISSIONS, ROLE_PERMISSIONS, can, permissionsOf, rolesWith } from '../src/admin/permissions.ts'
 import { NAV, canOpen, homeFor, matchRoute, navFor } from '../src/admin/routes.ts'
 
@@ -13,7 +13,8 @@ const STAFF_ROLE_ID = '10000000-0000-0000-0000-000000000002'
 
 /** Codes and STAFF grants of every backend migration (V13, V16–V25); null when the backend is not in the working tree. */
 function backendSeed() {
-  const dir = fileURLToPath(new URL('../../../', import.meta.url)) + MIGRATIONS
+  if (!MONOREPO_ROOT) return null
+  const dir = `${MONOREPO_ROOT}/${MIGRATIONS}`
   if (!existsSync(dir)) return null
   const sql = readdirSync(dir).filter(name => /^V\d+__.*\.sql$/.test(name)).map(name => readFileSync(dir + name, 'utf8')).join('\n')
   const byId = new Map([...sql.matchAll(/'(2000[0-9-]+)',\s*'([A-Z_]+)'/g)].map(match => [match[1], match[2]]))

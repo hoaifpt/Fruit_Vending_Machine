@@ -3,8 +3,7 @@
 // everyone's, /me the caller's own, someone else's work order is 404, STALE_VERSION, INVALID_WORK_ORDER_TRANSITION).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, buildUrl, configureClient } from '../src/api/client.ts'
 import { alertsApi, authApi, machinesApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -20,8 +19,8 @@ import {
   ticketPath, ticketSteps, ticketsAvailability, updateTicketBody, validateTicket,
 } from '../src/admin/tickets.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
-const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
+const NEEDS_CONTRACT = needsMonorepo('api-contract/api.yaml')
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const ADMIN = id('11000000', 1)
 const STAFF = id('11000000', 2)
@@ -49,7 +48,7 @@ const order = (status, fields = {}) => ({ id: 'w', type: 'MAINTENANCE', status, 
 
 // ---- contract and vocabulary
 
-test('statuses are WorkOrderStatus of api.yaml (DONE), in lifecycle order, and the ticket domain of status.ts', () => {
+test('statuses are WorkOrderStatus of api.yaml (DONE), in lifecycle order, and the ticket domain of status.ts', NEEDS_CONTRACT, () => {
   assert.deepEqual([...TICKET_STATUSES], ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED'])
   assert.deepEqual(Object.keys(STATUS_CATALOG.ticket), [...TICKET_STATUSES])
   assert.match(yaml, /- "OPEN"\n\s+- "ASSIGNED"\n\s+- "IN_PROGRESS"\n\s+- "DONE"\n\s+- "CANCELLED"/)

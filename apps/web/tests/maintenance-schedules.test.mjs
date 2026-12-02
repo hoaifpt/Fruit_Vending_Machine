@@ -4,8 +4,7 @@
 // CANCELLED, generate-now, activate / deactivate, STALE_VERSION).
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, maintenancePlansApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -18,8 +17,8 @@ import {
   updateScheduleBody, validateSchedule, vietnamDate, vietnamDateOf,
 } from '../src/admin/maintenance-schedules.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
-const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
+const NEEDS_CONTRACT = needsMonorepo('api-contract/api.yaml')
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const MACHINE_1 = id('20000000', 1)
 const MACHINE_3 = id('20000000', 3)
@@ -68,7 +67,7 @@ test('due state of a row from nextDueDate and overdue: overdue, working (past, w
   assert.equal(leadText(2), 'tạo phiếu trước 2 ngày')
 })
 
-test('contract: plan paths, PATCH with version and clearDefaultAssignee, no delete; permissions READ both roles, MANAGE admin; route kept', () => {
+test('contract: plan paths, PATCH with version and clearDefaultAssignee, no delete; permissions READ both roles, MANAGE admin; route kept', NEEDS_CONTRACT, () => {
   for (const path of ['/maintenance-plans', '/maintenance-plans/upcoming', '/maintenance-plans/{id}', '/maintenance-plans/{id}/activate', '/maintenance-plans/{id}/deactivate', '/maintenance-plans/{id}/generate-now', '/maintenance-plans/{id}/work-orders']) {
     assert.ok(yaml.includes(`"/api/v1${path}":`), path)
   }

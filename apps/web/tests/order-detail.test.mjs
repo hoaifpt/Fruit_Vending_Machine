@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
 import { configureClient } from '../src/api/client.ts'
 import { authApi, ordersApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -16,7 +16,6 @@ import {
   orderTimeline, paymentPath, shortId, slotIdsByCode, wasPaid,
 } from '../src/admin/order-detail.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const MACHINE = '20000000-0000-0000-0000-000000000001'
 const SLOT_A1 = '30000000-0000-0000-0000-000000000001'
 const ITEM = '70000000-0000-0000-0000-000000000002'
@@ -35,11 +34,11 @@ const keys = steps => steps.map(step => `${step.key}:${step.state}`)
 
 // ---- no dispense command endpoint
 
-test('the web never calls GET /orders/{id}/dispense-commands (not in api.yaml): no client function, no mock route', () => {
-  const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8')
+test('the web never calls GET /orders/{id}/dispense-commands (not in api.yaml): no client function, no mock route', needsMonorepo('api-contract/api.yaml'), () => {
+  const yaml = readMonorepoFile('api-contract/api.yaml')
   assert.doesNotMatch(yaml, /dispense-commands/)
   for (const file of ['src/api/resources.ts', 'src/admin/order-detail.ts', 'src/admin/pages/OrderDetailPage.tsx', 'src/api/mock/handlers.ts']) {
-    assert.doesNotMatch(readFileSync(`${root}apps/web/${file}`, 'utf8'), /dispense-commands|dispenseCommandsApi/, file)
+    assert.doesNotMatch(readFileSync(webFile(file), 'utf8'), /dispense-commands|dispenseCommandsApi/, file)
   }
   assert.equal(groupOf('/orders/o1/dispense-commands'), 'orders', 'no separate mock group any more')
 })

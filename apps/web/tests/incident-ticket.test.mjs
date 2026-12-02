@@ -5,8 +5,7 @@
 // the reports of work orders assigned to them. Also the rotation of a machine's report QR.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, customerReportsApi, machinesApi, ordersApi, publicReportsApi, refundsApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -25,7 +24,6 @@ import {
 } from '../src/admin/customer-reports.ts'
 import { describeFormFailure } from '../src/admin/form-error.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const MACHINE_1 = id('20000000', 1)
 const TOKEN_1 = seedReportToken('DEV-MACHINE-01')
@@ -62,14 +60,14 @@ const png = () => { const bytes = new Uint8Array(40); bytes.set([0x89, 0x50, 0x4
 
 // ---- ticket vocabulary
 
-test('INCIDENT is a listed work order type "Sự cố"; the real API also lets a manager create one by hand', () => {
+test('INCIDENT is a listed work order type "Sự cố"; the real API also lets a manager create one by hand', needsMonorepo('api-contract/api.yaml'), () => {
   assert.deepEqual([...TICKET_TYPES], ['RESTOCK', 'MAINTENANCE', 'INCIDENT'])
   assert.deepEqual([...CREATABLE_TICKET_TYPES], ['RESTOCK', 'MAINTENANCE', 'INCIDENT'])
   assert.equal(ticketTypeLabel('INCIDENT'), 'Sự cố')
   assert.ok(TICKET_TYPE_OPTIONS.some(option => option.value === 'INCIDENT' && option.label === 'Sự cố'))
   assert.equal(readTicketFilters(new URLSearchParams('type=INCIDENT')).type, 'INCIDENT')
   assert.deepEqual(validateTicket({ ...NEW_TICKET, type: 'INCIDENT', machineId: MACHINE_1, title: 'x' }), {})
-  const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+  const yaml = readMonorepoFile('api-contract/api.yaml').replace(/\r\n/g, '\n')
   assert.ok(yaml.includes('"CUSTOMER_REPORT"') && yaml.includes('"linkedReports"'))
 })
 

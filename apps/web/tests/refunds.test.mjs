@@ -6,6 +6,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, ordersApi, paymentsApi, refundsApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -19,7 +20,6 @@ import {
   refundListQuery, refundOf, refundPathFor, refundReasonLabel, refundSuccessText, refundedText, reloadsAfter, summaryQuery, summaryRows, validateRefund,
 } from '../src/admin/refunds.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const ORDER_FAILED = id('90000000', 8), PAY_FAILED = id('a0000000', 8)
 const ORDER_LATE = id('90000000', 4), PAY_LATE = id('a0000000', 4)
@@ -318,8 +318,8 @@ test('mock: STAFF is refused (403) on every refund endpoint and gets no refunds 
   await rejects(refundsApi.record(PAY_LATE, { reason: 'LATE_PAYMENT', transferReference: 'FT1234' }), 401)
 })
 
-test('the real contract (api.yaml): endpoints, request fields, transfer reference pattern, no delete; the drafts are gone', async () => {
-  const yaml = readFileSync(`${root}api-contract/api.yaml`, 'utf8').replace(/\r\n/g, '\n')
+test('the real contract (api.yaml): endpoints, request fields, transfer reference pattern, no delete; the drafts are gone', needsMonorepo('api-contract/api.yaml'), async () => {
+  const yaml = readMonorepoFile('api-contract/api.yaml').replace(/\r\n/g, '\n')
   for (const path of ['/api/v1/payments/{paymentId}/refund', '/api/v1/refunds', '/api/v1/refunds/candidates', '/api/v1/refunds/summary']) assert.ok(yaml.includes(`"${path}":`), path)
   assert.ok(yaml.includes('"^[A-Za-z0-9._/-]{4,64}$"'))
   const { existsSync } = await import('node:fs')

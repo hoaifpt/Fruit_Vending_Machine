@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { globSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { MONOREPO_ROOT, needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
 import { STATUS_CATALOG, statusMeta } from '../src/lib/status.ts'
 
-const root = fileURLToPath(new URL('../../../', import.meta.url))
 const enumsRoot = 'backend/src/main/java/com/fruitmachine/backend/'
-const read = path => readFileSync(root + path, 'utf8')
+const read = path => readMonorepoFile(path)
+const readWeb = path => readFileSync(webFile(path), 'utf8')
 
 /** Constant names of a Java enum, in declaration order. */
 function javaEnum(path, name) {
@@ -35,12 +35,12 @@ const JAVA_SOURCES = {
 const keys = domain => Object.keys(STATUS_CATALOG[domain])
 
 for (const [domain, [path, name]] of Object.entries(JAVA_SOURCES)) {
-  test(`${domain} badges match backend enum ${name} exactly`, () => {
+  test(`${domain} badges match backend enum ${name} exactly`, needsMonorepo(enumsRoot + path), () => {
     assert.deepEqual([...keys(domain)].sort(), javaEnum(enumsRoot + path, name).sort())
   })
 }
 
-test('connection badges match the connectivity values of docs/machine-health.md', () => {
+test('connection badges match the connectivity values of docs/machine-health.md', needsMonorepo('docs/machine-health.md'), () => {
   // The "Kết nối (tính ra, không lưu)" block: one rule per line, the value after the condition (two spaces or more).
   const block = read('docs/machine-health.md').replaceAll('\r\n', '\n').match(/## Kết nối[^\n]*\n+```text\n([\s\S]*?)```/)
   assert.ok(block, 'docs/machine-health.md không còn mô tả các giá trị kết nối')
@@ -50,14 +50,15 @@ test('connection badges match the connectivity values of docs/machine-health.md'
 })
 
 test('ticket badges match WorkOrderStatus, or the SRS vocabulary until that enum exists', () => {
-  const found = globSync('**/WorkOrderStatus.java', { cwd: root + enumsRoot })
+  // Without the monorepo the SRS vocabulary is the reference, like a backend without the enum.
+  const found = MONOREPO_ROOT ? globSync('**/WorkOrderStatus.java', { cwd: `${MONOREPO_ROOT}/${enumsRoot}` }) : []
   const expected = found.length
     ? javaEnum(enumsRoot + found[0].replaceAll('\\', '/'), 'WorkOrderStatus')
     : ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED']
   assert.deepEqual([...keys('ticket')].sort(), [...expected].sort())
 })
 
-test('kiosk pairing code badges match the statuses KioskPairingService computes (#78)', () => {
+test('kiosk pairing code badges match the statuses KioskPairingService computes (#78)', needsMonorepo(enumsRoot + 'machine/kiosk/service/KioskPairingService.java'), () => {
   const source = read(enumsRoot + 'machine/kiosk/service/KioskPairingService.java')
   const line = source.split(/\r?\n/).find(text => /String status = /.test(text)) ?? ''
   const computed = [...line.matchAll(/"([A-Z_]+)"/g)].map(match => match[1])
@@ -69,7 +70,7 @@ test('the catalog covers exactly the agreed domains', () => {
 })
 
 test('every status has a Vietnamese label, a mapped icon and a full explanation', () => {
-  const component = read('apps/web/src/components/ui/status-badge.tsx')
+  const component = readWeb('src/components/ui/status-badge.tsx')
   const iconMap = component.match(/const ICONS[^{]*\{([\s\S]*?)\n\}/)[1]
   for (const [domain, values] of Object.entries(STATUS_CATALOG)) {
     const labels = Object.values(values).map(meta => meta.label)
@@ -116,7 +117,7 @@ const contrast = (x, y) => {
 }
 
 test('every tone keeps at least 4.5:1 contrast in light and dark themes', () => {
-  const css = read('apps/web/src/styles/app.css')
+  const css = readWeb('src/styles/app.css')
   const blocks = { light: css.match(/:root\s*\{([\s\S]*?)\n\}/)[1], dark: css.match(/\.dark\s*\{([\s\S]*?)\n\}/)[1] }
   const token = (block, name) => {
     const found = block.match(new RegExp(`--ui-status-${name}:\\s*(oklch\\([^)]+\\))`))
