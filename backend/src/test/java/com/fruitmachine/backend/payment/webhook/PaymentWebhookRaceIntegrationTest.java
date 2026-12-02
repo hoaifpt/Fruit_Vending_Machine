@@ -9,6 +9,9 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** Real PostgreSQL transactions on separate connections: the order lock leaves exactly one winner. */
+// Issue #78: these tests hold several PENDING_PAYMENT orders on one machine to exercise reservation / payment rules that are
+// independent of the one-open-order limit (covered by KioskPairingIntegrationTest), so the limit is raised here.
+@org.springframework.test.context.TestPropertySource(properties = "app.order.max-open-orders-per-machine=100")
 class PaymentWebhookRaceIntegrationTest extends AbstractWebhookIntegrationTest {
     private PlacedOrder payable() throws Exception {
         var order = placeOrder();

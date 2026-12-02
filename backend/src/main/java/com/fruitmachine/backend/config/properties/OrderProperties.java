@@ -8,8 +8,11 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties("app.order")
 public record OrderProperties(
         @DefaultValue("PT5M") Duration reservationTtl,
-        @DefaultValue ExpirySweep expirySweep) {
+        @DefaultValue ExpirySweep expirySweep,
+        /** Issue #78: PENDING_PAYMENT orders a machine may hold at once (limits a leaked kiosk key). */
+        @DefaultValue("1") int maxOpenOrdersPerMachine) {
     public OrderProperties {
+        if (maxOpenOrdersPerMachine < 1) throw new IllegalArgumentException("app.order.max-open-orders-per-machine must be at least 1");
         if (reservationTtl == null || reservationTtl.isZero() || reservationTtl.isNegative())
             throw new IllegalArgumentException("app.order.reservation-ttl must be positive");
     }

@@ -24,6 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /** Issue #61 §10–§14: the discount setting API, the kiosk catalog, order creation, payment and admin views on real PostgreSQL. */
+// Issue #78: these tests hold several PENDING_PAYMENT orders on one machine to exercise reservation / payment rules that are
+// independent of the one-open-order limit (covered by KioskPairingIntegrationTest), so the limit is raised here.
+@org.springframework.test.context.TestPropertySource(properties = "app.order.max-open-orders-per-machine=100")
 class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
     static final String SETTING = "/api/v1/pricing/near-expiry-discount";
     @Autowired BusinessCalendar calendar;

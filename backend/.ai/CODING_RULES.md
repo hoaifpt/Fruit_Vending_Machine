@@ -511,6 +511,7 @@ Never log:
 - payment secrets
 - MQTT passwords
 - private keys
+- kiosk keys (fvk_...) and kiosk pairing codes (issue #78; log the key prefix at most)
 
 Avoid logging sensitive payment payloads unnecessarily.
 

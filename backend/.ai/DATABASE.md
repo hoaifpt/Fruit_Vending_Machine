@@ -49,6 +49,7 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | orders | id, order_code, machine_id, status, subtotal, discount_amount (V18), total_amount, created_at, paid_at, completed_at, cancelled_at, expires_at (V11, nullable reservation deadline), refunded_at (V23) |
 | order_items | id, order_id, product_id, quantity, original_unit_price, unit_price, total_price, discount_percent, discount_reason, created_at |
 | pricing_settings | id, near_expiry_enabled, near_expiry_percent, version, updated_at, updated_by, singleton |
+| kiosk_pairing_codes | id, machine_id, code_hash, expires_at, created_by, created_at, used_at, used_credential_id, cancelled_at, cancelled_by |
 | customer_reports | id, code, machine_id, type, description, order_code_input, order_id, batch_id, verdict, contact_name, contact_phone, contact_email, status, work_order_id, resolution, resolution_note, resolved_by, resolved_at, source_ip_hash, created_at, updated_at |
 | customer_report_photos | id, report_id, content_type, size_bytes, data, created_at |
 | maintenance_plans | id, machine_id, title, instructions, interval_days, lead_days, due_time, priority, default_assignee_id, next_due_date, active, last_completed_at, created_by, version, created_at, updated_at |
@@ -63,7 +64,7 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | dispense_commands | id, command_code, order_id, machine_id, slot_id, inventory_item_id, status, sent_at, acknowledged_at, completed_at, failure_reason, created_at, updated_at |
 | inventory_transactions | id, inventory_item_id, machine_id, slot_id, type, reference_id, performed_by, created_at, reason, status_before, status_after |
 | machine_events | id, machine_id, event_type, payload, source, message_id, created_at |
-| kiosk_credentials | id, machine_id, key_prefix, secret_hash, status, created_by, created_at, revoked_by, revoked_at |
+| kiosk_credentials | id, machine_id, key_prefix, secret_hash, status, created_by, created_at, revoked_by, revoked_at, issued_via, device_label, last_used_at (V26) |
 | audit_logs | id, user_id, action, entity_type, entity_id, old_value, new_value, ip_address, created_at |
 
 ## 4. Relationships and integrity
@@ -480,3 +481,13 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Dashboard reuses HealthCheckQueries slot SQL (slotsOfOperatingMachines) and RefundQueryService.pendingTotals.
 - Refund candidate predicates use uncorrelated IN sets (REPORTED, SEVERAL_PAID) for performance on 100k payments.
 - Permissions DASHBOARD_READ (…039) -> ADMIN, STAFF; REPORT_SALES_READ (…040), REPORT_EXPORT (…041) -> ADMIN.
+
+## 29. Issue #78 — V26 kiosk pairing
+
+- `kiosk_pairing_codes`: code_hash = HMAC-SHA256(normalized code, KIOSK_PAIRING_SECRET), partial UNIQUE one open code per machine;
+  used_at <=> used_credential_id; never used and cancelled. Lock order Machine -> code row (create and pair).
+- `kiosk_credentials.issued_via` ADMIN / PAIRING (existing rows ADMIN), device_label, last_used_at (read-only in JPA; written by
+  KioskLastUsedRecorder at most once per minute on a background thread).
+- createOrder locks the machine row FOR UPDATE (was FOR SHARE) and refuses a second unexpired PENDING_PAYMENT order (409
+  KIOSK_ORDER_IN_PROGRESS with orderId / status in fieldErrors). In-memory per-key and pairing rate limits share SlidingWindowRateLimiter.
+- Permission KIOSK_PAIRING_MANAGE (…042) -> ADMIN. Never log kiosk keys or pairing codes.

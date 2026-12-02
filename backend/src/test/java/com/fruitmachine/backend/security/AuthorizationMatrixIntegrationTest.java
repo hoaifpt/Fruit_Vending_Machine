@@ -44,7 +44,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "POST /api/v1/customer-reports/{id}/review", "POST /api/v1/customer-reports/{id}/resolve", "POST /api/v1/customer-reports/{id}/reject",
             "POST /api/v1/machines/{id}/report-token/rotate", "GET /api/v1/reports/sales/summary", "GET /api/v1/reports/sales/timeseries",
             "GET /api/v1/reports/sales/peak-hours", "GET /api/v1/reports/sales/products", "GET /api/v1/reports/sales/machines",
-            "GET /api/v1/reports/sales/export");
+            "GET /api/v1/reports/sales/export", "POST /api/v1/machines/{machineId}/kiosk-pairing-codes", "GET /api/v1/machines/{machineId}/kiosk-pairing-codes",
+            "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel");
     /**
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications); anonymous and kiosk keys are unauthenticated here.
@@ -63,9 +64,10 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "GET /api/v1/dashboard/overview");
     /** Issue #74: the public customer report form, the only anonymous operations under /api/v1 (any identity, never 401/403). */
     static final Set<String> PUBLIC_OPERATIONS = Set.of("GET /api/v1/public/report-forms/{reportToken}",
-            "POST /api/v1/public/report-forms/{reportToken}/reports");
+            "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings");
     /** Issue #74: kiosk-only operations added after the baseline (KIOSK allowed; anonymous 401; users 403). */
-    static final Set<String> NEW_KIOSK_OPERATIONS = Set.of("GET /api/v1/kiosk/incident-report-link");
+    static final Set<String> NEW_KIOSK_OPERATIONS = Set.of("GET /api/v1/kiosk/incident-report-link", "GET /api/v1/kiosk/orders/current",
+            "POST /api/v1/kiosk/unpair");
     static final List<String> IDENTITIES = List.of("ANONYMOUS", "STAFF", "ADMIN", "KIOSK");
 
     record Operation(String method, String path) {
@@ -91,10 +93,16 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
         if (Set.of("POST", "PUT", "PATCH").contains(operation.method())) builder.contentType("application/json").content("{}");
         switch (identity) {
             case "STAFF", "ADMIN" -> builder.header("Authorization", "Bearer " + credentials.get(identity));
-            case "KIOSK" -> builder.header("X-Kiosk-Key", credentials.get(identity));
+            // Issue #78: unpair revokes the calling key, so it gets a throwaway key instead of the shared one.
+            case "KIOSK" -> builder.header("X-Kiosk-Key", operation.key().equals("POST /api/v1/kiosk/unpair") ? throwawayKioskKey() : credentials.get(identity));
             default -> { }
         }
         return mvc.perform(builder).andReturn().getResponse().getStatus();
+    }
+
+    String throwawayKioskKey() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        return fixtures.api("POST", "/api/v1/machines/" + machine + "/kiosk-credentials", null, admin.token(), 201).path("apiKey").asText();
     }
 
     Map<String, String> credentials() throws Exception {

@@ -885,6 +885,7 @@ public class OpenApiConfig {
                         .description("Paste the access token only (without the Bearer prefix)."))
                         .addSecuritySchemes("kioskKey", new SecurityScheme()
                         .type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER).name("X-Kiosk-Key")
-                        .description("Machine-bound kiosk key (fvk_<prefix>_<secret>) issued by an ADMIN. Not a user JWT.")));
+                        .description("Machine-bound kiosk key (fvk_<prefix>_<secret>), obtained by pairing (POST /api/v1/public/kiosk-pairings with a one-time code) "
+                                + "or issued by an ADMIN. Store it on the device; never embed it in a build. Not a user JWT.")));
     }
 }

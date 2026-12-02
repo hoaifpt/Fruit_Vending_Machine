@@ -100,7 +100,8 @@ class OrderManagementDocumentationTest {
         assertThat(actual.at("/paths/~1api~1v1~1kiosk~1orders/post/requestBody/content/application~1json/example").fieldNames()).toIterable().containsExactly("productId");
         assertThat(actual.at("/tags").toString()).contains("issue #35");
         assertThat(actual.at("/components/schemas/KioskCredentialResponse/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("credentialId", "keyPrefix", "status", "createdAt", "createdBy", "revokedAt", "revokedBy");
+                .containsExactlyInAnyOrder("credentialId", "keyPrefix", "status", "createdAt", "createdBy", "revokedAt", "revokedBy",
+                        "issuedVia", "deviceLabel", "lastUsedAt");
         // The management Orders API is read-only; no write or status operation is exposed.
         assertThat(actual.path("paths").path("/api/v1/orders").fieldNames()).toIterable().containsExactly("get");
         assertThat(actual.path("paths").path("/api/v1/orders/{id}").fieldNames()).toIterable().containsExactly("get");
