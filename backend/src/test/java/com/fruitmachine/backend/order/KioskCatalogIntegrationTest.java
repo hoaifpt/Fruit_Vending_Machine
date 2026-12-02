@@ -69,7 +69,7 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         String body = result.toString();
         assertThat(body).doesNotContain(slot.toString(), inactiveSlot.toString(), sellableBatch.toString(), "slotCode", "batchCode", "inventoryItemId", "\"A\"");
         assertThat(only.fieldNames()).toIterable().containsExactlyInAnyOrder("productId", "sku", "name", "description", "price", "originalPrice",
-                "discountPercent", "discountReason", "imageUrl", "availableQuantity");
+                "discountPercent", "discountReason", "imageUrl", "thumbnailUrl", "availableQuantity");
     }
 
     @Test

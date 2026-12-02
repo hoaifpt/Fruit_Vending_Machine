@@ -35,7 +35,8 @@ Firmware trên nhánh `dev` (tháng 12/2026) **chưa đủ** cho staging. Trư�
 - [ ] Backend đã kết nối broker: `sudo docker logs fruit_vending_machine-app-1 2>&1 | grep -i mqtt` có
       `MQTT connected to ssl://mqtt.<domain>:8883`.
 - [ ] `.env` có `KIOSK_PAIRING_SECRET`, `REPORT_IP_HASH_SECRET`, `PUBLIC_REPORT_BASE_URL`, `PUBLIC_REPORT_ALLOWED_ORIGINS`
-      (README, mục "Triển khai bằng compose.yaml").
+      (README, mục "Triển khai bằng compose.yaml"), và từ issue #80 `AZURE_STORAGE_CONNECTION_STRING`, `MEDIA_PUBLIC_BASE_URL`
+      ([infra/azure/README.md](../infra/azure/README.md); thiếu thì backend không khởi động).
 - [ ] Thanh toán thật: `PAYMENT_PROVIDER=PAYOS` với khóa payOS; MOCK chỉ để thử.
 - [ ] IP public của VM là **Static** (tên miền sslip.io và chứng chỉ phụ thuộc vào IP).
 

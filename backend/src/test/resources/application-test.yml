@@ -47,6 +47,10 @@ app:
     sweep:
       # Tests call DispenseService.expireOrResend directly.
       enabled: false
+  media:
+    # Issue #80: no connection string = in-memory storage (test profile only); Azurite suites set one. Tests call the job directly.
+    cleanup:
+      enabled: false
   health-check:
     # Tests call MachineHealthCheckRunner.runOnce directly with a controlled clock.
     enabled: false

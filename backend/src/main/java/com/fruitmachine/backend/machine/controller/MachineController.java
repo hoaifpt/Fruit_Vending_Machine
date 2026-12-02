@@ -111,6 +111,37 @@ public class MachineController {
         return success("Machine status updated", machines.updateStatus(id, request));
     }
 
+    @PutMapping(value = "/{id}/image", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    @Operation(operationId = "uploadMachineImage", summary = "Upload or replace the machine image",
+            description = "ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), "
+                    + "at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px "
+                    + "with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). "
+                    + "The previous image is soft-deleted (blobs removed after 7 days). Audited as MACHINE_IMAGE_UPDATED.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine with imageUrl and thumbnailUrl of the new image"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than the upload limit", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<MachineResponse>> uploadImage(@PathVariable @Parameter(description = "Machine UUID.") UUID id,
+            @RequestPart("file") @Parameter(description = "JPEG or PNG image, at most 10 MB.") org.springframework.web.multipart.MultipartFile file) {
+        return success("Machine image updated", machines.replaceImage(id, file));
+    }
+
+    @DeleteMapping("/{id}/image")
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    @Operation(operationId = "deleteMachineImage", summary = "Remove the machine image",
+            description = "ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as MACHINE_IMAGE_REMOVED. "
+                    + "Idempotent: without an uploaded image nothing changes.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine without the uploaded image"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<MachineResponse>> deleteImage(@PathVariable @Parameter(description = "Machine UUID.") UUID id) {
+        return success("Machine image removed", machines.removeImage(id));
+    }
+
     private ResponseEntity<ApiResponse<MachineResponse>> success(String message, MachineResponse machine) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success(message, machine));
     }

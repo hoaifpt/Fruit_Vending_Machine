@@ -10,3 +10,7 @@ services:
     volumes:
       - ./mosquitto/mosquitto.staging.conf:/mosquitto/config/mosquitto.conf:ro
       - /etc/fruit-mqtt/certs:/mosquitto/certs:ro
+
+  # Issue #80: staging uses the real Azure storage account (infra/azure/setup-storage.sh); the local emulator is never started here.
+  azurite:
+    profiles: ["local-only"]

@@ -32,6 +32,7 @@ public class KioskCatalogService {
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
+    private final com.fruitmachine.backend.media.service.MediaService media;
 
     @Transactional(readOnly = true)
     public KioskCatalogResponse catalog(AuthenticatedKiosk kiosk) {
@@ -47,7 +48,8 @@ public class KioskCatalogService {
             products = items.findCatalog(machine.getId(), holdDeadline, window.enabled(), window.percent(), window.dayStart(), window.dayEnd()).stream()
                     .map(row -> new KioskCatalogProductResponse(row.getProductId(), row.getSku(), row.getName(), row.getDescription(),
                             row.getPrice(), row.getOriginalPrice(), row.getDiscountPercent(), DiscountReason.valueOf(row.getDiscountReason()),
-                            row.getImageUrl(), row.getAvailableQuantity()))
+                            row.getImageBlobName() != null ? media.publicUrl(row.getImageBlobName()) : row.getImageUrl(),
+                            media.publicUrl(row.getThumbnailBlobName()), row.getAvailableQuantity()))
                     .toList();
         }
         return new KioskCatalogResponse(machine.getId(), machine.getCode(), accepting, products);

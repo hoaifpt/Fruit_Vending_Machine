@@ -107,10 +107,10 @@ class EntityMappingTest {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.jpa.generate-ddl")).isEqualTo("false");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(26);
+                .isEqualTo(27);
 
         var entities = entityManagerFactory.getMetamodel().getEntities();
-        assertThat(entities).hasSize(33);
+        assertThat(entities).hasSize(34);
         Set<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
@@ -136,7 +136,8 @@ class EntityMappingTest {
                 Map.entry("work_order_alerts", "workorder"), Map.entry("work_order_events", "workorder"),
                 Map.entry("restock_lines", "restock"), Map.entry("maintenance_plans", "maintenanceplan"),
                 Map.entry("customer_reports", "customerreport"), Map.entry("customer_report_photos", "customerreport"),
-                Map.entry("kiosk_pairing_codes", "machine.kiosk"));
+                Map.entry("kiosk_pairing_codes", "machine.kiosk"),
+                Map.entry("media_files", "media"));
         for (var entity : entities) {
             String table = entity.getJavaType().getAnnotation(Table.class).name();
             assertThat(entity.getJavaType().getPackageName()).as("Feature owner of %s", table)

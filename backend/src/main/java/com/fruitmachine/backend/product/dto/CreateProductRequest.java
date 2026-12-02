@@ -17,7 +17,7 @@ public record CreateProductRequest(
         @NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax("9999999999.99") @Digits(integer = 10, fraction = 2)
         @Schema(description = "Positive catalog price, maximum 9999999999.99, at most two decimal places; never rounded.", multipleOf = 0.01, example = "35000.00") BigDecimal price,
         @Size(max = 2048)
-        @Schema(description = "Optional image reference, maximum 2048 characters. No upload or URL fetching.", types = {"string", "null"}, example = "https://example.com/products/mango.jpg") String imageUrl) {
+        @Schema(deprecated = true, description = "Deprecated (issue #80, upload with PUT /products/{id}/image instead): optional legacy external image URL, maximum 2048 characters, shown only while no image is uploaded. No URL fetching.", types = {"string", "null"}, example = "https://example.com/products/mango.jpg") String imageUrl) {
     public CreateProductRequest {
         sku = sku == null ? null : sku.strip().toUpperCase(Locale.ROOT);
         name = name == null ? null : name.strip();

@@ -9,7 +9,10 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
-/** A photo of a report, re-encoded on upload (no EXIF / GPS). Stored in the database (object storage is out of scope). */
+/**
+ * A photo of a report, re-encoded on upload (no EXIF / GPS). Issue #80: new photos are blobs of the private container (mediaId set,
+ * data NULL); rows of issue #74 keep their bytes in data until ReportPhotoMigrationRunner moves them.
+ */
 @Entity
 @Table(name = "customer_report_photos")
 @Getter
@@ -26,6 +29,9 @@ public class CustomerReportPhoto extends CreatedEntity {
     private int sizeBytes;
 
     @JdbcTypeCode(SqlTypes.VARBINARY)
-    @Column(name = "data", nullable = false, columnDefinition = "bytea")
+    @Column(name = "data", columnDefinition = "bytea")
     private byte[] data;
+
+    @Column(name = "media_id")
+    private UUID mediaId;
 }

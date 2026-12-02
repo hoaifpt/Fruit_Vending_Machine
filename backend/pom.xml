@@ -17,6 +17,18 @@
         <java.version>21</java.version>
         <flyway.version>11.20.1</flyway.version>
     </properties>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.azure</groupId>
+                <artifactId>azure-sdk-bom</artifactId>
+                <version>1.2.28</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
     <dependencies>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -101,6 +113,21 @@
             <artifactId>pdfbox</artifactId>
             <version>3.0.4</version>
         </dependency>
+        <!-- Issue #80: Azure Blob Storage for media (MIT). The OkHttp transport replaces Netty so the Netty version managed by Spring Boot never clashes. -->
+        <dependency>
+            <groupId>com.azure</groupId>
+            <artifactId>azure-storage-blob</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>com.azure</groupId>
+                    <artifactId>azure-core-http-netty</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>com.azure</groupId>
+            <artifactId>azure-core-http-okhttp</artifactId>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
@@ -124,6 +151,8 @@
                         <user.timezone>UTC</user.timezone>
                         <!-- Tests must never read the developer .env (it may select a real payment provider with real credentials). -->
                         <APP_DOTENV_IMPORT>optional:file:./target/no-dotenv/.env[.properties]</APP_DOTENV_IMPORT>
+                        <!-- Issue #80: suites without the test profile (documentation, auth) get the in-memory media storage, never Azure. -->
+                        <app.media.in-memory-for-tests>true</app.media.in-memory-for-tests>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

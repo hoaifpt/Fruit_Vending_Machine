@@ -237,6 +237,11 @@ lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/ki
 hết các luồng mà không cần máy thật. Xem [docs/virtual-machine.md](docs/virtual-machine.md).
 Khi có máy thật: checklist lắp đặt và điều kiện firmware trong [docs/machine-onboarding.md](docs/machine-onboarding.md).
 
+Ảnh (issue #80): sản phẩm, máy và ảnh phản ánh nằm trong Azure Blob Storage. Backend **không khởi động** nếu thiếu
+`AZURE_STORAGE_CONNECTION_STRING` (đặt trong `.env`, cùng `MEDIA_PUBLIC_BASE_URL`); tạo storage account bằng
+[infra/azure/setup-storage.sh](infra/azure/setup-storage.sh) ([hướng dẫn, xoay khóa](infra/azure/README.md)). Local: Azurite trong
+`infra/docker-compose.yml` + `SPRING_PROFILES_ACTIVE=dev`. Thiết kế: [docs/media-storage.md](docs/media-storage.md).
+
 ## Triển khai bằng `compose.yaml` (staging)
 
 `compose.yaml` ở gốc repo chạy `db`, `app` (backend) và `caddy` (HTTPS). Mọi bí mật nằm trong `.env` ở gốc (không commit). Ngoài

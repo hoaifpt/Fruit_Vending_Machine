@@ -13,6 +13,10 @@ import com.fruitmachine.backend.machine.enums.MachineStatus;
 import com.fruitmachine.backend.machine.event.MachineMaintenanceEnteredEvent;
 import com.fruitmachine.backend.machine.mapper.MachineMapper;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
+import com.fruitmachine.backend.media.entity.MediaFile;
+import com.fruitmachine.backend.media.enums.MediaKind;
+import com.fruitmachine.backend.media.service.MediaAudit;
+import com.fruitmachine.backend.media.service.MediaService;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
@@ -29,6 +33,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
@@ -36,6 +41,8 @@ import org.springframework.validation.annotation.Validated;
 public class MachineService {
     private static final Set<String> SORT_FIELDS = Set.of("id", "code", "name", "location", "status", "createdAt", "updatedAt");
     public static final String AUDIT_MAINTENANCE_AUTO = "MACHINE_MAINTENANCE_AUTO";
+    public static final String AUDIT_IMAGE_UPDATED = "MACHINE_IMAGE_UPDATED";
+    public static final String AUDIT_IMAGE_REMOVED = "MACHINE_IMAGE_REMOVED";
     private final MachineRepository machines;
     private final MachineMapper mapper;
     private final AuditLogRepository audits;
@@ -43,6 +50,8 @@ public class MachineService {
     private final ConnectivityEvaluator connectivity;
     private final java.time.Clock clock;
     private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
+    private final MediaService media;
+    private final MediaAudit mediaAudit;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -116,6 +125,36 @@ public class MachineService {
             throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS; complete or cancel it first");
         machine.setStatus(request.status());
         machines.flush();
+        return mapper.toResponse(machine);
+    }
+
+    /** Issue #80: stores a new machine image (validated before the row lock); the previous one is soft-deleted. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    public MachineResponse replaceImage(UUID id, MultipartFile file) {
+        var image = media.prepare(file, "file");
+        Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        MediaFile previous = machine.getImageMedia();
+        MediaFile stored = media.store(MediaKind.MACHINE_IMAGE, image, id, MediaAudit.actorId());
+        machine.setImageMedia(stored);
+        media.softDelete(previous);
+        machines.flush();
+        mediaAudit.write(AUDIT_IMAGE_UPDATED, "Machine", id, MediaAudit.describe(previous), MediaAudit.describe(stored));
+        return mapper.toResponse(machine);
+    }
+
+    /** Issue #80: removes the machine image (soft delete). No image = no change. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    public MachineResponse removeImage(UUID id) {
+        Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        MediaFile previous = machine.getImageMedia();
+        if (previous != null) {
+            machine.setImageMedia(null);
+            media.softDelete(previous);
+            machines.flush();
+            mediaAudit.write(AUDIT_IMAGE_REMOVED, "Machine", id, MediaAudit.describe(previous), null);
+        }
         return mapper.toResponse(machine);
     }
 
