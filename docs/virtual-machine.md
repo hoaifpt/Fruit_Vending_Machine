@@ -2,7 +2,7 @@
 
 `scripts/virtual_machine.py` đóng vai ESP32: nói MQTT đúng như [api-contract/mqtt-contract.md](../api-contract/mqtt-contract.md),
 nên backend không phân biệt được với máy thật. Thanh toán dùng provider `MOCK` (webhook có chữ ký, không gọi payOS).
-Không sửa backend; khi có phần cứng chỉ cần tắt máy ảo và nạp firmware.
+Không sửa backend; khi có phần cứng chỉ cần tắt máy ảo và nạp firmware (checklist: [machine-onboarding.md](machine-onboarding.md)).
 
 ```text
 web quản trị / kiosk / script ──HTTP──> backend ──MQTT commands──> máy ảo

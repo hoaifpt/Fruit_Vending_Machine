@@ -235,6 +235,7 @@ lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/ki
 
 `scripts/virtual_machine.py` đóng vai ESP32 qua MQTT (trạng thái, heartbeat, telemetry, nhả hàng, bảo trì, reset, lỗi phần cứng) để đi
 hết các luồng mà không cần máy thật. Xem [docs/virtual-machine.md](docs/virtual-machine.md).
+Khi có máy thật: checklist lắp đặt và điều kiện firmware trong [docs/machine-onboarding.md](docs/machine-onboarding.md).
 
 ## Triển khai bằng `compose.yaml` (staging)
 
