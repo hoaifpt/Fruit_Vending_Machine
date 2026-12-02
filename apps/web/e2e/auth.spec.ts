@@ -59,14 +59,14 @@ test('Trang đăng nhập: chữ tiếng Việt và thứ tự Tab theo thứ t�
   await page.keyboard.press('Shift+Tab')
   await expect(page.getByRole('link', { name: /Về trang giới thiệu/ })).toBeFocused()
   const order: string[] = []
-  for (let step = 0; step < 6; step += 1) {
+  for (let step = 0; step < 7; step += 1) {
     order.push(await page.evaluate(() => {
       const element = document.activeElement as HTMLElement
       return element.id || element.getAttribute('aria-label') || (element.textContent ?? '').replace(/\s+/g, ' ').trim()
     }))
     await page.keyboard.press('Tab')
   }
-  expect(order).toEqual(['← Về trang giới thiệu', 'Dùng giao diện tối', 'login-email', 'login-password', 'Hiện mật khẩu', 'Đăng nhập'])
+  expect(order).toEqual(['← Về trang giới thiệu', 'Dùng giao diện tối', 'login-email', 'login-password', 'Hiện mật khẩu', 'login-remember', 'Đăng nhập'])
 })
 
 test('STAFF đăng nhập với next là màn ADMIN thì về màn đầu của mình, không gặp 403', async ({ page }) => {
@@ -112,4 +112,21 @@ test('phiên đăng nhập còn sau khi đóng tab và mở lại; đăng xuất
   await reopened.evaluate(() => localStorage.removeItem('fruit-vending-session-v1'))
   await other.goto('/admin/orders')
   await other.waitForURL(url => url.pathname === '/login')
+})
+
+test('bỏ chọn "Ghi nhớ đăng nhập": phiên chỉ còn trong tab, đóng tab mở lại phải đăng nhập', async ({ page, context }) => {
+  await page.goto('/login')
+  await expect(page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' })).toBeChecked()
+  await page.getByRole('checkbox', { name: 'Ghi nhớ đăng nhập' }).uncheck()
+  await page.getByLabel('Email').fill(ACCOUNTS.ADMIN.email)
+  await page.locator('#login-password').fill(ACCOUNTS.ADMIN.password)
+  await page.keyboard.press('Enter')
+  await page.waitForURL(url => url.pathname.startsWith('/admin/'))
+  // Reloading the same tab keeps the session (sessionStorage).
+  await page.reload()
+  await expect(page.locator('#admin-main')).toBeVisible()
+  await page.close()
+  const reopened = await context.newPage()
+  await reopened.goto('/admin/products')
+  await reopened.waitForURL(url => url.pathname === '/login')
 })

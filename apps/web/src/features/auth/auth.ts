@@ -23,12 +23,15 @@ export class LoginError extends Error {
   }
 }
 
-/** Logs in and stores the access token (memory + sessionStorage). Throws a `LoginError` on failure. */
-export async function login(email: string, password: string, signal?: AbortSignal): Promise<Session> {
+/**
+ * Logs in and stores the access token: localStorage when `remember` (kept after closing the tab), else sessionStorage.
+ * Throws a `LoginError` on failure.
+ */
+export async function login(email: string, password: string, signal?: AbortSignal, remember = true): Promise<Session> {
   try {
     const result = await authApi.login({ email: email.trim(), password })
     if (!result?.accessToken) throw new Error('Phản hồi đăng nhập không hợp lệ. Vui lòng liên hệ quản trị viên.')
-    return startSession(result.accessToken)
+    return startSession(result.accessToken, remember)
   } catch (error) {
     if (signal?.aborted) throw new LoginError({ message: 'Yêu cầu đã được hủy.', fieldErrors: {}, focus: 'form' })
     throw new LoginError(describeLoginError(error))

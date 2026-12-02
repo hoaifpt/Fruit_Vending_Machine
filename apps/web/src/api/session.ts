@@ -1,5 +1,6 @@
-// Access-token session: memory + localStorage (survives closing the tab; ended by signing out, a 401 or the token's
-// exp). All tabs share it: signing in or out in one tab updates the others. The token is never logged or put in a URL.
+// Access-token session: memory + storage. "Ghi nhớ đăng nhập" on: localStorage (survives closing the tab, shared by all
+// tabs, which follow a sign-in/out made in another tab). Off: sessionStorage (ends with the tab). Either way it ends on
+// sign-out, a 401 or the token's exp. The token is never logged or put in a URL.
 // The login response carries no user object, so roles are read from the JWT claims for UI hints only;
 // the backend remains the authority and every call must still handle 403.
 import { configureClient } from './client.ts'
@@ -38,19 +39,15 @@ const listeners = new Set<() => void>()
 
 function readStored() {
   try {
-    let token = localStorage.getItem(STORAGE_KEY)
-    // Sessions saved by earlier builds (sessionStorage) move to localStorage once.
-    if (!token) {
-      token = sessionStorage.getItem(STORAGE_KEY)
-      if (token) { localStorage.setItem(STORAGE_KEY, token); sessionStorage.removeItem(STORAGE_KEY) }
-    }
+    const token = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY)
     return token ? parseToken(token) : null
   } catch { return null }
 }
-function persist(token: string | null) {
+/** Saves the token in localStorage when remembered, else in sessionStorage; null clears both. */
+function persist(token: string | null, remember = true) {
   try {
-    if (token) localStorage.setItem(STORAGE_KEY, token); else localStorage.removeItem(STORAGE_KEY)
-    sessionStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(STORAGE_KEY)
+    if (token) (remember ? localStorage : sessionStorage).setItem(STORAGE_KEY, token)
   } catch { /* storage unavailable: memory only */ }
 }
 // Another tab signed in or out: follow it (the event never fires in the tab that made the change).
@@ -70,12 +67,13 @@ export function getSession(now = Date.now()): Session | null {
   if (current && current.expiresAt <= now) { current = null; persist(null) }
   return current
 }
-export function startSession(token: string): Session {
+/** `remember` ("Ghi nhớ đăng nhập", default on): keep the session after the tab is closed. */
+export function startSession(token: string, remember = true): Session {
   const session = parseToken(token)
   if (!session) throw new Error('Tài khoản chưa có thông tin hoặc quyền truy cập hợp lệ.')
   current = session; loaded = true
   expiryHandled = false
-  persist(token)
+  persist(token, remember)
   emit()
   return session
 }

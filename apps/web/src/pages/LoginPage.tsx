@@ -38,6 +38,8 @@ function ThemeToggle() {
 function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  /** "Ghi nhớ đăng nhập": on by default; off keeps the session only until the tab is closed (shared computers). */
+  const [remember, setRemember] = useState(true)
   const [errors, setErrors] = useState<LoginFieldErrors>({})
   const [formError, setFormError] = useState('')
   /** Email/password pair refused by the server: the password field stays aria-invalid until the user edits it. */
@@ -89,7 +91,7 @@ function LoginPage() {
     requestRef.current = controller
     setPending(true)
     try {
-      const session = await login(email, password, controller.signal)
+      const session = await login(email, password, controller.signal, remember)
       if (controller.signal.aborted) return
       setPassword('')
       navigate(landingFor(session.user.roles, returnTo), { replace: true })
@@ -164,6 +166,14 @@ function LoginPage() {
                 onChange={event => { setPassword(event.target.value); setErrors(previous => ({ ...previous, password: undefined })); setFormError(''); setRejected(false) }}
                 onBlur={() => recheck('password')} />
             </FormField>
+
+            <label htmlFor="login-remember" className="-mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+              <input id="login-remember" type="checkbox" checked={remember} disabled={pending}
+                className="size-[18px] shrink-0 cursor-pointer accent-[oklch(0.44_0.081_154)] dark:accent-primary"
+                aria-describedby="login-remember-hint" onChange={event => setRemember(event.target.checked)} />
+              <span>Ghi nhớ đăng nhập</span>
+            </label>
+            <p id="login-remember-hint" className="-mt-4 text-xs leading-normal text-muted-foreground">Bỏ chọn nếu dùng máy chung: phiên sẽ kết thúc khi đóng tab.</p>
 
             {formError && <div key={attempt} ref={feedbackRef} id="login-form-error" tabIndex={-1} role="alert"
               className="flex gap-3 rounded-lg border border-destructive bg-status-danger px-4 py-3.5 text-sm leading-normal text-status-danger-foreground animate-in fade-in-0 slide-in-from-bottom-1 duration-200 motion-reduce:animate-none">
