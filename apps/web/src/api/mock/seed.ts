@@ -17,7 +17,8 @@ export const MOCK_PASSWORDS = { admin: 'mock-admin-password', staff: 'mock-staff
 export const MOCK_ACCOUNTS = { admin: 'admin@freshvend.test', staff: 'staff@freshvend.test' } as const
 
 export type MockUser = S['UserResponse'] & { password: string }
-export type MockCredential = S['KioskCredentialResponse'] & { credentialId: string; machineId: string; apiKey: string }
+/** Backend #78: issuedVia (keys issued before #78 are ADMIN), deviceLabel and lastUsedAt are null when absent. */
+export type MockCredential = Omit<S['KioskCredentialResponse'], 'deviceLabel' | 'lastUsedAt' | 'revokedBy'> & { credentialId: string; machineId: string; apiKey: string; deviceLabel?: string | null; lastUsedAt?: string | null; revokedBy?: string | null }
 export type MockBatch = S['ProductBatchResponse'] & { id: string; productId: string; batchCode: string; expiresAt: string; quantity: number; createdAt: string }
 export type MockItem = Omit<S['InventoryItemResponse'], 'expired'> & { id: string; batchId: string; slotId: string; machineId: string; productId: string; status: NonNullable<S['InventoryItemResponse']['status']>; expiresAt: string; loadedAt: string }
 export type MockTransaction = S['InventoryTransactionResponse'] & { id: string; createdAt: string }
@@ -103,7 +104,7 @@ export interface MockStore {
 export interface MockPermission { code: string; description: string }
 export interface MockRole { id: string; name: string; description: string | null; permissions: string[] }
 
-/** Permissions of the migrations V13, V16–V25, in code order like GET /permissions (descriptions are the backend's, in English). */
+/** Permissions of the migrations V13, V16–V26, in code order like GET /permissions (descriptions are the backend's, in English). */
 export const SEED_PERMISSIONS: readonly MockPermission[] = [
   { code: 'ALERT_MANAGE', description: "Acknowledge and resolve alerts" },
   { code: 'ALERT_NOTIFY', description: "Receive a portal notification for every new alert" },
@@ -118,6 +119,7 @@ export const SEED_PERMISSIONS: readonly MockPermission[] = [
   { code: 'INVENTORY_READ', description: "View inventory items, machine and slot inventory, summaries and history" },
   { code: 'INVENTORY_WRITE', description: "Load bowls into slots and remove bowls" },
   { code: 'KIOSK_CREDENTIAL_MANAGE', description: "Issue, list and revoke kiosk credentials" },
+  { code: 'KIOSK_PAIRING_MANAGE', description: "Create, list and cancel kiosk pairing codes" },
   { code: 'MACHINE_READ', description: "List and view machines and slots" },
   { code: 'MACHINE_REPORT_LINK_MANAGE', description: "Rotate the public report token (QR) of a machine" },
   { code: 'MACHINE_RESET', description: "Clear a controller fault remotely (RESET)" },
@@ -264,8 +266,8 @@ export function createStore(nowMs: number): MockStore {
   markHead(4, [{ type: 'RESERVE', before: 'AVAILABLE', after: 'RESERVED', ago: 60_000 }], 2)
 
   const credentials: MockCredential[] = [
-    { credentialId: uuid('80000000', 1), machineId: machines[0].id, apiKey: 'fvk_mockrevoked_notasecret', keyPrefix: 'mockrevoked', status: 'REVOKED', createdAt: iso(-20 * DAY), createdBy: adminId, revokedAt: iso(-10 * DAY), revokedBy: adminId },
-    { credentialId: uuid('80000000', 2), machineId: machines[0].id, apiKey: 'fvk_mockactive_notasecret', keyPrefix: 'mockactive', status: 'ACTIVE', createdAt: iso(-10 * DAY), createdBy: adminId },
+    { credentialId: uuid('80000000', 1), machineId: machines[0].id, apiKey: 'fvk_mockrevoked_notasecret', keyPrefix: 'mockrevoked', status: 'REVOKED', createdAt: iso(-20 * DAY), createdBy: adminId, revokedAt: iso(-10 * DAY), revokedBy: adminId, issuedVia: 'ADMIN', deviceLabel: null, lastUsedAt: iso(-10 * DAY - HOUR) },
+    { credentialId: uuid('80000000', 2), machineId: machines[0].id, apiKey: 'fvk_mockactive_notasecret', keyPrefix: 'mockactive', status: 'ACTIVE', createdAt: iso(-10 * DAY), createdBy: adminId, issuedVia: 'ADMIN', deviceLabel: null, lastUsedAt: null },
   ]
 
   // Enough history to page through, covering every order and payment status the screens render.

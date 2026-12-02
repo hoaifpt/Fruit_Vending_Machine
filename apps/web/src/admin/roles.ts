@@ -19,7 +19,7 @@ export interface PermissionGroupDef { key: string; label: string; codes: readonl
 export const PERMISSION_GROUPS: readonly PermissionGroupDef[] = [
   { key: 'users', label: 'Tài khoản & phân quyền', codes: ['USER_READ', 'USER_WRITE', 'PERMISSION_MANAGE', 'AUDIT_LOG_READ'], prefixes: ['USER', 'PERMISSION', 'ROLE', 'AUDIT'] },
   { key: 'products', label: 'Sản phẩm & giá', codes: ['PRODUCT_READ', 'PRODUCT_WRITE', 'PRICING_READ', 'PRICING_MANAGE'], prefixes: ['PRODUCT', 'PRICING'] },
-  { key: 'machines', label: 'Máy, ngăn & khóa kiosk', codes: ['MACHINE_READ', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'MACHINE_REPORT_LINK_MANAGE'], prefixes: ['MACHINE', 'SLOT', 'KIOSK'] },
+  { key: 'machines', label: 'Máy, ngăn & khóa kiosk', codes: ['MACHINE_READ', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'KIOSK_PAIRING_MANAGE', 'MACHINE_REPORT_LINK_MANAGE'], prefixes: ['MACHINE', 'SLOT', 'KIOSK'] },
   { key: 'batches', label: 'Lô hàng', codes: ['BATCH_READ', 'BATCH_CREATE'], prefixes: ['BATCH'] },
   { key: 'inventory', label: 'Tồn kho', codes: ['INVENTORY_READ', 'INVENTORY_WRITE', 'INVENTORY_LOAD_DIRECT'], prefixes: ['INVENTORY'] },
   { key: 'alerts', label: 'Cảnh báo & tổng quan', codes: ['ALERT_READ', 'ALERT_MANAGE', 'ALERT_NOTIFY', 'DASHBOARD_READ'], prefixes: ['ALERT', 'DASHBOARD'] },
@@ -39,6 +39,7 @@ export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   MACHINE_READ: 'Xem máy và ngăn',
   MACHINE_WRITE: 'Tạo, sửa, đổi trạng thái máy và ngăn',
   KIOSK_CREDENTIAL_MANAGE: 'Cấp, xem, thu hồi khóa kiosk',
+  KIOSK_PAIRING_MANAGE: 'Tạo, xem, hủy mã ghép kiosk',
   BATCH_READ: 'Xem lô hàng',
   BATCH_CREATE: 'Tạo lô hàng',
   INVENTORY_READ: 'Xem tồn kho, tóm tắt và lịch sử',

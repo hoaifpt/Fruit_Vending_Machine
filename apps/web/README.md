@@ -30,7 +30,7 @@ npm run dev:mock
 
 Toàn bộ web (admin, đăng nhập, kiosk) chạy trên dữ liệu giả trong bộ nhớ, dựng từ seed dev; tải lại trang là về dữ liệu ban đầu. Đăng nhập bằng `admin@freshvend.test` / `mock-admin-password` hoặc `staff@freshvend.test` / `mock-staff-password` (giá trị giả, chỉ dùng cho mock). Kiosk `/buy` tự xác nhận thanh toán sau 15 giây.
 
-Chỉ mock một phần: đặt `VITE_API_MOCK` trong `.env.local` (`all` hoặc danh sách nhóm: `auth,users,products,machines,slots,kiosk-credentials,batches,inventory,orders,payments,webhook-logs,kiosk,roles,alerts,telemetry,customer-reports,refunds,reports,dashboard`; `alerts` mô phỏng API cảnh báo thật (gồm `POST /alerts/{id}/work-orders`), `telemetry` mô phỏng số đo và sự kiện máy; `refunds` mô phỏng API hoàn tiền thật (ứng viên, ghi nhận, danh sách, tổng); `reports` mô phỏng API báo cáo bán hàng thật (summary, timeseries, peak-hours, products, machines, xuất CSV/PDF), `dashboard` mô phỏng `GET /dashboard/overview`; `customer-reports` mô phỏng phản ánh của khách (form công khai theo token máy, link QR của kiosk, quản trị phản ánh, đổi mã QR), giới hạn 5 lần gửi/phút trong bộ nhớ, mỗi phản ánh mở hoặc gắn vào một phiếu INCIDENT), rồi chạy `npm run dev`; nhóm không bật vẫn gọi API thật. Muốn mock nhóm `kiosk` theo cách này thì đặt thêm `VITE_KIOSK_API_KEY` một giá trị bất kỳ. Khi không mock nhóm `auth`, đăng nhập đi qua backend thật; token thật mang tài khoản mà dữ liệu mock không có, nên mock dựng một tài khoản tạm từ claim của token (`sub`, `email`, `roles`) và xét quyền theo bảng vai trò của mock thay vì trả 401. Token hết hạn hoặc thiếu `roles` vẫn bị 401.
+Chỉ mock một phần: đặt `VITE_API_MOCK` trong `.env.local` (`all` hoặc danh sách nhóm: `auth,users,products,machines,slots,kiosk-credentials,batches,inventory,orders,payments,webhook-logs,kiosk,roles,alerts,telemetry,customer-reports,refunds,reports,dashboard`; `alerts` mô phỏng API cảnh báo thật (gồm `POST /alerts/{id}/work-orders`), `telemetry` mô phỏng số đo và sự kiện máy; `refunds` mô phỏng API hoàn tiền thật (ứng viên, ghi nhận, danh sách, tổng); `reports` mô phỏng API báo cáo bán hàng thật (summary, timeseries, peak-hours, products, machines, xuất CSV/PDF), `dashboard` mô phỏng `GET /dashboard/overview`; `customer-reports` mô phỏng phản ánh của khách (form công khai theo token máy, link QR của kiosk, quản trị phản ánh, đổi mã QR), giới hạn 5 lần gửi/phút trong bộ nhớ, mỗi phản ánh mở hoặc gắn vào một phiếu INCIDENT), rồi chạy `npm run dev`; nhóm không bật vẫn gọi API thật. Muốn mock nhóm `kiosk` theo cách này thì ghép tablet bằng mã (`window.__fvMock.createPairingCode()` trong console) hoặc đặt `VITE_KIOSK_API_KEY` một giá trị bất kỳ làm khóa dev dự phòng. Mock giữ phiên kiosk (khóa, đơn đang mở) trong sessionStorage của tab để thử tải lại giữa đơn; `?scenario=rate-limit` cho 429 + Retry-After. Khi không mock nhóm `auth`, đăng nhập đi qua backend thật; token thật mang tài khoản mà dữ liệu mock không có, nên mock dựng một tài khoản tạm từ claim của token (`sub`, `email`, `roles`) và xét quyền theo bảng vai trò của mock thay vì trả 401. Token hết hạn hoặc thiếu `roles` vẫn bị 401.
 
 Mock chỉ dành cho máy phát triển và demo, **không bao giờ triển khai**:
 
@@ -69,7 +69,7 @@ Kịch bản giữ nguyên khi chuyển trang cho tới khi đóng tab hoặc m�
 | `/admin/customer-reports` | Phản ánh của khách: danh sách, chi tiết (ảnh, liên hệ, đơn, phiếu sự cố), nhận xử lý / giải quyết / từ chối (ADMIN); STAFF chỉ thấy phản ánh thuộc phiếu được giao |
 | `/admin/webhook-logs`, `/admin/webhook-logs/:id` | Log webhook thanh toán (ADMIN, chỉ xem) |
 | `/admin/users` | Tài khoản nhân viên (ADMIN) |
-| `/buy` | Màn hình kiosk: chọn sản phẩm và thanh toán VietQR (cần `VITE_KIOSK_API_KEY`) |
+| `/buy` | Màn hình kiosk: chọn sản phẩm và thanh toán VietQR. Lần đầu (hoặc khi khóa bị thu hồi) hiện màn "Cài đặt máy" để kỹ thuật viên nhập mã ghép một lần (backend #78); mở lại màn này bằng cách nhấn giữ logo 5 giây, chạm logo 5 lần hoặc Ctrl+Alt+K |
 | `/report/{reportToken}` | Báo sự cố công khai cho khách (không cần tài khoản, ưu tiên điện thoại), mở từ QR của máy (link do máy chủ cấp, `?order=` sau khi nhả lỗi). Loại sự cố quyết định trường bắt buộc, tối đa 3 ảnh JPG/PNG; mã QR sai hoặc đã đổi thì trang hướng dẫn quét lại (`/report`, `/bao-su-co` không có token cũng vậy) |
 
 Các đường dẫn `/admin/*` yêu cầu đăng nhập; chưa đăng nhập hoặc token hết hạn (`401`) sẽ chuyển tới `/login`. Menu và nút thao tác ẩn theo vai trò, nhưng backend mới là nơi kiểm tra quyền. Bảng quyền và quy ước chi tiết: [web quản trị tích hợp backend](docs/admin-implementation.md).
@@ -116,7 +116,7 @@ Copy-Item .env.example .env.local
 | --- | --- |
 | `VITE_API_BASE_URL` | Địa chỉ backend (không kèm `/api/v1`). Để trống để gọi cùng origin |
 | `DEV_API_PROXY_TARGET` | Chỉ cho `npm run dev`: Vite proxy `/api` tới backend, mặc định `http://localhost:8080` |
-| `VITE_KIOSK_API_KEY` | Khóa API của máy (ADMIN cấp ở Máy bán hàng → Khóa API kiosk). Chỉ đặt trong `.env.local` của máy kiosk |
+| `VITE_KIOSK_API_KEY` | Chỉ là khóa dự phòng cho dev (`npm run dev`), dùng khi tablet chưa ghép; không bao giờ được đọc trong bản build production. Kiosk thật ghép bằng mã một lần, khóa lưu trong localStorage của tablet |
 | `VITE_KIOSK_PAYMENT_IDLE_SECONDS` | Số giây không chạm màn hình thanh toán trước khi tự hủy đơn (mặc định 120) |
 | `VITE_API_MOCK` | `all` hoặc danh sách nhóm API dùng mock; để trống thì gọi API thật. Xem mục mock ở trên |
 | `VITE_PARTNERSHIP_EMAIL` | Email liên hệ hợp tác công khai |
@@ -205,7 +205,7 @@ npm run preview
 
 Triển khai nội dung `dist/` lên hosting tĩnh. Hosting cần rewrite các đường dẫn ứng dụng như `/buy`, `/login`, `/admin/*` và `/staff` về `index.html` để truy cập trực tiếp hoặc tải lại không gặp lỗi 404. `npm run preview` chỉ dùng kiểm tra bản build local.
 
-Hosting cũng cần phục vụ API cùng origin (reverse proxy) hoặc backend phải bật CORS. `VITE_KIOSK_API_KEY` được nhúng vào bundle JavaScript khi build, nên chỉ build bản kiosk trên chính máy kiosk và không phục vụ bản build đó công khai. Trước khi vận hành thật còn cần luồng nhả hàng (Serial/USB tới ESP32).
+Hosting cũng cần phục vụ API cùng origin (reverse proxy) hoặc backend phải bật CORS. Một bản build dùng chung cho mọi kiosk: khóa máy không nằm trong bundle mà được cấp khi ghép bằng mã (backend #78) và lưu trong localStorage của tablet; `check-dist` chặn bản build có giá trị `VITE_KIOSK_API_KEY`. Trước khi vận hành thật còn cần luồng nhả hàng (Serial/USB tới ESP32).
 
 ## Tài liệu liên quan
 

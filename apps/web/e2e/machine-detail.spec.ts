@@ -13,11 +13,14 @@ const STATUS_CONFLICT = 'Máy chủ từ chối vì máy vừa được thay đ�
 const KEY_RACE = 'Danh sách khóa của máy vừa thay đổi ở nơi khác và đã được tải lại. Kiểm tra cảnh báo trong hộp thoại rồi cấp lại nếu cần.'
 const KEY_CHANGED = 'Khóa này vừa bị thay đổi ở nơi khác (có thể đã bị thu hồi hoặc thay bằng khóa mới). Danh sách khóa đã được tải lại; kiểm tra rồi thử lại nếu cần.'
 const DEV_01_ID = DEV_01.split('/').pop()
+const PAIRING_CLOSED = 'Mã ghép này đã được dùng hoặc đã bị hủy trước đó nên không hủy được nữa. Danh sách mã đã được tải lại.'
+const PAIRING_MACHINE_INACTIVE = 'Máy đang Ngừng hoạt động nên không tạo được mã ghép. Chuyển máy sang Hoạt động hoặc Bảo trì ở tab Tổng quan rồi tạo lại.'
 
 const tabs = (page: Page) => page.getByRole('tablist', { name: 'Thông tin máy' })
 const tab = (page: Page, name: string) => tabs(page).getByRole('tab', { name })
 const slotTable = (page: Page) => page.getByRole('table', { name: 'Danh sách ngăn' })
 const keyTable = (page: Page) => page.getByRole('table', { name: 'Lịch sử khóa kiosk' })
+const pairingTable = (page: Page) => page.getByRole('table', { name: 'Lịch sử mã ghép kiosk' })
 const conditions = (page: Page) => page.getByRole('list', { name: 'Điều kiện bán hàng' })
 const deleteControls = (page: Page) => page.getByRole('button', { name: /xóa|xoá|delete|remove/i }).filter({ hasNotText: /bộ lọc/i })
 
@@ -240,6 +243,89 @@ test.describe('Chi tiết máy (Quản trị viên)', () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test('Ghép kiosk bằng mã: tạo mã (hiện một lần, hạn giờ VN, đếm ngược, sao chép), mã mới hủy mã cũ, hủy mã có xác nhận', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined)
+    await page.goto(`${DEV_01}?tab=kiosk`)
+    // Key list (#78): how each key was issued, the device, the last use.
+    for (const head of ['Cách cấp', 'Thiết bị', 'Dùng lần cuối']) await expect(keyTable(page).getByRole('columnheader', { name: head })).toBeVisible()
+    await expect(keyTable(page).getByRole('row').filter({ hasText: 'mockactive' })).toContainText('Quản trị viên cấp')
+    // Code history: Vietnamese statuses, never a code.
+    await expect(pairingTable(page).locator('tbody tr').filter({ hasText: 'Đã hủy' })).toHaveCount(1)
+    await expect(pairingTable(page).locator('tbody tr').filter({ hasText: 'Hết hạn' })).toHaveCount(1)
+    await expect(pairingTable(page).getByRole('button', { name: /^Hủy mã/ })).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    let dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText('hết hạn sau 10 phút')
+    await expect(dialog).toContainText(/khóa đang dùng fvk_mockactive_\S+ bị thu hồi ngay/)
+    await dialog.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    const code = dialog.getByRole('textbox', { name: 'Mã ghép' })
+    await expect(code).toHaveValue(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/)
+    const shown = await code.inputValue()
+    await expect(dialog).toContainText('Mã chỉ hiện lần này')
+    await expect(dialog).toContainText(/Hết hạn lúc \d{2}\/\d{2}\/\d{4} \d{2}:\d{2} · còn (10:00|09:[0-5]\d)/)
+    const copy = dialog.getByRole('button', { name: 'Sao chép mã' })
+    await expect(copy).toBeFocused()
+    await copy.click()
+    await expect(dialog.getByText(/Đã sao chép|Ctrl\+C/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeVisible()
+    await dialog.getByRole('button', { name: /^Đóng/ }).click()
+    await expect(dialog).toHaveCount(0)
+    // Shown once: the code is not on the page any more, the history has an open row.
+    expect(await page.content()).not.toContain(shown)
+    const open = pairingTable(page).locator('tbody tr').filter({ hasText: 'Đang chờ ghép' })
+    await expect(open).toHaveCount(1)
+
+    // A new code warns that the open one is cancelled.
+    await page.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    dialog = page.getByRole('alertdialog')
+    await expect(dialog).toContainText('Mã đang chờ ghép')
+    await expect(dialog).toContainText('sẽ bị hủy')
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+
+    await open.getByRole('button', { name: /^Hủy mã ghép tạo lúc/ }).click()
+    const confirm = page.getByRole('alertdialog', { name: /^Hủy mã ghép tạo lúc/ })
+    await expect(confirm).toContainText('Kiosk nhập mã này sẽ bị từ chối')
+    await confirm.getByRole('button', { name: 'Hủy mã' }).click()
+    await expect(confirm).toHaveCount(0)
+    await expect(pairingTable(page).locator('tbody tr').filter({ hasText: 'Đang chờ ghép' })).toHaveCount(0)
+    // The seed's expired code was closed by the system when the first code was made (like the backend), the new one by hand.
+    await expect(pairingTable(page).locator('tbody tr').filter({ hasText: 'Đã hủy' })).toHaveCount(3)
+    await expect(pairingTable(page).locator('tbody tr').filter({ hasText: 'Hệ thống đóng lúc' })).toHaveCount(1)
+    await expect(deleteControls(page)).toHaveCount(0)
+  })
+
+  test('Ghép kiosk: 409 khi máy Ngừng hoạt động và khi hủy mã đã đóng hiện bằng tiếng Việt', async ({ page }) => {
+    await page.goto(`${DEV_01}?tab=kiosk`)
+    await expect(pairingTable(page)).toBeVisible()
+    await page.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    let dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    await dialog.getByRole('button', { name: /^Đóng/ }).click()
+    const open = pairingTable(page).locator('tbody tr').filter({ hasText: 'Đang chờ ghép' })
+    const cancel = open.getByRole('button', { name: /^Hủy mã ghép tạo lúc/ })
+    const codeId = (await cancel.getAttribute('data-focus-key'))!.replace('pairing-cancel-', '')
+    // Someone else used or cancelled the code meanwhile: the server answers 409 PAIRING_CODE_CLOSED.
+    await page.evaluate(target => sessionStorage.setItem('fv-mock-scenario', `409:${target}`), `/machines/${DEV_01_ID}/kiosk-pairing-codes/${codeId}/cancel`)
+    await cancel.click()
+    const confirm = page.getByRole('alertdialog')
+    await confirm.getByRole('button', { name: 'Hủy mã' }).click()
+    await expect(confirm.getByRole('alert')).toHaveText(PAIRING_CLOSED)
+    await confirm.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await page.evaluate(() => sessionStorage.removeItem('fv-mock-scenario'))
+
+    // The machine was switched to INACTIVE elsewhere: 409 MACHINE_INACTIVE.
+    await page.evaluate(id => (window as unknown as { __fvMock: { setMachineStatus: (machine: string, status: string) => void } }).__fvMock.setMachineStatus(id, 'INACTIVE'), DEV_01_ID!)
+    await page.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    dialog = page.getByRole('alertdialog')
+    await dialog.getByRole('button', { name: /^Tạo mã mới và hủy mã cũ|^Tạo mã ghép/ }).click()
+    await expect(dialog.getByRole('alert')).toHaveText(PAIRING_MACHINE_INACTIVE)
+    await dialog.getByRole('button', { name: 'Hủy', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+  })
+
   test('Khóa đang hiện: nút Quay lại của trình duyệt hỏi trước khi rời, chọn ở lại thì khóa vẫn còn', async ({ page }) => {
     // Opened from the list inside the app, so "back" is an in-app move (a full reload would ask through beforeunload).
     await page.goto('/admin/machines')
@@ -362,5 +448,14 @@ for (const theme of THEMES) {
     await page.getByRole('button', { name: 'Cấp khóa', exact: true }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Cấp khóa', exact: true }).click()
     await auditScreen(page, testInfo, 'machine-detail-key', theme, () => expect(page.getByRole('alertdialog').getByRole('textbox', { name: 'Khóa kiosk' })).toHaveValue(/^fvk_/))
+  })
+
+  test(`Ảnh + axe: machine-detail-pairing (${theme})`, async ({ page }, testInfo) => {
+    await useThemeChoice(page, theme)
+    await loginAs(page, 'ADMIN')
+    await page.goto(`${DEV_01}?tab=kiosk`)
+    await page.getByRole('button', { name: 'Tạo mã ghép' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Tạo mã ghép' }).click()
+    await auditScreen(page, testInfo, 'machine-detail-pairing', theme, () => expect(page.getByRole('alertdialog').getByRole('textbox', { name: 'Mã ghép' })).toHaveValue(/^\S{4}-\S{4}$/))
   })
 }

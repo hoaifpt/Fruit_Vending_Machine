@@ -57,8 +57,15 @@ test('ticket badges match WorkOrderStatus, or the SRS vocabulary until that enum
   assert.deepEqual([...keys('ticket')].sort(), [...expected].sort())
 })
 
+test('kiosk pairing code badges match the statuses KioskPairingService computes (#78)', () => {
+  const source = read(enumsRoot + 'machine/kiosk/service/KioskPairingService.java')
+  const line = source.split(/\r?\n/).find(text => /String status = /.test(text)) ?? ''
+  const computed = [...line.matchAll(/"([A-Z_]+)"/g)].map(match => match[1])
+  assert.deepEqual([...keys('kioskPairingCode')].sort(), [...new Set(computed)].sort())
+})
+
 test('the catalog covers exactly the agreed domains', () => {
-  assert.deepEqual(Object.keys(STATUS_CATALOG).sort(), [...Object.keys(JAVA_SOURCES), 'connection', 'ticket'].sort())
+  assert.deepEqual(Object.keys(STATUS_CATALOG).sort(), [...Object.keys(JAVA_SOURCES), 'connection', 'ticket', 'kioskPairingCode'].sort())
 })
 
 test('every status has a Vietnamese label, a mapped icon and a full explanation', () => {

@@ -88,6 +88,13 @@ export const STATUS_CATALOG = {
     ACTIVE: { label: 'Đang dùng', tone: 'success', icon: 'active', description: 'Kiosk của máy đang dùng khóa này để gọi hệ thống.' },
     REVOKED: { label: 'Đã thu hồi', tone: 'neutral', icon: 'ban', description: 'Khóa không còn hiệu lực; kiosk dùng khóa này sẽ bị từ chối.' },
   },
+  kioskPairingCode: {
+    // PairingCodeResponse.status of backend #78 (KioskPairingService.response; a string, not a Java enum).
+    OPEN: { label: 'Đang chờ ghép', tone: 'info', icon: 'pending', description: 'Mã còn hạn và chưa dùng: nhập mã này ở màn hình cài đặt của kiosk để ghép.' },
+    USED: { label: 'Đã ghép', tone: 'success', icon: 'active', description: 'Mã đã được kiosk dùng để nhận khóa mới; khóa cũ của máy đã bị thu hồi.' },
+    CANCELLED: { label: 'Đã hủy', tone: 'neutral', icon: 'ban', description: 'Mã bị hủy (bằng tay hoặc vì đã tạo mã mới) và không dùng được nữa.' },
+    EXPIRED: { label: 'Hết hạn', tone: 'neutral', icon: 'expired', description: 'Mã quá 10 phút mà chưa dùng nên không dùng được nữa. Tạo mã mới nếu cần ghép.' },
+  },
   allocation: {
     RESERVED: { label: 'Đã giữ chỗ', tone: 'warning', icon: 'lock', description: 'Hộp đang được giữ cho đơn này.' },
     DISPENSED: { label: 'Đã nhả hàng', tone: 'success', icon: 'active', description: 'Máy đã nhả hộp này cho khách.' },

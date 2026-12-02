@@ -76,6 +76,19 @@ export const kioskCredentialsApi = {
   revoke: (machineId: string, credentialId: string) => api.post<KioskCredential>(`/machines/${id(machineId)}/kiosk-credentials/${id(credentialId)}/revoke`),
 }
 
+// Kiosk pairing of backend #78 (docs/kiosk-setup.md): the admin creates a one-time code (KIOSK_PAIRING_MANAGE), the
+// tablet exchanges it for the machine's key on the public endpoint (no Authorization header).
+export type PairingCode = S['PairingCodeResponse']
+export type PairingCodeCreated = S['PairingCodeCreatedResponse']
+export type KioskPairingRequest = S['KioskPairingRequest']
+export type KioskPairingResult = S['KioskPairingResponse']
+export const kioskPairingApi = {
+  list: (machineId: string, signal?: AbortSignal) => api.get<PairingCode[]>(`/machines/${id(machineId)}/kiosk-pairing-codes`, undefined, signal),
+  create: (machineId: string) => api.post<PairingCodeCreated>(`/machines/${id(machineId)}/kiosk-pairing-codes`),
+  cancel: (machineId: string, codeId: string) => api.post<PairingCode>(`/machines/${id(machineId)}/kiosk-pairing-codes/${id(codeId)}/cancel`),
+  pair: (body: KioskPairingRequest, signal?: AbortSignal) => request<KioskPairingResult>('POST', '/public/kiosk-pairings', { body, auth: false, signal }),
+}
+
 export const batchesApi = {
   list: (query: Query<'listProductBatches'>, signal?: AbortSignal) => list<Batch>('/product-batches', query, signal),
   create: (body: S['CreateProductBatchRequest']) => api.post<Batch>('/product-batches', body),
