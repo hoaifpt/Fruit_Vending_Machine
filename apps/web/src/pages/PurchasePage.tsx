@@ -34,6 +34,8 @@ const env: Record<string, string | undefined> = {
   VITE_API_MOCK: import.meta.env.VITE_API_MOCK,
 }
 const IDLE_SECONDS = configuredSeconds(env.VITE_KIOSK_PAYMENT_IDLE_SECONDS, 120)
+/** After the reservation deadline, how long to wait for the server to report the expiry before cancelling ourselves. */
+const EXPIRY_GRACE_MS = 5_000
 // Demo button for the local backend's MOCK provider (PAYMENT_PROVIDER=MOCK): only in a dev server that has the MOCK webhook secret in
 // VITE_DEV_MOCK_WEBHOOK_SECRET (.env.local); never in a production build, never with the value in the bundle.
 const BACKEND_MOCK_PAY = import.meta.env.DEV ? !!import.meta.env.VITE_DEV_MOCK_WEBHOOK_SECRET?.trim() : false
@@ -456,6 +458,18 @@ export default function PurchasePage() {
       lastInteraction.current = Date.now()
       void cancelOrder(true)
     }
+  })
+
+  // Reservation deadline passed but the server still says PENDING_PAYMENT (its expiry sweep runs every ~30 s): do not
+  // stay on "Đang kiểm tra kết quả thanh toán…" forever. A few seconds after the deadline, cancel the order ourselves;
+  // cancelOrder shows the expired/cancelled screen, which returns to the catalog by itself (a late payment still wins).
+  const expiryHandled = useRef<string | null>(null)
+  useEffect(() => {
+    if (screen.kind !== 'order' || !screen.order.id || !screen.order.expiresAt) return
+    if (expiryHandled.current === screen.order.id) return
+    if (serverNow() - Date.parse(screen.order.expiresAt) < EXPIRY_GRACE_MS) return
+    expiryHandled.current = screen.order.id
+    void cancelOrder(true)
   })
 
   // No result from the machine for too long (lost MQTT, no report): stop waiting, keep the order code on screen.
