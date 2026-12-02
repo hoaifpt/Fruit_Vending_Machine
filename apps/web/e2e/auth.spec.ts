@@ -97,3 +97,19 @@ test('401 (?scenario=expire) về đăng nhập rồi quay lại đúng trang', 
   expect(new URL(page.url()).searchParams.get('status')).toBe('PAID')
   await expect(page.getByRole('navigation', { name: 'Phân trang' })).toBeVisible()
 })
+
+test('phiên đăng nhập còn sau khi đóng tab và mở lại; đăng xuất ở một tab thì tab khác cũng thoát', async ({ page, context }) => {
+  await loginAs(page, 'ADMIN')
+  await page.close()
+  const reopened = await context.newPage()
+  await reopened.goto('/admin/products')
+  await expect(reopened.locator('#admin-main')).toBeVisible()
+  expect(new URL(reopened.url()).pathname).toBe('/admin/products')
+  const other = await context.newPage()
+  await other.goto('/admin/machines')
+  await expect(other.locator('#admin-main')).toBeVisible()
+  // Signing out in one tab clears the shared session; the other tab follows on its next action.
+  await reopened.evaluate(() => localStorage.removeItem('fruit-vending-session-v1'))
+  await other.goto('/admin/orders')
+  await other.waitForURL(url => url.pathname === '/login')
+})

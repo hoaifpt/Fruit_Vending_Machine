@@ -1,4 +1,5 @@
-// Access-token session: memory + sessionStorage only. The token is never logged or put in a URL.
+// Access-token session: memory + localStorage (survives closing the tab; ended by signing out, a 401 or the token's
+// exp). All tabs share it: signing in or out in one tab updates the others. The token is never logged or put in a URL.
 // The login response carries no user object, so roles are read from the JWT claims for UI hints only;
 // the backend remains the authority and every call must still handle 403.
 import { configureClient } from './client.ts'
@@ -37,13 +38,31 @@ const listeners = new Set<() => void>()
 
 function readStored() {
   try {
-    const token = sessionStorage.getItem(STORAGE_KEY)
+    let token = localStorage.getItem(STORAGE_KEY)
+    // Sessions saved by earlier builds (sessionStorage) move to localStorage once.
+    if (!token) {
+      token = sessionStorage.getItem(STORAGE_KEY)
+      if (token) { localStorage.setItem(STORAGE_KEY, token); sessionStorage.removeItem(STORAGE_KEY) }
+    }
     return token ? parseToken(token) : null
   } catch { return null }
 }
 function persist(token: string | null) {
-  try { if (token) sessionStorage.setItem(STORAGE_KEY, token); else sessionStorage.removeItem(STORAGE_KEY) } catch { /* storage unavailable: memory only */ }
+  try {
+    if (token) localStorage.setItem(STORAGE_KEY, token); else localStorage.removeItem(STORAGE_KEY)
+    sessionStorage.removeItem(STORAGE_KEY)
+  } catch { /* storage unavailable: memory only */ }
 }
+// Another tab signed in or out: follow it (the event never fires in the tab that made the change).
+try {
+  window.addEventListener('storage', event => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return
+    const next = readStored()
+    if ((next?.token ?? null) === (current?.token ?? null)) return
+    current = next; loaded = true; expiryHandled = false
+    emit()
+  })
+} catch { /* no window (tests) */ }
 function emit() { listeners.forEach(listener => listener()) }
 
 export function getSession(now = Date.now()): Session | null {
