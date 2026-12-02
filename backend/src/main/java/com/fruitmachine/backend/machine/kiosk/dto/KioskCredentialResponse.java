@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.machine.kiosk.dto;
 
+import com.fruitmachine.backend.machine.kiosk.enums.KioskIssuedVia;
 import com.fruitmachine.backend.machine.kiosk.enums.KioskCredentialStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
@@ -13,5 +14,8 @@ public record KioskCredentialResponse(
         Instant createdAt,
         UUID createdBy,
         Instant revokedAt,
-        UUID revokedBy) {
+        @Schema(description = "null when the kiosk unpaired itself.") UUID revokedBy,
+        @Schema(description = "Issue #78: ADMIN (issued by an administrator) or PAIRING (exchanged for a pairing code).") KioskIssuedVia issuedVia,
+        @Schema(description = "Label the device gave when pairing; null otherwise.") String deviceLabel,
+        @Schema(description = "Last successful kiosk authentication, updated at most once per minute; null when never used since #78.") Instant lastUsedAt) {
 }

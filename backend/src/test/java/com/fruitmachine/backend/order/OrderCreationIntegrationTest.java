@@ -12,6 +12,10 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
+// Issue #78: these tests hold several PENDING_PAYMENT orders on one machine to exercise reservation / payment rules that are
+// independent of the one-open-order limit (covered by KioskPairingIntegrationTest), so the limit is raised here.
+// validatesTheRequestStrictly sends many invalid creates with one key; the per-key limit (counted before validation) is raised too.
+@org.springframework.test.context.TestPropertySource(properties = {"app.order.max-open-orders-per-machine=100", "app.kiosk.rate-limit.create-order=1000"})
 class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
     private static final String URL = "/api/v1/kiosk/orders";
     private static final String PRESENT = "('AVAILABLE','RESERVED','EXPIRED','DISPENSE_FAILED')";

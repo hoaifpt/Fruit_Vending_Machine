@@ -6,6 +6,8 @@ import com.fruitmachine.backend.machine.kiosk.dto.IssuedKioskCredentialResponse;
 import com.fruitmachine.backend.machine.kiosk.dto.KioskCredentialResponse;
 import com.fruitmachine.backend.machine.kiosk.entity.KioskCredential;
 import com.fruitmachine.backend.machine.kiosk.enums.KioskCredentialStatus;
+import com.fruitmachine.backend.machine.kiosk.enums.KioskIssuedVia;
+import org.springframework.transaction.annotation.Propagation;
 import com.fruitmachine.backend.machine.kiosk.repository.KioskCredentialRepository;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
 import com.fruitmachine.backend.security.kiosk.AuthenticatedKiosk;
@@ -59,8 +61,21 @@ public class KioskCredentialService {
     public IssuedKioskCredentialResponse issue(UUID machineId) {
         // The machine row lock serializes rotation so the one-ACTIVE index is never raced.
         machines.findForUpdateById(machineId).orElseThrow(KioskCredentialService::missingMachine);
+        return issueLocked(machineId, actorReference(), KioskIssuedVia.ADMIN, null);
+    }
+
+    /**
+     * Issue #78: the key of a pairing, in the caller's transaction (no user is signed in: the code creator is the actor). The caller
+     * holds the machine row lock.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public IssuedKioskCredentialResponse issueByPairing(UUID machineId, User codeCreator, String deviceLabel) {
+        return issueLocked(machineId, codeCreator, KioskIssuedVia.PAIRING, deviceLabel);
+    }
+
+    /** Revokes the machine's ACTIVE key (by {@code actor}) and issues a new one; the key is returned once and never stored. */
+    private IssuedKioskCredentialResponse issueLocked(UUID machineId, User actor, KioskIssuedVia via, String deviceLabel) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        User actor = actorReference();
         credentials.findByMachineIdAndStatus(machineId, KioskCredentialStatus.ACTIVE).ifPresent(active -> {
             markRevoked(active, now, actor);
             // Flush so the revoked state is visible before the replacement hits the partial unique index.
@@ -74,6 +89,8 @@ public class KioskCredentialService {
         credential.setSecretHash(hash(secret));
         credential.setStatus(KioskCredentialStatus.ACTIVE);
         credential.setCreatedBy(actor);
+        credential.setIssuedVia(via);
+        credential.setDeviceLabel(deviceLabel);
         credentials.saveAndFlush(credential);
         return new IssuedKioskCredentialResponse(credential.getId(), machineId, prefix, MARKER + prefix + "_" + secret,
                 credential.getStatus(), credential.getCreatedAt());
@@ -99,6 +116,19 @@ public class KioskCredentialService {
         return metadata(credential);
     }
 
+    /** Issue #78: the kiosk revokes its own key (tablet moved or reset); revoked_by stays empty (no user). */
+    @Transactional
+    @PreAuthorize("hasRole('KIOSK')")
+    public KioskCredentialResponse unpair(AuthenticatedKiosk kiosk) {
+        var credential = credentials.findForUpdateByIdAndMachineId(kiosk.credentialId(), kiosk.machineId())
+                .orElseThrow(() -> new ResourceNotFoundException("Kiosk credential not found"));
+        if (credential.getStatus() == KioskCredentialStatus.ACTIVE) {
+            markRevoked(credential, clock.instant().truncatedTo(ChronoUnit.MICROS), null);
+            credentials.saveAndFlush(credential);
+        }
+        return metadata(credential);
+    }
+
     /** Returns the kiosk for a valid ACTIVE key; callers must not reveal which check failed. */
     @Transactional(readOnly = true)
     public Optional<AuthenticatedKiosk> authenticate(String headerValue) {
@@ -111,7 +141,7 @@ public class KioskCredentialService {
         boolean equal = MessageDigest.isEqual(expected, actual);
         if (credential == null || !equal || credential.getStatus() != KioskCredentialStatus.ACTIVE) return Optional.empty();
         var machine = credential.getMachine();
-        return Optional.of(new AuthenticatedKiosk(credential.getId(), machine.getId(), machine.getCode()));
+        return Optional.of(new AuthenticatedKiosk(credential.getId(), machine.getId(), machine.getCode(), credential.getKeyPrefix()));
     }
 
     private void markRevoked(KioskCredential credential, Instant now, User actor) {
@@ -129,7 +159,8 @@ public class KioskCredentialService {
     private KioskCredentialResponse metadata(KioskCredential credential) {
         return new KioskCredentialResponse(credential.getId(), credential.getKeyPrefix(), credential.getStatus(),
                 credential.getCreatedAt(), credential.getCreatedBy() == null ? null : credential.getCreatedBy().getId(),
-                credential.getRevokedAt(), credential.getRevokedBy() == null ? null : credential.getRevokedBy().getId());
+                credential.getRevokedAt(), credential.getRevokedBy() == null ? null : credential.getRevokedBy().getId(), credential.getIssuedVia(),
+                credential.getDeviceLabel(), credential.getLastUsedAt());
     }
 
     private String newPrefix() {

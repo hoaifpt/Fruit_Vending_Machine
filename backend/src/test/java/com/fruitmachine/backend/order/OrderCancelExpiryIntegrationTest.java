@@ -7,6 +7,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
+// Issue #78: these tests hold several PENDING_PAYMENT orders on one machine to exercise reservation / payment rules that are
+// independent of the one-open-order limit (covered by KioskPairingIntegrationTest), so the limit is raised here.
+@org.springframework.test.context.TestPropertySource(properties = "app.order.max-open-orders-per-machine=100")
 class OrderCancelExpiryIntegrationTest extends AbstractOrderIntegrationTest {
     private record Shop(UUID machineId, UUID slotId, UUID productId, String key) {}
 

@@ -24,6 +24,8 @@ tags:
     description: "ADMIN-only management of machine-bound kiosk API keys. The plaintext key is shown once, only its SHA-256 digest is stored. STAFF cannot read credential metadata."
   - name: Kiosk Orders
     description: "Kiosk order creation with atomic reservation of exactly one bowl, own-order read and cancel. Only PENDING_PAYMENT and CANCELLED are produced; payment attempts are in Kiosk Payments and there is no dispensing. Changelog (issue #35, breaking): the create request is now {\"productId\"} only; the former items[]/quantity shape is rejected with 400."
+  - name: "Kiosk Pairing"
+    description: "Runtime kiosk provisioning (issue #78): an administrator creates a one-time pairing code, the kiosk exchanges it for the machine's key. Codes are shown once, stored only as an HMAC and never logged."
   - name: Kiosk Payments
     description: "Kiosk payment attempts (QR) for its own PENDING_PAYMENT orders. This API never reports payment success; only a verified provider webhook (a later issue) can do that."
   - name: "Machine Events"
@@ -3986,7 +3988,6 @@ paths:
           bearerAuth: []
   "/api/v1/machines/{machineId}/kiosk-credentials":
     "get":
-      "x-required-permission": "KIOSK_CREDENTIAL_MANAGE"
       "tags":
         - "Kiosk Credentials"
       "summary": "List kiosk credential metadata of a machine"
@@ -4015,10 +4016,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Unauthorized"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 401
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated account is not ADMIN"
           "content":
@@ -4027,10 +4028,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Forbidden"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 403
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
         "404":
           "description": "Machine or machine-scoped credential not found"
           "content":
@@ -4039,10 +4040,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Order not found"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Not Found"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 404
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Not Found"
+                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4051,10 +4052,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Internal Server Error"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 500
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
         "200":
           "description": "Credential metadata"
           "headers":
@@ -4067,6 +4068,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseListKioskCredentialResponse"
               "example":
+                "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "data":
                   -
                     "credentialId": "4f6c0000-0000-4000-8000-000000000001"
@@ -4076,13 +4079,11 @@ paths:
                     "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
                     "revokedAt": "2026-10-15T05:00:00Z"
                     "revokedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "message": "Success"
       "security":
         -
           "bearerAuth": []
-    "post":
       "x-required-permission": "KIOSK_CREDENTIAL_MANAGE"
+    "post":
       "tags":
         - "Kiosk Credentials"
       "summary": "Issue (rotate) the kiosk credential of a machine"
@@ -4111,10 +4112,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Unauthorized"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 401
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated account is not ADMIN"
           "content":
@@ -4123,10 +4124,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Forbidden"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 403
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
         "404":
           "description": "Machine or machine-scoped credential not found"
           "content":
@@ -4135,10 +4136,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Order not found"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Not Found"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 404
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Not Found"
+                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4147,10 +4148,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Internal Server Error"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
                 "status": 500
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
         "201":
           "description": "Credential issued; plaintext key included once"
           "headers":
@@ -4163,21 +4164,21 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseIssuedKioskCredentialResponse"
               "example":
-                "data":
-                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
-                  "status": "ACTIVE"
-                  "createdAt": "2026-10-15T04:00:00Z"
-                  "keyPrefix": "a1b2c3d4e5f6"
-                  "apiKey": "fvk_a1b2c3d4e5f6_<shown-once>"
-                  "credentialId": "4f6c0000-0000-4000-8000-000000000001"
-                "timestamp": "2026-10-15T04:00:00Z"
                 "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "data":
+                  "credentialId": "4f6c0000-0000-4000-8000-000000000001"
+                  "apiKey": "fvk_a1b2c3d4e5f6_<shown-once>"
+                  "keyPrefix": "a1b2c3d4e5f6"
+                  "createdAt": "2026-10-15T04:00:00Z"
+                  "status": "ACTIVE"
+                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "KIOSK_CREDENTIAL_MANAGE"
   "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke":
     "post":
-      "x-required-permission": "KIOSK_CREDENTIAL_MANAGE"
       "tags":
         - "Kiosk Credentials"
       "summary": "Revoke a kiosk credential"
@@ -4214,10 +4215,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Unauthorized"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
                 "status": 401
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated account is not ADMIN"
           "content":
@@ -4226,10 +4227,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Forbidden"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
                 "status": 403
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
         "404":
           "description": "Machine or machine-scoped credential not found"
           "content":
@@ -4238,10 +4239,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "Order not found"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Not Found"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
                 "status": 404
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
+                "error": "Not Found"
+                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4250,10 +4251,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Internal Server Error"
-                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
                 "status": 500
+                "path": "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
         "200":
           "description": "Credential is REVOKED"
           "headers":
@@ -4266,6 +4267,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseKioskCredentialResponse"
               "example":
+                "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "data":
                   "credentialId": "4f6c0000-0000-4000-8000-000000000001"
                   "keyPrefix": "a1b2c3d4e5f6"
@@ -4274,17 +4277,16 @@ paths:
                   "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
                   "revokedAt": "2026-10-15T05:00:00Z"
                   "revokedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "message": "Success"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "KIOSK_CREDENTIAL_MANAGE"
   "/api/v1/kiosk/me":
     "get":
       "tags":
         - "Kiosk"
       "summary": "Identify the machine of the current kiosk key"
-      "description": "KIOSK only. Lets the kiosk team verify a configured key. Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases."
+      "description": "KIOSK only. Lets the kiosk setup screen verify a stored key (issue #78: with credentialId, deviceLabel and issuedVia). Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases."
       "operationId": "getKioskIdentity"
       "responses":
         "401":
@@ -4299,11 +4301,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
                 "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Unauthorized"
+                "status": 401
                 "path": "/api/v1/kiosk/me"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated as a user, not a kiosk"
           "content":
@@ -4311,11 +4313,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
                 "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Forbidden"
+                "status": 403
                 "path": "/api/v1/kiosk/me"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4323,11 +4325,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
                 "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Internal Server Error"
+                "status": 500
                 "path": "/api/v1/kiosk/me"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
         "200":
           "description": "Machine bound to the key"
           "headers":
@@ -4341,12 +4343,12 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseKioskIdentityResponse"
               "example":
                 "message": "Success"
-                "data":
-                  "machineStatus": "ACTIVE"
-                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
-                  "machineName": "Fruit Machine - Campus A"
-                  "machineCode": "FV-HCM-001"
                 "timestamp": "2026-10-15T04:00:00Z"
+                "data":
+                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
+                  "machineStatus": "ACTIVE"
+                  "machineCode": "FV-HCM-001"
+                  "machineName": "Fruit Machine - Campus A"
       "security":
         -
           "kioskKey": []
@@ -4754,6 +4756,7 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseKioskOrderResponse"
               "example":
                 "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "data":
                   "id": "e0f1a2b3-0000-4000-8000-000000000001"
                   "orderCode": "ORD-20261015-7K3QF9XA"
@@ -4761,19 +4764,18 @@ paths:
                   "status": "PENDING_PAYMENT"
                   "items":
                     -
-                      "unitPrice": 35000.0
-                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
-                      "productName": "Mixed Fruit Bowl"
-                      "totalPrice": 35000.0
-                      "sku": "BOWL-MIX"
                       "quantity": 1
+                      "sku": "BOWL-MIX"
+                      "totalPrice": 35000.0
+                      "productName": "Mixed Fruit Bowl"
+                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
+                      "unitPrice": 35000.0
                   "subtotal": 35000.0
                   "totalAmount": 35000.0
                   "createdAt": "2026-10-15T04:00:00Z"
                   "expiresAt": "2026-10-15T04:05:00Z"
                   "cancelledAt": null
                   "currentPayment": null
-                "timestamp": "2026-10-15T04:00:00Z"
         "400":
           "description": "Validation failure: missing or malformed productId, or any other field (items, quantity, price, machineId, status, ...)"
           "content":
@@ -4781,11 +4783,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
                 "message": "Request validation failed"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Bad Request"
+                "status": 400
                 "path": "/api/v1/kiosk/orders"
+                "error": "Bad Request"
+                "timestamp": "2026-10-15T04:00:00Z"
         "404":
           "description": "Unknown product"
           "content":
@@ -4793,23 +4795,35 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 404
                 "message": "Order not found"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Not Found"
+                "status": 404
                 "path": "/api/v1/kiosk/orders"
+                "error": "Not Found"
+                "timestamp": "2026-10-15T04:00:00Z"
         "409":
-          "description": "Inactive product, machine not ACTIVE or no slot whose head is a sellable bowl of the product; nothing reserved"
+          "description": "Inactive product, machine not ACTIVE, no slot whose head is a sellable bowl of the product, or KIOSK_ORDER_IN_PROGRESS (issue #78: the machine already holds an unexpired PENDING_PAYMENT order; fieldErrors carry its orderId and status, resume it with GET /kiosk/orders/current or cancel it); nothing reserved"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 409
                 "message": "Requested product is not available on this machine"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Conflict"
+                "status": 409
                 "path": "/api/v1/kiosk/orders"
+                "error": "Conflict"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "429":
+          "description": "Issue #78: more than 10 orders per minute with this key; see Retry-After"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "An unexpected error occurred"
+                "status": 429
+                "path": "/api/v1/kiosk/orders"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
         "401":
           "description": "Missing, malformed, unknown, revoked or wrong X-Kiosk-Key"
           "headers":
@@ -4822,11 +4836,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
                 "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Unauthorized"
+                "status": 401
                 "path": "/api/v1/kiosk/orders"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated as a user, not a kiosk"
           "content":
@@ -4834,11 +4848,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
                 "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Forbidden"
+                "status": 403
                 "path": "/api/v1/kiosk/orders"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4846,11 +4860,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
                 "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
-                "error": "Internal Server Error"
+                "status": 500
                 "path": "/api/v1/kiosk/orders"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
       "security":
         -
           "kioskKey": []
@@ -12001,6 +12015,440 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "REPORT_EXPORT"
+  "/api/v1/machines/{machineId}/kiosk-pairing-codes":
+    "get":
+      "tags":
+        - "Kiosk Pairing"
+      "summary": "Pairing code history of a machine"
+      "description": "KIOSK_PAIRING_MANAGE. Newest first: status OPEN, USED, CANCELLED or EXPIRED, times and users; never the code."
+      "operationId": "listKioskPairingCodes"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing KIOSK_PAIRING_MANAGE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine or code not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "History"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListPairingCodeResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "KIOSK_PAIRING_MANAGE"
+    "post":
+      "tags":
+        - "Kiosk Pairing"
+      "summary": "Create a one-time pairing code for a machine"
+      "description": "KIOSK_PAIRING_MANAGE (ADMIN). 8 Crockford base32 characters shown once as XXXX-XXXX, valid KIOSK_PAIRING_TTL (default 10 min), single use; only its HMAC is stored. Replaces (cancels) the machine's previous open code. 409 MACHINE_INACTIVE. Audited without the code."
+      "operationId": "createKioskPairingCode"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "201":
+          "description": "The code (shown once)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponsePairingCodeCreatedResponse"
+        "409":
+          "description": "MACHINE_INACTIVE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing KIOSK_PAIRING_MANAGE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine or code not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "KIOSK_PAIRING_MANAGE"
+  "/api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel":
+    "post":
+      "tags":
+        - "Kiosk Pairing"
+      "summary": "Cancel an open pairing code"
+      "description": "KIOSK_PAIRING_MANAGE. 409 PAIRING_CODE_CLOSED when already used or cancelled. Audited."
+      "operationId": "cancelKioskPairingCode"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Pairing code UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "The cancelled code"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponsePairingCodeResponse"
+        "409":
+          "description": "PAIRING_CODE_CLOSED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing KIOSK_PAIRING_MANAGE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine or code not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "KIOSK_PAIRING_MANAGE"
+  "/api/v1/public/kiosk-pairings":
+    "post":
+      "tags":
+        - "Kiosk Pairing"
+      "summary": "Exchange a pairing code for the machine's kiosk key"
+      "description": "Public (no credential). The code is normalised (case, spaces, dashes, O as 0, I/L as 1). On success the machine's previous key is revoked and a new key (issuedVia PAIRING) is returned once: store it on the device and send it as X-Kiosk-Key. Unknown, used, cancelled and expired codes and INACTIVE machines all give the same 400 INVALID_PAIRING_CODE. 5 attempts per minute per address; while 30 attempts failed in 10 minutes every attempt is 429. Unknown fields are 400."
+      "operationId": "pairKiosk"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/KioskPairingRequest"
+        "required": true
+      "responses":
+        "201":
+          "description": "Paired: the key (shown once)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseKioskPairingResponse"
+        "400":
+          "description": "INVALID_PAIRING_CODE or invalid body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "Too many attempts; see Retry-After"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security": []
+  "/api/v1/kiosk/orders/current":
+    "get":
+      "tags":
+        - "Kiosk Orders"
+      "summary": "The machine's open order, to resume after a reload"
+      "description": "KIOSK only (issue #78). The newest order of this machine in PENDING_PAYMENT, PAID or DISPENSING with its current payment, or 204 when there is none. Lets a reloaded or crashed kiosk resume the order instead of leaving its reservation stuck."
+      "operationId": "getCurrentKioskOrder"
+      "responses":
+        "200":
+          "description": "The open order"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseKioskOrderResponse"
+              "example":
+                "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "data":
+                  "id": "e0f1a2b3-0000-4000-8000-000000000001"
+                  "orderCode": "ORD-20261015-7K3QF9XA"
+                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
+                  "machineCode": "FV-HCM-001"
+                  "status": "CANCELLED"
+                  "subtotal": 35000.0
+                  "totalAmount": 35000.0
+                  "createdAt": "2026-10-15T04:00:00Z"
+                  "expiresAt": "2026-10-15T04:05:00Z"
+                  "paidAt": null
+                  "completedAt": null
+                  "cancelledAt": "2026-10-15T04:01:00Z"
+                  "refundedAt": null
+                  "items":
+                    -
+                      "quantity": 1
+                      "sku": "BOWL-MIX"
+                      "totalPrice": 35000.0
+                      "productName": "Mixed Fruit Bowl"
+                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
+                      "unitPrice": 35000.0
+                      "id": "01100000-0000-4000-8000-000000000001"
+                      "allocations":
+                        -
+                          "id": "a110c000-0000-4000-8000-000000000001"
+                          "inventoryItemId": "1e000000-0000-4000-8000-000000000001"
+                          "slotCode": "A"
+                          "batchCode": "B20261014-01"
+                          "batchExpiresAt": "2026-10-17T00:00:00Z"
+                          "status": "RELEASED"
+                          "releasedAt": "2026-10-15T04:01:00Z"
+                  "payments":
+                    -
+                      "id": "5d6e0000-0000-4000-8000-000000000001"
+                      "provider": "MOCK"
+                      "status": "EXPIRED"
+                      "amount": 35000.0
+                      "createdAt": "2026-10-15T04:00:05Z"
+                      "paidAt": null
+                      "expiredAt": "2026-10-15T04:05:00Z"
+                  "refunds": []
+        "204":
+          "description": "No open order"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+        "401":
+          "description": "Missing, malformed, unknown, revoked or wrong X-Kiosk-Key"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/kiosk/orders/current"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "403":
+          "description": "Authenticated as a user, not a kiosk"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/kiosk/orders/current"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/kiosk/orders/current"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
+      "security":
+        -
+          "kioskKey": []
+  "/api/v1/kiosk/unpair":
+    "post":
+      "tags":
+        - "Kiosk"
+      "summary": "Revoke this kiosk's own key"
+      "description": "KIOSK only (issue #78). The tablet was moved or reset: the calling key becomes REVOKED at once and every later request with it is 401. Other machines are unaffected. Pair again with a new code."
+      "operationId": "unpairKiosk"
+      "responses":
+        "401":
+          "description": "Missing, malformed, unknown, revoked or wrong X-Kiosk-Key"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/kiosk/unpair"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "403":
+          "description": "Authenticated as a user, not a kiosk"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/kiosk/unpair"
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/kiosk/unpair"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
+        "200":
+          "description": "The revoked credential (metadata only)"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseKioskCredentialResponse"
+              "example":
+                "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "data":
+                  "id": "e0f1a2b3-0000-4000-8000-000000000001"
+                  "orderCode": "ORD-20261015-7K3QF9XA"
+                  "machineId": "9b1e0000-0000-4000-8000-000000000001"
+                  "machineCode": "FV-HCM-001"
+                  "status": "CANCELLED"
+                  "subtotal": 35000.0
+                  "totalAmount": 35000.0
+                  "createdAt": "2026-10-15T04:00:00Z"
+                  "expiresAt": "2026-10-15T04:05:00Z"
+                  "paidAt": null
+                  "completedAt": null
+                  "cancelledAt": "2026-10-15T04:01:00Z"
+                  "refundedAt": null
+                  "items":
+                    -
+                      "quantity": 1
+                      "sku": "BOWL-MIX"
+                      "totalPrice": 35000.0
+                      "productName": "Mixed Fruit Bowl"
+                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
+                      "unitPrice": 35000.0
+                      "id": "01100000-0000-4000-8000-000000000001"
+                      "allocations":
+                        -
+                          "id": "a110c000-0000-4000-8000-000000000001"
+                          "inventoryItemId": "1e000000-0000-4000-8000-000000000001"
+                          "slotCode": "A"
+                          "batchCode": "B20261014-01"
+                          "batchExpiresAt": "2026-10-17T00:00:00Z"
+                          "status": "RELEASED"
+                          "releasedAt": "2026-10-15T04:01:00Z"
+                  "payments":
+                    -
+                      "id": "5d6e0000-0000-4000-8000-000000000001"
+                      "provider": "MOCK"
+                      "status": "EXPIRED"
+                      "amount": 35000.0
+                      "createdAt": "2026-10-15T04:00:05Z"
+                      "paidAt": null
+                      "expiredAt": "2026-10-15T04:05:00Z"
+                  "refunds": []
+      "security":
+        -
+          "kioskKey": []
 
 components:
   securitySchemes:
@@ -12011,7 +12459,7 @@ components:
       description: Paste the access token only (without the Bearer prefix).
     kioskKey:
       "type": "apiKey"
-      "description": "Machine-bound kiosk key (fvk_<prefix>_<secret>) issued by an ADMIN. Not a user JWT."
+      "description": "Machine-bound kiosk key (fvk_<prefix>_<secret>), obtained by pairing (POST /api/v1/public/kiosk-pairings with a one-time code) or issued by an ADMIN. Store it on the device; never embed it in a build. Not a user JWT."
       "name": "X-Kiosk-Key"
       "in": "header"
   schemas:
@@ -13274,6 +13722,20 @@ components:
         "revokedBy":
           "type": "string"
           "format": "uuid"
+          "description": "null when the kiosk unpaired itself."
+        "issuedVia":
+          "type": "string"
+          "description": "Issue #78: ADMIN (issued by an administrator) or PAIRING (exchanged for a pairing code)."
+          "enum":
+            - "ADMIN"
+            - "PAIRING"
+        "deviceLabel":
+          "type": "string"
+          "description": "Label the device gave when pairing; null otherwise."
+        "lastUsedAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Last successful kiosk authentication, updated at most once per minute; null when never used since #78."
     "ApiResponseIssuedKioskCredentialResponse":
       "type": "object"
       "properties":
@@ -13346,6 +13808,16 @@ components:
             - "ACTIVE"
             - "INACTIVE"
             - "MAINTENANCE"
+        "credentialId":
+          "type": "string"
+          "format": "uuid"
+        "deviceLabel":
+          "type": "string"
+        "issuedVia":
+          "type": "string"
+          "enum":
+            - "ADMIN"
+            - "PAIRING"
     "ApiResponseKioskCatalogResponse":
       "type": "object"
       "properties":
@@ -17498,3 +17970,141 @@ components:
         "netRevenue":
           "type": "integer"
           "format": "int64"
+    "ApiResponseListPairingCodeResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/PairingCodeResponse"
+    "PairingCodeResponse":
+      "type": "object"
+      "description": "Pairing code history entry; never contains the code."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "status":
+          "type": "string"
+          "description": "OPEN (usable), USED, CANCELLED or EXPIRED."
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+        "createdBy":
+          "type": "string"
+          "format": "uuid"
+        "usedAt":
+          "type": "string"
+          "format": "date-time"
+        "usedCredentialId":
+          "type": "string"
+          "format": "uuid"
+        "cancelledAt":
+          "type": "string"
+          "format": "date-time"
+        "cancelledBy":
+          "type": "string"
+          "format": "uuid"
+          "description": "null when cancelled by the system (a new code replaced an expired one)."
+    "ApiResponsePairingCodeCreatedResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/PairingCodeCreatedResponse"
+    "PairingCodeCreatedResponse":
+      "type": "object"
+      "description": "A new pairing code: shown once, only its HMAC is stored. Type it on the kiosk setup screen before expiresAt."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+          "example": "K7QF-2M9A"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+        "machineId":
+          "type": "string"
+          "format": "uuid"
+        "machineCode":
+          "type": "string"
+          "example": "FV-01"
+    "ApiResponsePairingCodeResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/PairingCodeResponse"
+    "KioskPairingRequest":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "code":
+          "type": "string"
+          "description": "Case-insensitive; spaces and dashes ignored; O is read as 0 and I / L as 1."
+          "example": "K7QF-2M9A"
+        "deviceLabel":
+          "type":
+            - "string"
+            - "null"
+          "description": "Optional label of the device, stored with the key."
+          "example": "Tablet Thư viện"
+          "maxLength": 64
+      "required":
+        - "code"
+    "ApiResponseKioskPairingResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/KioskPairingResponse"
+    "KioskPairingResponse":
+      "type": "object"
+      "description": "The machine's new kiosk key, returned once: store it on the device and send it as X-Kiosk-Key. Never embed it in a build."
+      "properties":
+        "kioskKey":
+          "type": "string"
+          "example": "fvk_ab12cd34ef56_..."
+        "credentialId":
+          "type": "string"
+          "format": "uuid"
+        "machine":
+          "$ref": "#/components/schemas/PairedMachine"
+    "PairedMachine":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "name":
+          "type": "string"
+        "status":
+          "type": "string"
+          "enum":
+            - "ACTIVE"
+            - "INACTIVE"
+            - "MAINTENANCE"

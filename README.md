@@ -222,3 +222,9 @@ vào danh sách hoàn tiền; hoàn tiền xong thì phản ánh tự đóng. Xe
 Dashboard vận hành cho Admin / Staff (máy, cảnh báo, công việc, tồn kho; tiền chỉ cho Admin) và báo cáo bán hàng cho Admin (tổng quan,
 chuỗi thời gian, giờ cao điểm, sản phẩm, máy) theo giờ Việt Nam; xuất CSV / PDF cùng số liệu (PDF dùng font Noto Sans, OFL). Xem
 [docs/reports.md](docs/reports.md).
+
+## Ghép kiosk — Issue #78
+
+Một bản build `/buy` cho mọi kiosk: Admin tạo mã ghép một lần (10 phút) cho máy, kỹ thuật viên nhập trên tablet và nhận key của máy
+qua endpoint công khai có giới hạn tốc độ; key cũ bị thu hồi. Key lộ chỉ giữ được một đơn mở mỗi máy và bị giới hạn tốc độ; Admin thấy
+lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/kiosk-setup.md](docs/kiosk-setup.md).

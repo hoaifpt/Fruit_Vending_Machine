@@ -28,9 +28,10 @@ class OrderPropertiesTest {
 
     @Test
     void multiBowlSettingIsGone() {
-        // Removed in #35: one purchase is always one bowl, so there is no configurable maximum any more.
+        // Removed in #35: one purchase is always one bowl, so there is no configurable bowl maximum any more.
+        // Issue #78 added the open-order limit per machine (orders, not bowls).
         assertThat(java.util.Arrays.stream(OrderProperties.class.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName))
-                .containsExactly("reservationTtl", "expirySweep");
+                .containsExactly("reservationTtl", "expirySweep", "maxOpenOrdersPerMachine");
     }
 
     @Test

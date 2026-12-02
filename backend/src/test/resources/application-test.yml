@@ -18,6 +18,10 @@ springdoc:
     enabled: false
 
 app:
+  # Issue #78: fixed test-only pairing secret.
+  kiosk:
+    pairing:
+      secret: test-only-kiosk-pairing-secret
   # Issue #74: tests build report links and hash client addresses with fixed test-only values.
   public-report:
     base-url: https://report.test.invalid/report
