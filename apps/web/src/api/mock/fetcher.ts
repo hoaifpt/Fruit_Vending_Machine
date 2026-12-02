@@ -187,7 +187,7 @@ export type MockControls = Pick<MockControl, 'payKioskOrder'>
 function kioskSimulation(options: MockOptions, scenario: Scenario | null): KioskSimulation {
   const name = scenario?.name
   return {
-    autoPayMs: options.autoPayMs, dispenseMs: options.dispenseMs, autoPay: name !== 'pending', maintenance: name === 'maintenance', rateLimit: name === 'rate-limit',
+    autoPayMs: options.autoPayMs, dispenseMs: options.dispenseMs, autoPay: name !== 'pending' && name !== 'no-sweep', sweep: name !== 'no-sweep', maintenance: name === 'maintenance', rateLimit: name === 'rate-limit',
     dispense: name === 'dispense-failed' ? 'fail' : name === 'dispense-slow' ? 'slow' : 'ok',
   }
 }

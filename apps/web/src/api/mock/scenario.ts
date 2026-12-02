@@ -6,8 +6,10 @@
 // `missing`: 404 as a backend that has not shipped the endpoint yet (use with a target, e.g. `missing:telemetry`).
 // Kiosk-only states (no error, they change what the simulated backend does): `maintenance` shows the kiosk machine in
 // MAINTENANCE; `dispense-failed` / `dispense-slow` make a paid kiosk order end DISPENSE_FAILED / stay DISPENSING.
+// `no-sweep`: like `pending` (nobody pays) and the reservation sweep never runs, so an expired order stays
+// PENDING_PAYMENT on the server (as when the backend's 30 s sweep lags); the kiosk must leave the screen by itself.
 // `rate-limit` (backend #78): each kiosk key may create 1 order, 1 payment and 1 cancel per 20 s, then 429 + Retry-After.
-export const SCENARIO_NAMES = ['empty', 'slow', 'error500', 'network', '401', '403', '400', '409', 'pending', 'expire', 'missing', 'maintenance', 'dispense-failed', 'dispense-slow', 'rate-limit'] as const
+export const SCENARIO_NAMES = ['empty', 'slow', 'error500', 'network', '401', '403', '400', '409', 'pending', 'expire', 'missing', 'maintenance', 'dispense-failed', 'dispense-slow', 'rate-limit', 'no-sweep'] as const
 export type ScenarioName = (typeof SCENARIO_NAMES)[number]
 
 export interface Scenario { name: ScenarioName; targets: string[]; /** Set in this page's URL, as opposed to carried over. */ explicit: boolean }

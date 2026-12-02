@@ -32,6 +32,8 @@ export interface KioskSimulation {
   autoPayMs: number
   dispenseMs: number
   autoPay: boolean
+  /** false (scenario `no-sweep`): expired PENDING_PAYMENT orders are never released by the simulated sweep. */
+  sweep?: boolean
   /** `fail`: the machine reports DISPENSE_FAILED; `slow`: the order stays DISPENSING (no report from the machine). */
   dispense: 'ok' | 'fail' | 'slow'
   /** The kiosk's machine is shown in MAINTENANCE (scenario `maintenance`), without changing the stored machine. */
@@ -194,7 +196,7 @@ export function advanceOrders(ctx: HandlerContext) {
     if (order.status === 'PENDING_PAYMENT') {
       if (payment?.status === 'PENDING' && payment.expiredAt && Date.parse(payment.expiredAt) <= now) payment.status = 'EXPIRED'
       if (options.autoPay && payment?.status === 'PENDING' && Date.parse(payment.createdAt) + options.autoPayMs <= now) markPaid(order, payment, now)
-      else if (order.expiresAt && Date.parse(order.expiresAt) <= now) releaseOrder(ctx, order, 'RESERVATION_EXPIRED')
+      else if (options.sweep !== false && order.expiresAt && Date.parse(order.expiresAt) <= now) releaseOrder(ctx, order, 'RESERVATION_EXPIRED')
     }
     const paidAt = order.paidAt ? Date.parse(order.paidAt) : NaN
     if (order.status === 'PAID' && paidAt + options.dispenseMs / 4 <= now) order.status = 'DISPENSING'

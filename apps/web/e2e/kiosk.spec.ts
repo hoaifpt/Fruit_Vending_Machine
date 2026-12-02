@@ -184,6 +184,19 @@ test('K6: hết giờ giữ hàng nói rõ chưa bị trừ tiền', async ({ pa
   await expect(page.getByText('Bạn chưa bị trừ tiền.')).toBeVisible()
 })
 
+test('K6b: hết giờ mà máy chủ chưa kịp hủy đơn: kiosk tự hủy và quay về danh mục, không kẹt ở màn QR', async ({ page }) => {
+  await page.clock.install()
+  await openKiosk(page, '?scenario=no-sweep')
+  await buyFirst(page)
+  await expect(page.getByRole('img', { name: /Mã QR thanh toán/ })).toBeVisible()
+  // Past the 5-minute hold plus the 5-second grace: the server still says PENDING_PAYMENT (no sweep).
+  await page.clock.fastForward(5 * 60_000 + 10_000)
+  await expect(page.getByRole('heading', { level: 1, name: /Đơn hàng đã (hết hạn|hủy)/ })).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByText('Bạn chưa bị trừ tiền.')).toBeVisible()
+  await page.clock.fastForward(15_000)
+  await expect(page.getByRole('img', { name: /Mã QR thanh toán/ })).toHaveCount(0)
+})
+
 test('K8: nút Báo sự cố hiện mặc định (FE 8.3), tắt được bằng cờ; QR mở link báo sự cố do máy chủ cấp (token của máy)', async ({ page }, testInfo) => {
   // The off state stays reachable (VITE_KIOSK_INCIDENT_REPORT=false, or ?incident=off with the mock).
   await openKiosk(page, '?incident=off')
