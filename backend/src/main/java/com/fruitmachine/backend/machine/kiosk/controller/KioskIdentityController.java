@@ -32,12 +32,22 @@ import org.springframework.web.bind.annotation.RestController;
 })
 public class KioskIdentityController {
     private final KioskIdentityService identity;
+    private final com.fruitmachine.backend.machine.kiosk.service.KioskCredentialService credentials;
 
     @GetMapping("/api/v1/kiosk/me")
     @Operation(operationId = "getKioskIdentity", summary = "Identify the machine of the current kiosk key",
-            description = "KIOSK only. Lets the kiosk team verify a configured key. Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases.")
+            description = "KIOSK only. Lets the kiosk setup screen verify a stored key (issue #78: with credentialId, deviceLabel and issuedVia). Works for INACTIVE or MAINTENANCE machines too; machine status is a business rule of catalog/order use cases.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine bound to the key")
     public ResponseEntity<ApiResponse<KioskIdentityResponse>> me(@AuthenticationPrincipal AuthenticatedKiosk kiosk) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Kiosk identity retrieved", identity.identity(kiosk)));
+    }
+
+    @org.springframework.web.bind.annotation.PostMapping("/api/v1/kiosk/unpair")
+    @Operation(operationId = "unpairKiosk", summary = "Revoke this kiosk's own key",
+            description = "KIOSK only (issue #78). The tablet was moved or reset: the calling key becomes REVOKED at once and every later request with it is 401. "
+                    + "Other machines are unaffected. Pair again with a new code.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The revoked credential (metadata only)")
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.machine.kiosk.dto.KioskCredentialResponse>> unpair(@AuthenticationPrincipal AuthenticatedKiosk kiosk) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Kiosk unpaired", credentials.unpair(kiosk)));
     }
 }

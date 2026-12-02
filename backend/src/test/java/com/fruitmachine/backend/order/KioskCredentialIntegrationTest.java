@@ -36,7 +36,8 @@ class KioskCredentialIntegrationTest extends AbstractOrderIntegrationTest {
         var list = fixtures.api("GET", path(machine), null, admin.token(), 200);
         assertThat(list).hasSize(1);
         assertThat(list.toString()).doesNotContain(apiKey, secret, expectedHash, "apiKey", "secretHash");
-        assertThat(list.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("credentialId", "keyPrefix", "status", "createdAt", "createdBy", "revokedAt", "revokedBy");
+        assertThat(list.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("credentialId", "keyPrefix", "status", "createdAt", "createdBy", "revokedAt", "revokedBy",
+                        "issuedVia", "deviceLabel", "lastUsedAt");
     }
 
     @Test

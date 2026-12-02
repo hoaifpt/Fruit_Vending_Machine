@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -58,6 +59,7 @@ import org.springframework.validation.annotation.Validated;
 @EnableConfigurationProperties(OrderProperties.class)
 public class OrderService {
     private static final int MAX_CODE_ATTEMPTS = 3;
+    public static final String KIOSK_ORDER_IN_PROGRESS = "KIOSK_ORDER_IN_PROGRESS";
     private static final Set<String> SORT_FIELDS = Set.of("createdAt", "totalAmount", "orderCode");
 
     private final OrderRepository orders;
@@ -89,8 +91,15 @@ public class OrderService {
         // The product is loaded through the shared lock so a concurrent deactivation cannot be missed.
         Product product = products.findForShareById(request.productId()).orElseThrow(() -> new ResourceNotFoundException("Product not found"));
         if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException("Product is not available for ordering");
-        var machine = machines.findForShareById(kiosk.machineId()).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
+        // Issue #78: the machine row is locked exclusively so concurrent creates on one machine serialize (one open order limit).
+        var machine = machines.findForUpdateById(kiosk.machineId()).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
         if (machine.getStatus() != MachineStatus.ACTIVE) throw new ConflictException("Machine is not accepting orders");
+        List<Order> open = orders.findOpenPendingByMachineId(machine.getId(), now);
+        if (open.size() >= properties.maxOpenOrdersPerMachine()) {
+            Order existing = open.getFirst();
+            throw new ConflictException(KIOSK_ORDER_IN_PROGRESS + ": the machine already has an order waiting for payment; resume or cancel it",
+                    Map.of("orderId", existing.getId().toString(), "status", existing.getStatus().name()));
+        }
         var bowl = reservations.selectHead(machine.getId(), product.getId(), expiresAt);
         // Issue #61: priced from the bowl actually reserved (under its row lock) with the setting read in this transaction; locked
         // here and never recalculated (payment, retry, expiry, webhook). The catalog price may differ; the kiosk shows totalAmount.
@@ -120,6 +129,15 @@ public class OrderService {
         reservations.reserve(order, item, bowl, now);
         orders.flush();
         return mapper.kiosk(order, null);
+    }
+
+    /** Issue #78: the machine's open order (PENDING_PAYMENT, PAID or DISPENSING) with its current payment, so a reloaded kiosk resumes it. */
+    @Transactional(readOnly = true)
+    @PreAuthorize("hasRole('KIOSK')")
+    public Optional<KioskOrderResponse> currentKioskOrder(AuthenticatedKiosk kiosk) {
+        return orders.findFirstByMachineIdAndStatusInOrderByCreatedAtDescIdDesc(kiosk.machineId(),
+                        List.of(OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.DISPENSING))
+                .map(order -> mapper.kiosk(order, currentPayment(order)));
     }
 
     @Transactional(readOnly = true)

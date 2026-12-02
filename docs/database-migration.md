@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V25 hiện có (32 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V26 hiện có (33 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -143,6 +143,9 @@ erDiagram
         timestamptz created_at
         uuid revoked_by FK "nullable"
         timestamptz revoked_at "nullable"
+        varchar issued_via "ADMIN, PAIRING (V26)"
+        varchar device_label "nullable (V26)"
+        timestamptz last_used_at "nullable, throttled (V26)"
     }
     products {
         uuid id PK
@@ -243,6 +246,18 @@ erDiagram
         smallint discount_percent "0..90 (V18)"
         varchar discount_reason "NONE, NEAR_EXPIRY (V18)"
         timestamptz created_at
+    }
+    kiosk_pairing_codes {
+        uuid id PK "V26"
+        uuid machine_id FK
+        varchar code_hash UK "HMAC-SHA256 hex, never the code"
+        timestamptz expires_at "> created_at"
+        uuid created_by FK
+        timestamptz created_at
+        timestamptz used_at "nullable; set iff used_credential_id"
+        uuid used_credential_id FK "nullable"
+        timestamptz cancelled_at "nullable; not with used_at"
+        uuid cancelled_by FK "nullable"
     }
     customer_reports {
         uuid id PK "V24"
@@ -485,6 +500,9 @@ erDiagram
     users |o--o{ maintenance_plans : "default_assignee, created_by"
     maintenance_plans |o--o{ work_orders : "maintenance_plan_id (V22)"
     machines ||--o{ customer_reports : "reported at (V24)"
+    machines ||--o{ kiosk_pairing_codes : "paired by (V26)"
+    kiosk_credentials |o--o| kiosk_pairing_codes : "used_credential_id (V26)"
+    users ||--o{ kiosk_pairing_codes : "created_by, cancelled_by (V26)"
     orders |o--o{ customer_reports : "order_id (V24)"
     product_batches |o--o{ customer_reports : "batch_id (V24)"
     work_orders |o--o{ customer_reports : "work_order_id (V24)"
@@ -572,6 +590,7 @@ PK/UNIQUE tự có index PostgreSQL, không tạo lại bằng CREATE INDEX.
 | alerts — cảnh báo | id; machine_id → machines; resolved_by → users nullable | type/severity/status CHECK; RESOLVED cần resolved_at ≥ triggered_at; error_code CHECK, slot thuộc đúng máy (V17) | machine/time, status/time, triggered_at, resolver partial, partial UNIQUE dedupe_key khi chưa RESOLVED, slot, acknowledger (V17) |
 | orders — đơn tại máy | id; machine_id → machines | order_code UNIQUE; status CHECK; tiền hợp lệ; thứ tự thời gian; expires_at > created_at (V11); UNIQUE(id, machine_id) cho FK; 0 ≤ discount_amount ≤ subtotal, total_amount = subtotal − discount_amount (V18); REFUNDED ⇔ refunded_at (V23) | machine/time, status/time, created_at, partial expires_at khi PENDING_PAYMENT |
 | order_items — dòng đơn, giá chốt | id; order_id → orders; product_id → products | quantity > 0; giá không âm; total_price = quantity × unit_price; unit_price ≤ original_unit_price, discount_percent 0–90, discount_reason NONE/NEAR_EXPIRY nhất quán (V18) | order_id, product_id |
+| kiosk_pairing_codes — mã ghép kiosk (V26) | id; machine_id → machines; used_credential_id → kiosk_credentials; created_by, cancelled_by → users | code_hash hex 64, UNIQUE; expires_at > created_at; used_at ⇔ used_credential_id; không vừa dùng vừa hủy | partial UNIQUE (machine_id) khi chưa dùng và chưa hủy; (machine_id, created_at) |
 | customer_reports — phản ánh của khách (V24) | id; machine_id → machines; order_id → orders; batch_id → product_batches; work_order_id → work_orders; resolved_by → users | code UNIQUE; type, status, verdict, resolution CHECK; PAID_NOT_RECEIVED cần order_code_input; loại khác cần description không rỗng; RESOLVED/REJECTED ⇔ resolution + resolved_at | (status, created_at), (machine, created_at), partial order_id, work_order_id |
 | customer_report_photos — ảnh phản ánh (V24) | id; report_id → customer_reports (CASCADE) | content_type JPEG/PNG; size 1..2 MB | report_id |
 | maintenance_plans — kế hoạch bảo trì (V22) | id; machine_id → machines; default_assignee_id, created_by → users | title không rỗng; interval 1–365; lead 0–30 < interval; priority CHECK | next_due_date partial khi active, machine, assignee partial, created_by |
@@ -618,6 +637,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V26 | kiosk_pairing_codes (một mã mở mỗi máy); kiosk_credentials.issued_via (ADMIN / PAIRING, key cũ = ADMIN), device_label, last_used_at; quyền KIOSK_PAIRING_MANAGE → ADMIN (issue #78, [kiosk-setup.md](kiosk-setup.md)) |
 | V25 | chỉ mục báo cáo ix_orders_completed_at, ix_orders_machine_completed, ix_payments_paid_at; quyền DASHBOARD_READ → ADMIN, STAFF, REPORT_SALES_READ, REPORT_EXPORT → ADMIN; không có bảng mới (issue #76, [reports.md](reports.md)) |
 | V24 | machines.report_token (backfill ngẫu nhiên, UNIQUE, CHECK); customer_reports; customer_report_photos; quyền CUSTOMER_REPORT_READ → ADMIN, STAFF, CUSTOMER_REPORT_MANAGE, MACHINE_REPORT_LINK_MANAGE → ADMIN (issue #74, [customer-reports.md](customer-reports.md)) |
 | V23 | payments: refunded_at, refunded_by, refund_reason, refund_transfer_ref, refund_note (+ CHECK, unique mã chuyển khoản, chỉ mục refunded_at); orders.refunded_at (CHECK REFUNDED ⇔ refunded_at); quyền PAYMENT_REFUND, REFUND_READ → ADMIN (issue #72, [refunds.md](refunds.md)) |

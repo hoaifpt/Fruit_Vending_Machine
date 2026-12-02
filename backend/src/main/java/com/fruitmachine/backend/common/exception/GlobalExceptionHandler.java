@@ -55,7 +55,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(ConflictException.class)
     public ResponseEntity<Object> handleConflict(ConflictException ex, WebRequest request) {
-        return error(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), Map.of(), request);
+        return error(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), ex.getDetails(), request);
     }
 
     @ExceptionHandler(com.fruitmachine.backend.payment.gateway.PaymentProviderException.class)

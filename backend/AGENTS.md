@@ -242,6 +242,10 @@ Never log:
 - payment signatures
 - database passwords
 - MQTT credentials
+- kiosk keys and kiosk pairing codes (the key prefix at most)
+
+Kiosk keys are provisioned at runtime by pairing (docs/kiosk-setup.md). VITE_KIOSK_API_KEY is deprecated: never
+embed a kiosk key in a frontend build (the frontend will remove the variable).
 
 ADMIN and STAFF permissions must be enforced by backend security,
 not only by the frontend.

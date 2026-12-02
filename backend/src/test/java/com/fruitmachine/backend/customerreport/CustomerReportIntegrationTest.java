@@ -236,7 +236,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(mvc.perform(get("/api/v1/public/report-forms/" + token).header("Authorization", "Bearer not-a-token")
                 .with(r -> { r.setRemoteAddr(ip); return r; })).andReturn().getResponse().getStatus()).isEqualTo(200);
         assertThat(mvc.perform(get("/api/v1/customer-reports")).andReturn().getResponse().getStatus()).isEqualTo(401);
-        assertThat(mvc.perform(get("/api/v1/public")).andReturn().getResponse().getStatus()).isNotIn(401, 403);
+        // Issue #78: only the exact public paths are anonymous.
+        assertThat(mvc.perform(get("/api/v1/public")).andReturn().getResponse().getStatus()).isEqualTo(401);
         assertThat(mvc.perform(get("/api/v1/machines")).andReturn().getResponse().getStatus()).isEqualTo(401);
         // CORS: the configured web origin only.
         var preflight = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options("/api/v1/public/report-forms/" + token + "/reports")
