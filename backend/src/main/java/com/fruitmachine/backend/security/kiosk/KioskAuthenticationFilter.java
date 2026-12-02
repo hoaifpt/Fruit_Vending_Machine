@@ -27,6 +27,8 @@ public class KioskAuthenticationFilter extends OncePerRequestFilter {
     private static final String BASE = "/api/v1/kiosk";
     private final KioskCredentialService credentials;
     private final SecurityErrorHandler errors;
+    /** Issue #78: throttled, asynchronous last_used_at; absent in MVC test slices. */
+    private final org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.machine.kiosk.service.KioskLastUsedRecorder> lastUsed;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -55,6 +57,8 @@ public class KioskAuthenticationFilter extends OncePerRequestFilter {
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(authentication);
         SecurityContextHolder.setContext(context);
+        var recorder = lastUsed.getIfAvailable();
+        if (recorder != null) recorder.touch(kiosk.get().credentialId());
         chain.doFilter(request, response);
     }
 }

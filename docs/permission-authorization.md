@@ -50,6 +50,7 @@ Bằng chứng là test ma trận `AuthorizationMatrixIntegrationTest`: mọi op
 | `DASHBOARD_READ` (V25, #76) | `GET /api/v1/dashboard/overview` |
 | `REPORT_SALES_READ` (V25, #76) | `GET /api/v1/reports/sales/summary`, `/timeseries`, `/peak-hours`, `/products`, `/machines`; khối tiền của dashboard |
 | `REPORT_EXPORT` (V25, #76) | `GET /api/v1/reports/sales/export` |
+| `KIOSK_PAIRING_MANAGE` (V26, #78) | `POST`, `GET /api/v1/machines/{machineId}/kiosk-pairing-codes`, `POST …/{id}/cancel` |
 | `RESTOCK_PLAN` (V21, #68) | gợi ý nạp hàng, tạo RESTOCK từ gợi ý, thêm/sửa/xóa dòng nạp |
 | `RESTOCK_EXECUTE` (V21, #68) | `POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads` (STAFF chỉ việc của mình) |
 | `INVENTORY_LOAD_DIRECT` (V21, #68) | `POST /api/v1/inventory/load` (chỉ ADMIN; STAFF nạp qua work order) |
@@ -86,6 +87,7 @@ UUID cố định `20000000-0000-0000-0000-0000000000NN`, giống V8, để mọ
 | `CUSTOMER_REPORT_MANAGE`, `MACHINE_REPORT_LINK_MANAGE` | ✓ | |
 | `DASHBOARD_READ` | ✓ | ✓ |
 | `REPORT_SALES_READ`, `REPORT_EXPORT` | ✓ | |
+| `KIOSK_PAIRING_MANAGE` | ✓ | |
 
 Mapping này đã được đối chiếu với từng `@PreAuthorize` và URL rule cũ (29 `hasRole('ADMIN')`, 21 `hasAnyRole('ADMIN','STAFF')`),
 không có khác biệt. Các annotation trước đây đặt ở mức class mà lẫn đọc/ghi (User, Inventory, ProductBatch) đã được tách theo từng method.
@@ -155,3 +157,6 @@ Swagger tự gắn `x-required-permission` cho mỗi operation, đọc từ `@Pr
 
 `/api/v1/public/**` (form phản ánh của khách) là đường dẫn duy nhất dưới `/api/v1` không cần xác thực; JWT filter bỏ qua nó, có giới hạn
 tốc độ và CORS riêng. Xem [customer-reports.md](customer-reports.md).
+
+`POST /api/v1/public/kiosk-pairings` (issue #78) là endpoint công khai thứ hai: chỉ đúng path và method này được mở, có giới hạn tốc độ.
+Xem [kiosk-setup.md](kiosk-setup.md).

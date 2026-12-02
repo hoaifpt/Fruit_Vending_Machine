@@ -20,6 +20,15 @@ import org.springframework.data.repository.query.Param;
 public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecificationExecutor<Order> {
     boolean existsByOrderCode(String orderCode);
 
+    /** Issue #78: unexpired PENDING_PAYMENT orders of a machine, oldest first (the one-open-order limit). */
+    @Query("select o from Order o where o.machine.id = :machineId and o.status = com.fruitmachine.backend.order.enums.OrderStatus.PENDING_PAYMENT"
+            + " and (o.expiresAt is null or o.expiresAt > :now) order by o.createdAt, o.id")
+    List<Order> findOpenPendingByMachineId(@Param("machineId") UUID machineId, @Param("now") java.time.Instant now);
+
+    /** Issue #78: the machine's newest order in PENDING_PAYMENT, PAID or DISPENSING (kiosk resume). */
+    @EntityGraph(attributePaths = {"items", "items.product"})
+    Optional<Order> findFirstByMachineIdAndStatusInOrderByCreatedAtDescIdDesc(UUID machineId, java.util.Collection<com.fruitmachine.backend.order.enums.OrderStatus> statuses);
+
     /** Issue #74: an order of one machine by its code (kiosk report link). */
     Optional<Order> findByOrderCodeAndMachineId(String orderCode, UUID machineId);
 

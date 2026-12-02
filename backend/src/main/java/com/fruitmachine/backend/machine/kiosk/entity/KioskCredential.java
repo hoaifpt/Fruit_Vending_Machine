@@ -3,6 +3,7 @@ package com.fruitmachine.backend.machine.kiosk.entity;
 import com.fruitmachine.backend.common.entity.CreatedEntity;
 import com.fruitmachine.backend.machine.entity.Machine;
 import com.fruitmachine.backend.machine.kiosk.enums.KioskCredentialStatus;
+import com.fruitmachine.backend.machine.kiosk.enums.KioskIssuedVia;
 import com.fruitmachine.backend.user.entity.User;
 import jakarta.persistence.*;
 import java.time.Instant;
@@ -50,4 +51,18 @@ public class KioskCredential extends CreatedEntity {
 
     @Column(name = "revoked_at", columnDefinition = "timestamptz")
     private Instant revokedAt;
+
+    /** Issue #78: how the key was issued (ADMIN endpoint or PAIRING code). */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "issued_via", length = 16, nullable = false)
+    private KioskIssuedVia issuedVia = KioskIssuedVia.ADMIN;
+
+    @Column(name = "device_label", length = 64)
+    private String deviceLabel;
+
+    /** Written only by KioskLastUsedRecorder (throttled, outside request transactions); never written through the entity. */
+    @Column(name = "last_used_at", columnDefinition = "timestamptz", insertable = false, updatable = false)
+    @Setter(AccessLevel.NONE)
+    private Instant lastUsedAt;
 }

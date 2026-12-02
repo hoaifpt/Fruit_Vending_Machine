@@ -44,7 +44,8 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService tokens,
             CustomUserDetailsService users, KioskCredentialService kioskCredentials, SecurityErrorHandler errors,
-            @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled, PublicReportProperties publicReports) throws Exception {
+            @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled, PublicReportProperties publicReports,
+            org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.machine.kiosk.service.KioskLastUsedRecorder> kioskLastUsed) throws Exception {
         http.csrf(csrf -> csrf.disable()) // Header-only bearer authentication; no cookie/session credentials.
                 // Issue #74: only the public report form may be called from the configured web origin(s).
                 .cors(cors -> cors.configurationSource(publicCors(publicReports)))
@@ -57,8 +58,10 @@ public class SecurityConfig {
                     authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
                     authorize.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    // Issue #74: the public customer report form; nothing else under /api/v1 is anonymous.
-                    authorize.requestMatchers("/api/v1/public/**").permitAll();
+                    // Issue #74 / #78: the only anonymous operations under /api/v1 (exact paths): the public customer report form and the
+                    // kiosk pairing exchange. Any other /api/v1/public path requires authentication.
+                    authorize.requestMatchers("/api/v1/public/report-forms/**").permitAll();
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/public/kiosk-pairings").permitAll();
                     if (docsEnabled) {
                         authorize.requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll();
@@ -74,6 +77,9 @@ public class SecurityConfig {
                     authorize.requestMatchers("/api/v1/kiosk", "/api/v1/kiosk/**").hasRole("KIOSK");
                     authorize.requestMatchers("/api/v1/machines/*/kiosk-credentials", "/api/v1/machines/*/kiosk-credentials/**")
                             .hasAuthority(Permissions.KIOSK_CREDENTIAL_MANAGE);
+                    // Issue #78: pairing codes (the public exchange /api/v1/public/kiosk-pairings is covered by the public rule above).
+                    authorize.requestMatchers("/api/v1/machines/*/kiosk-pairing-codes", "/api/v1/machines/*/kiosk-pairing-codes/**")
+                            .hasAuthority(Permissions.KIOSK_PAIRING_MANAGE);
                     // Providers call the webhook without any credential; its signature check is the only trust, and only this exact path is open.
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/payments/*").permitAll();
                     authorize.requestMatchers("/api/v1/payment-webhook-logs", "/api/v1/payment-webhook-logs/**")
@@ -131,7 +137,7 @@ public class SecurityConfig {
                     authorize.anyRequest().authenticated();
                 })
                 .addFilterBefore(new JwtAuthenticationFilter(tokens, users, errors), UsernamePasswordAuthenticationFilter.class)
-                .addFilterAfter(new KioskAuthenticationFilter(kioskCredentials, errors), JwtAuthenticationFilter.class);
+                .addFilterAfter(new KioskAuthenticationFilter(kioskCredentials, errors, kioskLastUsed), JwtAuthenticationFilter.class);
         return http.build();
     }
 

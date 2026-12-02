@@ -14,10 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 @PreAuthorize("hasRole('KIOSK')")
 public class KioskIdentityService {
     private final MachineRepository machines;
+    private final com.fruitmachine.backend.machine.kiosk.repository.KioskCredentialRepository credentials;
 
     @Transactional(readOnly = true)
     public KioskIdentityResponse identity(AuthenticatedKiosk kiosk) {
         var machine = machines.findById(kiosk.machineId()).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
-        return new KioskIdentityResponse(machine.getId(), machine.getCode(), machine.getName(), machine.getStatus());
+        // Issue #78: the setup screen verifies a stored key with its credential metadata.
+        var credential = credentials.findById(kiosk.credentialId()).orElse(null);
+        return new KioskIdentityResponse(machine.getId(), machine.getCode(), machine.getName(), machine.getStatus(), kiosk.credentialId(),
+                credential == null ? null : credential.getDeviceLabel(), credential == null ? null : credential.getIssuedVia());
     }
 }

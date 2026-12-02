@@ -84,6 +84,8 @@ app:
       cancel-timeout: ${PAYOS_CANCEL_TIMEOUT:PT3S}
   order:
     reservation-ttl: ${ORDER_RESERVATION_TTL:PT5M}
+    # Issue #78: unexpired PENDING_PAYMENT orders a machine may hold at once (limits a leaked kiosk key).
+    max-open-orders-per-machine: ${ORDER_MAX_OPEN_PER_MACHINE:1}
     expiry-sweep:
       enabled: ${ORDER_EXPIRY_SWEEP_ENABLED:true}
       interval: ${ORDER_EXPIRY_SWEEP_INTERVAL:PT30S}
@@ -101,6 +103,19 @@ app:
     # Only for a private CA: PKCS12 truststore; empty = JVM trust store (Let's Encrypt). Never log the password.
     truststore-path: ${MQTT_TRUSTSTORE_PATH:}
     truststore-password: ${MQTT_TRUSTSTORE_PASSWORD:}
+  # Issue #78: kiosk pairing codes and per-key rate limits (in memory, one instance).
+  kiosk:
+    pairing:
+      ttl: ${KIOSK_PAIRING_TTL:PT10M}
+      # HMAC secret of pairing code hashes; keep it in your ignored .env. Blank = random per start (open codes die on restart).
+      secret: ${KIOSK_PAIRING_SECRET:}
+      attempts-per-minute: ${KIOSK_PAIRING_ATTEMPTS_PER_MINUTE:5}
+      failed-per-ten-minutes: ${KIOSK_PAIRING_FAILED_PER_TEN_MINUTES:30}
+    rate-limit:
+      create-order: ${KIOSK_RATE_CREATE_ORDER:10}
+      create-payment: ${KIOSK_RATE_CREATE_PAYMENT:10}
+      cancel-order: ${KIOSK_RATE_CANCEL_ORDER:20}
+      read: ${KIOSK_RATE_READ:120}
   # Issue #74: public customer report form (kiosk QR -> web form). base-url is the web route, e.g. https://staging.freshvend.vn/report.
   public-report:
     base-url: ${PUBLIC_REPORT_BASE_URL:}

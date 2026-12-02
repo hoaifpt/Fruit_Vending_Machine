@@ -51,12 +51,26 @@ public class KioskOrderController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Order created with one item (quantity 1) and its bowl reserved"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failure: missing or malformed productId, or any other field (items, quantity, price, machineId, status, ...)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Unknown product", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Inactive product, machine not ACTIVE or no slot whose head is a sellable bowl of the product; nothing reserved", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Inactive product, machine not ACTIVE, no slot whose head is a sellable bowl of the product, or KIOSK_ORDER_IN_PROGRESS (issue #78: the machine already holds an unexpired PENDING_PAYMENT order; fieldErrors carry its orderId and status, resume it with GET /kiosk/orders/current or cancel it); nothing reserved", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "Issue #78: more than 10 orders per minute with this key; see Retry-After", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<KioskOrderResponse>> create(@AuthenticationPrincipal AuthenticatedKiosk kiosk,
             @Valid @RequestBody CreateOrderRequest request) {
         return ResponseEntity.status(201).header("Cache-Control", "no-store")
                 .body(ApiResponse.success("Order created", orders.createOrder(kiosk, request)));
+    }
+
+    @GetMapping("/api/v1/kiosk/orders/current")
+    @Operation(operationId = "getCurrentKioskOrder", summary = "The machine's open order, to resume after a reload",
+            description = "KIOSK only (issue #78). The newest order of this machine in PENDING_PAYMENT, PAID or DISPENSING with its current payment, or 204 "
+                    + "when there is none. Lets a reloaded or crashed kiosk resume the order instead of leaving its reservation stuck.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The open order"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "No open order", content = @Content)
+    })
+    public ResponseEntity<ApiResponse<KioskOrderResponse>> current(@AuthenticationPrincipal AuthenticatedKiosk kiosk) {
+        return orders.currentKioskOrder(kiosk).map(order -> ok("Current order retrieved", order))
+                .orElseGet(() -> ResponseEntity.noContent().header("Cache-Control", "no-store").build());
     }
 
     @GetMapping("/api/v1/kiosk/orders/{orderId}")
