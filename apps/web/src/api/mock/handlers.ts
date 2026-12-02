@@ -11,6 +11,8 @@ import { boxPrice, eligibleToday, lineDiscount, linePricing, pricingView, update
 import { salesReportRoutes } from './revenue.ts'
 import { dashboardRoutes } from './dashboard.ts'
 import { activeWorkOrderOf, workOrderFromAlert, workOrderRoutes } from './work-orders.ts'
+import { kioskPairingRoutes } from './kiosk-pairing.ts'
+import { currentOrderOf, identityExtras, openPendingOrder, orderInProgressError, revokeOwnKey } from './kiosk-session.ts'
 
 export interface HandlerContext {
   store: MockStore
@@ -34,6 +36,8 @@ export interface KioskSimulation {
   dispense: 'ok' | 'fail' | 'slow'
   /** The kiosk's machine is shown in MAINTENANCE (scenario `maintenance`), without changing the stored machine. */
   maintenance: boolean
+  /** Scenario `rate-limit`: tight per-key limits so a 429 is easy to reach (kiosk-session.ts). */
+  rateLimit?: boolean
 }
 /** `{ permission }`: backend #48 style check against the role → permission table in the store. */
 export type Policy = 'public' | 'any' | 'admin' | 'kiosk' | { permission: string }
@@ -492,7 +496,7 @@ export const routes: Route[] = [
       if (credential.machineId === machine.id && credential.status === 'ACTIVE') Object.assign(credential, { status: 'REVOKED', revokedAt: at, revokedBy: actor })
     }
     const keyPrefix = randomCode(12).toLowerCase()
-    const credential: MockCredential = { credentialId: newId(), machineId: machine.id, apiKey: `fvk_${keyPrefix}_mock-${randomCode(24).toLowerCase()}`, keyPrefix, status: 'ACTIVE', createdAt: at, createdBy: actor }
+    const credential: MockCredential = { credentialId: newId(), machineId: machine.id, apiKey: `fvk_${keyPrefix}_mock-${randomCode(24).toLowerCase()}`, keyPrefix, status: 'ACTIVE', createdAt: at, createdBy: actor, issuedVia: 'ADMIN', deviceLabel: null, lastUsedAt: null }
     ctx.store.credentials.push(credential)
     const { credentialId, machineId, apiKey, status, createdAt } = credential
     return created({ credentialId, machineId, keyPrefix, apiKey, status, createdAt })
@@ -716,7 +720,8 @@ export const routes: Route[] = [
   // ---- kiosk (X-Kiosk-Key)
   route('GET', '/kiosk/me', 'kiosk', ctx => {
     const machine = findMachine(ctx, ctx.machineId)
-    return ok({ machineId: machine.id, machineCode: machine.code, machineName: machine.name, machineStatus: ctx.options.maintenance ? 'MAINTENANCE' : machine.status })
+    // Backend #78: plus the credential of the key (credentialId, deviceLabel, issuedVia) for the kiosk setup screen.
+    return ok({ machineId: machine.id, machineCode: machine.code, machineName: machine.name, machineStatus: ctx.options.maintenance ? 'MAINTENANCE' : machine.status, ...identityExtras(ctx.store, ctx.headers?.get('x-kiosk-key')) })
   }),
   route('GET', '/kiosk/catalog', 'kiosk', ctx => {
     const { store, now } = ctx
@@ -744,6 +749,9 @@ export const routes: Route[] = [
     if (!product) throw notFound('Không tìm thấy sản phẩm.')
     const machine = findMachine(ctx, ctx.machineId)
     if (ctx.options.maintenance) throw conflict('Requested product is not available on this machine')
+    // Backend #78: one unexpired PENDING_PAYMENT order per machine; the kiosk resumes it (fieldErrors orderId, status).
+    const open = openPendingOrder(store, machine.id, now)
+    if (open) throw orderInProgressError(open)
     // First-expiring head between sellable slots; never a bowl behind a head.
     const choice = sellableHeads(ctx, machine.id).filter(({ head }) => head.productId === productId)
       .sort((a, b) => a.head.expiresAt.localeCompare(b.head.expiresAt) || a.head.loadedAt.localeCompare(b.head.loadedAt) || a.slot.slotCode.localeCompare(b.slot.slotCode))[0]
@@ -763,6 +771,12 @@ export const routes: Route[] = [
     history(store, head, 'RESERVE', now, { referenceId: order.id, statusBefore: 'AVAILABLE', statusAfter: 'RESERVED' })
     return created(kioskOrderView(store, order))
   }),
+  // Backend #78 (before /kiosk/orders/:orderId): the open order to resume after a reload, or 204.
+  route('GET', '/kiosk/orders/current', 'kiosk', ctx => {
+    const order = currentOrderOf(ctx.store, ctx.machineId)
+    return order ? ok(kioskOrderView(ctx.store, order)) : { status: 204, data: undefined }
+  }),
+  route('POST', '/kiosk/unpair', 'kiosk', ctx => ok(credentialView(revokeOwnKey(ctx.store, ctx.headers?.get('x-kiosk-key') ?? '', ctx.machineId, ctx.now)))),
   route('GET', '/kiosk/orders/:orderId', 'kiosk', ctx => ok(kioskOrderView(ctx.store, findKioskOrder(ctx)))),
   route('POST', '/kiosk/orders/:orderId/cancel', 'kiosk', ctx => {
     const order = findKioskOrder(ctx)
@@ -794,6 +808,8 @@ export const routes: Route[] = [
   // ---- dashboard and sales reports (backend #76): dashboard.ts, revenue.ts
   ...dashboardRoutes,
   ...salesReportRoutes,
+  // ---- kiosk pairing codes and the public pairing exchange (backend #78)
+  ...kioskPairingRoutes,
 ]
 
 export interface RaiseAlertInput { type?: MockAlert['type']; severity?: MockAlert['severity']; machineId?: string; title?: string; message?: string | null; errorCode?: string | null }

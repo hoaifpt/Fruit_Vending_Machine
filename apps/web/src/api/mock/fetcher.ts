@@ -3,6 +3,8 @@ import { errorResponse, MockHttpError, successResponse } from './http.ts'
 import type { Reply } from './http.ts'
 import { advanceOrders, payLatestKioskOrder, permissionsOfUser, raiseAlert, routes, setHeartbeat, syncHeartbeats } from './handlers.ts'
 import { advanceMaintenanceCommands } from './work-orders.ts'
+import { touchKioskCredential } from './kiosk-pairing.ts'
+import { checkKioskRateLimit, restoreKioskSession, saveKioskSession } from './kiosk-session.ts'
 import type { HandlerContext, KioskSimulation, Policy, RaiseAlertInput } from './handlers.ts'
 import { expireSince, readScenario, scenarioApplies } from './scenario.ts'
 import type { Scenario, ScenarioStorage } from './scenario.ts'
@@ -52,6 +54,9 @@ export function groupOf(path: string): MockGroup | null {
   // Restock suggestions and the restock work order from them (backend #68) belong to the work orders.
   if (/^\/machines\/[^/]+\/(restock-suggestions|restock-work-orders)\/?$/.test(path)) return 'tickets'
   if (/^\/machines\/[^/]+\/kiosk-credentials(\/|$)/.test(path)) return 'kiosk-credentials'
+  // Backend #78: pairing codes go with the kiosk keys; the public exchange is the tablet's call, so it goes with the kiosk.
+  if (/^\/machines\/[^/]+\/kiosk-pairing-codes(\/|$)/.test(path)) return 'kiosk-credentials'
+  if (/^\/public\/kiosk-pairings\/?$/.test(path)) return 'kiosk'
   if (/^\/machines\/[^/]+\/slots(\/|$)/.test(path)) return 'slots'
   // Backend #72: recording a refund belongs with GET /refunds, not with the payments.
   if (/^\/payments\/[^/]+\/refund\/?$/.test(path)) return 'refunds'
@@ -172,6 +177,8 @@ export interface MockControl {
   payKioskOrder: () => string | null
   /** An administrator elsewhere changes a machine's status (id or code), e.g. to MAINTENANCE before a restock (FE 7.2). */
   setMachineStatus: (machine: string, status: 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE') => void
+  /** An administrator creates a pairing code for a machine (id or code, default the first): returns `XXXX-XXXX` (backend #78). */
+  createPairingCode: (machine?: string) => string
 }
 export type MockFetcher = typeof fetch & { control: MockControl }
 /** Kept for the FM5 kiosk tests: `window.__freshvendMock`. */
@@ -180,7 +187,7 @@ export type MockControls = Pick<MockControl, 'payKioskOrder'>
 function kioskSimulation(options: MockOptions, scenario: Scenario | null): KioskSimulation {
   const name = scenario?.name
   return {
-    autoPayMs: options.autoPayMs, dispenseMs: options.dispenseMs, autoPay: name !== 'pending', maintenance: name === 'maintenance',
+    autoPayMs: options.autoPayMs, dispenseMs: options.dispenseMs, autoPay: name !== 'pending', maintenance: name === 'maintenance', rateLimit: name === 'rate-limit',
     dispense: name === 'dispense-failed' ? 'fail' : name === 'dispense-slow' ? 'slow' : 'ok',
   }
 }
@@ -190,6 +197,8 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
     realFetch: (...args) => fetch(...args), getSearch: () => '', storage: null, latencyMs: 0, slowMs: 3000, now: () => Date.now(), autoPayMs: 15_000, dispenseMs: 4_000, ...overrides,
   }
   const store = createStore(options.now())
+  // Backend #78: a kiosk reloaded in this tab finds its key and open order again (kiosk-session.ts).
+  restoreKioskSession(store, options.storage)
   const enabledGroups = new Set<string>(selection.groups)
   const expiry = { since: null as number | null }
   /** Set per request by the `expire` scenario: tokens issued before this instant are treated as expired. */
@@ -229,6 +238,7 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
   function kioskMachineId(key: string | null): string {
     const credential = key ? store.credentials.find(candidate => candidate.apiKey === key) : undefined
     if (!key || credential?.status === 'REVOKED') throw new MockHttpError(401, 'Authentication required or access token invalid')
+    touchKioskCredential(credential, options.now())
     // Any other key is accepted as the first machine, so the mock works with whatever VITE_KIOSK_API_KEY is configured.
     return credential?.machineId ?? store.machines[0].id
   }
@@ -239,12 +249,17 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
       const match = route.pattern.exec(path)
       if (!match) continue
       const ctx: HandlerContext = { store, now: options.now(), params: match.groups ?? {}, query, body, user: undefined, machineId: '', options: simulation, headers }
-      if (route.policy === 'kiosk') ctx.machineId = kioskMachineId(headers.get('x-kiosk-key'))
-      else if (route.policy !== 'public') ctx.user = authenticate(route.policy, headers.get('authorization'))
+      if (route.policy === 'kiosk') {
+        ctx.machineId = kioskMachineId(headers.get('x-kiosk-key'))
+        // Backend #78: per-key limits (orders 10 / min, payments 10, cancel 20, other 120) → 429 + Retry-After.
+        checkKioskRateLimit(store, headers.get('x-kiosk-key') ?? '', method, path, ctx.now, simulation.rateLimit)
+      } else if (route.policy !== 'public') ctx.user = authenticate(route.policy, headers.get('authorization'))
       advanceOrders(ctx)
       advanceMaintenanceCommands(ctx)
       syncHeartbeats(store, ctx.now)
-      return route.handle(ctx)
+      const reply = route.handle(ctx)
+      if (route.policy === 'kiosk' || path === '/public/kiosk-pairings') saveKioskSession(store, options.storage)
+      return reply
     }
     throw new MockHttpError(501, `Mock chưa có handler cho ${method} ${API_PREFIX}${path}`)
   }
@@ -264,6 +279,15 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
       const target = store.machines.find(candidate => candidate.id === machine || candidate.code === machine)
       if (!target) throw new Error(`Không có máy ${machine}`)
       Object.assign(target, { status, updatedAt: new Date(options.now()).toISOString() })
+    },
+    createPairingCode: (machine?: string) => {
+      const target = machine ? store.machines.find(candidate => candidate.id === machine || candidate.code === machine) : store.machines[0]
+      const admin = store.users.find(user => user.roles.includes('ADMIN') && user.status === 'ACTIVE')
+      const path = `/machines/${encodeURIComponent(target?.id ?? '')}/kiosk-pairing-codes`
+      const route = routes.find(candidate => candidate.method === 'POST' && candidate.pattern.test(path))
+      if (!target || !admin || !route) throw new Error(`Không tạo được mã ghép cho ${machine ?? 'máy đầu tiên'}`)
+      const ctx: HandlerContext = { store, now: options.now(), params: route.pattern.exec(path)?.groups ?? {}, query: new URLSearchParams(), body: undefined, user: admin, machineId: '', options: kioskSimulation(options, null) }
+      return (route.handle(ctx).data as { code: string }).code
     },
   }
   const fetcher: typeof fetch = async (input, init) => {

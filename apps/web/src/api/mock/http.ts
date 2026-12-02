@@ -32,6 +32,8 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 export function successResponse(reply: Reply, nowMs: number): Response {
   if (reply.raw) return new Response(reply.raw.body as BodyInit, { status: reply.status, headers: reply.raw.headers })
+  // 204 No Content (GET /kiosk/orders/current without an open order): no envelope, a Response with a body would throw.
+  if (reply.status === 204) return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
   return json(reply.status, { timestamp: new Date(nowMs).toISOString(), message: 'Request completed successfully', data: reply.data })
 }
 

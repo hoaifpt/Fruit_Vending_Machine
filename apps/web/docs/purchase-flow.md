@@ -5,7 +5,7 @@ Màn hình `/buy` là ứng dụng cảm ứng tại máy. Nguồn chân lý: `a
 ## Xác thực máy
 
 - Mọi request gửi `X-Kiosk-Key: fvk_<prefix>_<secret>`, không bao giờ dùng `Authorization: Bearer`.
-- Khóa do ADMIN cấp trên web quản trị (chỉ hiện một lần), đặt vào `VITE_KIOSK_API_KEY` trong `.env.local` của máy kiosk. Không commit, không ghi log, không hiển thị.
+- Khóa lấy bằng cách ghép (backend #78): ADMIN tạo mã ghép một lần trên web quản trị, kỹ thuật viên nhập mã ở màn "Cài đặt máy" của `/buy`; khóa lưu trong localStorage của tablet. `VITE_KIOSK_API_KEY` chỉ còn là khóa dự phòng cho dev. Không commit, không ghi log, không hiển thị.
 - Biến `VITE_*` được nhúng vào bundle khi build: chỉ build bản kiosk trên máy kiosk, không phục vụ công khai.
 - `401`/`403` ở bất kỳ bước nào → "Máy chưa được cấu hình" (khóa thiếu, sai hoặc bị thu hồi). Lỗi này không đụng tới phiên đăng nhập quản trị.
 

@@ -8,7 +8,8 @@
 // - Bảo trì (FE 7.4, ./MachineMaintenanceTab.tsx): maintenance commands (refill door, take bowls out, reset) with their
 //   history; locked with the reason while the machine is not in MAINTENANCE or OFFLINE; draft API waiting for BE 4.2.
 // - Ngăn: slots with server paging/sort/status filter in the URL; add a slot, change its capacity or status.
-// - Khóa kiosk (ADMIN, KIOSK_CREDENTIAL_MANAGE): key history by prefix; issue a key (shown once, with a copy button, and
+// - Khóa kiosk (ADMIN): with KIOSK_PAIRING_MANAGE, pairing codes (backend #78, ./MachineKioskPairing.tsx: create a one-time
+//   code, history, cancel); with KIOSK_CREDENTIAL_MANAGE, key history by prefix (how it was issued, device, last use); issue a key (shown once, with a copy button, and
 //   never stored anywhere), revoke with a confirmation. With MACHINE_REPORT_LINK_MANAGE also "Đổi mã QR báo sự cố"
 //   (POST /machines/{id}/report-token/rotate, backend #74) after a confirmation: the old QR stops working at once.
 // No delete anywhere. STAFF (MACHINE_READ) sees the overview and the slots, read only.
@@ -49,6 +50,8 @@ import type { DetailTab, ReadinessItem, SlotStatus, SlotValues } from '../machin
 import { MachineSheet } from './MachinesPage.tsx'
 import MachineSensorsTab from './MachineSensorsTab.tsx'
 import MachineMaintenanceTab from './MachineMaintenanceTab.tsx'
+import { PairingPanel } from './MachineKioskPairing.tsx'
+import { issuedViaLabel } from '../kiosk-pairing.ts'
 
 const BACK = { to: '/admin/machines', label: 'Danh sách máy' }
 const PANEL = 'mb-5 min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
@@ -57,8 +60,10 @@ const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 function MachineDetailPage({ machineId }: { machineId: string }) {
   const { can } = useSession()
   const canWrite = can('MACHINE_WRITE'), canKeys = can('KIOSK_CREDENTIAL_MANAGE'), canInventory = can('INVENTORY_READ'), canReportLink = can('MACHINE_REPORT_LINK_MANAGE')
+  // The kiosk tab holds the keys and the pairing codes (backend #78); either permission opens it.
+  const canPairing = can('KIOSK_PAIRING_MANAGE'), canKioskTab = canKeys || canPairing
   const { pathname, params, update } = useQueryParams()
-  const tab = readDetailTab(params, canKeys)
+  const tab = readDetailTab(params, canKioskTab)
   const rawTab = params.get('tab')
   // Polled for connectivity (lastSeenAt); a failed poll keeps the machine on screen.
   const machine = useApi(signal => machinesApi.get(machineId, signal), machineId, { pollMs: CONNECTION_POLL_MS })
@@ -126,14 +131,14 @@ function MachineDetailPage({ machineId }: { machineId: string }) {
     <OfflineNotice lastSeenAt={data.lastSeenAt} connectivity={data.connectivity} source={machine} />
     <Tabs ref={tabsRef} value={tab} onValueChange={value => openTab(value as DetailTab)}>
       <TabsList aria-label="Thông tin máy">
-        {visibleTabs(canKeys).map(name => <TabsTrigger key={name} value={name}>{TAB_LABELS[name]}</TabsTrigger>)}
+        {visibleTabs(canKioskTab).map(name => <TabsTrigger key={name} value={name}>{TAB_LABELS[name]}</TabsTrigger>)}
       </TabsList>
       <TabsContent value="overview"><Overview machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} reload={machine.reload} jumpTo={jumpTo} /></TabsContent>
       <TabsContent value="sensors"><MachineSensorsTab machine={data} connection={machine} /></TabsContent>
       <TabsContent value="maintenance"><MachineMaintenanceTab machine={data} connection={machine} reloadMachine={machine.reload}
         openStatusChange={canWrite && data.status !== 'MAINTENANCE' ? () => jumpTo('overview', 'machine-status-MAINTENANCE') : undefined} /></TabsContent>
       <TabsContent value="slots"><SlotsTab machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} jumpTo={jumpTo} /></TabsContent>
-      {canKeys && <TabsContent value="kiosk"><KioskTab machine={data} />{canReportLink && <ReportLinkPanel machine={data} />}</TabsContent>}
+      {canKioskTab && <TabsContent value="kiosk"><KioskTab machine={data} canKeys={canKeys} canPairing={canPairing} />{canReportLink && <ReportLinkPanel machine={data} />}</TabsContent>}
     </Tabs>
     {editing && <MachineSheet machine={data} close={() => setEditing(false)} done={machine.reload} />}
   </>
@@ -416,8 +421,8 @@ function SlotStatusSheet({ machineId, slot, close, done }: { machineId: string; 
 
 type KeyTarget = { kind: 'issue' } | { kind: 'revoke'; credential: KioskCredential; credentialId: string }
 
-function KioskTab({ machine }: { machine: Machine }) {
-  const state = useApi(signal => kioskCredentialsApi.list(machine.id, signal), machine.id)
+function KioskTab({ machine, canKeys, canPairing }: { machine: Machine; canKeys: boolean; canPairing: boolean }) {
+  const state = useApi(signal => (canKeys ? kioskCredentialsApi.list(machine.id, signal) : Promise.resolve(undefined)), `${machine.id}|keys|${canKeys}`)
   const dialog = useDialog<KeyTarget>()
   const target = dialog.value
   const forbidden = state.error instanceof ApiError && state.error.status === 403
@@ -428,6 +433,9 @@ function KioskTab({ machine }: { machine: Machine }) {
     { head: 'Trạng thái', cell: credential => <StatusBadge domain="kioskCredential" value={credential.status} /> },
     { head: 'Cấp lúc', nowrap: true, cell: credential => formatDateTime(credential.createdAt) },
     { head: 'Thu hồi lúc', nowrap: true, cell: credential => credential.revokedAt ? formatDateTime(credential.revokedAt) : <span className="text-muted-foreground">Chưa thu hồi</span> },
+    { head: 'Cách cấp', nowrap: true, cell: credential => issuedViaLabel(credential.issuedVia) },
+    { head: 'Thiết bị', cell: credential => credential.deviceLabel || <span className="text-muted-foreground">—</span> },
+    { head: 'Dùng lần cuối', nowrap: true, cell: credential => credential.lastUsedAt ? formatDateTime(credential.lastUsedAt) : <span className="text-muted-foreground">Chưa ghi nhận</span> },
     { head: 'Thao tác', cell: credential => {
       const id = credential.credentialId
       if (credential.status !== 'ACTIVE') return <span className="text-[13px] text-muted-foreground">Không còn hiệu lực</span>
@@ -438,11 +446,12 @@ function KioskTab({ machine }: { machine: Machine }) {
     } },
   ]
 
-  return <section aria-labelledby="keys-title">
+  return <>{canPairing && <PairingPanel machine={machine} activeKey={active} onPaired={state.reload} />}
+  {canKeys && <section aria-labelledby="keys-title">
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id="keys-title" className="text-base font-semibold">Khóa kiosk</h2>
-        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Kiosk của máy dùng khóa này để gọi hệ thống; mỗi máy có tối đa một khóa đang dùng. Khóa chỉ hiện một lần lúc cấp, hệ thống chỉ lưu phần đầu (tiền tố). Mất khóa thì cấp khóa mới.</p>
+        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Kiosk của máy dùng khóa này để gọi hệ thống; mỗi máy có tối đa một khóa đang dùng. Khóa chỉ hiện một lần lúc cấp, hệ thống chỉ lưu phần đầu (tiền tố). Ghép bằng mã là cách nên dùng; cấp khóa trực tiếp là phương án dự phòng (phải chép khóa vào kiosk).</p>
       </div>
       {!forbidden && state.data && <Button type="button" data-focus-key="key-issue" onClick={() => dialog.open({ kind: 'issue' })}>
         <KeyRound aria-hidden="true" />{active ? 'Cấp khóa mới' : 'Cấp khóa'}</Button>}
@@ -462,7 +471,7 @@ function KioskTab({ machine }: { machine: Machine }) {
         }
         state.reload()
       }} />}
-  </section>
+  </section>}</>
 }
 
 // ---- Mã QR báo sự cố (backend #74)

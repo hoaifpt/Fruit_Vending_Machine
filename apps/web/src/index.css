@@ -272,3 +272,24 @@ p { text-wrap: pretty; }
 .buy-result-actions-row>button{flex:1 1 0;min-width:0}
 .buy-app .buy-incident-inline{justify-content:center;min-height:64px}
 @media(max-width:600px){.buy-result-actions-row{flex-direction:column}}
+/* Backend #78 kiosk pairing: technician setup screen (pairing form, settings, paired), the hidden logo gesture and 429 waits. */
+.buy-header .buy-brand{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.buy-screen .buy-setup{max-width:780px}
+.buy-setup .buy-result-description{max-width:640px}
+.buy-setup-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 18px;width:100%;margin-top:6px;text-align:left}
+.buy-setup-form label{min-width:0;display:flex;flex-direction:column;gap:6px;font-size:16px;font-weight:600;color:var(--ink)}
+.buy-setup-form input{width:100%;min-width:0;min-height:64px;padding:10px 16px;border:2px solid var(--border);border-radius:10px;background:white;color:var(--ink);font-size:22px}
+.buy-setup-form input[name=code]{font-size:30px;letter-spacing:4px;font-variant-numeric:tabular-nums}
+.buy-setup-form input::placeholder{color:var(--muted);letter-spacing:0;font-size:18px}
+.buy-setup-form input[aria-invalid]{border-color:var(--error)}
+.buy-setup-form small{font-weight:400;font-size:13px;color:var(--muted)}
+.buy-setup-form .buy-error{grid-column:1/-1}
+.buy-setup-actions{grid-column:1/-1;display:flex;gap:12px;width:100%}
+.buy-setup-actions>button{flex:1 1 0;font-size:17px;font-weight:600}
+.buy-setup-info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 20px;width:min(620px,100%);margin:4px 0;padding:14px 22px;text-align:left;border:1px solid var(--buy-line);border-radius:12px;background:white;font-size:16px}
+.buy-setup-info dt{color:var(--muted)}
+.buy-setup-info dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.buy-setup-id{font-variant-numeric:tabular-nums;font-size:14px}
+.buy-app .buy-setup-danger{border:2px solid oklch(.62 .13 28);color:oklch(.42 .13 28)}
+.buy-screen .buy-wait-note{text-align:center}
+@media(max-width:760px){.buy-setup-form{grid-template-columns:minmax(0,1fr)}.buy-setup-actions{flex-direction:column}.buy-setup-info{grid-template-columns:1fr;gap:2px}.buy-setup-info dd{margin-bottom:8px}}

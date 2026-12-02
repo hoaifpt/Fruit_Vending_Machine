@@ -1,6 +1,6 @@
 // Pure purchase-flow rules (issue #40 §6–7). The backend decides payment state; the kiosk only maps
 // GET /kiosk/orders/{id} to a screen and never marks an order paid itself.
-import type { KioskOrder } from './api.ts'
+import type { KioskOrder, KioskProduct } from './api.ts'
 
 export const POLL_MS = 2_500
 export const MAX_POLL_BACKOFF_MS = 10_000
@@ -85,6 +85,30 @@ export function pollDelay(consecutiveFailures: number): number {
   return consecutiveFailures <= 0 ? POLL_MS : Math.min(MAX_POLL_BACKOFF_MS, POLL_MS * 2 ** consecutiveFailures)
 }
 
+/**
+ * Delay before the next status poll. A 429 (backend #78: 120 reads per minute per key) waits its Retry-After when that is
+ * longer than the back-off, so polling spreads out instead of piling requests onto the limit.
+ */
+export function nextPollDelay(consecutiveFailures: number, retryAfterMs?: number): number {
+  const delay = pollDelay(consecutiveFailures)
+  return retryAfterMs !== undefined && retryAfterMs > delay ? retryAfterMs : delay
+}
+
+/**
+ * The product of a resumed order (GET /kiosk/orders/current, or the order named by a 409 KIOSK_ORDER_IN_PROGRESS): the
+ * catalog card when the catalog still lists it (for its image), otherwise built from the order's own line.
+ */
+export function productFromOrder(order: Pick<KioskOrder, 'items' | 'totalAmount'>, catalog: readonly KioskProduct[] = []): KioskProduct {
+  const line = order.items?.[0]
+  const listed = line?.productId ? catalog.find(product => product.productId === line.productId) : undefined
+  if (listed) return listed
+  return { productId: line?.productId, sku: line?.sku, name: line?.productName ?? 'Sản phẩm', price: line?.unitPrice ?? order.totalAmount, availableQuantity: 0 }
+}
+
+/** Open order statuses GET /kiosk/orders/current can answer; anything else (or 204) means there is nothing to resume. */
+export const RESUMABLE_STATUSES: readonly string[] = ['PENDING_PAYMENT', 'PAID', 'DISPENSING']
+export const isResumable = (order: Pick<KioskOrder, 'status'> | undefined | null): order is KioskOrder => !!order && RESUMABLE_STATUSES.includes(order.status ?? '')
+
 export function formatCountdown(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
@@ -98,7 +122,7 @@ export function chargeOutcome(order: Pick<KioskOrder, 'currentPayment'>): 'not-c
   return order.currentPayment?.status === 'SUCCESS' ? 'paid-late' : 'not-charged'
 }
 
-export type MachineState = 'unconfigured' | 'offline' | 'maintenance' | 'inactive' | 'paused' | 'sold-out'
+export type MachineState = 'unconfigured' | 'offline' | 'busy' | 'maintenance' | 'inactive' | 'paused' | 'sold-out'
 
 /** Why the kiosk cannot sell right now, from GET /kiosk/me and GET /kiosk/catalog. */
 export function machineStateOf(machineStatus: string | undefined, acceptingOrders: boolean | undefined, productCount: number): MachineState | null {
@@ -112,12 +136,17 @@ export const MACHINE_STATE_COPY: Record<MachineState, { title: string; text: str
   unconfigured: {
     title: 'Máy chưa được cấu hình',
     text: 'Máy chưa được kết nối với hệ thống bán hàng nên chưa thể bán.',
-    next: 'Vui lòng liên hệ nhân viên vận hành. Nhân viên: cấp khóa kiosk trong trang quản trị (Máy bán hàng → Khóa kiosk).',
+    next: 'Vui lòng liên hệ nhân viên vận hành. Kỹ thuật viên: tạo mã ghép trong trang quản trị (Máy bán hàng → Ghép kiosk) rồi nhập mã trên màn hình này.',
   },
   offline: {
     title: 'Máy đang mất kết nối',
     text: 'Máy chưa liên lạc được với hệ thống nên tạm thời chưa nhận đơn. Bạn chưa bị trừ tiền.',
     next: 'Máy tự kết nối lại sau mỗi 15 giây. Vui lòng quay lại sau ít phút.',
+  },
+  busy: {
+    title: 'Máy đang bận',
+    text: 'Hệ thống đang nhận quá nhiều yêu cầu từ máy này nên tạm dừng trong giây lát. Bạn chưa bị trừ tiền.',
+    next: 'Máy tự thử lại sau ít giây. Vui lòng chờ một chút.',
   },
   maintenance: {
     title: 'Máy đang bảo trì',

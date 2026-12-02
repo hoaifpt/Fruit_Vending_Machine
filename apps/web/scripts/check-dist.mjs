@@ -44,7 +44,8 @@ export function findMockMarkers(dir) {
  * `import.meta.env.DEV`). `[file, variable]` pairs where the value of one of `values` appears under `dir`; values
  * shorter than 6 characters are ignored (they would match by chance).
  */
-export const DEV_SECRET_VARIABLES = ['VITE_DEV_MOCK_WEBHOOK_SECRET']
+// VITE_KIOSK_API_KEY (backend #78): only a dev fallback key; kiosks pair at runtime, so a build must never carry one.
+export const DEV_SECRET_VARIABLES = ['VITE_DEV_MOCK_WEBHOOK_SECRET', 'VITE_KIOSK_API_KEY']
 export function findDevSecrets(dir, values) {
   const found = []
   const secrets = Object.entries(values).filter(([, value]) => typeof value === 'string' && value.trim().length >= 6)
@@ -84,7 +85,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   // The values Vite would have seen at build time: .env files of the production mode, then the process environment.
   const { loadEnv } = await import('vite')
-  const env = { ...loadEnv('production', fileURLToPath(new URL('..', import.meta.url)), 'VITE_DEV_'), ...process.env }
+  const env = { ...loadEnv('production', fileURLToPath(new URL('..', import.meta.url)), ['VITE_DEV_', 'VITE_KIOSK_API_KEY']), ...process.env }
   const secrets = findDevSecrets(dir, Object.fromEntries(DEV_SECRET_VARIABLES.map(name => [name, env[name]])))
   if (secrets.length) {
     console.error('dist chứa giá trị bí mật chỉ dành cho dev, không được triển khai bản build này:')
