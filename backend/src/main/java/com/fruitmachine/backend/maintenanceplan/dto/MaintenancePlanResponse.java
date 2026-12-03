@@ -18,7 +18,9 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
         @Schema(description = "next due date passed and no unfinished work order.") boolean overdue,
         @Schema(nullable = true, description = "The unfinished work order of the plan, if any.") PlanWorkOrder currentWorkOrder,
         @Schema(nullable = true) Instant lastCompletedAt,
-        PlanUser createdBy, long version, Instant createdAt, Instant updatedAt) {
+        PlanUser createdBy,
+        @Schema(description = "Issue #82: checklist template copied into every generated work order (empty = none).") java.util.List<PlanChecklistItemResponse> checklist,
+        long version, Instant createdAt, Instant updatedAt) {
 
     public record PlanUser(UUID id, String fullName) { }
 

@@ -10,13 +10,17 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Unfinished work orders past their due time are announced once each (app.work-order.overdue, every 5 minutes). */
+/**
+ * Unfinished work orders past their due time are announced once each (app.work-order.overdue, every 5 minutes). Issue #82: the same tick
+ * reminds the reviewers once about a review pending longer than app.work-order.evidence.review-reminder-after (24 h).
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class WorkOrderOverdueJob {
     private static final int BATCH = 100;
     private final WorkOrderService service;
+    private final com.fruitmachine.backend.workorder.evidence.config.EvidenceProperties evidence;
 
     /** @return how many work orders were announced as overdue */
     public int runOnce(Instant now) {
@@ -31,6 +35,20 @@ public class WorkOrderOverdueJob {
         return marked;
     }
 
+    /** @return how many pending reviews were reminded */
+    public int remindReviews(Instant now) {
+        Instant submittedBefore = now.minus(evidence.reviewReminderAfter());
+        int reminded = 0;
+        for (var id : service.reviewReminderIds(submittedBefore, BATCH)) {
+            try {
+                if (service.remindReview(id, now, submittedBefore)) reminded++;
+            } catch (RuntimeException ex) {
+                log.warn("Review reminder of work order {} failed", id, ex);
+            }
+        }
+        return reminded;
+    }
+
     /** The schedule only; tests call {@link #runOnce} directly with a controlled time. */
     @Component
     @RequiredArgsConstructor
@@ -41,7 +59,9 @@ public class WorkOrderOverdueJob {
 
         @Scheduled(fixedDelayString = "${app.work-order.overdue.interval:PT5M}", initialDelayString = "${app.work-order.overdue.interval:PT5M}")
         public void run() {
-            job.runOnce(clock.instant().truncatedTo(ChronoUnit.MICROS));
+            Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+            job.runOnce(now);
+            job.remindReviews(now);
         }
     }
 }

@@ -504,3 +504,22 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   ReportPhotoMigrationRunner (MEDIA_MIGRATE_REPORT_PHOTOS); data column dropped in a later migration.
 - Uploads run inside the business transaction; an after-rollback synchronization deletes the blobs. Storage errors -> 503
   MEDIA_STORAGE_UNAVAILABLE. Never log the connection string, account key or SAS URLs.
+
+## 31. Issue #82 — V28 work order evidence and review
+
+- `work_orders.status` gains `PENDING_REVIEW` (IN_PROGRESS -> PENDING_REVIEW on submit, -> DONE on approve, -> IN_PROGRESS on reject).
+  It is unfinished everywhere (`WorkOrderStatus.UNFINISHED`, native queries, uq_work_orders_plan_open, ix_work_orders_status_due) but not
+  due-tracked (`WorkOrderStatus.DUE_TRACKED` = OPEN, ASSIGNED, IN_PROGRESS: no OVERDUE while waiting for review).
+- Review columns: submitted_at/by (last submission), reviewed_at/by + review_note (last approval note or rejection reason), rejection_count,
+  review_reminded_at (one reminder per submission; beyond the issue spec). CHECK: PENDING_REVIEW needs submitted_at and result_note.
+  completed_by = the submitter; reject resets started_at (the on-site photo rule compares uploaded_at with it).
+- `work_order_checklist_items` (per work order; replaced only while OPEN / ASSIGNED), `maintenance_plan_checklist_items` (template, CASCADE
+  with the plan, copied by MaintenancePlanGenerator into each generated work order).
+- `work_order_attachments`: one per media_files row (kind WORK_ORDER_EVIDENCE, private container), phase AT_MACHINE / BEFORE / AFTER /
+  CHECKLIST; a CHECKLIST photo references an item of the same work order through the composite FK (checklist_item_id, work_order_id) ->
+  UNIQUE (id, work_order_id). uploaded_at is set from the application clock. Soft delete only (deleted_at/by); media kept.
+  duplicate_of_attachment_id = earliest attachment of another work order with the same media sha256.
+- work_order_events types: ATTACHMENT_ADDED/REMOVED, CHECKLIST_CHECKED/UNCHECKED, SUBMITTED, APPROVED, REJECTED, REVIEW_REMINDER (beyond
+  the spec list). JSON details must hold int (not long) numbers: Hibernate re-reads JSON as IntNode and would try an UPDATE, which the
+  append-only trigger rejects.
+- Permission WORK_ORDER_REVIEW (…0043) -> ADMIN.

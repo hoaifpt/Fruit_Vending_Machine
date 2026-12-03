@@ -30,7 +30,8 @@ class MaintenancePlanDocumentationTest {
     static final String KEY = "dGVzdC1vbmx5LW1haW50ZW5hbmNlLXBsYW4tZG9jcy1qd3Qtc2VjcmV0LWtleS0zIQ==";
     static final List<String> PATHS = List.of("/api/v1/maintenance-plans", "/api/v1/maintenance-plans/upcoming",
             "/api/v1/maintenance-plans/{id}", "/api/v1/maintenance-plans/{id}/work-orders", "/api/v1/maintenance-plans/{id}/activate",
-            "/api/v1/maintenance-plans/{id}/deactivate", "/api/v1/maintenance-plans/{id}/generate-now", "/api/v1/work-orders");
+            "/api/v1/maintenance-plans/{id}/deactivate", "/api/v1/maintenance-plans/{id}/generate-now", "/api/v1/work-orders",
+            "/api/v1/maintenance-plans/{id}/checklist");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

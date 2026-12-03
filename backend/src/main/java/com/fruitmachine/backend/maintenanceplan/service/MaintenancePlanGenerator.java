@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Creates the work order of one plan occurrence (issue #70 §3) under the plan's row lock: MAINTENANCE, source SCHEDULE, due at the
  * plan's due time on next_due_date (business zone), assigned to the default assignee while that user may still execute work orders.
  * Missed runs never flood: only the current next_due_date gets a work order (its due time may already be past: 4.3 overdue fires).
+ * Issue #82: the plan's checklist template is copied into the new work order.
  */
 @Slf4j
 @Service
@@ -39,6 +40,7 @@ public class MaintenancePlanGenerator {
     private final WorkOrderService workOrderService;
     private final MachineRepository machines;
     private final BusinessCalendar calendar;
+    private final com.fruitmachine.backend.workorder.evidence.service.ChecklistService checklists;
 
     /** Scheduler step for one plan, in its own transaction; a plan that is not (or no longer) due is skipped silently. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -84,7 +86,8 @@ public class MaintenancePlanGenerator {
         var dueAt = dueAt(plan.getNextDueDate(), plan.getDueTime(), calendar.zone());
         WorkOrder order = workOrderService.createScheduled(plan.getId(), plan.getNextDueDate(), plan.getMachineId(), plan.getTitle(), plan.getInstructions(),
                 plan.getPriority(), dueAt, plan.getDefaultAssignee() == null ? null : plan.getDefaultAssignee().getId());
-        log.info("Maintenance plan {} generated work order {} for {}", plan.getId(), order.getCode(), plan.getNextDueDate());
+        int items = checklists.copyFromPlan(plan.getId(), order.getId());
+        log.info("Maintenance plan {} generated work order {} for {} ({} checklist items)", plan.getId(), order.getCode(), plan.getNextDueDate(), items);
         return order;
     }
 }

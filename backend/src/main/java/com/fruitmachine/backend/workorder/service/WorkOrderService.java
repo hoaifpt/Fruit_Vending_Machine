@@ -62,7 +62,8 @@ import org.springframework.validation.annotation.Validated;
  * Work order lifecycle (issue #66). Lock order: machine command advisory lock and Machine row (start only), Alert rows, WorkOrder
  * row. Every action writes exactly one work_order_events row; notifications are created after the commit (WorkOrderNotifier) and
  * never roll a work order back. STAFF sees only work orders assigned to them: anything else is 404, never 403. 409 messages
- * start with a code, e.g. {@code INVALID_WORK_ORDER_TRANSITION: ...}.
+ * start with a code, e.g. {@code INVALID_WORK_ORDER_TRANSITION: ...}. Issue #82: completing is a submission for review (PENDING_REVIEW) once the
+ * evidence rules hold; a WORK_ORDER_REVIEW holder approves (DONE, every completion side effect) or rejects (back to IN_PROGRESS).
  */
 @Slf4j
 @Service
@@ -76,6 +77,7 @@ public class WorkOrderService {
     public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
     public static final String ALERT_ALREADY_HANDLED = "ALERT_ALREADY_HANDLED";
     public static final String ALERT_RESOLVED = "ALERT_RESOLVED";
+    public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
     static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_CODE_ATTEMPTS = 5;
     private static final Set<OrderStatus> ACTIVE_ORDERS = EnumSet.of(OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.DISPENSING);
@@ -86,6 +88,9 @@ public class WorkOrderService {
     private final WorkOrderEventRepository history;
     private final WorkOrderAlertRepository links;
     private final WorkOrderCodeGenerator codes;
+    private final com.fruitmachine.backend.workorder.evidence.repository.WorkOrderChecklistItemRepository checklistItems;
+    private final com.fruitmachine.backend.workorder.evidence.repository.WorkOrderAttachmentRepository attachments;
+    private final com.fruitmachine.backend.workorder.evidence.service.EvidenceRules evidenceRules;
     // Providers, not lists: the typed workflows (restock) use this service themselves, so they are resolved on use.
     private final org.springframework.beans.factory.ObjectProvider<WorkOrderCompletionCheck> completionChecks;
     private final org.springframework.beans.factory.ObjectProvider<WorkOrderStartCheck> startChecks;
@@ -392,7 +397,11 @@ public class WorkOrderService {
         return response(id);
     }
 
-    /** IN_PROGRESS -> DONE with a result; no maintenance command may still run; linked alerts are resolved unless asked not to. */
+    /**
+     * Issue #82: submit. IN_PROGRESS -> PENDING_REVIEW with the result; no maintenance command may still run; the typed checks (restock
+     * variances) and the evidence rules must hold (409 EVIDENCE_INCOMPLETE lists everything missing). The reviewers are told. An assignee
+     * who may review (Admin) approves their own work at once: DONE, recorded as self-approved.
+     */
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     public WorkOrderResponse complete(UUID id, @Valid CompleteWorkOrderRequest request) {
@@ -403,32 +412,92 @@ public class WorkOrderService {
         if (maintenanceCommands.existsByMachineIdAndStatusIn(order.getMachineId(), MaintenanceCommandStatus.UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order, request));
-        Instant now = now();
+        evidenceRules.check(order);
+        boolean resolve = request.resolveLinkedAlerts() == null || request.resolveLinkedAlerts();
+        order.setStatus(WorkOrderStatus.PENDING_REVIEW);
+        order.setResultNote(request.resultNote());
+        order.setSubmittedAt(notBefore(now(), order.getStartedAt()));
+        order.setSubmittedBy(actor);
+        order.setReviewRemindedAt(null);
+        workOrders.flush();
+        ObjectNode details = JsonNodeFactory.instance.objectNode().put("resolveLinkedAlerts", resolve).put("attempt", order.getRejectionCount() + 1)
+                .put("attachments", (int) attachments.countActive(order.getId()));
+        record(order, WorkOrderEventType.SUBMITTED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.PENDING_REVIEW, actor, request.resultNote(), details);
+        boolean assignee = order.getAssignee() != null && order.getAssignee().getId().equals(actor.getId());
+        if (assignee && has(Permissions.WORK_ORDER_REVIEW)) approve(order, actor, null, resolve, true);
+        else notice(order, WorkOrderNotice.Kind.SUBMITTED, actor);
+        return response(id);
+    }
+
+    /** Issue #82: PENDING_REVIEW -> DONE. Every completion side effect runs here: linked alerts resolved, restock health check, plan next due. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
+    public WorkOrderResponse approve(UUID id, @Valid ApproveWorkOrderRequest request) {
+        User actor = actor();
+        WorkOrder order = lock(id);
+        requireVersion(order, request.version());
+        if (order.getStatus() != WorkOrderStatus.PENDING_REVIEW) throw transition(order, "approve");
+        approve(order, actor, request.note(), resolveRequested(order.getId()), false);
+        return response(id);
+    }
+
+    /** Issue #82: PENDING_REVIEW -> IN_PROGRESS with a reason. The attempt starts again: a new AT_MACHINE photo is required. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
+    public WorkOrderResponse reject(UUID id, @Valid RejectWorkOrderRequest request) {
+        User actor = actor();
+        WorkOrder order = lock(id);
+        requireVersion(order, request.version());
+        if (order.getStatus() != WorkOrderStatus.PENDING_REVIEW) throw transition(order, "reject");
+        Instant now = notBefore(now(), order.getSubmittedAt());
+        order.setStatus(WorkOrderStatus.IN_PROGRESS);
+        order.setRejectionCount(order.getRejectionCount() + 1);
+        order.setStartedAt(now);
+        order.setReviewedAt(now);
+        order.setReviewedBy(actor);
+        order.setReviewNote(request.reason());
+        workOrders.flush();
+        record(order, WorkOrderEventType.REJECTED, WorkOrderStatus.PENDING_REVIEW, WorkOrderStatus.IN_PROGRESS, actor, request.reason(),
+                JsonNodeFactory.instance.objectNode().put("rejectionCount", order.getRejectionCount()));
+        notice(order, WorkOrderNotice.Kind.REJECTED, actor);
+        return response(id);
+    }
+
+    private void approve(WorkOrder order, User reviewer, String note, boolean resolveAlerts, boolean selfApproved) {
+        Instant now = notBefore(now(), order.getSubmittedAt());
         List<String> resolved = new ArrayList<>();
-        if (request.resolveLinkedAlerts() == null || request.resolveLinkedAlerts()) {
+        if (resolveAlerts) {
             for (UUID alertId : links.findAlertIds(order.getId()).stream().sorted().toList()) {
                 Alert alert = alerts.findForUpdateById(alertId).orElseThrow();
                 if (alert.getStatus() == AlertStatus.RESOLVED) continue;
                 alert.setStatus(AlertStatus.RESOLVED);
                 alert.setResolvedAt(notBefore(now, alert.getTriggeredAt()));
-                alert.setResolvedBy(actor);
+                alert.setResolvedBy(reviewer);
                 alert.setResolutionNote("Resolved by " + order.getCode());
                 resolved.add(alertId.toString());
             }
             alerts.flush();
         }
         order.setStatus(WorkOrderStatus.DONE);
-        order.setCompletedAt(notBefore(now, order.getStartedAt()));
-        order.setCompletedBy(actor);
-        order.setResultNote(request.resultNote());
+        order.setCompletedAt(now);
+        order.setCompletedBy(order.getSubmittedBy());
+        order.setReviewedAt(now);
+        order.setReviewedBy(reviewer);
+        order.setReviewNote(note);
         workOrders.flush();
-        ObjectNode details = JsonNodeFactory.instance.objectNode();
+        ObjectNode details = JsonNodeFactory.instance.objectNode().put("selfApproved", selfApproved);
         details.set("resolvedAlertIds", json.valueToTree(resolved));
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.summarize(order, details));
-        record(order, WorkOrderEventType.COMPLETED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.DONE, actor, request.resultNote(), details);
-        notice(order, WorkOrderNotice.Kind.COMPLETED, actor);
+        record(order, WorkOrderEventType.APPROVED, WorkOrderStatus.PENDING_REVIEW, WorkOrderStatus.DONE, reviewer, note, details);
+        notice(order, WorkOrderNotice.Kind.APPROVED, reviewer);
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCompletedEvent(order.getId(), order.getMachineId(), order.getType()));
-        return response(id);
+    }
+
+    /** The choice made at the last submission (SUBMITTED history row); resolving is the default. */
+    private boolean resolveRequested(UUID workOrderId) {
+        JsonNode details = null;
+        for (WorkOrderEvent event : history.findByWorkOrder(workOrderId)) if (event.getType() == WorkOrderEventType.SUBMITTED) details = event.getDetails();
+        return details == null || !details.has("resolveLinkedAlerts") || details.get("resolveLinkedAlerts").asBoolean(true);
     }
 
     // ---- internal API for typed work (issue #68) ----
@@ -444,12 +513,45 @@ public class WorkOrderService {
         return order;
     }
 
-    /** Locks a work order for planning by a manager; finished work orders are 409. */
+    /** Locks a work order for planning by a manager; finished work orders and those waiting for review (issue #82) are 409. */
     @Transactional(propagation = Propagation.MANDATORY)
     public WorkOrder lockForPlanning(UUID id) {
         WorkOrder order = workOrders.findForUpdateById(id).orElseThrow(WorkOrderService::missing);
         requireUnfinished(order, "plan");
+        if (order.getStatus() == WorkOrderStatus.PENDING_REVIEW) throw transition(order, "plan");
         return order;
+    }
+
+    /** Issue #82: an action of the executor that needs the work order IN_PROGRESS (photos, checklist ticks); 409 WORK_ORDER_NOT_IN_PROGRESS. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public WorkOrder lockInProgress(UUID id) {
+        WorkOrder order = lockForExecution(id);
+        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
+            throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "only an IN_PROGRESS work order takes this (status " + order.getStatus() + ")");
+        return order;
+    }
+
+    /** Issue #82: the checklist of a work order changes only before the work starts (OPEN / ASSIGNED), with the current version. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public WorkOrder lockForChecklist(UUID id, Long version) {
+        WorkOrder order = lock(id);
+        requireVersion(order, version);
+        if (order.getStatus() != WorkOrderStatus.OPEN && order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "change the checklist of");
+        return order;
+    }
+
+    /** Issue #82: a work order the current user may see (404 otherwise), for reads of its evidence. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public WorkOrder findVisible(UUID id) {
+        WorkOrder order = workOrders.findDetailsById(id).orElseThrow(WorkOrderService::missing);
+        requireVisible(order);
+        return order;
+    }
+
+    /** Issue #82: a history row of an evidence action (attachment, checklist), with the current user as actor and no status change. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordEvent(WorkOrder order, WorkOrderEventType type, String note, JsonNode details) {
+        record(order, type, order.getStatus(), order.getStatus(), actor(), note, details);
     }
 
     /** A history row written by a typed workflow (e.g. a restock load), with the current user as actor. */
@@ -489,20 +591,40 @@ public class WorkOrderService {
 
     @Transactional(readOnly = true)
     public List<UUID> overdueIds(Instant now, int limit) {
-        return workOrders.findOverdueIds(now, WorkOrderStatus.UNFINISHED, PageRequest.of(0, limit));
+        return workOrders.findOverdueIds(now, WorkOrderStatus.DUE_TRACKED, PageRequest.of(0, limit));
     }
 
     /** Once per due time: the assignee (or the managers when unassigned) is told, an OVERDUE event is written. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean markOverdue(UUID id, Instant now) {
         WorkOrder order = workOrders.findForUpdateById(id).orElse(null);
-        if (order == null || order.getStatus().finished() || order.getOverdueNotifiedAt() != null || order.getDueAt() == null
+        if (order == null || !WorkOrderStatus.DUE_TRACKED.contains(order.getStatus()) || order.getOverdueNotifiedAt() != null || order.getDueAt() == null
                 || !order.getDueAt().isBefore(now)) return false;
         order.setOverdueNotifiedAt(now);
         workOrders.flush();
         record(order, WorkOrderEventType.OVERDUE, order.getStatus(), order.getStatus(), null, null,
                 JsonNodeFactory.instance.objectNode().put("dueAt", order.getDueAt().toString()));
         notice(order, WorkOrderNotice.Kind.OVERDUE, null);
+        return true;
+    }
+
+    /** Issue #82: reviews waiting since before {@code submittedBefore} whose reviewers were not reminded yet. */
+    @Transactional(readOnly = true)
+    public List<UUID> reviewReminderIds(Instant submittedBefore, int limit) {
+        return workOrders.findReviewReminderIds(submittedBefore, PageRequest.of(0, limit));
+    }
+
+    /** Issue #82: once per submission, the reviewers are reminded of a review pending too long (REVIEW_REMINDER event). */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean remindReview(UUID id, Instant now, Instant submittedBefore) {
+        WorkOrder order = workOrders.findForUpdateById(id).orElse(null);
+        if (order == null || order.getStatus() != WorkOrderStatus.PENDING_REVIEW || order.getReviewRemindedAt() != null
+                || order.getSubmittedAt() == null || !order.getSubmittedAt().isBefore(submittedBefore)) return false;
+        order.setReviewRemindedAt(now);
+        workOrders.flush();
+        record(order, WorkOrderEventType.REVIEW_REMINDER, order.getStatus(), order.getStatus(), null, null,
+                JsonNodeFactory.instance.objectNode().put("submittedAt", order.getSubmittedAt().toString()));
+        notice(order, WorkOrderNotice.Kind.REVIEW_REMINDER, null);
         return true;
     }
 
@@ -543,7 +665,7 @@ public class WorkOrderService {
         TimeRange.checkPage(page, size, MAX_PAGE_SIZE);
         TimeRange range = TimeRange.of(from, to);
         Collection<WorkOrderStatus> wanted = statuses == null || statuses.isEmpty() ? EnumSet.allOf(WorkOrderStatus.class) : EnumSet.copyOf(statuses);
-        var result = workOrders.search(wanted, type, source, machineId, assigneeId, priority, overdue, now(), WorkOrderStatus.UNFINISHED,
+        var result = workOrders.search(wanted, type, source, machineId, assigneeId, priority, overdue, now(), WorkOrderStatus.DUE_TRACKED,
                 range.from(), range.to(), maintenancePlanId, PageRequest.of(page, size));
         return new WorkOrderPageResponse(toResponses(result.getContent()), page, size, result.getTotalElements(), result.getTotalPages());
     }
@@ -566,20 +688,29 @@ public class WorkOrderService {
         Map<UUID, List<WorkOrderResponse.WorkOrderLinkedReport>> reports = new HashMap<>();
         List<UUID> ids = page.stream().map(WorkOrder::getId).toList();
         summaryProviders.orderedStream().forEach(provider -> reports.putAll(provider.customerReports(ids)));
+        Map<UUID, Long> photos = attachments.countChecklistPhotos(ids).stream().collect(Collectors.toMap(
+                com.fruitmachine.backend.workorder.evidence.repository.WorkOrderAttachmentRepository.ChecklistPhotoCount::getChecklistItemId,
+                com.fruitmachine.backend.workorder.evidence.repository.WorkOrderAttachmentRepository.ChecklistPhotoCount::getCount));
+        Map<UUID, List<WorkOrderChecklistItemResponse>> checklists = checklistItems.findByWorkOrderIds(ids).stream().collect(Collectors.groupingBy(
+                com.fruitmachine.backend.workorder.evidence.entity.WorkOrderChecklistItem::getWorkOrderId, LinkedHashMap::new, Collectors.mapping(
+                        i -> new WorkOrderChecklistItemResponse(i.getId(), i.getPosition(), i.getLabel(), i.isRequired(), i.isPhotoRequired(), i.isChecked(),
+                                i.getCheckedAt(), user(i.getCheckedBy()), i.getNote(), photos.getOrDefault(i.getId(), 0L)), Collectors.toList())));
         Instant now = now();
         return page.stream().map(w -> new WorkOrderResponse(w.getId(), w.getCode(), w.getType(), w.getSource(), w.getMachineId(), w.getMachine().getCode(),
                 w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()), user(w.getCreatedBy()),
-                w.getDueAt(), w.getDueAt() != null && !w.getStatus().finished() && w.getDueAt().isBefore(now), w.getStartedAt(), w.getCompletedAt(),
+                w.getDueAt(), w.getDueAt() != null && WorkOrderStatus.DUE_TRACKED.contains(w.getStatus()) && w.getDueAt().isBefore(now), w.getStartedAt(), w.getCompletedAt(),
                 user(w.getCompletedBy()), w.getResultNote(), w.getCancelledAt(), user(w.getCancelledBy()), w.getCancelReason(),
                 linked.getOrDefault(w.getId(), List.of()),
                 reports.getOrDefault(w.getId(), List.of()),
                 w.getType() == WorkOrderType.RESTOCK ? restock.getOrDefault(w.getId(), new WorkOrderRestockSummary(0, 0, 0, 0)) : null,
                 w.getMaintenancePlan() == null ? null : new WorkOrderResponse.WorkOrderPlan(w.getMaintenancePlan().getId(), w.getMaintenancePlan().getTitle()),
                 w.getScheduledFor(),
+                w.getSubmittedAt(), user(w.getSubmittedBy()), w.getReviewedAt(), user(w.getReviewedBy()), w.getReviewNote(), w.getRejectionCount(),
+                checklists.getOrDefault(w.getId(), List.of()),
                 w.getVersion(), w.getCreatedAt(), w.getUpdatedAt())).toList();
     }
 
-    private static WorkOrderResponse.WorkOrderUser user(User user) {
+    public static WorkOrderResponse.WorkOrderUser user(User user) {
         return user == null ? null : new WorkOrderResponse.WorkOrderUser(user.getId(), user.getFullName());
     }
 

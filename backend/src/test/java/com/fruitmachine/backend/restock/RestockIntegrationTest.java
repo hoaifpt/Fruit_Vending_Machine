@@ -351,15 +351,19 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         jdbc.update("UPDATE machine_slots SET refill_gate_open = TRUE WHERE id = ?", rig.b());
         assertThat(conflictCode(fixtures.response("POST", wo(order, "complete"), variance, staff.token(), 409))).isEqualTo("REFILL_GATE_OPEN");
         jdbc.update("UPDATE machine_slots SET refill_gate_open = FALSE WHERE id = ?", rig.b());
-        var done = fixtures.api("POST", wo(order, "complete"), variance, staff.token(), 200);
+        var submitted = fixtures.api("POST", wo(order, "complete"), variance, staff.token(), 200);
+        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
+        // Issue #82: the health check waits for the approval.
+        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, lowB)).isNotEqualTo("RESOLVED");
+        var done = fixtures.api("POST", wo(order, "approve"), Map.of("version", submitted.path("version").asLong()), admin.token(), 200);
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("restockSummary").path("varianceLines").asInt()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT variance_reason FROM restock_lines WHERE id = ?", String.class, UUID.fromString(lineA.path("id").asText())))
                 .isEqualTo("Lô mới chỉ đủ 5 tô");
 
-        // The COMPLETED event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
+        // The APPROVED event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
         JsonNode completed = null;
-        for (JsonNode event : fixtures.api("GET", wo(order, "events"), null, admin.token(), 200)) if (event.path("type").asText().equals("COMPLETED")) completed = event;
+        for (JsonNode event : fixtures.api("GET", wo(order, "events"), null, admin.token(), 200)) if (event.path("type").asText().equals("APPROVED")) completed = event;
         assertThat(completed.at("/details/restock/lines")).hasSize(2);
         assertThat(completed.at("/details/restock/removedByReason/EXPIRED").asInt()).isEqualTo(2);
         var alert = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowB);

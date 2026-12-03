@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-@Schema(description = "A work order. version is sent back on edit, assign, unassign and cancel.")
+@Schema(description = "A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject.")
 public record WorkOrderResponse(
         UUID id,
         @Schema(example = "WO-20261113-K7QF") String code,
@@ -37,6 +37,13 @@ public record WorkOrderResponse(
         @Schema(nullable = true, description = "Issue #68: RESTOCK work orders only.") WorkOrderRestockSummary restockSummary,
         @Schema(nullable = true, description = "Issue #70: the maintenance plan of a SCHEDULE work order.") WorkOrderPlan maintenancePlan,
         @Schema(nullable = true, description = "Issue #70: the plan occurrence (business-zone date) of a SCHEDULE work order.") java.time.LocalDate scheduledFor,
+        @Schema(nullable = true, description = "Issue #82: last submission for review.") Instant submittedAt,
+        @Schema(nullable = true) WorkOrderUser submittedBy,
+        @Schema(nullable = true, description = "Issue #82: last approval or rejection.") Instant reviewedAt,
+        @Schema(nullable = true) WorkOrderUser reviewedBy,
+        @Schema(nullable = true, description = "Approval note, or the reason of the last rejection.") String reviewNote,
+        @Schema(description = "Issue #82: how often the work was sent back.") int rejectionCount,
+        @Schema(description = "Issue #82: checklist items in order (empty when the work order has none).") List<WorkOrderChecklistItemResponse> checklist,
         long version, Instant createdAt, Instant updatedAt) {
 
     public record WorkOrderUser(UUID id, String fullName) { }
