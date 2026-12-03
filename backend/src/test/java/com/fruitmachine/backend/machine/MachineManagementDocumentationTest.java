@@ -77,7 +77,7 @@ class MachineManagementDocumentationTest {
         assertThat(actual.at("/components/schemas/MachineResponse/properties").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("id", "code", "name", "location", "status", "minTemperature", "maxTemperature",
                         "minHumidity", "maxHumidity", "connectivity", "lastSeenAt", "lastHeartbeatAt", "firmwareVersion", "uptimeSeconds",
-                        "wifiRssi", "freeHeapBytes", "createdAt", "updatedAt");
+                        "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");
     }

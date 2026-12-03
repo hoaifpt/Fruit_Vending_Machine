@@ -84,8 +84,12 @@ public class CustomerReportController {
     @GetMapping(path = "/api/v1/customer-reports/{id}/photos/{photoId}", produces = {MediaType.IMAGE_JPEG_VALUE, MediaType.IMAGE_PNG_VALUE, "application/json"})
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
     @Operation(operationId = "getCustomerReportPhoto", summary = "Get a report photo",
-            description = "CUSTOMER_REPORT_READ, same visibility as the report. The re-encoded image with its stored Content-Type, inline, nosniff, private no-store.")
+            description = "CUSTOMER_REPORT_READ, same visibility as the report. Issue #80: 302 to a signed read-only URL of the private blob (valid 5 minutes, "
+                    + "private no-store); photos not yet moved to blob storage are still streamed: the re-encoded image with its stored Content-Type, "
+                    + "inline, nosniff, private no-store.")
     @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "302", description = "Location: signed URL of the photo"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "MEDIA_STORAGE_UNAVAILABLE", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The image", content = {
             @Content(mediaType = MediaType.IMAGE_JPEG_VALUE, schema = @Schema(type = "string", format = "binary")),
             @Content(mediaType = MediaType.IMAGE_PNG_VALUE, schema = @Schema(type = "string", format = "binary"))}),
@@ -94,11 +98,15 @@ public class CustomerReportController {
     public ResponseEntity<byte[]> photo(@PathVariable @Parameter(description = "Report UUID.") UUID id,
             @PathVariable @Parameter(description = "Photo UUID.") UUID photoId) {
         var photo = reports.photo(id, photoId);
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType(photo.getContentType())).contentLength(photo.getData().length)
+        if (photo.signedUrl() != null) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FOUND).location(java.net.URI.create(photo.signedUrl()))
+                    .cacheControl(CacheControl.noStore().cachePrivate()).build();
+        }
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType(photo.contentType())).contentLength(photo.data().length)
                 .header("Content-Disposition", ContentDisposition.inline().build().toString())
                 .header("X-Content-Type-Options", "nosniff")
                 .cacheControl(CacheControl.noStore().cachePrivate())
-                .body(photo.getData());
+                .body(photo.data());
     }
 
     @PostMapping(path = "/api/v1/customer-reports/{id}/review", produces = "application/json")

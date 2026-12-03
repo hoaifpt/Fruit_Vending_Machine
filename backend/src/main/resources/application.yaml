@@ -24,11 +24,12 @@ spring:
   sql:
     init:
       mode: never
-  # Issue #74: public report form uploads (3 photos x 2 MB + JSON); larger requests are 413.
+  # Issue #74: public report form uploads (3 photos x 2 MB + JSON, checked by the service); issue #80: product / machine images up
+  # to 10 MB. Larger requests are 413.
   servlet:
     multipart:
-      max-file-size: 7MB
-      max-request-size: 7MB
+      max-file-size: 10MB
+      max-request-size: 11MB
 
 server:
   port: ${SERVER_PORT:8080}
@@ -128,6 +129,23 @@ app:
     trusted-proxies: ${REPORT_TRUSTED_PROXIES:}
     # HMAC secret for customer_reports.source_ip_hash; never logged. Unset = a random secret per start (warning).
     ip-hash-secret: ${REPORT_IP_HASH_SECRET:}
+  # Issue #80: images in Azure Blob Storage (catalog = public, private = signed URLs). The connection string is a secret (ignored .env /
+  # staging env only, never logged); without it the backend does not start, except in the test profile. Locally: Azurite + dev profile.
+  media:
+    connection-string: ${AZURE_STORAGE_CONNECTION_STRING:}
+    # e.g. https://stfreshvendstg.blob.core.windows.net/catalog; blank = the catalog container URL of the account.
+    public-base-url: ${MEDIA_PUBLIC_BASE_URL:}
+    catalog-container: ${MEDIA_CATALOG_CONTAINER:catalog}
+    private-container: ${MEDIA_PRIVATE_CONTAINER:private}
+    signed-url-ttl: ${MEDIA_SIGNED_URL_TTL:PT5M}
+    timeout: ${MEDIA_STORAGE_TIMEOUT:PT10S}
+    max-tries: ${MEDIA_STORAGE_MAX_TRIES:4}
+    soft-delete-retention: ${MEDIA_SOFT_DELETE_RETENTION:P7D}
+    # One-off move of the BYTEA customer report photos of issue #74 at startup (idempotent; see docs/media-storage.md).
+    migrate-report-photos: ${MEDIA_MIGRATE_REPORT_PHOTOS:false}
+    cleanup:
+      enabled: ${MEDIA_CLEANUP_ENABLED:true}
+      cron: ${MEDIA_CLEANUP_CRON:0 30 3 * * *}
   # Issue #70: due maintenance plans become work orders (checked every hour and shortly after startup).
   maintenance-schedule:
     enabled: ${MAINTENANCE_SCHEDULE_ENABLED:true}

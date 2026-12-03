@@ -15,12 +15,24 @@ public interface CustomerReportPhotoRepository extends JpaRepository<CustomerRep
         String getContentType();
 
         int getSizeBytes();
+
+        /** Issue #80: private thumbnail blob; null for rows still stored in the database. */
+        String getThumbnailBlobName();
     }
 
     /** Metadata only: the image bytes are loaded by the photo endpoint alone. */
-    @Query("select p.id as id, p.contentType as contentType, p.sizeBytes as sizeBytes from CustomerReportPhoto p"
+    @Query("select p.id as id, p.contentType as contentType, p.sizeBytes as sizeBytes, m.thumbnailBlobName as thumbnailBlobName"
+            + " from CustomerReportPhoto p left join MediaFile m on m.id = p.mediaId"
             + " where p.reportId = :reportId order by p.createdAt, p.id")
     List<PhotoInfo> findInfoByReportId(@Param("reportId") UUID reportId);
 
     Optional<CustomerReportPhoto> findByIdAndReportId(UUID id, UUID reportId);
+
+    /** Issue #80: rows still holding their bytes, in id order after {@code after} (resumable move). */
+    @Query("select p.id from CustomerReportPhoto p where p.mediaId is null and p.data is not null and p.id > :after order by p.id")
+    List<UUID> findLegacyIdsAfter(@Param("after") UUID after, org.springframework.data.domain.Limit limit);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from CustomerReportPhoto p where p.id = :id")
+    Optional<CustomerReportPhoto> findForUpdateById(@Param("id") UUID id);
 }

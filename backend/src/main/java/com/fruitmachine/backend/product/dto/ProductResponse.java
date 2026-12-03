@@ -13,7 +13,8 @@ public record ProductResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Catalog name.", example = "Mango Fruit Box") String name,
         @Schema(description = "Optional description.", types = {"string", "null"}) String description,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Current catalog price; historical order/payment snapshots unchanged.", example = "35000.00") BigDecimal price,
-        @Schema(description = "Optional image reference.", types = {"string", "null"}) String imageUrl,
+        @Schema(description = "Issue #80: public URL of the uploaded image (PUT /products/{id}/image), else the legacy imageUrl text, else null.", types = {"string", "null"}) String imageUrl,
+        @Schema(description = "Issue #80: public URL of the 400 px thumbnail of the uploaded image; null without an uploaded image.", types = {"string", "null"}) String thumbnailUrl,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Current catalog availability.") ProductStatus status,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant in UTC.") Instant createdAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Last modification instant in UTC.") Instant updatedAt) { }

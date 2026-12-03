@@ -139,7 +139,7 @@ class MachineManagementIntegrationTest {
         var data = mapper.readTree(response.getContentAsString()).path("data");
         assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "code", "name", "location", "status",
                 "minTemperature", "maxTemperature", "minHumidity", "maxHumidity", "connectivity", "lastSeenAt", "lastHeartbeatAt",
-                "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "createdAt", "updatedAt");
+                "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
         assertThat(data.path("lastSeenAt").isNull()).isTrue();
         assertThat(data.path("connectivity").asText()).isEqualTo("NEVER_SEEN");
         for (String diagnostic : List.of("lastHeartbeatAt", "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes"))

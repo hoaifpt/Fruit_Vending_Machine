@@ -3,6 +3,7 @@ package com.fruitmachine.backend.machine.mapper;
 import com.fruitmachine.backend.machine.dto.MachineResponse;
 import com.fruitmachine.backend.machine.entity.Machine;
 import com.fruitmachine.backend.machine.service.ConnectivityEvaluator;
+import com.fruitmachine.backend.media.service.MediaService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -10,6 +11,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class MachineMapper {
     private final ConnectivityEvaluator connectivity;
+    private final MediaService media;
 
     public MachineResponse toResponse(Machine machine) {
         return new MachineResponse(machine.getId(), machine.getCode(), machine.getName(), machine.getLocation(),
@@ -17,6 +19,6 @@ public class MachineMapper {
                 machine.getHumidityMin(), machine.getHumidityMax(), connectivity.evaluate(machine), machine.getLastSeenAt(),
                 machine.getLastHeartbeatAt(), machine.getFirmwareVersion(), machine.getUptimeSeconds(),
                 machine.getWifiRssi() == null ? null : machine.getWifiRssi().intValue(), machine.getFreeHeapBytes(),
-                machine.getCreatedAt(), machine.getUpdatedAt());
+                media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()), machine.getCreatedAt(), machine.getUpdatedAt());
     }
 }

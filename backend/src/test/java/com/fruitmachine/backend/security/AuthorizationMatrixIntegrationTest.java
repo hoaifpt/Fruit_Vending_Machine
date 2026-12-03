@@ -29,7 +29,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
     static final Path BASELINE = Path.of("src/test/resources/security/authorization-matrix-baseline.tsv");
     /**
      * ADMIN-only operations added later: role/permission APIs (#48, PERMISSION_MANAGE), the audit log (#56, AUDIT_LOG_READ) and the
-     * near-expiry discount change (#61, PRICING_MANAGE).
+     * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE).
      */
     static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/permissions", "GET /api/v1/roles", "GET /api/v1/roles/{id}",
             "PUT /api/v1/roles/{id}/permissions", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
@@ -45,7 +45,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "POST /api/v1/machines/{id}/report-token/rotate", "GET /api/v1/reports/sales/summary", "GET /api/v1/reports/sales/timeseries",
             "GET /api/v1/reports/sales/peak-hours", "GET /api/v1/reports/sales/products", "GET /api/v1/reports/sales/machines",
             "GET /api/v1/reports/sales/export", "POST /api/v1/machines/{machineId}/kiosk-pairing-codes", "GET /api/v1/machines/{machineId}/kiosk-pairing-codes",
-            "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel");
+            "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel", "PUT /api/v1/products/{id}/image",
+            "DELETE /api/v1/products/{id}/image", "PUT /api/v1/machines/{id}/image", "DELETE /api/v1/machines/{id}/image");
     /**
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications); anonymous and kiosk keys are unauthenticated here.

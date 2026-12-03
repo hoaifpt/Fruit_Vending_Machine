@@ -11,6 +11,10 @@ import com.fruitmachine.backend.customerreport.entity.CustomerReportPhoto;
 import com.fruitmachine.backend.customerreport.enums.ReportStatus;
 import com.fruitmachine.backend.customerreport.enums.ReportType;
 import com.fruitmachine.backend.customerreport.repository.CustomerReportPhotoRepository;
+import com.fruitmachine.backend.media.entity.MediaFile;
+import com.fruitmachine.backend.media.enums.MediaKind;
+import com.fruitmachine.backend.media.service.ImageProcessor;
+import com.fruitmachine.backend.media.service.MediaService;
 import com.fruitmachine.backend.customerreport.repository.CustomerReportRepository;
 import com.fruitmachine.backend.machine.entity.Machine;
 import com.fruitmachine.backend.machine.enums.MachineStatus;
@@ -53,12 +57,16 @@ public class PublicReportService {
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\n]]");
     private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9_-]{22,32}$");
     private static final Duration DUE_AFTER = Duration.ofHours(24);
+    public static final int MAX_PHOTOS = 3;
+    /** Input limit of one public photo (issue #74); the stored image is re-encoded and at most 1600 px (issue #80). */
+    public static final int MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
     private final EntityManager entityManager;
     private final CustomerReportRepository reports;
     private final CustomerReportPhotoRepository photos;
     private final ReportOrderVerifier verifier;
-    private final ReportPhotoSanitizer sanitizer;
+    private final ImageProcessor images;
+    private final MediaService media;
     private final ReportSupport support;
     private final WorkOrderService workOrderService;
     private final WorkOrderRepository workOrders;
@@ -67,8 +75,8 @@ public class PublicReportService {
     @Transactional(readOnly = true)
     public ReportFormResponse form(String token) {
         Machine machine = machineByToken(token);
-        return new ReportFormResponse(machine.getName(), machine.getCode(), Arrays.asList(ReportType.values()), ReportPhotoSanitizer.MAX_PHOTOS,
-                ReportPhotoSanitizer.MAX_BYTES);
+        return new ReportFormResponse(machine.getName(), machine.getCode(), Arrays.asList(ReportType.values()), MAX_PHOTOS,
+                MAX_PHOTO_BYTES);
     }
 
     @Transactional
@@ -97,12 +105,14 @@ public class PublicReportService {
         report.setContactEmail(input.contactEmail());
         report.setSourceIpHash(support.hashIp(clientIp));
         reports.saveAndFlush(report);
-        for (ReportPhotoSanitizer.SanitizedPhoto photo : input.photos()) {
+        // Issue #80: private container; a later failure rolls back and deletes the uploaded blobs.
+        for (ImageProcessor.ProcessedImage photo : input.photos()) {
+            MediaFile stored = media.store(MediaKind.CUSTOMER_REPORT_PHOTO, photo, report.getId(), null);
             var row = new CustomerReportPhoto();
             row.setReportId(report.getId());
-            row.setContentType(photo.contentType());
-            row.setSizeBytes(photo.data().length);
-            row.setData(photo.data());
+            row.setContentType(stored.getContentType());
+            row.setSizeBytes(stored.getSizeBytes());
+            row.setMediaId(stored.getId());
             photos.save(row);
         }
         photos.flush();
@@ -183,7 +193,7 @@ public class PublicReportService {
     }
 
     record Input(ReportType type, String orderCode, String description, String contactName, String contactPhone, String contactEmail,
-            List<ReportPhotoSanitizer.SanitizedPhoto> photos) {
+            List<ImageProcessor.ProcessedImage> photos) {
     }
 
     private Input validate(PublicReportRequest request, List<MultipartFile> files) {
@@ -208,14 +218,16 @@ public class PublicReportService {
             throw invalid("contact", "contactPhone or contactEmail is required for " + request.type());
 
         List<MultipartFile> uploads = files == null ? List.of() : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
-        if (uploads.size() > ReportPhotoSanitizer.MAX_PHOTOS) throw invalid("photos", "at most 3 photos");
-        List<ReportPhotoSanitizer.SanitizedPhoto> sanitized = new ArrayList<>();
+        if (uploads.size() > MAX_PHOTOS) throw invalid("photos", "at most 3 photos");
+        List<ImageProcessor.ProcessedImage> sanitized = new ArrayList<>();
         for (MultipartFile upload : uploads) {
-            if (upload.getSize() > ReportPhotoSanitizer.MAX_BYTES) throw invalid("photos", "a photo is larger than 2 MB");
+            if (upload.getSize() > MAX_PHOTO_BYTES) throw invalid("photos", "a photo is larger than 2 MB");
             try {
-                sanitized.add(sanitizer.sanitize(upload.getBytes()));
+                sanitized.add(images.process(upload.getBytes(), MAX_PHOTO_BYTES));
             } catch (IOException ex) {
                 throw invalid("photos", "a photo could not be read");
+            } catch (BadRequestException ex) {
+                throw invalid("photos", ex.getMessage());
             }
         }
         return new Input(request.type(), orderCode, description, name, phone, email, sanitized);

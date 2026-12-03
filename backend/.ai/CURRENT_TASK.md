@@ -1,28 +1,29 @@
-# Issue #78 — [BE] Kiosk Credential (runtime pairing and hardening)
+# Issue #80 — [DevOps/BE] Azure Blob Storage for media and migration of existing images
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/78
-Branch: feature/78-kiosk-credential (from origin/dev c239349, includes #76 via PR #77)
-Authorized: implementation and local verification. Commit/push only on request; no PR/merge. Ticking verified GitHub checkboxes allowed.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/80
+Branch: feature/80-azure-blob-media (from origin/dev)
+Authorized: implementation, local verification, Azure SDK + Azurite image downloads. Commit/push only on request; no PR/merge.
+Ticking verified GitHub checkboxes allowed. The user runs infra/azure/setup-storage.sh on Azure themselves (staging items stay open).
 
 ## Scope
-V26 (kiosk_pairing_codes, kiosk_credentials.issued_via / device_label / last_used_at, KIOSK_PAIRING_MANAGE), KioskPairingService
-(create / list / cancel / pair), KioskCredentialService shared issue core + unpair, KioskLastUsedRecorder, pairing and per-key rate-limit
-interceptors (shared SlidingWindowRateLimiter), one-open-order limit in OrderService.createOrder (machine row FOR UPDATE), GET
-/kiosk/orders/current, POST /kiosk/unpair, /kiosk/me metadata, SecurityConfig exact public paths, docs/kiosk-setup.md, api.yaml.
+V27 (media_files, products/machines.image_media_id, customer_report_photos.media_id + nullable data), media package (MediaStorage,
+AzureBlobMediaStorage, InMemoryMediaStorage for tests, ImageProcessor, ExifReader, MediaService, MediaAudit, MediaCleanupJob,
+ReportPhotoMigrationRunner), PUT/DELETE /products/{id}/image and /machines/{id}/image, thumbnailUrl in product / machine / kiosk
+responses, report photos in the private container (302 to a signed URL), 503 MEDIA_STORAGE_UNAVAILABLE, Azurite in infra compose,
+infra/azure/setup-storage.sh + README, docs/media-storage.md, api.yaml.
 
 ## Non-goals
-/buy setup screen, localStorage, removing VITE_KIOSK_API_KEY (frontend); detecting shared keys; device certificates / MDM; distributed limits.
+Running the Azure script (user), frontend upload UI, Entra ID / managed identity, CDN, dropping customer_report_photos.data (later
+migration after staging check), work order evidence upload.
 
 ## Status and verification
-Done locally, not committed. `mvn clean verify` (JDK 21.0.10, PostgreSQL 18 Testcontainers): see HANDOFF.md.
-New: KioskPairingIntegrationTest (14), KioskPairingMigrationTest (1), KioskLastUsedRecorderTest (1), KioskPairingDocumentationTest (1).
-Adjusted: V26 counts (tables 34, entities 33), permissions 42, path lists, matrix (public pairing path, kiosk ops, throwaway key for
-unpair), served operations 112, credential field lists, OrderPropertiesTest; classes that hold several PENDING orders on one machine
-raise app.order.max-open-orders-per-machine (and OrderCreationIntegrationTest the create-order rate limit) by @TestPropertySource.
-CustomerReportIntegrationTest: GET /api/v1/public now 401 (public rule narrowed to exact paths).
+Done locally, not committed. `mvn clean verify`: see HANDOFF.md.
+New tests: ImageProcessorTest, MediaIntegrationTest, AzuriteMediaStorageTest (Testcontainers Azurite 3.33.0, random account),
+AzureBlobConfigTest. Adjusted: V27 counts, served operations, matrix NEW_OPERATIONS, path and field lists, CustomerReportIntegrationTest.
 
 Decisions / notes:
-- Expired-but-unswept PENDING_PAYMENT orders do not count towards the one-open-order limit.
-- Pairing locks Machine then the code row (same order as code creation); every failure is the same 400 INVALID_PAIRING_CODE.
-- KIOSK_PAIRED audit stores ipHash (HMAC with the pairing secret), not the raw address; user_id NULL (public request).
-- Unpair leaves revoked_by NULL (no user).
+- No connection string = startup failure except the test profile / surefire flag app.media.in-memory-for-tests (in-memory storage);
+  the dev profile falls back to UseDevelopmentStorage=true (Azurite), also when .env has an empty value.
+- media_files.purged_at added (beyond spec) so the cleanup job keeps the audit row.
+- DELETE image removes only the uploaded image; the deprecated text imageUrl stays and shows again.
+- Public report photos keep the 2 MB per-photo input limit; admin uploads 10 MB.

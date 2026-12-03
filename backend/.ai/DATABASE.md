@@ -38,9 +38,9 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | users | id, email, password_hash, full_name, phone, status, created_at, updated_at |
 | roles | id, name, description, created_at |
 | user_roles | user_id, role_id |
-| machines | id, code, report_token (V24), name, location, status, temperature_min, temperature_max, humidity_min, humidity_max, last_seen_at, last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes, created_at, updated_at |
+| machines | id, code, report_token (V24), name, location, status, temperature_min, temperature_max, humidity_min, humidity_max, last_seen_at, last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes, image_media_id (V27), created_at, updated_at |
 | machine_slots | id, machine_id, slot_code, capacity, status, created_at, updated_at |
-| products | id, sku, name, description, price, image_url, status, created_at, updated_at |
+| products | id, sku, name, description, price, image_url (legacy), image_media_id (V27), status, created_at, updated_at |
 | product_batches | id, batch_code, product_id, manufactured_at, expires_at, quantity, created_by, created_at |
 | inventory_items | id, batch_id, slot_id, status, loaded_at, reserved_at, sold_at, removed_at, created_at, updated_at |
 | sensor_readings | id, machine_id, temperature, humidity, recorded_at |
@@ -51,7 +51,8 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | pricing_settings | id, near_expiry_enabled, near_expiry_percent, version, updated_at, updated_by, singleton |
 | kiosk_pairing_codes | id, machine_id, code_hash, expires_at, created_by, created_at, used_at, used_credential_id, cancelled_at, cancelled_by |
 | customer_reports | id, code, machine_id, type, description, order_code_input, order_id, batch_id, verdict, contact_name, contact_phone, contact_email, status, work_order_id, resolution, resolution_note, resolved_by, resolved_at, source_ip_hash, created_at, updated_at |
-| customer_report_photos | id, report_id, content_type, size_bytes, data, created_at |
+| customer_report_photos | id, report_id, content_type, size_bytes, data (nullable V27), media_id (V27), created_at |
+| media_files | id, kind, container, blob_name, content_type, size_bytes, width, height, sha256, thumbnail_blob_name, captured_at, uploaded_by, created_at, deleted_at, purged_at (V27) |
 | maintenance_plans | id, machine_id, title, instructions, interval_days, lead_days, due_time, priority, default_assignee_id, next_due_date, active, last_completed_at, created_by, version, created_at, updated_at |
 | restock_lines | id, work_order_id, machine_id, slot_id, product_id, planned_quantity, loaded_quantity, variance_reason, created_at, updated_at |
 | work_orders | id, code, type, source, machine_id, title, description, priority, status, assignee_id, due_at, created_by, started_at, completed_at, completed_by, result_note, cancelled_at, cancelled_by, cancel_reason, overdue_notified_at, version, created_at, updated_at |
@@ -491,3 +492,15 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - createOrder locks the machine row FOR UPDATE (was FOR SHARE) and refuses a second unexpired PENDING_PAYMENT order (409
   KIOSK_ORDER_IN_PROGRESS with orderId / status in fieldErrors). In-memory per-key and pairing rate limits share SlidingWindowRateLimiter.
 - Permission KIOSK_PAIRING_MANAGE (…042) -> ADMIN. Never log kiosk keys or pairing codes.
+
+## 30. Issue #80 — V27 media files (Azure Blob Storage)
+
+- `media_files`: one stored image + thumbnail; id chosen in Java before upload (part of the immutable blob name
+  `{folder}/{ownerId}/{mediaId}.jpg`), persisted with EntityManager.persist. Container `catalog` (public) iff PRODUCT_IMAGE / MACHINE_IMAGE
+  (CHECK). Never deleted: deleted_at (soft), purged_at once MediaCleanupJob removed the blobs (7 days later).
+- `products.image_media_id`, `machines.image_media_id` (LAZY @ManyToOne, MediaFile @BatchSize 100). Product imageUrl = uploaded image
+  public URL, else legacy image_url text. Kiosk catalog native SQL left-joins media_files (deleted_at IS NULL).
+- `customer_report_photos.media_id` (partial UNIQUE), data nullable, CHECK data or media_id. New photos: blob only. Legacy rows moved by
+  ReportPhotoMigrationRunner (MEDIA_MIGRATE_REPORT_PHOTOS); data column dropped in a later migration.
+- Uploads run inside the business transaction; an after-rollback synchronization deletes the blobs. Storage errors -> 503
+  MEDIA_STORAGE_UNAVAILABLE. Never log the connection string, account key or SAS URLs.

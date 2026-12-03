@@ -50,6 +50,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
     @Autowired DispenseService dispense;
     @Autowired SlidingWindowRateLimiter limiter;
+    @Autowired com.fruitmachine.backend.media.storage.MediaStorage mediaStorage;
 
     /** Each test submits from its own address so per-source limits never leak between tests. */
     String ip;
@@ -193,12 +194,19 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String code = submitWithPhotos(token, withoutContact(report("MACHINE_FAULT", null, "Kẹt khay")), 201,
                 new MockMultipartFile("photos", "renamed.jpg", "image/jpeg", png),
                 new MockMultipartFile("photos", "camera.jpg", "image/jpeg", jpegWithExif)).path("data").path("reportCode").asText();
-        List<Map<String, Object>> photos = jdbc.queryForList("SELECT p.content_type, p.size_bytes, p.data FROM customer_report_photos p"
-                + " JOIN customer_reports r ON r.id = p.report_id WHERE r.code=? ORDER BY p.created_at, p.id", code);
+        // Issue #80: stored as blobs of the private container, nothing in the database column.
+        List<Map<String, Object>> photos = jdbc.queryForList("SELECT p.content_type, p.size_bytes, p.data, m.blob_name, m.kind, m.uploaded_by"
+                + " FROM customer_report_photos p JOIN customer_reports r ON r.id = p.report_id JOIN media_files m ON m.id = p.media_id"
+                + " WHERE r.code=? ORDER BY p.created_at, p.id", code);
         assertThat(photos).hasSize(2);
         assertThat(photos).extracting(p -> p.get("content_type")).containsExactlyInAnyOrder("image/png", "image/jpeg");
         for (var photo : photos) {
-            byte[] data = (byte[]) photo.get("data");
+            assertThat(photo.get("data")).isNull();
+            assertThat(photo.get("kind")).isEqualTo("CUSTOMER_REPORT_PHOTO");
+            assertThat(photo.get("uploaded_by")).isNull();
+            var blob = ((com.fruitmachine.backend.media.storage.InMemoryMediaStorage) mediaStorage).get("private", (String) photo.get("blob_name")).orElseThrow();
+            assertThat(blob.cacheControl()).isEqualTo("private, no-store");
+            byte[] data = blob.bytes();
             assertThat(photo.get("size_bytes")).isEqualTo(data.length);
             String text = new String(data, StandardCharsets.ISO_8859_1);
             assertThat(text).doesNotContain("Exif", "GPS-SECRET-LOCATION");
@@ -214,8 +222,11 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         var four = new MockMultipartFile[4];
         for (int i = 0; i < 4; i++) four[i] = new MockMultipartFile("photos", "p" + i + ".png", "image/png", png);
         submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400, four);
+        // Issue #80: more than 25 megapixels is refused before decoding (larger sides are resized now, not refused).
+        var thirtyMp = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(6000, 5000, BufferedImage.TYPE_BYTE_BINARY), "png", thirtyMp);
         submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400,
-                new MockMultipartFile("photos", "huge.png", "image/png", image("png", 4001, 1)));
+                new MockMultipartFile("photos", "huge.png", "image/png", thirtyMp.toByteArray()));
     }
 
     @Test
@@ -542,7 +553,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void photosAreServedWithSafeHeadersAndTheReportsVisibility() throws Exception {
+    void photosAreServedWithSafeHeadersAndTheReportsVisibility(CapturedOutput output) throws Exception {
         String token = token(fixtures.machine(admin.token()));
         byte[] png = image("png", 20, 20);
         String code = submitWithPhotos(token, withoutContact(report("MACHINE_FAULT", null, "Kẹt")), 201,
@@ -550,7 +561,25 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID id = reportId(code);
         JsonNode detail = fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200);
         String photoId = detail.path("photos").get(0).path("id").asText();
-        var response = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + admin.token()))
+        // Issue #80: blob photos redirect to a short-lived signed URL; the detail carries a signed thumbnail URL.
+        String blobName = jdbc.queryForObject("SELECT m.blob_name FROM media_files m JOIN customer_report_photos p ON p.media_id = m.id WHERE p.id = ?::uuid",
+                String.class, photoId);
+        assertThat(detail.path("photos").get(0).path("thumbnailUrl").asText()).startsWith("https://media.test.invalid/private/customer-reports/" + id + "/")
+                .contains("-thumb.png?").contains("sig=");
+        var redirect = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + admin.token()))
+                .andReturn().getResponse();
+        assertThat(redirect.getStatus()).isEqualTo(302);
+        assertThat(redirect.getHeader("Location")).startsWith("https://media.test.invalid/private/" + blobName + "?").contains("sig=");
+        assertThat(redirect.getHeader("Cache-Control")).contains("no-store").contains("private");
+        assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + staff.token()))
+                .andReturn().getResponse().getStatus()).isEqualTo(404);
+        assertThat(output.getAll()).doesNotContain("test-signature");
+
+        // Rows of issue #74 not moved yet are still streamed from the database.
+        UUID legacy = jdbc.queryForObject("INSERT INTO customer_report_photos (report_id, content_type, size_bytes, data) VALUES (?, 'image/png', ?, ?) RETURNING id",
+                UUID.class, id, png.length, png);
+        assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200).path("photos").get(1).path("thumbnailUrl").isNull()).isTrue();
+        var response = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + legacy).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(response.getContentType()).isEqualTo("image/png");
@@ -558,7 +587,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(response.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeader("Cache-Control")).contains("no-store").contains("private");
         assertThat(ImageIO.read(new java.io.ByteArrayInputStream(response.getContentAsByteArray())).getWidth()).isEqualTo(20);
-        assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + staff.token()))
+        assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + legacy).header("Authorization", "Bearer " + staff.token()))
                 .andReturn().getResponse().getStatus()).isEqualTo(404);
         assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + UUID.randomUUID()).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse().getStatus()).isEqualTo(404);

@@ -78,6 +78,12 @@ services:
       KIOSK_RATE_CANCEL_ORDER: ${KIOSK_RATE_CANCEL_ORDER:-20}
       KIOSK_RATE_READ: ${KIOSK_RATE_READ:-120}
       ORDER_MAX_OPEN_PER_MACHINE: ${ORDER_MAX_OPEN_PER_MACHINE:-1}
+
+      # Issue #80: images in Azure Blob Storage (infra/azure/README.md). The backend does not start without the connection string.
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-}
+      MEDIA_SIGNED_URL_TTL: ${MEDIA_SIGNED_URL_TTL:-PT5M}
+      MEDIA_MIGRATE_REPORT_PHOTOS: ${MEDIA_MIGRATE_REPORT_PHOTOS:-false}
       # Trust X-Forwarded-* from Caddy so generated URLs (Swagger) use the public https origin.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
     ports:

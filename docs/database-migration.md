@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V26 hiện có (33 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V27 hiện có (34 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -120,6 +120,7 @@ erDiagram
         bigint uptime_seconds "nullable, >= 0 (V15)"
         smallint wifi_rssi "nullable, -127..0 (V15)"
         bigint free_heap_bytes "nullable, >= 0 (V15)"
+        uuid image_media_id FK "nullable, catalog image (V27)"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -153,7 +154,8 @@ erDiagram
         varchar name
         text description "nullable"
         numeric price "numeric(12,2)"
-        varchar image_url "nullable"
+        varchar image_url "nullable, legacy text URL (deprecated V27)"
+        uuid image_media_id FK "nullable, uploaded image (V27)"
         varchar status "ACTIVE, INACTIVE"
         timestamptz created_at
         timestamptz updated_at
@@ -287,8 +289,26 @@ erDiagram
         uuid report_id FK "ON DELETE CASCADE"
         varchar content_type "image/jpeg, image/png"
         int size_bytes "1..2097152"
-        bytea data "re-encoded, no metadata"
+        bytea data "nullable since V27; legacy rows until moved"
+        uuid media_id FK "nullable, UNIQUE, private blob (V27)"
         timestamptz created_at
+    }
+    media_files {
+        uuid id PK "V27, chosen before upload"
+        varchar kind "PRODUCT_IMAGE, MACHINE_IMAGE, CUSTOMER_REPORT_PHOTO, WORK_ORDER_EVIDENCE"
+        varchar container "catalog (product, machine), private (others)"
+        varchar blob_name "UNIQUE with container, immutable"
+        varchar content_type "image/jpeg, image/png"
+        int size_bytes "1..5242880"
+        int width "1..4000"
+        int height "1..4000"
+        varchar sha256 "hex 64 of the stored bytes"
+        varchar thumbnail_blob_name "nullable"
+        timestamptz captured_at "nullable, EXIF DateTimeOriginal"
+        uuid uploaded_by FK "nullable = public customer / system"
+        timestamptz created_at
+        timestamptz deleted_at "nullable, soft delete"
+        timestamptz purged_at "nullable, blobs removed (needs deleted_at)"
     }
     maintenance_plans {
         uuid id PK "V22"
@@ -508,6 +528,10 @@ erDiagram
     work_orders |o--o{ customer_reports : "work_order_id (V24)"
     users |o--o{ customer_reports : "resolved_by (V24)"
     customer_reports ||--o{ customer_report_photos : "photos (V24)"
+    media_files |o--o| customer_report_photos : "media_id (V27)"
+    media_files |o--o{ products : "image_media_id (V27)"
+    media_files |o--o{ machines : "image_media_id (V27)"
+    users |o--o{ media_files : "uploaded_by (V27)"
     users |o--o{ payments : "refunded_by (V23)"
     machine_slots ||--o{ restock_lines : "slot"
     products ||--o{ restock_lines : "product"
@@ -592,7 +616,8 @@ PK/UNIQUE tự có index PostgreSQL, không tạo lại bằng CREATE INDEX.
 | order_items — dòng đơn, giá chốt | id; order_id → orders; product_id → products | quantity > 0; giá không âm; total_price = quantity × unit_price; unit_price ≤ original_unit_price, discount_percent 0–90, discount_reason NONE/NEAR_EXPIRY nhất quán (V18) | order_id, product_id |
 | kiosk_pairing_codes — mã ghép kiosk (V26) | id; machine_id → machines; used_credential_id → kiosk_credentials; created_by, cancelled_by → users | code_hash hex 64, UNIQUE; expires_at > created_at; used_at ⇔ used_credential_id; không vừa dùng vừa hủy | partial UNIQUE (machine_id) khi chưa dùng và chưa hủy; (machine_id, created_at) |
 | customer_reports — phản ánh của khách (V24) | id; machine_id → machines; order_id → orders; batch_id → product_batches; work_order_id → work_orders; resolved_by → users | code UNIQUE; type, status, verdict, resolution CHECK; PAID_NOT_RECEIVED cần order_code_input; loại khác cần description không rỗng; RESOLVED/REJECTED ⇔ resolution + resolved_at | (status, created_at), (machine, created_at), partial order_id, work_order_id |
-| customer_report_photos — ảnh phản ánh (V24) | id; report_id → customer_reports (CASCADE) | content_type JPEG/PNG; size 1..2 MB | report_id |
+| customer_report_photos — ảnh phản ánh (V24) | id; report_id → customer_reports (CASCADE); media_id → media_files (V27) | content_type JPEG/PNG; size 1..5 MB (V27); data hoặc media_id phải có (V27) | report_id; partial UNIQUE media_id |
+| media_files — chỉ mục ảnh trong Azure Blob (V27) | id; uploaded_by → users nullable | kind / container CHECK, catalog ⇔ PRODUCT_IMAGE / MACHINE_IMAGE; JPEG/PNG; 1 B..5 MB; 1..4000 px; sha256 hex 64; purged_at cần deleted_at | UNIQUE (container, blob_name); sha256; partial deleted_at khi chưa purge |
 | maintenance_plans — kế hoạch bảo trì (V22) | id; machine_id → machines; default_assignee_id, created_by → users | title không rỗng; interval 1–365; lead 0–30 < interval; priority CHECK | next_due_date partial khi active, machine, assignee partial, created_by |
 | restock_lines — dòng nạp hàng (V21) | id; work_order_id → work_orders; (slot_id, machine_id) → machine_slots; product_id → products | UNIQUE (work_order, slot, product); planned/loaded 0–1000; variance_reason không rỗng | work_order, slot, product |
 | work_orders — việc tại máy (V20) | id; machine_id → machines; assignee/created_by/completed_by/cancelled_by → users | type/source/priority/status CHECK; OPEN không người nhận, các trạng thái khác (trừ CANCELLED) có; DONE cần completed_at/by + result_note; CANCELLED cần cancelled_at + cancel_reason; mã WO-… | assignee/status/due, machine/time, partial status/due khi chưa xong, created_by, completed_by, cancelled_by |
@@ -637,6 +662,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V27 | media_files (ảnh trong Azure Blob: catalog public / private); products.image_media_id, machines.image_media_id; customer_report_photos.media_id, data cho phép NULL + CHECK data hoặc media_id, size ≤ 5 MB (issue #80, [media-storage.md](media-storage.md)) |
 | V26 | kiosk_pairing_codes (một mã mở mỗi máy); kiosk_credentials.issued_via (ADMIN / PAIRING, key cũ = ADMIN), device_label, last_used_at; quyền KIOSK_PAIRING_MANAGE → ADMIN (issue #78, [kiosk-setup.md](kiosk-setup.md)) |
 | V25 | chỉ mục báo cáo ix_orders_completed_at, ix_orders_machine_completed, ix_payments_paid_at; quyền DASHBOARD_READ → ADMIN, STAFF, REPORT_SALES_READ, REPORT_EXPORT → ADMIN; không có bảng mới (issue #76, [reports.md](reports.md)) |
 | V24 | machines.report_token (backfill ngẫu nhiên, UNIQUE, CHECK); customer_reports; customer_report_photos; quyền CUSTOMER_REPORT_READ → ADMIN, STAFF, CUSTOMER_REPORT_MANAGE, MACHINE_REPORT_LINK_MANAGE → ADMIN (issue #74, [customer-reports.md](customer-reports.md)) |
