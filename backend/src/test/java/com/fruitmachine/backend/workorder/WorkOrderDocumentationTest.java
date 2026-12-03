@@ -31,7 +31,10 @@ class WorkOrderDocumentationTest {
     static final List<String> PATHS = List.of("/api/v1/work-orders", "/api/v1/work-orders/me", "/api/v1/work-orders/{id}",
             "/api/v1/work-orders/{id}/events", "/api/v1/work-orders/{id}/assign", "/api/v1/work-orders/{id}/unassign", "/api/v1/work-orders/{id}/start",
             "/api/v1/work-orders/{id}/notes", "/api/v1/work-orders/{id}/complete", "/api/v1/work-orders/{id}/cancel", "/api/v1/work-orders/{id}/alerts",
-            "/api/v1/work-orders/{id}/alerts/{alertId}", "/api/v1/alerts/{alertId}/work-orders", "/api/v1/alerts/{id}", "/api/v1/notifications/me");
+            "/api/v1/work-orders/{id}/alerts/{alertId}", "/api/v1/alerts/{alertId}/work-orders", "/api/v1/alerts/{id}", "/api/v1/notifications/me",
+            "/api/v1/work-orders/{id}/attachments", "/api/v1/work-orders/{id}/attachments/{attachmentId}", "/api/v1/work-orders/{id}/checklist",
+            "/api/v1/work-orders/{id}/checklist/{itemId}/check", "/api/v1/work-orders/{id}/approve", "/api/v1/work-orders/{id}/reject",
+            "/api/v1/work-orders/{id}/review");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

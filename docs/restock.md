@@ -10,7 +10,8 @@ Staff: bắt đầu (máy → MAINTENANCE)
        xả tô cũ bằng lệnh bảo trì gắn workOrderId (EMPTY_COLUMN / REMOVE_ITEM)
        ghi lô mới (API lô hàng có sẵn)
        nạp tô theo từng dòng (lịch sử LOAD trỏ về dòng)
-       hoàn thành → so planned / loaded, chênh lệch phải có lý do
+       ảnh tại máy + ảnh AFTER, gửi duyệt → so planned / loaded, chênh lệch phải có lý do (#82)
+Admin: duyệt (#82)
 Hệ thống: chạy health check của máy ngay → LOW_STOCK / PRODUCT_* tự đóng; Admin kích hoạt lại máy
 ```
 
@@ -85,7 +86,7 @@ Nạp nhầm: Admin sửa bằng gỡ tô / ADJUSTMENT có sẵn; `loaded_quanti
 - không cột nào của máy còn mở cổng nạp → 409 `REFILL_GATE_OPEN`;
 - không còn lệnh bảo trì chưa xong (#66).
 
-Sau DONE: sự kiện COMPLETED có `details.restock` (từng dòng: cột, sản phẩm, planned, loaded, chênh lệch, lý do; số tô đã bỏ theo lý do
+Sau DONE (được duyệt, issue #82; trước đó sự kiện là COMPLETED): sự kiện APPROVED có `details.restock` (từng dòng: cột, sản phẩm, planned, loaded, chênh lệch, lý do; số tô đã bỏ theo lý do
 từ lệnh bảo trì liên kết); cảnh báo liên kết đóng theo #66; sau commit health check chạy ngay cho máy nên LOW_STOCK / PRODUCT_* của
 các cột đã nạp tự đóng; máy vẫn MAINTENANCE cho tới khi Admin kích hoạt lại.
 

@@ -1,29 +1,28 @@
-# Issue #80 — [DevOps/BE] Azure Blob Storage for media and migration of existing images
+# Issue #82 — [BE] Work Order Completion Evidence & Review
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/80
-Branch: feature/80-azure-blob-media (from origin/dev)
-Authorized: implementation, local verification, Azure SDK + Azurite image downloads. Commit/push only on request; no PR/merge.
-Ticking verified GitHub checkboxes allowed. The user runs infra/azure/setup-storage.sh on Azure themselves (staging items stay open).
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/82
+Branch: feature/82-work-order-evidence (from origin/dev ebbd4f2, includes #80 via PR #83)
+Authorized: implementation and local verification. Commit/push only on request; no PR/merge. Ticking verified GitHub checkboxes allowed.
 
 ## Scope
-V27 (media_files, products/machines.image_media_id, customer_report_photos.media_id + nullable data), media package (MediaStorage,
-AzureBlobMediaStorage, InMemoryMediaStorage for tests, ImageProcessor, ExifReader, MediaService, MediaAudit, MediaCleanupJob,
-ReportPhotoMigrationRunner), PUT/DELETE /products/{id}/image and /machines/{id}/image, thumbnailUrl in product / machine / kiosk
-responses, report photos in the private container (302 to a signed URL), 503 MEDIA_STORAGE_UNAVAILABLE, Azurite in infra compose,
-infra/azure/setup-storage.sh + README, docs/media-storage.md, api.yaml.
+V28 (PENDING_REVIEW + review columns, work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments,
+WORK_ORDER_REVIEW), workorder/evidence (EvidenceService, EvidenceRules, ChecklistService, WorkOrderReviewService, controller),
+submit / approve / reject / review reminder in WorkOrderService, plan checklist template + copy on generation, PENDING_REVIEW as
+unfinished (machine reactivation, plan open index, alert links, dashboard), docs/work-order-evidence.md, api.yaml.
 
 ## Non-goals
-Running the Azure script (user), frontend upload UI, Entra ID / managed identity, CDN, dropping customer_report_photos.data (later
-migration after staging check), work order evidence upload.
+GPS / geofence / QR, face recognition, video / PDF, per-item time tracking, multi-level approval, frontend screens.
 
 ## Status and verification
-Done locally, not committed. `mvn clean verify`: see HANDOFF.md.
-New tests: ImageProcessorTest, MediaIntegrationTest, AzuriteMediaStorageTest (Testcontainers Azurite 3.33.0, random account),
-AzureBlobConfigTest. Adjusted: V27 counts, served operations, matrix NEW_OPERATIONS, path and field lists, CustomerReportIntegrationTest.
+Done locally, not committed. `mvn clean verify` 924 tests, 0 failures, BUILD SUCCESS. All 19 issue checkboxes verified and ticked.
+New: WorkOrderEvidenceIntegrationTest (10), WorkOrderEvidenceAzuriteIntegrationTest (1), WorkOrderEvidenceMigrationTest (1).
+Adjusted: work order / restock / maintenance plan suites (Staff submit -> Admin approve), V28 counts (tables 38, entities 37,
+permissions 43, served operations 125), matrix and path lists, doc test path lists, entity package map.
 
 Decisions / notes:
-- No connection string = startup failure except the test profile / surefire flag app.media.in-memory-for-tests (in-memory storage);
-  the dev profile falls back to UseDevelopmentStorage=true (Azurite), also when .env has an empty value.
-- media_files.purged_at added (beyond spec) so the cleanup job keeps the audit row.
-- DELETE image removes only the uploaded image; the deprecated text imageUrl stays and shows again.
-- Public report photos keep the 2 MB per-photo input limit; admin uploads 10 MB.
+- Test profile sets the photo minimums to 0 (suites about other behaviour); the evidence suite restores production values.
+- resolveLinkedAlerts chosen at submit is read back from the SUBMITTED history row at approval.
+- Extra beyond spec: review_reminded_at column, REVIEW_REMINDER event type, composite FK checklist photo -> item of the same work order,
+  MAINTENANCE_PLAN_CHECKLIST_UPDATED audit.
+- Delete attachment: uploader only (Admin who did not upload: 403), idempotent.
+- Machine activity window uses history row times (same DB clock as machine rows).

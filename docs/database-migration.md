@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V27 hiện có (34 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V28 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -349,7 +349,7 @@ erDiagram
         varchar title
         varchar description "nullable"
         varchar priority "LOW, NORMAL, HIGH, URGENT"
-        varchar status "OPEN, ASSIGNED, IN_PROGRESS, DONE, CANCELLED"
+        varchar status "OPEN, ASSIGNED, IN_PROGRESS, PENDING_REVIEW (V28), DONE, CANCELLED"
         uuid assignee_id FK "nullable"
         timestamptz due_at "nullable"
         uuid created_by FK "nullable = system"
@@ -363,6 +363,13 @@ erDiagram
         timestamptz overdue_notified_at "nullable"
         uuid maintenance_plan_id FK "nullable (V22)"
         date scheduled_for "nullable (V22)"
+        timestamptz submitted_at "nullable (V28)"
+        uuid submitted_by FK "nullable (V28)"
+        timestamptz reviewed_at "nullable (V28)"
+        uuid reviewed_by FK "nullable (V28)"
+        varchar review_note "nullable (V28)"
+        int rejection_count "V28, >= 0"
+        timestamptz review_reminded_at "nullable (V28)"
         bigint version
         timestamptz created_at
         timestamptz updated_at
@@ -375,13 +382,45 @@ erDiagram
     work_order_events {
         uuid id PK "append-only (trigger)"
         uuid work_order_id FK
-        varchar type "CREATED..OVERDUE"
+        varchar type "CREATED..OVERDUE, ATTACHMENT_*, CHECKLIST_*, SUBMITTED, APPROVED, REJECTED, REVIEW_REMINDER (V28)"
         varchar status_before "nullable"
         varchar status_after "nullable"
         uuid actor_id FK "nullable = system"
         varchar note "nullable"
         jsonb details "nullable"
         timestamptz created_at
+    }
+    work_order_checklist_items {
+        uuid id PK "V28"
+        uuid work_order_id FK
+        int position "UK with work_order_id, >= 1"
+        varchar label
+        boolean required
+        boolean photo_required
+        timestamptz checked_at "nullable"
+        uuid checked_by FK "nullable, with checked_at"
+        varchar note "nullable"
+    }
+    maintenance_plan_checklist_items {
+        uuid id PK "V28"
+        uuid plan_id FK "CASCADE"
+        int position "UK with plan_id, >= 1"
+        varchar label
+        boolean required
+        boolean photo_required
+    }
+    work_order_attachments {
+        uuid id PK "V28"
+        uuid work_order_id FK
+        uuid media_id FK,UK "private blob"
+        varchar phase "AT_MACHINE, BEFORE, AFTER, CHECKLIST"
+        uuid checklist_item_id FK "CHECKLIST only; (item, work_order_id)"
+        varchar caption "nullable"
+        uuid uploaded_by FK
+        timestamptz uploaded_at
+        uuid duplicate_of_attachment_id FK "nullable"
+        timestamptz deleted_at "nullable, soft delete"
+        uuid deleted_by FK "nullable, with deleted_at"
     }
     maintenance_commands {
         uuid id PK "V19"
@@ -540,6 +579,15 @@ erDiagram
     work_orders ||--o{ work_order_alerts : "handles"
     alerts ||--o{ work_order_alerts : "handled by"
     work_orders ||--o{ work_order_events : "history"
+    work_orders ||--o{ work_order_checklist_items : "checklist (V28)"
+    work_orders ||--o{ work_order_attachments : "evidence (V28)"
+    work_order_checklist_items |o--o{ work_order_attachments : "checklist photo (V28)"
+    media_files ||--o| work_order_attachments : "media_id (V28)"
+    work_order_attachments |o--o{ work_order_attachments : "duplicate_of (V28)"
+    maintenance_plans ||--o{ maintenance_plan_checklist_items : "template (V28)"
+    users |o--o{ work_order_attachments : "uploaded_by / deleted_by (V28)"
+    users |o--o{ work_order_checklist_items : "checked_by (V28)"
+    users |o--o{ work_orders : "submitted_by / reviewed_by (V28)"
     users |o--o{ work_order_events : "actor"
     work_orders |o--o{ notifications : "work_order_id"
     users |o--o{ maintenance_commands : "reconciled_by"
@@ -622,6 +670,9 @@ PK/UNIQUE tự có index PostgreSQL, không tạo lại bằng CREATE INDEX.
 | restock_lines — dòng nạp hàng (V21) | id; work_order_id → work_orders; (slot_id, machine_id) → machine_slots; product_id → products | UNIQUE (work_order, slot, product); planned/loaded 0–1000; variance_reason không rỗng | work_order, slot, product |
 | work_orders — việc tại máy (V20) | id; machine_id → machines; assignee/created_by/completed_by/cancelled_by → users | type/source/priority/status CHECK; OPEN không người nhận, các trạng thái khác (trừ CANCELLED) có; DONE cần completed_at/by + result_note; CANCELLED cần cancelled_at + cancel_reason; mã WO-… | assignee/status/due, machine/time, partial status/due khi chưa xong, created_by, completed_by, cancelled_by |
 | work_order_alerts — cảnh báo do WO xử lý (V20) | PK (work_order_id, alert_id) | một WO chưa xong mỗi cảnh báo (service, khóa dòng cảnh báo) | alert_id |
+| work_order_checklist_items — checklist của WO (V28) | id; work_order_id → work_orders; checked_by → users nullable | label không rỗng; position ≥ 1; checked_at ⇔ checked_by; UNIQUE (id, work_order_id) làm đích FK kép | UNIQUE (work_order_id, position); checked_by partial |
+| maintenance_plan_checklist_items — checklist mẫu của lịch (V28) | id; plan_id → maintenance_plans (CASCADE) | label không rỗng; position ≥ 1 | UNIQUE (plan_id, position) |
+| work_order_attachments — ảnh bằng chứng (V28) | id; work_order_id → work_orders; media_id → media_files (UNIQUE); (checklist_item_id, work_order_id) → work_order_checklist_items; duplicate_of → chính nó; uploaded_by / deleted_by → users | phase CHECK; CHECKLIST ⇔ có mục; deleted_at ⇔ deleted_by; caption không rỗng | work_order partial (chưa xóa), checklist_item, uploaded_by, duplicate_of, deleted_by |
 | work_order_events — lịch sử WO (V20) | id; work_order_id → work_orders; actor_id → users nullable | type/status CHECK; append-only trigger | work_order/time, actor partial |
 | maintenance_commands — lệnh bảo trì từ xa (V19) | id; machine_id → machines; (slot_id, machine_id) → machine_slots; target → inventory_items; requested_by, reconciled_by → users | operation/status/reason/outcome CHECK; RESET không có slot, thao tác khác có slot; REMOVE_ITEM có target; OTHER cần note; command_code `MC-…`; UNIQUE (requested_by, idempotency_key) | partial UNIQUE machine_id khi PENDING/SENT/ACCEPTED, machine/time, status partial, slot, target, reconciler |
 | pricing_settings — giảm giá sắp hết hạn (V18) | id; updated_by → users nullable | một dòng (singleton UNIQUE + CHECK); percent 1–90 | updated_by partial |
@@ -662,6 +713,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V28 | work_orders: status PENDING_REVIEW (CHECK status / started, index plan-open và status-due tính cả nó), submitted_at/by, reviewed_at/by, review_note, rejection_count, review_reminded_at; work_order_events: loại sự kiện mới; work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments; quyền WORK_ORDER_REVIEW → ADMIN (issue #82, [work-order-evidence.md](work-order-evidence.md)) |
 | V27 | media_files (ảnh trong Azure Blob: catalog public / private); products.image_media_id, machines.image_media_id; customer_report_photos.media_id, data cho phép NULL + CHECK data hoặc media_id, size ≤ 5 MB (issue #80, [media-storage.md](media-storage.md)) |
 | V26 | kiosk_pairing_codes (một mã mở mỗi máy); kiosk_credentials.issued_via (ADMIN / PAIRING, key cũ = ADMIN), device_label, last_used_at; quyền KIOSK_PAIRING_MANAGE → ADMIN (issue #78, [kiosk-setup.md](kiosk-setup.md)) |
 | V25 | chỉ mục báo cáo ix_orders_completed_at, ix_orders_machine_completed, ix_payments_paid_at; quyền DASHBOARD_READ → ADMIN, STAFF, REPORT_SALES_READ, REPORT_EXPORT → ADMIN; không có bảng mới (issue #76, [reports.md](reports.md)) |

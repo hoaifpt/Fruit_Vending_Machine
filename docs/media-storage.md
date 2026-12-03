@@ -1,6 +1,6 @@
 # Ảnh trong Azure Blob Storage (issue #80)
 
-Mọi ảnh (sản phẩm, máy, phản ánh của khách; sau này ảnh bằng chứng work order) đi qua **một** dịch vụ của backend và nằm trong Azure
+Mọi ảnh (sản phẩm, máy, phản ánh của khách, ảnh bằng chứng work order #82) đi qua **một** dịch vụ của backend và nằm trong Azure
 Blob Storage, không còn là URL gõ tay hay BYTEA trong PostgreSQL. Tạo tài nguyên Azure, cấu hình staging, xoay khóa:
 [infra/azure/README.md](../infra/azure/README.md).
 
@@ -17,7 +17,7 @@ Web quản trị ──GET .../photos/{id} (kiểm tra quyền) ──302──>
 | Container | Ảnh | Đọc | Cache-Control |
 | --- | --- | --- | --- |
 | `catalog` | `PRODUCT_IMAGE`, `MACHINE_IMAGE` | ẩn danh, URL cố định | `public, max-age=31536000, immutable` |
-| `private` | `CUSTOMER_REPORT_PHOTO` (sau này `WORK_ORDER_EVIDENCE`) | URL ký chỉ-đọc, sống `MEDIA_SIGNED_URL_TTL` (5 phút) | `private, no-store` |
+| `private` | `CUSTOMER_REPORT_PHOTO`, `WORK_ORDER_EVIDENCE` (#82, [work-order-evidence.md](work-order-evidence.md)) | URL ký chỉ-đọc, sống `MEDIA_SIGNED_URL_TTL` (5 phút) | `private, no-store` |
 
 Tên blob bất biến: `{thư mục}/{id chủ}/{id ảnh}.jpg` và `…-thumb.jpg` (thư mục `products`, `machines`, `customer-reports`,
 `work-orders`). Upload mới = tên mới, nên cache 1 năm an toàn; không bao giờ ghi đè (upload có `If-None-Match: *`).

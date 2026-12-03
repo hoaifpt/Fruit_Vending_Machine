@@ -81,6 +81,30 @@ public class WorkOrderNotifier {
                 message = order.getType() + ", máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
                 if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
             }
+            case SUBMITTED -> {
+                recipients.addAll(workOrders.findReviewerIds());
+                title = order.getCode() + " chờ duyệt";
+                message = order.getType() + ", máy " + machine + ": " + order.getResultNote();
+                severity = AlertSeverity.INFO;
+            }
+            case APPROVED -> {
+                addParticipants(order, recipients);
+                title = order.getCode() + " đã được duyệt";
+                message = "Máy " + machine + ": " + order.getResultNote();
+                severity = AlertSeverity.INFO;
+            }
+            case REJECTED -> {
+                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
+                title = order.getCode() + " bị trả lại, cần làm lại";
+                message = "Máy " + machine + ": " + order.getReviewNote();
+                if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
+            }
+            case REVIEW_REMINDER -> {
+                recipients.addAll(workOrders.findReviewerIds());
+                title = order.getCode() + " chờ duyệt đã lâu";
+                message = order.getType() + ", máy " + machine + ", gửi duyệt lúc " + time(order.getSubmittedAt()) + ": " + order.getResultNote();
+                if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
+            }
             default -> throw new IllegalStateException("Unknown notice " + notice.kind());
         }
         // The person who acted does not need to be told what they just did.
@@ -100,6 +124,10 @@ public class WorkOrderNotifier {
     private static void addParticipants(WorkOrder order, Set<UUID> recipients) {
         if (order.getCreatedBy() != null) recipients.add(order.getCreatedBy().getId());
         if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
+    }
+
+    private String time(java.time.Instant instant) {
+        return instant == null ? "không rõ" : DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(instant);
     }
 
     private String due(WorkOrder order) {

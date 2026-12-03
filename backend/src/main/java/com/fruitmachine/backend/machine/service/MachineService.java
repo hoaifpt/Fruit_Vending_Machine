@@ -121,8 +121,9 @@ public class MachineService {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
         // Issue #66: the machine is being worked on; the Admin reactivates it after the work order is DONE or CANCELLED.
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE
-                && workOrders.existsByMachineIdAndStatus(id, com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS))
-            throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS; complete or cancel it first");
+                && workOrders.existsByMachineIdAndStatusIn(id, java.util.EnumSet.of(com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS,
+                        com.fruitmachine.backend.workorder.enums.WorkOrderStatus.PENDING_REVIEW)))
+            throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS or PENDING_REVIEW; finish (approve) or cancel it first");
         machine.setStatus(request.status());
         machines.flush();
         return mapper.toResponse(machine);

@@ -203,6 +203,13 @@ Admin xem gợi ý nạp từng cột và lập work order RESTOCK có dòng; St
 hạn dùng) rồi hoàn thành với đối soát planned/loaded; cảnh báo tồn kho đóng ngay. Nạp trực tiếp chỉ còn cho ADMIN.
 Xem [docs/restock.md](docs/restock.md).
 
+## Bằng chứng hoàn thành và duyệt work order — Issue #82
+
+Staff chụp ảnh máy tại chỗ, ảnh trước / sau và tick checklist rồi gửi duyệt; thiếu bằng chứng thì 409 `EVIDENCE_INCOMPLETE` liệt kê đủ.
+Admin xem ảnh (URL ký, Azure private), checklist, hoạt động của máy rồi duyệt (DONE, mọi tác dụng hoàn thành) hoặc trả lại có lý do.
+Ảnh dùng lại / thiếu giờ chụp được gắn cờ cho người duyệt. Lịch bảo trì có checklist mẫu. Xem
+[docs/work-order-evidence.md](docs/work-order-evidence.md).
+
 ## Lịch bảo trì định kỳ — Issue #70
 
 Admin lập kế hoạch bảo trì theo máy (mỗi N ngày, báo trước, giờ hạn, người nhận); hệ thống tự tạo work order MAINTENANCE khi tới hạn

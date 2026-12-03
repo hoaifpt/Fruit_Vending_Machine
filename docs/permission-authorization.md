@@ -54,7 +54,8 @@ Bằng chứng là test ma trận `AuthorizationMatrixIntegrationTest`: mọi op
 | `RESTOCK_PLAN` (V21, #68) | gợi ý nạp hàng, tạo RESTOCK từ gợi ý, thêm/sửa/xóa dòng nạp |
 | `RESTOCK_EXECUTE` (V21, #68) | `POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads` (STAFF chỉ việc của mình) |
 | `INVENTORY_LOAD_DIRECT` (V21, #68) | `POST /api/v1/inventory/load` (chỉ ADMIN; STAFF nạp qua work order) |
-| `WORK_ORDER_EXECUTE` (V20, #66) | `POST /api/v1/work-orders/{id}/start`, `/notes`, `/complete` (STAFF chỉ việc của mình) |
+| `WORK_ORDER_EXECUTE` (V20, #66) | `POST /api/v1/work-orders/{id}/start`, `/notes`, `/complete` (gửi duyệt, #82), `POST`/`DELETE …/attachments`, `POST …/checklist/{itemId}/check` (STAFF chỉ việc của mình) |
+| `WORK_ORDER_REVIEW` (V28, #82) | `POST /api/v1/work-orders/{id}/approve`, `/reject`, `GET …/review` |
 
 Code có dạng `^[A-Z][A-Z0-9_]{2,63}$` (CHECK trong DB) và không bao giờ bắt đầu bằng `ROLE_`, nên không trùng authority của role.
 UUID cố định `20000000-0000-0000-0000-0000000000NN`, giống V8, để mọi môi trường có cùng dữ liệu tham chiếu.
@@ -88,6 +89,7 @@ UUID cố định `20000000-0000-0000-0000-0000000000NN`, giống V8, để mọ
 | `DASHBOARD_READ` | ✓ | ✓ |
 | `REPORT_SALES_READ`, `REPORT_EXPORT` | ✓ | |
 | `KIOSK_PAIRING_MANAGE` | ✓ | |
+| `WORK_ORDER_REVIEW` | ✓ | |
 
 Mapping này đã được đối chiếu với từng `@PreAuthorize` và URL rule cũ (29 `hasRole('ADMIN')`, 21 `hasAnyRole('ADMIN','STAFF')`),
 không có khác biệt. Các annotation trước đây đặt ở mức class mà lẫn đọc/ghi (User, Inventory, ProductBatch) đã được tách theo từng method.

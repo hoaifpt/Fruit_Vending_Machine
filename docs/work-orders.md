@@ -18,10 +18,14 @@ Phần riêng của từng loại sẽ gắn sau: 4.4 dòng nạp hàng (qua `Wo
 ## Vòng đời
 
 ```text
-OPEN ──giao──> ASSIGNED ──bắt đầu──> IN_PROGRESS ──hoàn thành──> DONE
-  ↑  ←─bỏ giao──┘                        │ (giao lại: vẫn IN_PROGRESS)
+OPEN ──giao──> ASSIGNED ──bắt đầu──> IN_PROGRESS ──gửi duyệt──> PENDING_REVIEW ──duyệt──> DONE
+  ↑  ←─bỏ giao──┘                        │   ↑ ←────── trả lại ──────┘
+  │                                      │ (giao lại: vẫn IN_PROGRESS)
   └───────────── hủy (có lý do) từ mọi trạng thái chưa xong ──> CANCELLED
 ```
+
+Issue #82: "hoàn thành" là **gửi duyệt** kèm ảnh và checklist; Admin duyệt (DONE) hoặc trả lại. Chi tiết:
+[work-order-evidence.md](work-order-evidence.md).
 
 | Hành động | Từ | Sang | Ai | Ghi chú |
 | --- | --- | --- | --- | --- |
@@ -30,7 +34,9 @@ OPEN ──giao──> ASSIGNED ──bắt đầu──> IN_PROGRESS ──hoà
 | bỏ giao | ASSIGNED | OPEN | MANAGE | |
 | bắt đầu | ASSIGNED | IN_PROGRESS | người được giao hoặc Admin | dừng máy (bên dưới); bắt đầu lại → 200 không đổi |
 | ghi chú | chưa xong | — | người được giao hoặc Admin | |
-| hoàn thành | IN_PROGRESS | DONE | người được giao hoặc Admin | `resultNote` bắt buộc; không còn lệnh bảo trì chưa xong; đóng cảnh báo liên kết |
+| gửi duyệt (`/complete`) | IN_PROGRESS | PENDING_REVIEW (Admin tự làm: DONE) | người được giao hoặc Admin | `resultNote` bắt buộc; không còn lệnh bảo trì chưa xong; đủ bằng chứng (#82) |
+| duyệt | PENDING_REVIEW | DONE | `WORK_ORDER_REVIEW` | đóng cảnh báo liên kết, health check nạp hàng, hạn bảo trì kế tiếp |
+| trả lại | PENDING_REVIEW | IN_PROGRESS | `WORK_ORDER_REVIEW` | lý do bắt buộc; cần ảnh tại máy mới |
 | hủy | chưa xong | CANCELLED | MANAGE | `reason` bắt buộc; trạng thái máy không đổi |
 | sửa (title, description, priority, dueAt) | chưa xong | — | MANAGE | đổi `dueAt` thì thông báo quá hạn được bật lại |
 
@@ -50,7 +56,8 @@ OPEN ──giao──> ASSIGNED ──bắt đầu──> IN_PROGRESS ──hoà
 | còn lệnh dispense chưa xong (khi cần dừng máy) | 409 `MACHINE_COMMAND_IN_PROGRESS` |
 
 Máy ACTIVE → MAINTENANCE (đã MAINTENANCE thì giữ nguyên), ghi audit `MACHINE_MAINTENANCE_AUTO` và lịch sử máy với lý do
-`WORK_ORDER WO-…`. Admin kích hoạt lại máy (API trạng thái máy) bị từ chối khi máy còn work order IN_PROGRESS: 409 `WORK_ORDER_IN_PROGRESS`.
+`WORK_ORDER WO-…`. Admin kích hoạt lại máy (API trạng thái máy) bị từ chối khi máy còn work order IN_PROGRESS hoặc PENDING_REVIEW: 409
+`WORK_ORDER_IN_PROGRESS`.
 
 ## Cảnh báo
 
@@ -60,7 +67,7 @@ Máy ACTIVE → MAINTENANCE (đã MAINTENANCE thì giữ nguyên), ghi audit `MA
 - Cảnh báo đã RESOLVED → 409 `ALERT_RESOLVED`; đã có work order chưa xong xử lý → 409 `ALERT_ALREADY_HANDLED` (thông báo nêu mã WO).
 - `POST /api/v1/work-orders/{id}/alerts` liên kết thêm cảnh báo cùng máy (máy khác → 400); `DELETE …/alerts/{alertId}` bỏ liên kết
   (không được khi đã DONE / CANCELLED).
-- Hoàn thành với `resolveLinkedAlerts` (mặc định true): cảnh báo OPEN/ACKNOWLEDGED → RESOLVED bởi người hoàn thành, ghi chú
+- Gửi duyệt với `resolveLinkedAlerts` (mặc định true): khi được **duyệt**, cảnh báo OPEN/ACKNOWLEDGED → RESOLVED bởi người duyệt, ghi chú
   `Resolved by WO-…`. Cảnh báo theo trạng thái mà điều kiện vẫn còn sẽ mở lại ở lần health check sau (#58).
 - Response cảnh báo có `workOrderId` / `workOrderCode` của work order chưa xong đang xử lý nó.
 
@@ -72,7 +79,9 @@ Bảng `notifications` (#58) có thêm `work_order_id`; response thông báo có
 | --- | --- |
 | giao việc | người được giao |
 | hệ thống tạo, chưa giao | mọi user ACTIVE có `WORK_ORDER_MANAGE` |
-| hoàn thành / hủy | người tạo (nếu là user) và người được giao, trừ người vừa làm |
+| duyệt / hủy | người tạo (nếu là user) và người được giao, trừ người vừa làm |
+| gửi duyệt, chờ duyệt > 24 giờ (#82) | người có `WORK_ORDER_REVIEW` |
+| trả lại (#82) | người được giao |
 | quá hạn (job 5 phút, mỗi lần hẹn một lần) | người được giao, hoặc người quản lý nếu chưa giao; ghi sự kiện OVERDUE |
 
 ## Quyền
@@ -82,7 +91,8 @@ Bảng `notifications` (#58) có thêm `work_order_id`; response thông báo có
 | `WORK_ORDER_READ_ALL` | ✓ | | `GET /api/v1/work-orders` (lọc status lặp lại, type, source, machineId, assigneeId, priority, overdue, from/to) |
 | `WORK_ORDER_READ_ASSIGNED` | ✓ | ✓ | `GET /me`, `GET /{id}`, `GET /{id}/events` — không có READ_ALL thì việc của người khác là 404 |
 | `WORK_ORDER_MANAGE` | ✓ | | tạo, sửa, giao, bỏ giao, hủy, liên kết cảnh báo, tạo từ cảnh báo |
-| `WORK_ORDER_EXECUTE` | ✓ | ✓ | bắt đầu, ghi chú, hoàn thành (STAFF chỉ việc của mình) |
+| `WORK_ORDER_EXECUTE` | ✓ | ✓ | bắt đầu, ghi chú, ảnh, tick checklist, gửi duyệt (STAFF chỉ việc của mình) |
+| `WORK_ORDER_REVIEW` (#82) | ✓ | | duyệt, trả lại, màn hình duyệt |
 
 ADMIN có cả `WORK_ORDER_READ_ASSIGNED` (khác bản phác thảo của issue): mỗi endpoint chỉ cần một permission, nên "việc của tôi" và
 chi tiết dùng chung một quyền cho mọi người có thể được giao việc; READ_ALL mở rộng thêm toàn bộ danh sách.
