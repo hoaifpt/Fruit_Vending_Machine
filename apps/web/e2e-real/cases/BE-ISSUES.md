@@ -37,3 +37,17 @@ Nghi ở `backend/src/main/java/com/fruitmachine/backend/common/exception/Global
 - Thanh toán tới PAID và nhả hàng: BE local dùng `PAYMENT_PROVIDER=PAYOS` thật, test không tạo thanh toán.
 - Gửi phản ánh hợp lệ: thiếu `PUBLIC_REPORT_BASE_URL`.
 - Lệnh bảo trì chạy tới COMPLETED: máy M1 OFFLINE, không có firmware.
+
+## BE-80-CORS: ảnh phản ánh của khách không hiện trên web quản trị (Cao, cấu hình Azure)
+
+Phát hiện 2026-12-04 khi test bản deploy (Vercel + `https://104-214-184-23.sslip.io`), phản ánh `RPT-20261204-MTZA`.
+
+- `GET /api/v1/customer-reports/{id}/photos/{photoId}` trả **302** tới URL ký `https://stfreshvendstg.blob.core.windows.net/private/...` (#80).
+- Web quản trị phải đọc ảnh bằng `fetch` kèm `Authorization` (thẻ `<img>` không gửi được token), nên trình duyệt đi theo 302 sang Azure dưới chế độ CORS.
+- Storage account `stfreshvendstg` chưa có CORS rule: preflight trả `403 CORS not enabled or no matching rule found`, GET không có `Access-Control-Allow-Origin`. Console: `blocked by CORS policy: No 'Access-Control-Allow-Origin' header`.
+- Kết quả: màn chi tiết phản ánh báo "Không tải được ảnh 1 của phản ánh…". Ảnh bằng chứng phiếu và ảnh sản phẩm/máy **không** bị (dùng `<img src>` trực tiếp, không cần CORS).
+
+Cách sửa (chọn một):
+1. **Nhanh, chỉ cấu hình:** thêm CORS rule cho Blob service của `stfreshvendstg`: AllowedOrigins = origin web quản trị (vd. `https://vending-machine-fe.vercel.app`, `http://localhost:5173`), AllowedMethods = `GET, HEAD`, AllowedHeaders = `*`, ExposedHeaders = `Content-Type, Content-Length`, MaxAge = 3600. Ví dụ:
+   `az storage cors add --services b --methods GET HEAD --origins https://vending-machine-fe.vercel.app http://localhost:5173 --allowed-headers '*' --exposed-headers 'Content-Type,Content-Length' --max-age 3600 --account-name stfreshvendstg`
+2. **Bền hơn, đổi API:** trả `url`/`thumbnailUrl` ký sẵn trong `CustomerReportDetailResponse.photos[]` (giống `WorkOrderAttachmentResponse`) để FE dùng `<img src>`, không cần CORS.
