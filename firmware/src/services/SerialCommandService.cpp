@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "app_config.h"
+#include "error_codes.h"
 #include "utils/Logger.h"
 
 SerialCommandService::SerialCommandService(DispenseController &dispenser)
@@ -28,6 +29,7 @@ void SerialCommandService::loop()
         {
             if (overflow)
             {
+                Logger::error(ErrorCode::ERR_LINE_TOO_LONG, "Serial line buffer overflow (exceeded %u bytes)", LINE_SIZE);
                 Serial.println("ERR LINE_TOO_LONG");
             }
             else if (length > 0)
@@ -77,19 +79,16 @@ void SerialCommandService::handleLine(char *text)
     else if (strcmp(command, "DISPENSE") == 0)
     {
         char *id = rest == nullptr ? nullptr : strtok(rest, " \t");
-        char *colStr = strtok(nullptr, " \t");
-        uint8_t col = 1;
-        if (colStr != nullptr)
+        char *column = strtok(nullptr, " \t");
+        const char columnCode = column == nullptr ? 'A' : column[0];
+        if (id == nullptr || strtok(nullptr, " \t") != nullptr || !validCommandId(id) ||
+            (column != nullptr && column[1] != '\0') ||
+            (columnCode != 'A' && columnCode != 'B'))
         {
-            int c = atoi(colStr);
-            if (c == 2) col = 2;
-        }
-        if (id == nullptr || !validCommandId(id))
-        {
-            Serial.println("ERR INVALID_COMMAND_ID");
+            Serial.println("ERR USAGE DISPENSE <commandId> [A|B]");
             return;
         }
-        handleDispense(id, col);
+        handleDispense(id, columnCode);
     }
     else if (strcmp(command, "STOP") == 0)
     {
@@ -110,37 +109,40 @@ void SerialCommandService::handleLine(char *text)
     }
     else
     {
+        Logger::error(ErrorCode::ERR_UNKNOWN_COMMAND, "Unknown serial command: %s", command);
         Serial.println("ERR UNKNOWN_COMMAND");
     }
 }
 
-SerialCommandService::DispenseReply SerialCommandService::requestDispense(const char *commandId, uint8_t column)
+SerialCommandService::DispenseReply SerialCommandService::requestDispense(const char *commandId, char columnCode)
 {
-    if (commandId == nullptr || !validCommandId(commandId))
+    if (commandId == nullptr || !validCommandId(commandId) ||
+        (columnCode != 'A' && columnCode != 'B'))
     {
         return DispenseReply::INVALID;
     }
     // Retry of a finished command: answer again, never dispense a second bowl.
-    if (const Completed *done = findCompleted(commandId))
+    if (const Completed *done = findCompleted(commandId, columnCode))
     {
         return done->outcome == DispenseOutcome::OK ? DispenseReply::DONE_OK : DispenseReply::DONE_ABORTED;
     }
     // Retry of the command in progress.
-    if (dispenser.cycleActive() && strcmp(dispenser.activeCommandId(), commandId) == 0)
+    if (dispenser.cycleActive() && strcmp(dispenser.activeCommandId(), commandId) == 0 &&
+        dispenser.dispenseColumnCode() == columnCode)
     {
         return DispenseReply::IN_PROGRESS;
     }
-    if (!dispenser.start(commandId, column))
+    if (!dispenser.start(commandId, columnCode))
     {
         return DispenseReply::BUSY;
     }
-    Logger::info("Dispense %s (column %u) started", commandId, column);
+    Logger::info("Dispense %s (column %c) started", commandId, columnCode);
     return DispenseReply::STARTED;
 }
 
-void SerialCommandService::handleDispense(const char *commandId, uint8_t column)
+void SerialCommandService::handleDispense(const char *commandId, char columnCode)
 {
-    switch (requestDispense(commandId, column))
+    switch (requestDispense(commandId, columnCode))
     {
     case DispenseReply::DONE_OK:
         Serial.printf("DONE %s OK\n", commandId);
@@ -197,16 +199,23 @@ void SerialCommandService::handleGate(char *arguments)
     char *gate = arguments == nullptr ? nullptr : strtok(arguments, " \t");
     char *action = strtok(nullptr, " \t");
     char *colStr = strtok(nullptr, " \t");
+    char *extra = strtok(nullptr, " \t");
     uint8_t col = 1;
-    if (colStr != nullptr)
-    {
-        int c = atoi(colStr);
-        if (c == 2) col = 2;
-    }
-    if (gate == nullptr || action == nullptr)
+    if (gate == nullptr || action == nullptr || extra != nullptr)
     {
         Serial.println("ERR USAGE GATE <LOWER|UPPER> <OPEN|CLOSE> [1|2]");
         return;
+    }
+    if (colStr != nullptr)
+    {
+        char *end = nullptr;
+        const long parsedColumn = strtol(colStr, &end, 10);
+        if (end == colStr || *end != '\0' || (parsedColumn != 1 && parsedColumn != 2))
+        {
+            Serial.println("ERR USAGE GATE <LOWER|UPPER> <OPEN|CLOSE> [1|2]");
+            return;
+        }
+        col = static_cast<uint8_t>(parsedColumn);
     }
     for (char *p = gate; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
     for (char *p = action; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
@@ -231,18 +240,20 @@ void SerialCommandService::reportResult(const DispenseController::Result &result
     strncpy(slot.commandId, result.commandId, DispenseController::COMMAND_ID_SIZE);
     slot.outcome = result.outcome;
     nextSlot = (nextSlot + 1) % REMEMBERED;
-    Serial.printf("DONE %s %s\n", result.commandId, outcomeName(result.outcome));
+    slot.columnCode = result.columnCode;
+    Serial.printf("DONE %s %c %s\n", result.commandId, result.columnCode, outcomeName(result.outcome));
     if (result.outcome == DispenseOutcome::ABORTED)
     {
         Logger::info("Dispense %s aborted: check both gates, then send RESET", result.commandId);
     }
 }
 
-const SerialCommandService::Completed *SerialCommandService::findCompleted(const char *commandId) const
+const SerialCommandService::Completed *SerialCommandService::findCompleted(const char *commandId, char columnCode) const
 {
     for (const Completed &entry : completed)
     {
-        if (entry.commandId[0] != '\0' && strcmp(entry.commandId, commandId) == 0)
+        if (entry.commandId[0] != '\0' && strcmp(entry.commandId, commandId) == 0 &&
+            entry.columnCode == columnCode)
         {
             return &entry;
         }

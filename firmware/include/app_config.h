@@ -58,6 +58,11 @@ namespace AppConfig
     constexpr uint8_t LOWER_GATE_COL2 = 0b0100;
     constexpr uint8_t UPPER_GATE_COL2 = 0b1000;
 
+    constexpr uint8_t COLUMN_A_LOWER_SERVOS = LOWER_GATE_COL1;
+    constexpr uint8_t COLUMN_A_UPPER_SERVOS = UPPER_GATE_COL1;
+    constexpr uint8_t COLUMN_B_LOWER_SERVOS = LOWER_GATE_COL2;
+    constexpr uint8_t COLUMN_B_UPPER_SERVOS = UPPER_GATE_COL2;
+
     // Legacy default mappings
     constexpr uint8_t LOWER_GATE_SERVOS = LOWER_GATE_COL1;
     constexpr uint8_t UPPER_GATE_SERVOS = UPPER_GATE_COL1;
@@ -69,12 +74,17 @@ namespace AppConfig
     constexpr unsigned long DISPENSE_HOLD_MS = 700;           // lower gate kept open while the bowl falls out
     constexpr unsigned long GATE_TRANSITION_PAUSE_MS = 3000;  // 3 seconds delay between the 2 mechanisms
     constexpr unsigned long REFILL_HOLD_MS = 700;             // upper gate kept open while next bowl falls into position
+    constexpr unsigned long MAINTENANCE_REMOVE_ITEM_HOLD_MS = 1200;
+    constexpr unsigned long MAINTENANCE_EMPTY_COLUMN_HOLD_MS = 5000;
 
     constexpr unsigned long SENSOR_DEBOUNCE_MS = 30;
     constexpr uint8_t SENSOR_ACTIVE_LEVEL = LOW;
+    constexpr unsigned long TEMPERATURE_READ_INTERVAL_MS = 5000;
+    constexpr unsigned long DS18B20_CONVERSION_TIME_MS = 750;
 
     constexpr unsigned long WIFI_RETRY_INTERVAL_MS = 20000;
     constexpr unsigned long MQTT_RETRY_INTERVAL_MS = 5000;
+    constexpr unsigned long MQTT_HEARTBEAT_INTERVAL_MS = 30000;
     constexpr uint16_t MQTT_BUFFER_SIZE = 1024;
     constexpr uint16_t MQTT_KEEP_ALIVE_SECONDS = 30;
     constexpr char MQTT_TOPIC_ROOT[] = "vending";
