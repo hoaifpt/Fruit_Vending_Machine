@@ -1446,8 +1446,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Complete a work order
-         * @description WORK_ORDER_EXECUTE, assignee (or Admin). IN_PROGRESS -> DONE with resultNote; 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs. Linked OPEN/ACKNOWLEDGED alerts are resolved (resolveLinkedAlerts, default true). The machine stays MAINTENANCE.
+         * Submit a work order for review
+         * @description WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE.
          */
         post: operations["completeWorkOrder"];
         delete?: never;
@@ -1467,7 +1467,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a work order
-         * @description WORK_ORDER_MANAGE. Any unfinished status -> CANCELLED with a reason; the machine status is not changed.
+         * @description WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed.
          */
         post: operations["cancelWorkOrder"];
         delete?: never;
@@ -1997,7 +1997,7 @@ export interface paths {
         };
         /**
          * Get a report photo
-         * @description CUSTOMER_REPORT_READ, same visibility as the report. The re-encoded image with its stored Content-Type, inline, nosniff, private no-store.
+         * @description CUSTOMER_REPORT_READ, same visibility as the report. Issue #80: 302 to a signed read-only URL of the private blob (valid 5 minutes, private no-store); photos not yet moved to blob storage are still streamed: the re-encoded image with its stored Content-Type, inline, nosniff, private no-store.
          */
         get: operations["getCustomerReportPhoto"];
         put?: never;
@@ -2327,6 +2327,218 @@ export interface paths {
          */
         post: operations["unpairKiosk"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload or replace the product image
+         * @description ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). The previous image is soft-deleted (blobs removed after 7 days). Audited as PRODUCT_IMAGE_UPDATED. The legacy imageUrl text is kept and shown again when no uploaded image exists.
+         */
+        put: operations["uploadProductImage"];
+        post?: never;
+        /**
+         * Remove the product image
+         * @description ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as PRODUCT_IMAGE_REMOVED. Idempotent: without an uploaded image nothing changes. The legacy imageUrl text is kept and shown again when no uploaded image exists.
+         */
+        delete: operations["deleteProductImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload or replace the machine image
+         * @description ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). The previous image is soft-deleted (blobs removed after 7 days). Audited as MACHINE_IMAGE_UPDATED.
+         */
+        put: operations["uploadMachineImage"];
+        post?: never;
+        /**
+         * Remove the machine image
+         * @description ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as MACHINE_IMAGE_REMOVED. Idempotent: without an uploaded image nothing changes.
+         */
+        delete: operations["deleteMachineImage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the checklist of a work order
+         * @description WORK_ORDER_MANAGE, work order OPEN or ASSIGNED (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist).
+         */
+        put: operations["replaceWorkOrderChecklist"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/maintenance-plans/{id}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the checklist template of a plan
+         * @description MAINTENANCE_PLAN_MANAGE. Issue #82: replaces the whole template, 0..30 items in order (label, required default true, photoRequired default false). Every work order the plan generates from now on starts with a copy; work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_CHECKLIST_UPDATED) when it changes.
+         */
+        put: operations["replaceMaintenancePlanChecklist"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a submitted work order back
+         * @description WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> IN_PROGRESS with a required reason and the version (409 STALE_VERSION). rejectionCount + 1; the attempt restarts now, so a new AT_MACHINE photo is required before the next submission; the assignee is notified.
+         */
+        post: operations["rejectWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/checklist/{itemId}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tick or untick a checklist item
+         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the submission.
+         */
+        post: operations["checkWorkOrderChecklistItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the photos of a work order
+         * @description WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed, oldest first. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order).
+         */
+        get: operations["listWorkOrderAttachments"];
+        put?: never;
+        /**
+         * Attach a photo to a work order
+         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept for the reviewer. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type="file" accept="image/*" capture="environment">.
+         */
+        post: operations["uploadWorkOrderAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a submitted work order
+         * @description WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> DONE with an optional note and the version the reviewer looked at (409 STALE_VERSION). completedBy = the submitter. Every completion effect runs now: linked alerts resolved (unless the submission said otherwise), RESTOCK health check, maintenance plan next due date; the assignee is notified.
+         */
+        post: operations["approveWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review view of a work order
+         * @description WORK_ORDER_REVIEW (ADMIN). The work order (result note, linked alerts in their current state, restock summary, checklist), the checklist with its photos, the photos grouped by phase (signed URLs and flags), the evidence rules not met now, what the machine reported from the first start to the submission (maintenance commands incl. refill gate, machine events) and earlier rejections. Any status. Pending reviews: GET /api/v1/work-orders?status=PENDING_REVIEW.
+         */
+        get: operations["getWorkOrderReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a photo
+         * @description WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing.
+         */
+        delete: operations["deleteWorkOrderAttachment"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2802,6 +3014,10 @@ export interface components {
              * @example 18240
              */
             freeHeapBytes?: number | null;
+            /** @description Issue #80: public URL of the uploaded machine image (PUT /machines/{id}/image); null without one. */
+            imageUrl?: string | null;
+            /** @description Issue #80: public URL of the 400 px thumbnail of the machine image; null without one. */
+            thumbnailUrl?: string | null;
             /**
              * Format: date-time
              * @description Creation instant, UTC.
@@ -2908,7 +3124,8 @@ export interface components {
              */
             price: number;
             /**
-             * @description Optional image reference; omitted/null clears it. Maximum 2048 characters.
+             * @deprecated
+             * @description Deprecated (issue #80, upload with PUT /products/{id}/image instead): optional legacy external image URL; omitted/null clears it (the uploaded image is not touched). Maximum 2048 characters.
              * @example https://example.com/products/mango.jpg
              */
             imageUrl?: string | null;
@@ -2943,8 +3160,10 @@ export interface components {
              * @example 35000
              */
             price: number;
-            /** @description Optional image reference. */
+            /** @description Issue #80: public URL of the uploaded image (PUT /products/{id}/image), else the legacy imageUrl text, else null. */
             imageUrl?: string | null;
+            /** @description Issue #80: public URL of the 400 px thumbnail of the uploaded image; null without an uploaded image. */
+            thumbnailUrl?: string | null;
             /**
              * @description Current catalog availability.
              * @enum {string}
@@ -3023,7 +3242,8 @@ export interface components {
              */
             price: number;
             /**
-             * @description Optional image reference, maximum 2048 characters. No upload or URL fetching.
+             * @deprecated
+             * @description Deprecated (issue #80, upload with PUT /products/{id}/image instead): optional legacy external image URL, maximum 2048 characters, shown only while no image is uploaded. No URL fetching.
              * @example https://example.com/products/mango.jpg
              */
             imageUrl?: string | null;
@@ -3278,6 +3498,10 @@ export interface components {
             deviceLabel?: string;
             /** @enum {string} */
             issuedVia?: "ADMIN" | "PAIRING";
+            /** @description Issue #80: public URL of the machine image; null without one. */
+            imageUrl?: string | null;
+            /** @description Issue #80: public URL of the 400 px machine thumbnail; null without one. */
+            thumbnailUrl?: string | null;
         };
         ApiResponseKioskCatalogResponse: {
             /** Format: date-time */
@@ -3311,7 +3535,10 @@ export interface components {
             discountPercent?: number;
             /** @enum {string} */
             discountReason?: "NONE" | "NEAR_EXPIRY";
-            imageUrl?: string;
+            /** @description Issue #80: public URL of the uploaded product image, else the legacy imageUrl text, else null. */
+            imageUrl?: string | null;
+            /** @description Issue #80: public URL of the 400 px thumbnail (faster tablet loading); null without an uploaded image. */
+            thumbnailUrl?: string | null;
             /**
              * Format: int64
              * @description Display snapshot, NOT a reservation: AVAILABLE bowls of this product that outlive the reservation hold, counted only in slots whose head (next bowl to dispense) is a sellable bowl of this product. Bowls behind a blocked head are not counted.
@@ -4403,7 +4630,7 @@ export interface components {
             /** Format: int32 */
             totalPages?: number;
         };
-        /** @description A work order. version is sent back on edit, assign, unassign and cancel. */
+        /** @description A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject. */
         WorkOrderResponse: {
             /** Format: uuid */
             id?: string;
@@ -4422,7 +4649,7 @@ export interface components {
             /** @enum {string} */
             priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
             /** @enum {string} */
-            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
             assignee?: components["schemas"]["WorkOrderUser"];
             /** @description null = created by the system. */
             createdBy?: components["schemas"]["WorkOrderUser"];
@@ -4452,6 +4679,27 @@ export interface components {
              * @description Issue #70: the plan occurrence (business-zone date) of a SCHEDULE work order.
              */
             scheduledFor?: string | null;
+            /**
+             * Format: date-time
+             * @description Issue #82: last submission for review.
+             */
+            submittedAt?: string | null;
+            submittedBy?: components["schemas"]["WorkOrderUser"];
+            /**
+             * Format: date-time
+             * @description Issue #82: last approval or rejection.
+             */
+            reviewedAt?: string | null;
+            reviewedBy?: components["schemas"]["WorkOrderUser"];
+            /** @description Approval note, or the reason of the last rejection. */
+            reviewNote?: string | null;
+            /**
+             * Format: int32
+             * @description Issue #82: how often the work was sent back.
+             */
+            rejectionCount?: number;
+            /** @description Issue #82: checklist items in order (empty when the work order has none). */
+            checklist?: components["schemas"]["WorkOrderChecklistItemResponse"][];
             /** Format: int64 */
             version?: number;
             /** Format: date-time */
@@ -4540,11 +4788,11 @@ export interface components {
             /** Format: uuid */
             id?: string;
             /** @enum {string} */
-            type?: "CREATED" | "ASSIGNED" | "UNASSIGNED" | "STARTED" | "COMPLETED" | "CANCELLED" | "UPDATED" | "NOTE" | "OVERDUE";
+            type?: "CREATED" | "ASSIGNED" | "UNASSIGNED" | "STARTED" | "COMPLETED" | "CANCELLED" | "UPDATED" | "NOTE" | "OVERDUE" | "ATTACHMENT_ADDED" | "ATTACHMENT_REMOVED" | "CHECKLIST_CHECKED" | "CHECKLIST_UNCHECKED" | "SUBMITTED" | "APPROVED" | "REJECTED" | "REVIEW_REMINDER";
             /** @enum {string|null} */
-            statusBefore?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED" | null;
+            statusBefore?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
             /** @enum {string|null} */
-            statusAfter?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED" | null;
+            statusAfter?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
             /** @description null = the system. */
             actor?: components["schemas"]["WorkOrderUser"];
             note?: string | null;
@@ -4870,6 +5118,8 @@ export interface components {
             /** Format: date-time */
             lastCompletedAt?: string | null;
             createdBy?: components["schemas"]["PlanUser"];
+            /** @description Issue #82: checklist template copied into every generated work order (empty = none). */
+            checklist?: components["schemas"]["PlanChecklistItemResponse"][];
             /** Format: int64 */
             version?: number;
             /** Format: date-time */
@@ -5274,7 +5524,7 @@ export interface components {
             id?: string;
             code?: string;
             /** @enum {string} */
-            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED";
+            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
         };
         ApiResponseCustomerReportDetailResponse: {
             /** Format: date-time */
@@ -5338,6 +5588,8 @@ export interface components {
             contentType?: string;
             /** Format: int32 */
             sizeBytes?: number;
+            /** @description Issue #80: signed read-only URL of the 400 px thumbnail, valid for a few minutes (fetch the report again for a new one); null for photos not yet moved to blob storage. The full photo: GET .../photos/{photoId}. */
+            thumbnailUrl?: string | null;
         };
         ReportActorResponse: {
             /** Format: uuid */
@@ -5427,7 +5679,7 @@ export interface components {
             /** Format: int64 */
             info?: number;
         };
-        /** @description open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = unfinished past due, assignedToMe = unfinished assigned to the caller. */
+        /** @description open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = OPEN / ASSIGNED / IN_PROGRESS past due, assignedToMe = unfinished (PENDING_REVIEW included) assigned to the caller. */
         WorkOrders: {
             /** Format: int64 */
             open?: number;
@@ -5437,6 +5689,11 @@ export interface components {
             overdue?: number;
             /** Format: int64 */
             assignedToMe?: number;
+            /**
+             * Format: int64
+             * @description Issue #82: submitted work orders waiting for review (not overdue for Staff; counted in assignedToMe).
+             */
+            pendingReview?: number;
         };
         /** @description Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today. */
         Stock: {
@@ -5764,6 +6021,218 @@ export interface components {
             name?: string;
             /** @enum {string} */
             status?: "ACTIVE" | "INACTIVE" | "MAINTENANCE";
+        };
+        /** @description Issue #82: the whole checklist of a work order (replaces the current one). */
+        ReplaceChecklistRequest: {
+            /**
+             * Format: int64
+             * @description Work order version (stale: 409 STALE_VERSION).
+             */
+            version: number;
+            /** @description 0..30 items in order; empty = no checklist. */
+            items: components["schemas"]["ChecklistItemInput"][];
+        };
+        /** @description Issue #82: one checklist item, in list order. */
+        ChecklistItemInput: {
+            /** @example Vệ sinh khay A */
+            label: string;
+            /** @description Default true. */
+            required?: boolean | null;
+            /** @description A CHECKLIST photo is required. Default false. */
+            photoRequired?: boolean | null;
+        };
+        /** @description Issue #82: one checklist item of a work order. */
+        WorkOrderChecklistItemResponse: {
+            /** Format: uuid */
+            id?: string;
+            /**
+             * Format: int32
+             * @description 1-based order.
+             */
+            position?: number;
+            /** @example Vệ sinh khay A */
+            label?: string;
+            /** @description Must be checked before submit (CHECKLIST_INCOMPLETE). */
+            required?: boolean;
+            /** @description Needs a CHECKLIST photo before submit (CHECKLIST_PHOTO_REQUIRED). */
+            photoRequired?: boolean;
+            checked?: boolean;
+            /** Format: date-time */
+            checkedAt?: string | null;
+            checkedBy?: components["schemas"]["WorkOrderUser"];
+            note?: string | null;
+            /**
+             * Format: int64
+             * @description CHECKLIST photos attached to this item (not deleted).
+             */
+            photoCount?: number;
+        };
+        /** @description Issue #82: the checklist template of a maintenance plan (replaces the current one; work orders already generated keep theirs). */
+        ReplacePlanChecklistRequest: {
+            /** @description 0..30 items in order; empty = no template. */
+            items: components["schemas"]["ChecklistItemInput"][];
+        };
+        /** @description Issue #82: one checklist template item of a maintenance plan. */
+        PlanChecklistItemResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: int32 */
+            position?: number;
+            /** @example Vệ sinh khay A */
+            label?: string;
+            required?: boolean;
+            photoRequired?: boolean;
+        };
+        /** @description Issue #82: send a PENDING_REVIEW work order back to the assignee. */
+        RejectWorkOrderRequest: {
+            /**
+             * Format: int64
+             * @description The version the reviewer looked at (stale: 409 STALE_VERSION).
+             */
+            version: number;
+            /** @example Ảnh tại máy không thấy mã máy, chụp lại */
+            reason: string;
+        };
+        /** @description Issue #82: tick or untick a checklist item. */
+        CheckChecklistItemRequest: {
+            checked: boolean;
+            /** @example Đã lau sạch */
+            note?: string | null;
+        };
+        ApiResponseListWorkOrderAttachmentResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkOrderAttachmentResponse"][];
+        };
+        /** @description Issue #82: a photo of a work order. url and thumbnailUrl are signed read-only links that expire after a few minutes: list again for fresh ones. */
+        WorkOrderAttachmentResponse: {
+            /** Format: uuid */
+            id?: string;
+            /** Format: uuid */
+            workOrderId?: string;
+            /** @enum {string} */
+            phase?: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST";
+            /**
+             * Format: uuid
+             * @description Set for phase CHECKLIST.
+             */
+            checklistItemId?: string | null;
+            caption?: string | null;
+            uploadedBy?: components["schemas"]["WorkOrderUser"];
+            /** Format: date-time */
+            uploadedAt?: string;
+            /**
+             * Format: date-time
+             * @description EXIF capture time read before the metadata was removed; null when the photo had none.
+             */
+            capturedAt?: string | null;
+            /** @example image/jpeg */
+            contentType?: string;
+            /** Format: int32 */
+            width?: number;
+            /** Format: int32 */
+            height?: number;
+            /** @description Signals for the reviewer; never block a submission. */
+            flags?: ("CAPTURE_TIME_MISSING" | "CAPTURE_TIME_MISMATCH" | "DUPLICATE_PHOTO")[];
+            /** @description The attachment of another work order with the same image (flag DUPLICATE_PHOTO). */
+            duplicateOf?: components["schemas"]["DuplicateOf"];
+            /** @example https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f.jpg?sv=...&sig=... */
+            url?: string;
+            /** @example https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f-thumb.jpg?sv=...&sig=... */
+            thumbnailUrl?: string;
+        };
+        DuplicateOf: {
+            /** Format: uuid */
+            attachmentId?: string;
+            /** Format: uuid */
+            workOrderId?: string;
+            workOrderCode?: string;
+        };
+        ApiResponseWorkOrderAttachmentResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkOrderAttachmentResponse"];
+        };
+        /** @description Issue #82: approve a PENDING_REVIEW work order. */
+        ApproveWorkOrderRequest: {
+            /**
+             * Format: int64
+             * @description The version the reviewer looked at (stale: 409 STALE_VERSION).
+             */
+            version: number;
+            /** @example Ảnh rõ, đúng máy */
+            note?: string | null;
+        };
+        ApiResponseWorkOrderReviewResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkOrderReviewResponse"];
+        };
+        /** @description Issue #82: everything a reviewer needs to approve or reject a work order. */
+        WorkOrderReviewResponse: {
+            /** @description The work order: result note, linked alerts (current state), restock summary, checklist, review fields. */
+            workOrder?: components["schemas"]["WorkOrderResponse"];
+            /** @description Checklist items with their CHECKLIST photos. */
+            checklist?: components["schemas"]["ReviewChecklistItem"][];
+            attachments?: components["schemas"]["AttachmentGroups"];
+            /** @description Evidence rules not met now (code -> what is missing); empty when a submit would pass them. */
+            missingEvidence?: {
+                [key: string]: string;
+            };
+            machineActivity?: components["schemas"]["MachineActivity"];
+            /** @description Earlier rejections, oldest first. */
+            previousRejections?: components["schemas"]["Rejection"][];
+        };
+        ReviewChecklistItem: {
+            item?: components["schemas"]["WorkOrderChecklistItemResponse"];
+            photos?: components["schemas"]["WorkOrderAttachmentResponse"][];
+        };
+        AttachmentGroups: {
+            atMachine?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            before?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            after?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            checklist?: components["schemas"]["WorkOrderAttachmentResponse"][];
+        };
+        /** @description What the machine reported while the work order was worked on: from the first start to the last submission (to = null: still being worked on, everything so far). At most 200 rows of each list. */
+        MachineActivity: {
+            /**
+             * Format: date-time
+             * @description First start; null when never started.
+             */
+            from?: string | null;
+            /** Format: date-time */
+            to?: string | null;
+            maintenanceCommands?: components["schemas"]["MaintenanceCommandActivity"][];
+            machineEvents?: components["schemas"]["MachineEventActivity"][];
+        };
+        MaintenanceCommandActivity: {
+            /** Format: uuid */
+            id?: string;
+            commandCode?: string;
+            operation?: string;
+            status?: string;
+            slotCode?: string | null;
+            reason?: string | null;
+            /** Format: int32 */
+            removedCount?: number | null;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+        };
+        MachineEventActivity: {
+            eventType?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        Rejection: {
+            reviewer?: components["schemas"]["WorkOrderUser"];
+            reason?: string;
+            /** Format: date-time */
+            rejectedAt?: string;
         };
     };
     responses: never;
@@ -8162,6 +8631,7 @@ export interface operations {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
+                     *         "imageUrl": null,
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -8169,6 +8639,7 @@ export interface operations {
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
+                     *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
                      *       "message": "Machine retrieved",
@@ -8317,6 +8788,7 @@ export interface operations {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
+                     *         "imageUrl": null,
                      *         "name": "Updated Campus Machine",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -8324,6 +8796,7 @@ export interface operations {
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
+                     *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
                      *       "message": "Machine updated",
@@ -8474,6 +8947,7 @@ export interface operations {
                      *             "createdAt": "2026-10-10T00:00:00Z",
                      *             "connectivity": "NEVER_SEEN",
                      *             "minTemperature": 2,
+                     *             "imageUrl": null,
                      *             "name": "Fruit Machine - Campus A",
                      *             "location": "Building A - Ground Floor",
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -8481,6 +8955,7 @@ export interface operations {
                      *             "wifiRssi": null,
                      *             "firmwareVersion": null,
                      *             "status": "INACTIVE",
+                     *             "thumbnailUrl": null,
                      *             "updatedAt": "2026-10-10T00:00:00Z"
                      *           }
                      *         ]
@@ -8613,6 +9088,7 @@ export interface operations {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
+                     *         "imageUrl": null,
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -8620,6 +9096,7 @@ export interface operations {
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
+                     *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
                      *       "message": "Machine created",
@@ -8763,6 +9240,7 @@ export interface operations {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
+                     *         "imageUrl": null,
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -8770,6 +9248,7 @@ export interface operations {
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "MAINTENANCE",
+                     *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
                      *       "message": "Machine status updated",
@@ -9694,7 +10173,6 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-06T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-06T00:00:00Z",
                      *         "price": 35000,
@@ -9703,10 +10181,12 @@ export interface operations {
                      *         "description": "Fresh prepared mango",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
                      *         "status": "ACTIVE",
-                     *         "updatedAt": "2026-10-06T00:00:00Z"
+                     *         "thumbnailUrl": null
                      *       },
-                     *       "message": "Product retrieved"
+                     *       "message": "Product retrieved",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseProductResponse"];
@@ -9838,7 +10318,6 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-06T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-06T00:00:00Z",
                      *         "price": 35000,
@@ -9847,10 +10326,12 @@ export interface operations {
                      *         "description": "Fresh prepared mango",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
                      *         "status": "ACTIVE",
-                     *         "updatedAt": "2026-10-06T00:00:00Z"
+                     *         "thumbnailUrl": null
                      *       },
-                     *       "message": "Product updated"
+                     *       "message": "Product updated",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseProductResponse"];
@@ -9979,7 +10460,6 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-06T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-06T00:00:00Z",
                      *         "price": 35000,
@@ -9988,10 +10468,12 @@ export interface operations {
                      *         "description": "Fresh prepared mango",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
                      *         "status": "INACTIVE",
-                     *         "updatedAt": "2026-10-06T00:00:00Z"
+                     *         "thumbnailUrl": null
                      *       },
-                     *       "message": "Product status updated"
+                     *       "message": "Product status updated",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseProductResponse"];
@@ -10119,11 +10601,13 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-06T00:00:00Z",
                      *       "data": {
+                     *         "size": 20,
+                     *         "page": 0,
+                     *         "totalPages": 1,
+                     *         "totalElements": 1,
                      *         "content": [
                      *           {
-                     *             "status": "ACTIVE",
                      *             "sku": "MANGO-BOX-001",
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *             "imageUrl": "https://example.com/products/mango.jpg",
@@ -10131,15 +10615,14 @@ export interface operations {
                      *             "name": "Mango Fruit Box",
                      *             "updatedAt": "2026-10-06T00:00:00Z",
                      *             "createdAt": "2026-10-06T00:00:00Z",
-                     *             "description": "Fresh prepared mango"
+                     *             "description": "Fresh prepared mango",
+                     *             "status": "ACTIVE",
+                     *             "thumbnailUrl": null
                      *           }
-                     *         ],
-                     *         "size": 20,
-                     *         "page": 0,
-                     *         "totalPages": 1,
-                     *         "totalElements": 1
+                     *         ]
                      *       },
-                     *       "message": "Products retrieved"
+                     *       "message": "Products retrieved",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseProductPageResponse"];
@@ -10253,7 +10736,6 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-06T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-06T00:00:00Z",
                      *         "price": 35000,
@@ -10262,10 +10744,12 @@ export interface operations {
                      *         "description": "Fresh prepared mango",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
                      *         "status": "ACTIVE",
-                     *         "updatedAt": "2026-10-06T00:00:00Z"
+                     *         "thumbnailUrl": null
                      *       },
-                     *       "message": "Product created"
+                     *       "message": "Product created",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseProductResponse"];
@@ -10721,14 +11205,14 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Success",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": {
+                     *         "machineName": "Fruit Machine - Campus A",
                      *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
                      *         "machineStatus": "ACTIVE",
-                     *         "machineCode": "FV-HCM-001",
-                     *         "machineName": "Fruit Machine - Campus A"
-                     *       }
+                     *         "machineCode": "FV-HCM-001"
+                     *       },
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseKioskIdentityResponse"];
@@ -10743,11 +11227,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "message": "Authentication required or access token invalid",
                      *       "status": 401,
-                     *       "path": "/api/v1/kiosk/me",
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *       "path": "/api/v1/kiosk/me"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10761,11 +11245,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "message": "Access denied",
                      *       "status": 403,
-                     *       "path": "/api/v1/kiosk/me",
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *       "path": "/api/v1/kiosk/me"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10779,11 +11263,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "message": "An unexpected error occurred",
                      *       "status": 500,
-                     *       "path": "/api/v1/kiosk/me",
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-15T04:00:00Z"
+                     *       "path": "/api/v1/kiosk/me"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -10809,23 +11293,24 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Success",
                      *       "data": {
                      *         "machineId": "9b1e0000-0000-4000-8000-000000000001",
-                     *         "machineCode": "FV-HCM-001",
+                     *         "acceptingOrders": true,
                      *         "products": [
                      *           {
-                     *             "name": "Mixed Fruit Bowl",
-                     *             "description": "Seasonal mixed fruit",
-                     *             "sku": "BOWL-MIX",
-                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
-                     *             "imageUrl": "https://example.com/mix.png",
                      *             "availableQuantity": 3,
+                     *             "imageUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f.jpg",
+                     *             "thumbnailUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f-thumb.jpg",
+                     *             "sku": "BOWL-MIX",
+                     *             "description": "Seasonal mixed fruit",
+                     *             "name": "Mixed Fruit Bowl",
+                     *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
                      *             "price": 35000
                      *           }
                      *         ],
-                     *         "acceptingOrders": true
+                     *         "machineCode": "FV-HCM-001"
                      *       },
+                     *       "message": "Success",
                      *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
@@ -10841,10 +11326,10 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
                      *       "path": "/api/v1/kiosk/catalog"
                      *     }
                      */
@@ -10859,10 +11344,10 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 403,
-                     *       "message": "Access denied",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Access denied",
+                     *       "status": 403,
                      *       "path": "/api/v1/kiosk/catalog"
                      *     }
                      */
@@ -10877,10 +11362,10 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 500,
-                     *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
                      *       "path": "/api/v1/kiosk/catalog"
                      *     }
                      */
@@ -14572,7 +15057,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Optional statuses (repeat the parameter); default all. */
-                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED")[];
+                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
                 /** @description Optional type. */
                 type?: "RESTOCK" | "MAINTENANCE" | "INCIDENT";
                 /** @description Optional source. */
@@ -14731,7 +15216,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Optional statuses (repeat the parameter); default all. */
-                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "DONE" | "CANCELLED")[];
+                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
                 /** @description true: only unfinished work orders past their due time. */
                 overdue?: boolean;
                 /** @description Zero-based page index. */
@@ -17969,6 +18454,17 @@ export interface operations {
                     "image/png": string;
                 };
             };
+            /** @description Location: signed URL of the photo */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "application/json": string;
+                };
+            };
             /** @description Invalid parameters or body */
             400: {
                 headers: {
@@ -18019,6 +18515,15 @@ export interface operations {
                 content: {
                     "image/jpeg": components["schemas"]["ApiErrorResponse"];
                     "image/png": components["schemas"]["ApiErrorResponse"];
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MEDIA_STORAGE_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
@@ -19307,6 +19812,1214 @@ export interface operations {
                      *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadProductImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Product UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG or PNG image, at most 10 MB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Product with imageUrl and thumbnailUrl of the new image */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "createdAt": "2026-10-06T00:00:00Z",
+                     *         "price": 35000,
+                     *         "imageUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50.jpg",
+                     *         "name": "Mango Fruit Box",
+                     *         "description": "Fresh prepared mango",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
+                     *         "status": "ACTIVE",
+                     *         "thumbnailUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50-thumb.jpg"
+                     *       },
+                     *       "message": "Product image updated",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseProductResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Bad Request",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Product not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Request larger than the upload limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Payload Too Large",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Payload Too Large",
+                     *       "status": 413,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Service Unavailable",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "MEDIA_STORAGE_UNAVAILABLE: media storage is currently unavailable, try again later",
+                     *       "status": 503,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteProductImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Product UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product without the uploaded image */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "createdAt": "2026-10-06T00:00:00Z",
+                     *         "price": 35000,
+                     *         "imageUrl": "https://example.com/products/mango.jpg",
+                     *         "name": "Mango Fruit Box",
+                     *         "description": "Fresh prepared mango",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *         "sku": "MANGO-BOX-001",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
+                     *         "status": "ACTIVE",
+                     *         "thumbnailUrl": null
+                     *       },
+                     *       "message": "Product image removed",
+                     *       "timestamp": "2026-10-06T00:00:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseProductResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Bad Request",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Product not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/products/{id}/image"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadMachineImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG or PNG image, at most 10 MB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Machine with imageUrl and thumbnailUrl of the new image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMachineResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Request larger than the upload limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMachineImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Machine without the uploaded image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMachineResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceWorkOrderChecklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceChecklistRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order with the new checklist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not OPEN / ASSIGNED, or stale version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    replaceMaintenancePlanChecklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Plan UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacePlanChecklistRequest"];
+            };
+        };
+        responses: {
+            /** @description Plan with its checklist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMaintenancePlanResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, interval/lead, dates or paging */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks MAINTENANCE_PLAN_READ / MAINTENANCE_PLAN_MANAGE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Plan not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    rejectWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectWorkOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not PENDING_REVIEW, or stale version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    checkWorkOrderChecklistItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+                /** @description Checklist item UUID. */
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckChecklistItemRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order with the checklist */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description WORK_ORDER_NOT_IN_PROGRESS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkOrderAttachments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Attachments */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListWorkOrderAttachmentResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadWorkOrderAttachment: {
+        parameters: {
+            query: {
+                /** @description AT_MACHINE, BEFORE, AFTER or CHECKLIST. */
+                phase: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST";
+                /** @description Checklist item of this work order; phase CHECKLIST only. */
+                checklistItemId?: string;
+                /** @description At most 300 characters. */
+                caption?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG or PNG photo, at most 10 MB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Attachment with signed url / thumbnailUrl and flags */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderAttachmentResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description WORK_ORDER_NOT_IN_PROGRESS or EVIDENCE_LIMIT_REACHED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Request larger than the upload limit */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description More than 30 uploads in a minute; Retry-After says when to retry */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    approveWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveWorkOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not PENDING_REVIEW, or stale version */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getWorkOrderReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Review view */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderReviewResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteWorkOrderAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+                /** @description Attachment UUID. */
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed UUID, invalid body, image or form field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description WORK_ORDER_NOT_IN_PROGRESS */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
