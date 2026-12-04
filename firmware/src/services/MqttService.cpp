@@ -2,12 +2,14 @@
 
 #include <ArduinoJson.h>
 #include <WiFi.h>
+#include <time.h>
 
 #include <cctype>
 #include <cstring>
 
 #include "app_config.h"
 #include "error_codes.h"
+#include "mqtt_ca.h"
 #include "services/ConfigPortalService.h"
 #include "utils/Logger.h"
 
@@ -48,7 +50,7 @@ namespace
 }
 
 MqttService::MqttService()
-    : mqttClient(networkClient) {}
+    : mqttClient(plainClient) {}
 
 bool MqttService::begin(ConfigPortalService &config)
 {
@@ -67,6 +69,24 @@ bool MqttService::begin(ConfigPortalService &config)
     snprintf(willId, sizeof(willId), "lwt-%s", bootId);
     buildEnvelope(willMessage, sizeof(willMessage), willId, "{\"state\":\"OFFLINE\"}");
 
+    tls = config.mqttTls();
+    if (tls)
+    {
+        // Contract §8.1: trust the ISRG Root X1 CA; the host name is checked against the certificate. Never setInsecure().
+        secureClient.setCACert(MqttCa::ISRG_ROOT_X1);
+        secureClient.setHandshakeTimeout(AppConfig::MQTT_TLS_HANDSHAKE_TIMEOUT_S);
+        mqttClient.setClient(secureClient);
+        IPAddress literal;
+        if (literal.fromString(config.mqttHost()))
+        {
+            Logger::warn("MQTT TLS needs the broker host name (mqtt.<domain>), not an IP: the certificate check will fail");
+        }
+    }
+    else
+    {
+        mqttClient.setClient(plainClient);
+        Logger::warn("MQTT without TLS: only for a trusted LAN broker (port 1883)");
+    }
     mqttClient.setServer(config.mqttHost(), config.mqttPort());
     mqttClient.setBufferSize(AppConfig::MQTT_BUFFER_SIZE);
     mqttClient.setKeepAlive(AppConfig::MQTT_KEEP_ALIVE_SECONDS);
@@ -84,6 +104,10 @@ void MqttService::loop()
 
     if (!mqttClient.connected())
     {
+        if (tls && !clockReady())
+        {
+            return;
+        }
         const unsigned long now = millis();
         if (lastAttemptAt == 0 || now - lastAttemptAt >= AppConfig::MQTT_RETRY_INTERVAL_MS)
         {
@@ -124,8 +148,17 @@ bool MqttService::connect()
     {
         // state 5 = not authorised (password/ACL), -2 = broker unreachable.
         setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
-        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT connect to %s:%u failed, state=%d",
-                      configPortal->mqttHost(), configPortal->mqttPort(), mqttClient.state());
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT connect to %s:%u%s failed, state=%d",
+                      configPortal->mqttHost(), configPortal->mqttPort(), tls ? " (TLS)" : "", mqttClient.state());
+        if (tls)
+        {
+            char reason[96];
+            if (secureClient.lastError(reason, sizeof(reason)) != 0)
+            {
+                // Certificate / host name / handshake problem (wrong host, IP instead of name, clock, CA).
+                Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT TLS error: %s", reason);
+            }
+        }
         return false;
     }
 
@@ -143,6 +176,27 @@ bool MqttService::connect()
     }
     Logger::info("MQTT connected as %s, listening on %s", configPortal->machineCode(), commandTopic);
     return true;
+}
+
+// Certificate dates need a real UTC clock: NTP is started once Wi-Fi is up and TLS connects wait until it is set.
+bool MqttService::clockReady()
+{
+    if (time(nullptr) >= AppConfig::NTP_VALID_AFTER)
+    {
+        if (!clockLogged)
+        {
+            Logger::info("Clock synced over NTP");
+            clockLogged = true;
+        }
+        return true;
+    }
+    if (!ntpStarted)
+    {
+        configTime(0, 0, AppConfig::NTP_SERVER_1, AppConfig::NTP_SERVER_2);
+        ntpStarted = true;
+        Logger::info("Waiting for NTP time before the TLS connection");
+    }
+    return false;
 }
 
 void MqttService::setLastError(const char *code)

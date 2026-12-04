@@ -23,6 +23,11 @@
 #define APP_MQTT_PORT 1883
 #endif
 
+// MQTT over TLS (staging / production, port 8883, broker host name not IP). Plain MQTT only on a trusted LAN (1883).
+#ifndef APP_MQTT_TLS
+#define APP_MQTT_TLS (APP_MQTT_PORT == 8883)
+#endif
+
 // Machine code registered in the backend (uppercase). It is also the MQTT username and client id (api-contract/mqtt-contract.md).
 #ifndef APP_MACHINE_CODE
 #define APP_MACHINE_CODE "FV-DEV-001"
@@ -95,6 +100,12 @@ namespace AppConfig
     constexpr char WIFI_PASSWORD[] = APP_WIFI_PASSWORD;
     constexpr char MQTT_HOST[] = APP_MQTT_HOST;
     constexpr uint16_t MQTT_PORT = APP_MQTT_PORT;
+    constexpr bool MQTT_TLS = APP_MQTT_TLS;
+    // TLS checks the certificate dates, so the clock is set over NTP (UTC) before the first TLS connect.
+    constexpr char NTP_SERVER_1[] = "pool.ntp.org";
+    constexpr char NTP_SERVER_2[] = "time.google.com";
+    constexpr time_t NTP_VALID_AFTER = 1704067200; // 2024-01-01: an earlier clock means "not synced yet"
+    constexpr uint32_t MQTT_TLS_HANDSHAKE_TIMEOUT_S = 15;
     constexpr char MACHINE_CODE[] = APP_MACHINE_CODE;
     constexpr char MQTT_PASSWORD[] = APP_MQTT_PASSWORD;
 }
