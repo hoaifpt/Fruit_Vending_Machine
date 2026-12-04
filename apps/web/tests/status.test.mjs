@@ -54,7 +54,7 @@ test('ticket badges match WorkOrderStatus, or the SRS vocabulary until that enum
   const found = MONOREPO_ROOT ? globSync('**/WorkOrderStatus.java', { cwd: `${MONOREPO_ROOT}/${enumsRoot}` }) : []
   const expected = found.length
     ? javaEnum(enumsRoot + found[0].replaceAll('\\', '/'), 'WorkOrderStatus')
-    : ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED']
+    : ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED']
   assert.deepEqual([...keys('ticket')].sort(), [...expected].sort())
 })
 
