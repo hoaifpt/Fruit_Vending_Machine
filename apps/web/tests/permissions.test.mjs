@@ -5,7 +5,7 @@ import { MONOREPO_ROOT } from './monorepo.mjs'
 import { PERMISSIONS, ROLE_PERMISSIONS, can, permissionsOf, rolesWith } from '../src/admin/permissions.ts'
 import { NAV, canOpen, homeFor, matchRoute, navFor } from '../src/admin/routes.ts'
 
-const ADMIN_ONLY_ACTIONS = ['USER_READ', 'USER_WRITE', 'PERMISSION_MANAGE', 'PRODUCT_WRITE', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'PAYMENT_READ', 'PAYMENT_WEBHOOK_LOG_READ', 'PAYMENT_REFUND', 'REFUND_READ', 'REPORT_SALES_READ', 'WORK_ORDER_MANAGE', 'INVENTORY_LOAD_DIRECT', 'KIOSK_PAIRING_MANAGE']
+const ADMIN_ONLY_ACTIONS = ['USER_READ', 'USER_WRITE', 'PERMISSION_MANAGE', 'PRODUCT_WRITE', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'PAYMENT_READ', 'PAYMENT_WEBHOOK_LOG_READ', 'PAYMENT_REFUND', 'REFUND_READ', 'REPORT_SALES_READ', 'WORK_ORDER_MANAGE', 'INVENTORY_LOAD_DIRECT', 'KIOSK_PAIRING_MANAGE', 'WORK_ORDER_REVIEW']
 const STAFF_ACTIONS = ['PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'BATCH_CREATE', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ']
 
 const MIGRATIONS = 'backend/src/main/resources/db/migration/'
@@ -24,7 +24,7 @@ function backendSeed() {
 }
 
 test('the codes are the UPPER_SNAKE permission codes of the backend migrations, STAFF grants included', () => {
-  assert.equal(PERMISSIONS.length, 42)
+  assert.equal(PERMISSIONS.length, 43)
   for (const code of PERMISSIONS) assert.match(code, /^[A-Z][A-Z0-9_]{2,63}$/)
   for (const code of [...ADMIN_ONLY_ACTIONS, ...STAFF_ACTIONS]) assert.ok(PERMISSIONS.includes(code), code)
   const seed = backendSeed()

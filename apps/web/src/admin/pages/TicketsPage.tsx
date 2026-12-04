@@ -2,7 +2,8 @@
 // server's order (URGENT first, then due time, then oldest); unfinished work orders only unless the status filter says otherwise. WORK_ORDER_READ_ALL reads GET /work-orders with every filter;
 // everyone else reads GET /work-orders/me (status and overdue only). Managers (WORK_ORDER_MANAGE) create, assign and
 // cancel; the assignee (or a manager acting for them) starts and completes. Each row only offers the valid next step.
-// No delete. API: /work-orders of api-contract/api.yaml (backend #66).
+// No delete. API: /work-orders of api-contract/api.yaml (backend #66). Backend #82: reviewers (WORK_ORDER_REVIEW) get a
+// "Chờ duyệt" view (?status=PENDING_REVIEW) and a "Xem và duyệt" link on each submitted work order.
 import { ClipboardPlus } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { workOrdersApi } from '../../api/resources.ts'
@@ -26,6 +27,7 @@ import {
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 import { useTicketViewer } from '../useTicketViewer.ts'
+import { mayReview } from '../work-order-evidence.ts'
 
 const isMissing = (error: unknown) => ticketsAvailability(error) === 'missing'
 const OVERDUE_OPTIONS = [{ value: 'true', label: 'Chỉ phiếu quá hạn' }]
@@ -35,7 +37,7 @@ function TicketsPage() {
   const filters = readTicketFilters(params)
   const viewer = useTicketViewer()
   const { can } = useSession()
-  const canMachines = can('MACHINE_READ')
+  const canMachines = can('MACHINE_READ'), canReview = can('WORK_ORDER_REVIEW')
   const readAll = viewer.canReadAll
   const machines = useMachineOptions()
   const staff = useStaffOptions(readAll && can('USER_READ'))
@@ -64,14 +66,16 @@ function TicketsPage() {
     { head: 'Trạng thái', cell: ticket => <Badge domain="ticket" value={ticket.status} /> },
     { head: 'Hạn', cell: ticket => <DueText ticket={ticket} overdue={isOverdue(ticket)} /> },
     { head: 'Tạo lúc', nowrap: true, secondary: true, cell: ticket => formatDateTime(ticket.createdAt) },
-    { head: 'Bước tiếp theo', cell: ticket => nextActions(ticket, viewer).length
+    { head: 'Bước tiếp theo', cell: ticket => mayReview(ticket, { canReview })
+      ? <Button asChild size="sm" className="max-sm:h-11"><Link to={ticketPath(ticket.id)} label={`Xem và duyệt: ${ticket.title}`}>Xem và duyệt</Link></Button>
+      : nextActions(ticket, viewer).length
       ? <TicketActionButtons ticket={ticket} viewer={viewer} open={action.open} where="list" />
-      : <span className="text-xs text-muted-foreground">{isClosed(ticket) ? 'Không còn bước nào' : 'Chờ người phụ trách'}</span> },
+      : <span className="text-xs text-muted-foreground">{isClosed(ticket) ? 'Không còn bước nào' : ticket.status === 'PENDING_REVIEW' ? 'Chờ quản trị viên duyệt' : 'Chờ người phụ trách'}</span> },
   ]
 
   const subtitle = viewer.canWrite
     ? 'Việc nạp hàng, bảo trì và xử lý sự cố tại máy, khẩn cấp và sắp đến hạn trước. Tạo phiếu, giao cho nhân viên, theo dõi đến khi hoàn tất; mỗi bước ghi người và thời điểm. Phiếu cũng được tạo tự động từ cảnh báo, lịch bảo trì và phản ánh của khách. Phiếu không xóa được, chỉ hủy kèm lý do.'
-    : 'Phiếu được giao cho bạn: việc nạp hàng, bảo trì và xử lý sự cố tại máy, khẩn cấp trước. Bấm “Bắt đầu” khi tới máy và “Hoàn tất” khi xong; mỗi bước ghi tên bạn và thời điểm.'
+    : 'Phiếu được giao cho bạn: việc nạp hàng, bảo trì và xử lý sự cố tại máy, khẩn cấp trước. Bấm “Bắt đầu” khi tới máy, chụp ảnh bằng chứng, xong thì “Gửi duyệt”; mỗi bước ghi tên bạn và thời điểm.'
   const head = <PageHead title="Phiếu công việc" subtitle={subtitle}
     actions={viewer.canWrite && !forbidden && !missing ? <Button type="button" data-focus-key="tickets-create" onClick={() => create.open()}><ClipboardPlus aria-hidden="true" />Tạo phiếu</Button> : undefined} />
 
@@ -90,6 +94,7 @@ function TicketsPage() {
   return <>
     {head}
     {!readAll && !forbidden && <p className="mb-3! text-[13px] text-muted-foreground" role="note">Danh sách chỉ gồm phiếu được giao cho bạn.</p>}
+    {canReview && readAll && !forbidden && <ReviewTabs status={filters.status} pick={status => update({ status: status || undefined, page: undefined })} />}
     {!forbidden && <FilterBar activeCount={filterCount} onClear={() => update(clearFiltersPatch(keys))}>
       <SelectFilter label="Trạng thái" value={filters.status} onChange={set('status')} options={[...TICKET_STATUS_FILTER_OPTIONS]} empty={TICKET_STATUS_DEFAULT_LABEL} />
       {readAll && <SelectFilter label="Loại" value={filters.type} onChange={set('type')} options={TICKET_TYPE_OPTIONS} />}
@@ -104,6 +109,19 @@ function TicketsPage() {
     <TicketActionDialog state={action.value} close={action.close} changed={state.reload} screen="list" />
     {create.value && <CreateTicketSheet close={create.close} created={() => state.reload()} />}
   </>
+}
+
+/** Reviewers: one click between the unfinished work orders and those waiting for review (the status filter on the URL). */
+function ReviewTabs({ status, pick }: { status: string; pick: (status: string) => void }) {
+  const tabs = [
+    { value: '', label: TICKET_STATUS_DEFAULT_LABEL },
+    { value: 'PENDING_REVIEW', label: 'Chờ duyệt' },
+    { value: TICKET_STATUS_ALL, label: 'Tất cả' },
+  ]
+  return <div role="group" aria-label="Xem nhanh theo trạng thái" className="mb-3 flex flex-wrap gap-1.5">
+    {tabs.map(tab => <Button key={tab.value || 'default'} type="button" size="sm" className="max-sm:h-11" variant={status === tab.value ? 'default' : 'outline'}
+      aria-pressed={status === tab.value} onClick={() => pick(tab.value)}>{tab.label}</Button>)}
+  </div>
 }
 
 export default TicketsPage

@@ -30,6 +30,10 @@ type Q = Record<string, string | number | boolean | undefined | readonly string[
 
 const id = encodeURIComponent
 const list = <T>(path: string, query: Q, signal?: AbortSignal) => api.get<Page<T>>(path, query, signal)
+/** Multipart body with one part `file` (backend #80/#82 uploads); the browser sets the boundary. */
+const filePart = (file: File | Blob) => { const form = new FormData(); form.append('file', file); return form }
+/** Uploads of up to 10 MB on a slow phone network need more than the client's default 20 s timeout. */
+export const UPLOAD_TIMEOUT_MS = 120_000
 
 export const authApi = {
   login: (body: S['LoginRequest']) => request<S['LoginResponse']>('POST', '/auth/login', { body, auth: false }),
@@ -47,6 +51,10 @@ export const productsApi = {
   create: (body: S['CreateProductRequest']) => api.post<Product>('/products', body),
   update: (productId: string, body: S['UpdateProductRequest']) => api.put<Product>(`/products/${id(productId)}`, body),
   setStatus: (productId: string, status: S['UpdateProductStatusRequest']['status']) => api.patch<Product>(`/products/${id(productId)}/status`, { status }),
+  /** ADMIN (backend #80): multipart part `file`, JPEG/PNG ≤ 10 MB; answers the product with imageUrl/thumbnailUrl. */
+  uploadImage: (productId: string, file: File | Blob) => request<Product>('PUT', `/products/${id(productId)}/image`, { body: filePart(file), timeoutMs: UPLOAD_TIMEOUT_MS }),
+  /** ADMIN: removes the uploaded image (idempotent); the legacy imageUrl text shows again. */
+  removeImage: (productId: string) => api.delete<Product>(`/products/${id(productId)}/image`),
 }
 
 export const machinesApi = {
@@ -60,6 +68,10 @@ export const machinesApi = {
    * Answers the new form URL; 409 REPORT_LINK_NOT_CONFIGURED when the server has no PUBLIC_REPORT_BASE_URL.
    */
   rotateReportToken: (machineId: string) => api.post<ReportLink>(`/machines/${id(machineId)}/report-token/rotate`),
+  /** ADMIN (backend #80): multipart part `file`, JPEG/PNG ≤ 10 MB; answers the machine with imageUrl. */
+  uploadImage: (machineId: string, file: File | Blob) => request<Machine>('PUT', `/machines/${id(machineId)}/image`, { body: filePart(file), timeoutMs: UPLOAD_TIMEOUT_MS }),
+  /** ADMIN: removes the uploaded image (idempotent). */
+  removeImage: (machineId: string) => api.delete<Machine>(`/machines/${id(machineId)}/image`),
 }
 
 export const slotsApi = {
@@ -245,6 +257,53 @@ export const workOrdersApi = {
   linkAlert: (workOrderId: string, alertId: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/alerts`, { alertId }),
 }
 
+// Work order evidence (backend #82, docs/work-order-evidence.md). WORK_ORDER_EXECUTE (assignee or Admin) uploads photos
+// and ticks the checklist while IN_PROGRESS; WORK_ORDER_MANAGE replaces the checklist while OPEN/ASSIGNED (with version);
+// WORK_ORDER_REVIEW (ADMIN) reads the review and approves (→ DONE) or rejects (→ IN_PROGRESS) a PENDING_REVIEW work order.
+export type WorkOrderAttachment = S['WorkOrderAttachmentResponse']
+export type WorkOrderAttachmentPhase = NonNullable<WorkOrderAttachment['phase']>
+export type WorkOrderAttachmentFlag = NonNullable<WorkOrderAttachment['flags']>[number]
+export type WorkOrderChecklistItem = S['WorkOrderChecklistItemResponse']
+export type WorkOrderReview = S['WorkOrderReviewResponse']
+export type ReviewChecklistItem = S['ReviewChecklistItem']
+export type WorkOrderRejection = S['Rejection']
+export type ChecklistItemInput = S['ChecklistItemInput']
+export type PlanChecklistItem = S['PlanChecklistItemResponse']
+export type ReplaceChecklistBody = S['ReplaceChecklistRequest']
+export type CheckChecklistItemBody = S['CheckChecklistItemRequest']
+export type ApproveWorkOrderBody = S['ApproveWorkOrderRequest']
+export type RejectWorkOrderBody = S['RejectWorkOrderRequest']
+export interface UploadAttachmentInput {
+  file: File | Blob
+  phase: WorkOrderAttachmentPhase
+  /** Required for phase CHECKLIST. */
+  checklistItemId?: string
+  /** At most 300 characters. */
+  caption?: string
+}
+
+export const workOrderEvidenceApi = {
+  /** Photos not removed, with fresh signed url/thumbnailUrl (they expire after a few minutes: list again). */
+  listAttachments: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderAttachment[]>(`/work-orders/${id(workOrderId)}/attachments`, undefined, signal),
+  /** IN_PROGRESS only (409 WORK_ORDER_NOT_IN_PROGRESS); at most 15 photos (409 EVIDENCE_LIMIT_REACHED); phase etc. go as query. */
+  uploadAttachment: (workOrderId: string, input: UploadAttachmentInput) => request<WorkOrderAttachment>('POST', `/work-orders/${id(workOrderId)}/attachments`, {
+    query: { phase: input.phase, checklistItemId: input.checklistItemId || undefined, caption: input.caption?.trim() || undefined },
+    body: filePart(input.file), timeoutMs: UPLOAD_TIMEOUT_MS,
+  }),
+  /** Only the uploader, IN_PROGRESS; idempotent soft delete. */
+  removeAttachment: (workOrderId: string, attachmentId: string) => api.delete<void>(`/work-orders/${id(workOrderId)}/attachments/${id(attachmentId)}`),
+  /** WORK_ORDER_MANAGE, OPEN/ASSIGNED, 0..30 items with the version (409 STALE_VERSION). */
+  replaceChecklist: (workOrderId: string, body: ReplaceChecklistBody) => api.put<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist`, body),
+  /** Tick/untick an item while IN_PROGRESS. */
+  checkItem: (workOrderId: string, itemId: string, body: CheckChecklistItemBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist/${id(itemId)}/check`, body),
+  /** WORK_ORDER_REVIEW: everything a reviewer needs (any status). */
+  review: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderReview>(`/work-orders/${id(workOrderId)}/review`, undefined, signal),
+  /** PENDING_REVIEW → DONE with the version looked at. */
+  approve: (workOrderId: string, body: ApproveWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/approve`, body),
+  /** PENDING_REVIEW → IN_PROGRESS with a reason; a new AT_MACHINE photo is needed before the next submission. */
+  reject: (workOrderId: string, body: RejectWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/reject`, body),
+}
+
 // Restock of a RESTOCK work order (FE 7.2, backend #68). RESTOCK_PLAN (ADMIN): suggestions, work order from suggestions,
 // planned lines (only while nothing was loaded against them). RESTOCK_EXECUTE: bowls loaded per line from one batch,
 // while the work order is IN_PROGRESS. Old bowls are taken out with maintenance commands carrying workOrderId.
@@ -299,6 +358,8 @@ export const maintenancePlansApi = {
   generateNow: (planId: string) => api.post<WorkOrder>(`/maintenance-plans/${id(planId)}/generate-now`),
   /** Work orders generated by the plan, newest occurrence first. */
   workOrders: (planId: string, signal?: AbortSignal) => api.get<PlanWorkOrder[]>(`/maintenance-plans/${id(planId)}/work-orders`, undefined, signal),
+  /** MAINTENANCE_PLAN_MANAGE (backend #82): replaces the checklist template (0..30 items); generated work orders keep theirs. */
+  replaceChecklist: (planId: string, body: S['ReplacePlanChecklistRequest']) => api.put<MaintenancePlan>(`/maintenance-plans/${id(planId)}/checklist`, body),
 }
 
 // Maintenance commands (tab "Bảo trì" of C3, FE 7.4; also the restock of FE 7.2): api.yaml (backend #64, #68).

@@ -103,8 +103,10 @@ test('stock, alert and work-order counts: the dashboard figures, red only where 
   assert.deepEqual(alertRows({ open: 5, critical: 2, warning: 2, info: 1 }).map(row => [row.key, row.value, row.tone]),
     [['critical', 2, 'danger'], ['warning', 2, 'warning'], ['info', 1, 'neutral']])
   assert.equal(alertRows({}).find(row => row.key === 'critical').to, '/admin/alerts?severity=CRITICAL')
-  const tickets = workOrderRows({ open: 3, inProgress: 2, overdue: 2, assignedToMe: 0 })
-  assert.deepEqual(tickets.map(row => [row.key, row.value, row.tone]), [['overdue', 2, 'danger'], ['open', 3, 'neutral'], ['inProgress', 2, 'neutral'], ['assignedToMe', 0, 'neutral']])
+  const tickets = workOrderRows({ open: 3, inProgress: 2, overdue: 2, assignedToMe: 0, pendingReview: 1 })
+  assert.deepEqual(tickets.map(row => [row.key, row.value, row.tone]), [['overdue', 2, 'danger'], ['open', 3, 'neutral'], ['inProgress', 2, 'neutral'], ['pendingReview', 1, 'warning'], ['assignedToMe', 0, 'neutral']])
+  assert.equal(tickets[3].to, '/admin/tickets?status=PENDING_REVIEW', 'Chờ duyệt (backend #82) opens the pending-review list')
+  assert.equal(workOrderRows({}).find(row => row.key === 'pendingReview').tone, 'neutral')
   assert.equal(tickets[0].to, OVERDUE_TICKETS_PATH)
   assert.equal(tickets[2].to, '/admin/tickets?status=IN_PROGRESS')
 })

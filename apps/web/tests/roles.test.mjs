@@ -182,11 +182,11 @@ async function signIn(state, account) {
 }
 const failsWith = (status, check = () => true) => error => error instanceof ApiError && error.status === status && check(error)
 
-test('mock: GET /permissions and /roles follow the migrations (42 codes sorted, ADMIN then STAFF with sorted codes)', async () => {
+test('mock: GET /permissions and /roles follow the migrations (43 codes sorted, ADMIN then STAFF with sorted codes)', async () => {
   const state = setup()
   await signIn(state, 'admin')
   const catalog = await rolesApi.permissions()
-  assert.equal(catalog.length, 42)
+  assert.equal(catalog.length, 43)
   assert.deepEqual(catalog.map(p => p.code), [...catalog.map(p => p.code)].sort())
   for (const item of catalog) assert.deepEqual(Object.keys(item).sort(), ['code', 'description'])
   const roles = await rolesApi.list()

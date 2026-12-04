@@ -6,7 +6,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
-import { authApi, maintenancePlansApi, workOrdersApi } from '../src/api/resources.ts'
+import { authApi, maintenancePlansApi, workOrderEvidenceApi, workOrdersApi } from '../src/api/resources.ts'
+import { addEvidence } from './helpers.mjs'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
@@ -140,7 +141,7 @@ test('mock: seed plans by next due day; overdue only without an open work order;
   assert.deepEqual((await maintenancePlansApi.upcoming({ days: 3 })).map(row => row.id), [P(3), P(2)])
   await rejects(maintenancePlansApi.upcoming({ days: 91 }), 400)
   await rejects(maintenancePlansApi.create({ machineId: MACHINE_1, title: 'x', intervalDays: 7 }), 403)
-  assert.equal((await workOrdersApi.mine({ page: 0, size: 20 })).totalElements, 3, 'reading plans created no work order on the seed')
+  assert.equal((await workOrdersApi.mine({ page: 0, size: 20 })).totalElements, 5, 'reading plans created no work order on the seed (3 + the 2 evidence seeds of #82)')
 })
 
 test('Tiêu chí xong (mock): a plan due within its lead days gets its work order at once; DONE moves the due day to completion + N', async () => {
@@ -156,8 +157,14 @@ test('Tiêu chí xong (mock): a plan due within its lead days gets its work orde
   const order = await workOrdersApi.get(current.id)
   assert.deepEqual([order.type, order.source, order.maintenancePlan.id, order.scheduledFor, order.dueAt], ['MAINTENANCE', 'SCHEDULE', created.id, addDays(TODAY, 1), `${addDays(TODAY, 1)}T10:00:00.000Z`])
   await rejects(maintenancePlansApi.generateNow(created.id), 409, error => error.message.startsWith('PLAN_HAS_OPEN_WORK_ORDER'))
+  // The default assignee does the work with the photos (#82); the plan moves on when an Admin approves it.
+  await signIn(state, 'staff')
   await workOrdersApi.start(order.id)
-  await workOrdersApi.complete(order.id, { resultNote: 'Đã kiểm tra' })
+  await addEvidence(order.id)
+  const submitted = await workOrdersApi.complete(order.id, { resultNote: 'Đã kiểm tra' })
+  await signIn(state, 'admin')
+  assert.equal((await maintenancePlansApi.get(created.id)).currentWorkOrder.status, 'PENDING_REVIEW', 'PENDING_REVIEW is still the open work order of the plan')
+  await workOrderEvidenceApi.approve(order.id, { version: submitted.version })
   const after = await maintenancePlansApi.get(created.id)
   assert.deepEqual([after.nextDueDate, after.currentWorkOrder, !!after.lastCompletedAt], [addDays(TODAY, 7), null, true])
   assert.deepEqual((await maintenancePlansApi.workOrders(created.id)).map(row => [row.code, row.status]), [[order.code, 'DONE']])

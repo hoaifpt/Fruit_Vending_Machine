@@ -3,9 +3,11 @@
 // B1 out with a command linked to the work order, open B1's refill gate, load each line, close the gate, give a reason for
 // the line loaded short, complete) and the linked LOW_STOCK alert is closed. Also: the lock while the machine is offline,
 // the capacity limit, 401/403/404/409/500, screenshots + axe at each step.
+// Backend #82 (docs/work-order-evidence.md): the last step is "Gửi duyệt" with a photo at the machine and one after the
+// load; the linked alert is closed when an Admin approves (→ Hoàn tất), not on the submission.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { auditScreen, checkNoHorizontalScroll, loginAs, THEMES, useThemeChoice, VIEWPORTS } from './support.ts'
+import { ACCOUNTS, auditScreen, checkNoHorizontalScroll, loginAs, THEMES, typeLogin, uploadEvidence, useThemeChoice, VIEWPORTS } from './support.ts'
 
 const id = (prefix: string, n: number) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const T2 = id('61000000', 2)
@@ -25,8 +27,21 @@ async function stopMachine(page: Page) {
 async function resumeMachine(page: Page) {
   await page.evaluate(() => (window as unknown as { __fvMock: { resumeHeartbeat: (machine: string) => void } }).__fvMock.resumeHeartbeat('DEV-MACHINE-01'))
 }
+/**
+ * Signs out through the account menu and in again as `role` without loading the page, so the in-memory mock keeps the
+ * work done so far. Done at 1440px (the account menu is in the header there); the caller goes back to the phone.
+ */
+async function switchInPlace(page: Page, role: 'ADMIN' | 'STAFF') {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('button', { name: /^Tài khoản: / }).click()
+  await page.getByRole('menuitem', { name: 'Đăng xuất' }).click()
+  await expect(page).toHaveURL(/\/login/)
+  await typeLogin(page, ACCOUNTS[role].email, ACCOUNTS[role].password)
+  await page.waitForURL(url => url.pathname.startsWith('/admin/'))
+  await expect(page.locator('#admin-main')).toBeVisible()
+}
 
-test('Tiêu chí xong: STAFF làm hết phiếu RESTOCK trên điện thoại; cảnh báo LOW_STOCK liên kết được đóng', async ({ page }, testInfo) => {
+test('Tiêu chí xong: STAFF làm hết phiếu RESTOCK trên điện thoại rồi gửi duyệt; ADMIN duyệt thì cảnh báo LOW_STOCK liên kết được đóng', async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await loginAs(page, 'STAFF')
   await page.goto(`/admin/tickets/${T2}`)
@@ -41,6 +56,8 @@ test('Tiêu chí xong: STAFF làm hết phiếu RESTOCK trên điện thoại; c
   await page.keyboard.press('Enter')
   await expect(stepHeading(page)).toHaveText('Bước 2/5: Rút hộp cũ')
   await expect(stepHeading(page)).toBeFocused()
+  // At the machine, right after the start: the photo of the machine (backend #82), in the "Bằng chứng" block under the steps.
+  await uploadEvidence(page, 'Ảnh tại máy', 'restock-tai-may')
 
   // (2) The machine goes silent: commands are locked with the reason; back online, B1 is emptied (2 expired bowls).
   await stopMachine(page)
@@ -89,19 +106,42 @@ test('Tiêu chí xong: STAFF làm hết phiếu RESTOCK trên điện thoại; c
   await expect(table.getByRole('row', { name: /^B1/ })).toContainText('Khớp kế hoạch')
   await expect(table.getByRole('row', { name: /^A2/ })).toContainText('Thiếu 1 hộp')
   await auditScreen(page, testInfo, 'restock-reconcile', 'light', () => expect(table).toBeVisible(), PHONE)
-  await page.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
   const reason = page.getByLabel(/Lý do lệch ngăn A2/)
   await expect(reason).toHaveAttribute('aria-invalid', 'true')
   await reason.fill('Lô dưa hấu chỉ mang theo 3 hộp.')
   await page.getByLabel('Kết quả nạp hàng').fill('Đã xả B1 và nạp đủ; A2 thiếu 1.')
-  await page.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
+  // The photo after the load, then submit.
+  await uploadEvidence(page, 'Sau khi làm', 'restock-sau')
+  await expect(page.getByRole('region', { name: 'Bằng chứng' }).getByRole('status')).toHaveText('Đã đủ ảnh theo loại phiếu.')
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
 
-  // Done: the linked LOW_STOCK alert of A2 is closed, the reason is kept, the machine stays in MAINTENANCE.
-  await expect(stepHeading(page)).toHaveText('Phiếu đã hoàn tất')
+  // Sent for review: the reason is kept, the alert waits for the approval, the machine stays in MAINTENANCE.
+  await expect(stepHeading(page)).toHaveText('Đã gửi duyệt')
   const linked = page.getByRole('status').filter({ hasText: 'Cảnh báo liên kết với phiếu' })
-  await expect(linked).toContainText('(đã đóng)')
+  await expect(linked).toContainText('(chưa đóng)')
   await expect(page.getByText('Lý do: Lô dưa hấu chỉ mang theo 3 hộp.')).toBeVisible()
   await expect(page.locator('p').filter({ hasText: 'Máy DEV-MACHINE-01 vẫn ở trạng thái Bảo trì' })).toContainText('nhờ Quản trị viên đổi trạng thái máy')
+  await expect(page.getByRole('button', { name: /^Chụp hoặc chọn ảnh/ })).toHaveCount(0)
+
+  // The Admin approves it on a desktop: Hoàn tất, the linked LOW_STOCK alert of A2 is closed.
+  await switchInPlace(page, 'ADMIN')
+  await page.getByRole('navigation', { name: 'Quản trị' }).getByRole('link', { name: 'Phiếu công việc', exact: true }).click()
+  await page.getByRole('group', { name: 'Xem nhanh theo trạng thái' }).getByRole('button', { name: 'Chờ duyệt' }).click()
+  await page.getByRole('link', { name: /^Xem và duyệt: Nạp thêm hộp ngăn A2/ }).click()
+  const review = page.getByRole('region', { name: 'Duyệt phiếu' })
+  await expect(review).toContainText('Đủ bằng chứng theo quy tắc.')
+  await review.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  const approve = page.getByRole('dialog', { name: 'Duyệt phiếu' })
+  await approve.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  await expect(approve).toBeHidden()
+  await page.getByRole('link', { name: 'Xem đối chiếu nạp hàng' }).click()
+  await expect(page).toHaveURL(RESTOCK)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(stepHeading(page)).toHaveText('Phiếu đã hoàn tất')
+  await expect(linked).toContainText('(đã đóng)')
+  await expect(page.getByText('Lý do: Lô dưa hấu chỉ mang theo 3 hộp.')).toBeVisible()
+  await expect(page.locator('p').filter({ hasText: 'Máy DEV-MACHINE-01 vẫn ở trạng thái Bảo trì' })).toBeVisible()
   await auditScreen(page, testInfo, 'restock-done', 'light', () => expect(linked).toBeVisible(), PHONE)
   await expect(page.getByRole('button', { name: /xóa|xoá|delete/i })).toHaveCount(0)
   await linked.getByRole('link').first().click()

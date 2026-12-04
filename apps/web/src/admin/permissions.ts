@@ -1,5 +1,5 @@
 // The single place that decides what the web shows to whom. Pages, navigation and route guards ask `can()`;
-// none of them compare roles directly. Permission codes are the backend's (V13, V16–V26 of
+// none of them compare roles directly. Permission codes are the backend's (V13, V16–V28 of
 // backend/src/main/resources/db/migration): UPPER_SNAKE, one per endpoint group, read and write kept apart exactly as the
 // backend's @PreAuthorize checks them.
 //
@@ -32,6 +32,8 @@ export const PERMISSIONS = [
   'DASHBOARD_READ', 'REPORT_SALES_READ', 'REPORT_EXPORT',
   // V26 kiosk pairing codes (#78), ADMIN only
   'KIOSK_PAIRING_MANAGE',
+  // V28 work order evidence (#82), ADMIN only: approve / reject submitted work orders
+  'WORK_ORDER_REVIEW',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 

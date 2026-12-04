@@ -1,6 +1,6 @@
 // Rules of screen O3 "Phiếu công việc" (FE 7.1) that do not need React, unit-tested in tests/tickets.test.mjs.
-// API: /work-orders of api-contract/api.yaml (backend #66, docs/work-orders.md). Lifecycle OPEN → ASSIGNED → IN_PROGRESS
-// → DONE, CANCELLED from any unfinished status; statuses are the `ticket` domain of src/lib/status.ts. A work order is
+// API: /work-orders of api-contract/api.yaml (backend #66, #82, docs/work-orders.md, docs/work-order-evidence.md). Lifecycle
+// OPEN → ASSIGNED → IN_PROGRESS → PENDING_REVIEW → DONE (a rejection goes back to IN_PROGRESS), CANCELLED from any unfinished status; statuses are the `ticket` domain of src/lib/status.ts. A work order is
 // never deleted. WORK_ORDER_MANAGE creates, edits, assigns, unassigns and cancels; WORK_ORDER_EXECUTE starts, adds notes
 // and completes: the assignee, or a manager (Admin) acting for them (BR-29). WORK_ORDER_READ_ALL lists everyone's work
 // orders (GET /work-orders), everyone else lists their own (GET /work-orders/me). The server decides what is visible
@@ -19,7 +19,7 @@ import { alertTypeHint, alertTypeLabel } from './alerts.ts'
 import { reportTypeLabel } from '../features/incident/incident.ts'
 
 /** Same order as the `ticket` domain of STATUS_CATALOG (and the lifecycle). */
-export const TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED'] as const satisfies readonly WorkOrderStatus[]
+export const TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED'] as const satisfies readonly WorkOrderStatus[]
 export type TicketStatus = WorkOrderStatus
 export const TICKET_TYPES = ['RESTOCK', 'MAINTENANCE', 'INCIDENT'] as const satisfies readonly WorkOrderType[]
 export type TicketType = WorkOrderType
@@ -57,12 +57,13 @@ export const MY_TICKET_FILTER_KEYS = ['status', 'overdue'] as const
 export type TicketFilterKey = typeof TICKET_FILTER_KEYS[number]
 
 /**
- * The status filter in the URL. Absent ('') is the default "Chưa xong": GET sends status=OPEN&status=ASSIGNED&status=IN_PROGRESS,
+ * The status filter in the URL. Absent ('') is the default "Chưa xong": GET sends status=OPEN&status=ASSIGNED&status=IN_PROGRESS
+ * &status=PENDING_REVIEW (submitted, waiting for a reviewer: still unfinished),
  * because the server sorts by priority, due time, then oldest first without looking at the status, so old finished work
  * orders would otherwise push a work order just assigned to a later page. `status=ALL` sends no status (every status).
  */
 export const TICKET_STATUS_ALL = 'ALL'
-export const UNFINISHED_TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS'] as const satisfies readonly WorkOrderStatus[]
+export const UNFINISHED_TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW'] as const satisfies readonly WorkOrderStatus[]
 export const TICKET_STATUS_DEFAULT_LABEL = 'Chưa xong'
 /** Options of the status select besides the default "Chưa xong" (value ''): "Tất cả", then each status in lifecycle order. */
 export const TICKET_STATUS_FILTER_OPTIONS: readonly { value: string; label: string }[] = [
@@ -230,6 +231,7 @@ export function nextStepText(ticket: WorkOrder, viewer: TicketViewer): string {
     case 'OPEN': return viewer.canWrite ? 'Chọn nhân viên phụ trách để giao phiếu.' : 'Phiếu chưa có người phụ trách; quản trị viên sẽ phân công.'
     case 'ASSIGNED': return executes ? `Khi tới máy, bấm “Bắt đầu”${ticket.type === 'INCIDENT' ? '' : ': máy chuyển sang Bảo trì và ngừng bán'}.${mine ? '' : ` Bạn đang làm thay ${who}.`}` : `Chờ ${who} bắt đầu tại máy.`
     case 'IN_PROGRESS': return executes ? 'Làm xong việc tại máy thì bấm “Hoàn tất” và ghi kết quả (bắt buộc).' : `${who} đang thực hiện tại máy.`
+    case 'PENDING_REVIEW': return 'Phiếu đã nộp kèm ảnh bằng chứng và đang chờ quản trị viên duyệt. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
     case 'DONE': return 'Phiếu đã hoàn tất, không còn bước nào. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
     case 'CANCELLED': return 'Phiếu đã hủy, không còn bước nào.'
     default: return 'Trạng thái phiếu chưa có mô tả. Hãy báo quản trị viên kiểm tra.'
@@ -246,6 +248,10 @@ export function isOverdue(ticket: Pick<WorkOrder, 'overdue' | 'status'>): boolea
 const EVENT_LABELS: Readonly<Record<NonNullable<WorkOrderEvent['type']>, string>> = {
   CREATED: 'Tạo phiếu', ASSIGNED: 'Phân công', UNASSIGNED: 'Bỏ phân công', STARTED: 'Bắt đầu', COMPLETED: 'Hoàn tất',
   CANCELLED: 'Hủy phiếu', UPDATED: 'Sửa phiếu', NOTE: 'Ghi chú', OVERDUE: 'Quá hạn',
+  // backend #82 (docs/work-order-evidence.md)
+  ATTACHMENT_ADDED: 'Thêm ảnh bằng chứng', ATTACHMENT_REMOVED: 'Gỡ ảnh bằng chứng', CHECKLIST_CHECKED: 'Đánh dấu mục kiểm tra',
+  CHECKLIST_UNCHECKED: 'Bỏ đánh dấu mục kiểm tra', SUBMITTED: 'Nộp chờ duyệt', APPROVED: 'Duyệt phiếu', REJECTED: 'Trả lại phiếu',
+  REVIEW_REMINDER: 'Nhắc duyệt phiếu',
 }
 export interface TicketStep { key: string; label: string; at: string; by: string; note?: string }
 
@@ -433,8 +439,29 @@ const BLOCKERS: Readonly<Record<string, string>> = {
   MACHINE_COMMAND_IN_PROGRESS: 'Máy đang chạy một lệnh (nhả hàng hoặc bảo trì). Chờ lệnh đó xong rồi thử lại.',
   RESTOCK_WITHOUT_LINES: 'Phiếu nạp hàng chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa bắt đầu được. Nhờ quản trị viên lập kế hoạch nạp.',
   REFILL_GATE_OPEN: 'Còn ngăn đang mở cổng nạp. Đóng hết cổng nạp ở màn Thực hiện nạp hàng rồi hoàn tất.',
+  EVIDENCE_LIMIT_REACHED: 'Phiếu đã đủ 15 ảnh. Gỡ bớt ảnh không cần rồi tải lại.',
   RESTOCK_VARIANCE_REASON_REQUIRED: 'Có dòng nạp khác kế hoạch mà chưa có lý do. Ghi lý do cho từng dòng lệch ở màn Thực hiện nạp hàng.',
 }
+/**
+ * Codes of 409 EVIDENCE_INCOMPLETE (fieldErrors: code → what is missing, docs/work-order-evidence.md), in the order a
+ * person fixes them, with what to do. Also the keys of `missingEvidence` of GET /review.
+ */
+export const EVIDENCE_REQUIREMENT_LABELS: Readonly<Record<string, string>> = {
+  AT_MACHINE_PHOTO_REQUIRED: 'Chụp ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình) sau khi bắt đầu lần làm này.',
+  BEFORE_PHOTO_REQUIRED: 'Chụp ảnh “Trước khi làm”.',
+  AFTER_PHOTO_REQUIRED: 'Chụp ảnh “Sau khi làm”.',
+  CHECKLIST_INCOMPLETE: 'Đánh dấu đủ các mục kiểm tra bắt buộc.',
+  CHECKLIST_PHOTO_REQUIRED: 'Chụp ảnh cho các mục kiểm tra cần ảnh.',
+}
+/** Vietnamese lines of the missing evidence (known codes first, in rule order; an unknown code keeps the server text). */
+export function evidenceMissingLines(missing: Readonly<Record<string, string>> | undefined | null): string[] {
+  if (!missing) return []
+  const known = Object.keys(EVIDENCE_REQUIREMENT_LABELS).filter(code => Object.hasOwn(missing, code)).map(code => EVIDENCE_REQUIREMENT_LABELS[code])
+  const other = Object.entries(missing).filter(([code]) => !Object.hasOwn(EVIDENCE_REQUIREMENT_LABELS, code)).map(([, text]) => text)
+  return [...known, ...other]
+}
+const EVIDENCE_INCOMPLETE_TEXT = 'Chưa gửi duyệt được vì còn thiếu bằng chứng:'
+
 const NOT_YOURS = 'Phiếu này không còn giao cho bạn nên bạn không thực hiện bước này được. Hãy hỏi quản trị viên.'
 
 /**
@@ -445,6 +472,10 @@ const NOT_YOURS = 'Phiếu này không còn giao cho bạn nên bạn không th�
 export function ticketActionError(error: unknown, action: TicketAction, screen: TicketScreen = 'list'): unknown {
   if (!(error instanceof ApiError)) return error
   const code = errorCode(error)
+  if (error.status === 409 && code === 'EVIDENCE_INCOMPLETE') {
+    const lines = evidenceMissingLines(error.fieldErrors)
+    return new ApiError(409, lines.length ? `${EVIDENCE_INCOMPLETE_TEXT} ${lines.join(' ')}` : `${EVIDENCE_INCOMPLETE_TEXT} xem lại ảnh và danh sách kiểm tra.`, error.fieldErrors)
+  }
   if (error.status === 409 && code && BLOCKERS[code]) return new ApiError(409, BLOCKERS[code], error.fieldErrors)
   if (error.status === 409 && code === 'STALE_VERSION') return new ApiError(409, `${STALE_TEXT}. Xem nội dung mới nhất rồi thao tác lại.`, error.fieldErrors)
   if (error.status === 409) return new ApiError(409, `${CONFLICT_TEXT[action]} ${RELOADED[screen]}; xem trạng thái mới nhất.`, error.fieldErrors)
@@ -458,6 +489,6 @@ export function ticketActionError(error: unknown, action: TicketAction, screen: 
 export function isStale(error: unknown, action: TicketAction): boolean {
   if (!(error instanceof ApiError)) return false
   const code = errorCode(error)
-  if (error.status === 409) return !(code && BLOCKERS[code])
+  if (error.status === 409) return !(code && (BLOCKERS[code] || code === 'EVIDENCE_INCOMPLETE'))
   return (error.status === 404 || error.status === 403) && (action === 'start' || action === 'complete' || action === 'note')
 }

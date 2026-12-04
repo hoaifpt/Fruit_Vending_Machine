@@ -5,6 +5,9 @@
 // else's work order without WORK_ORDER_READ_ALL is a 404, shown as "not found". An INCIDENT work order lists the
 // customer reports attached to it (linkedReports: code, type, verdict, status; never the reporter's contact), each one
 // click away from its detail (CUSTOMER_REPORT_READ), where the refund of its order is recorded.
+// Backend #82 (docs/work-order-evidence.md): while IN_PROGRESS the one doing the work adds photos ("Bằng chứng") and ticks
+// the checklist, then "Gửi duyệt"; a work order sent back shows the reason; managers edit the checklist while OPEN /
+// ASSIGNED; a reviewer (WORK_ORDER_REVIEW) gets the review panel of a PENDING_REVIEW work order with "Duyệt" / "Trả lại".
 import { workOrdersApi } from '../../api/resources.ts'
 import type { WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
@@ -24,19 +27,22 @@ import type { TicketViewer } from '../tickets.ts'
 import { useApi } from '../useApi.ts'
 import { TicketUnavailable, loadTicket } from '../work-order-load.ts'
 import { useSession } from '../useSession.ts'
-import { useTicketViewer } from '../useTicketViewer.ts'
+import { ChecklistPanel, EvidencePanel, RejectionBanner, ReviewPanel } from '../work-order-evidence-parts.tsx'
+import { useAttachments, useEvidenceViewer } from '../work-order-evidence-hooks.ts'
+import { evidenceNextStep, mayReview } from '../work-order-evidence.ts'
 import { customerReportPath, verdictLabel } from '../customer-reports.ts'
 
 const BACK = { to: TICKETS_PATH, label: 'Danh sách phiếu công việc' }
 
 function TicketDetailPage({ ticketId }: { ticketId: string }) {
-  const viewer = useTicketViewer()
+  const viewer = useEvidenceViewer()
   const { can } = useSession()
   const canMachines = can('MACHINE_READ'), canAlerts = can('ALERT_READ'), canPlans = can('MAINTENANCE_PLAN_READ'), canReports = can('CUSTOMER_REPORT_READ')
   const state = useApi(signal => loadTicket(ticketId, signal), ticketId)
   const ticket = state.data
   const events = useApi(signal => ticket ? workOrdersApi.events(ticketId, signal) : Promise.resolve(undefined), `${ticketId}|events|${ticket?.version ?? ''}|${ticket?.updatedAt ?? ''}`)
   const action = useDialog<TicketActionState>()
+  const attachments = useAttachments(ticket)
 
   if (state.error && !ticket) {
     if (state.error instanceof TicketUnavailable) return <>
@@ -51,7 +57,8 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
   if (!ticket) return <><PageHead title="Phiếu công việc" back={BACK} /><Loading label="Đang tải phiếu…" rows={6} /></>
 
   const machine = machinePath(ticket.machineId)
-  const changed = () => { state.reload(); events.reload() }
+  const changed = () => { state.reload(); events.reload(); attachments.reload() }
+  const reviewing = mayReview(ticket, viewer)
   const open = !isClosed(ticket)
   const extra = <>
     {viewer.canWrite && open && <Button type="button" variant="outline" className="max-sm:h-11" data-focus-key={`ticket-edit-${ticket.id}`} onClick={() => action.open({ action: 'edit', ticket })}>{actionLabel('edit', ticket)}</Button>}
@@ -61,6 +68,7 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
   return <>
     <PageHead title={ticket.title ?? 'Phiếu công việc'} back={BACK} subtitle={`${ticket.code ?? ''} · ${ticketTypeLabel(ticket.type)} · máy ${ticket.machineCode}`}
       actions={hasActions ? <span className="flex flex-wrap gap-1.5"><TicketActionButtons ticket={ticket} viewer={viewer} open={action.open} where="detail" />{extra}</span> : undefined} />
+    <RejectionBanner ticket={ticket} events={events.data} />
     <div className="grid gap-x-5 lg:grid-cols-2">
       <section className={PANEL} aria-labelledby="ticket-info">
         <h2 id="ticket-info" className={HEADING}>Thông tin phiếu</h2>
@@ -80,19 +88,27 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
             : ticket.maintenancePlan.title}{ticket.scheduledFor ? ` · lần ${formatDate(ticket.scheduledFor)}` : ''}</dd></>}
           <dt>Tạo bởi</dt><dd>{creatorText(ticket)} · {formatDateTime(ticket.createdAt)}</dd>
           <dt>Mô tả</dt><dd className="whitespace-pre-wrap break-words">{ticket.description || '—'}</dd>
-          {ticket.status === 'DONE' && <><dt>Kết quả</dt><dd className="whitespace-pre-wrap break-words">{ticket.resultNote || '—'}<span className="block text-xs text-muted-foreground">{ticket.completedBy?.fullName ?? ''} · {formatDateTime(ticket.completedAt)}</span></dd></>}
+          {(ticket.status === 'DONE' || ticket.status === 'PENDING_REVIEW') && <><dt>Kết quả</dt><dd className="whitespace-pre-wrap break-words">{ticket.resultNote || '—'}<span className="block text-xs text-muted-foreground">{ticket.status === 'PENDING_REVIEW' ? `Gửi duyệt bởi ${ticket.submittedBy?.fullName ?? ticket.completedBy?.fullName ?? 'không rõ'} · ${formatDateTime(ticket.submittedAt)}` : `${ticket.completedBy?.fullName ?? ''} · ${formatDateTime(ticket.completedAt)}`}</span></dd></>}
+          {ticket.status === 'DONE' && ticket.reviewedAt && <><dt>Duyệt</dt><dd className="whitespace-pre-wrap break-words">{ticket.reviewNote || 'Không có ghi chú'}<span className="block text-xs text-muted-foreground">{ticket.reviewedBy?.fullName ?? 'Quản trị viên'} · {formatDateTime(ticket.reviewedAt)}</span></dd></>}
+          {(ticket.rejectionCount ?? 0) > 0 && <><dt>Số lần trả lại</dt><dd>{ticket.rejectionCount}</dd></>}
           {ticket.status === 'CANCELLED' && <><dt>Lý do hủy</dt><dd className="whitespace-pre-wrap break-words">{ticket.cancelReason || '—'}<span className="block text-xs text-muted-foreground">{ticket.cancelledBy?.fullName ?? ''} · {formatDateTime(ticket.cancelledAt)}</span></dd></>}
           <dt>Cập nhật lúc</dt><dd>{formatDateTime(ticket.updatedAt)}</dd>
         </dl>
       </section>
       <section className={PANEL} aria-labelledby="ticket-progress">
         <h2 id="ticket-progress" className={HEADING}>Tiến trình</h2>
-        <p className={HINT}><strong className="font-medium text-foreground">Bước tiếp theo: </strong>{nextStepText(ticket, viewer)}</p>
+        <p className={HINT}><strong className="font-medium text-foreground">Bước tiếp theo: </strong>{evidenceNextStep(ticket, viewer) ?? nextStepText(ticket, viewer)}</p>
         {isRestock(ticket) && <RestockEntry ticket={ticket} viewer={viewer} />}
         {events.error && !events.data ? <ErrorState error={events.error} retry={events.reload} />
           : !events.data ? <Loading label="Đang tải lịch sử phiếu…" rows={3} />
           : <TicketHistory events={events.data} />}
       </section>
+      {reviewing
+        ? <div className="min-w-0 lg:col-span-2"><ReviewPanel ticket={ticket} changed={changed} /></div>
+        : <>
+          <div className="min-w-0 empty:hidden lg:col-span-2"><EvidencePanel ticket={ticket} viewer={viewer} attachments={attachments} changed={changed} /></div>
+          <div className="min-w-0 empty:hidden lg:col-span-2"><ChecklistPanel ticket={ticket} viewer={viewer} attachments={attachments} changed={changed} /></div>
+        </>}
       {(ticket.linkedAlerts?.length ?? 0) > 0 && <section className={PANEL} aria-labelledby="ticket-alerts">
         <h2 id="ticket-alerts" className={HEADING}>Cảnh báo gắn với phiếu</h2>
         <ul className="grid gap-2 text-[14px]">
@@ -101,7 +117,7 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
             {canAlerts && alert.id ? <Link to={alertPath(alert.id)} className={LINK}>{alert.title || alertTypeLabel(alert.type)}</Link> : <span>{alert.title || alertTypeLabel(alert.type)}</span>}
           </li>)}
         </ul>
-        {open && <p className={`${HINT} mt-3!`}>Hoàn tất phiếu sẽ đóng các cảnh báo còn mở ở đây (có thể bỏ chọn khi hoàn tất).</p>}
+        {open && <p className={`${HINT} mt-3!`}>Khi phiếu hoàn tất (được duyệt), các cảnh báo còn mở ở đây được đóng (có thể bỏ chọn khi gửi duyệt).</p>}
       </section>}
       {(ticket.linkedReports?.length ?? 0) > 0 && <section className={PANEL} aria-labelledby="ticket-reports">
         <h2 id="ticket-reports" className={HEADING}>Phản ánh của khách</h2>

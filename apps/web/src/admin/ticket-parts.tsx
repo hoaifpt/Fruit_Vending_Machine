@@ -23,6 +23,8 @@ import {
   ticketsAvailability, updateTicketBody, validateEdit, validateTicket,
 } from './tickets.ts'
 import type { EditValues, TicketAction, TicketScreen, TicketValues, TicketViewer } from './tickets.ts'
+import { EvidenceIncompleteError, completeLabel, evidenceIncompleteLines, isEvidenceIncomplete, submitsForReview } from './work-order-evidence.ts'
+import { useEvidenceViewer } from './work-order-evidence-hooks.ts'
 
 const summary = (ticket: WorkOrder) => `${ticket.code ?? ticketTypeLabel(ticket.type)} · máy ${ticket.machineCode}`
 const TOUCH = 'max-sm:h-11'
@@ -38,10 +40,12 @@ export function TicketActionButtons({ ticket, viewer, open, where }: {
   ticket: WorkOrder; viewer: TicketViewer; open: (state: TicketActionState) => void; where: TicketScreen
 }) {
   const actions = nextActions(ticket, viewer)
+  const canReview = useSession().can('WORK_ORDER_REVIEW')
   if (!actions.length) return null
   return <span className="flex flex-wrap gap-1.5">
     {actions.map((action, index) => {
-      const label = actionLabel(action, ticket)
+      // backend #82: completing is "Gửi duyệt", except an assignee holding WORK_ORDER_REVIEW (goes straight to DONE).
+      const label = action === 'complete' ? completeLabel(ticket, { userId: viewer.userId, canReview }) : actionLabel(action, ticket)
       const primary = index === 0 && action !== 'cancel' && where === 'detail'
       // FE 7.2: a RESTOCK work order is started and completed on the restock screen (old bowls, loads, gates, variances).
       if (action === 'restock') return <Button key={index === 0 ? 'next' : action} asChild size={where === 'list' ? 'sm' : 'default'} className={TOUCH} variant={primary ? 'default' : 'outline'}>
@@ -130,6 +134,7 @@ export function UnassignDialog(props: ActionProps) {
 /** ASSIGNED → IN_PROGRESS by the assignee (or a manager). RESTOCK/MAINTENANCE stop the machine; INCIDENT only when asked. */
 export function StartDialog(props: ActionProps) {
   const { ticket, close } = props
+  const label = completeLabel(ticket, useEvidenceViewer())
   const incident = ticket.type === 'INCIDENT'
   const [stop, setStop] = useState(false)
   return <ConfirmDialog title="Bắt đầu làm phiếu này?" confirmLabel="Bắt đầu" close={close}
@@ -142,34 +147,58 @@ export function StartDialog(props: ActionProps) {
           <span>Chuyển máy sang Bảo trì (kiosk ngừng bán) trong lúc xử lý. Bỏ chọn nếu sự cố chỉ cần hoàn tiền.</span>
         </label>
         : <p className="mt-2!">Máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong> chuyển sang Bảo trì, kiosk ngừng bán cho tới khi quản trị viên bật lại. Nếu máy còn đơn đang thanh toán, hãy chờ vài phút rồi thử lại.</p>}
-      <p className="mt-2!">Hệ thống ghi tên bạn và thời điểm bắt đầu. Làm xong thì bấm “Hoàn tất” và ghi kết quả.</p>
+      <p className="mt-2!">Hệ thống ghi tên bạn và thời điểm bắt đầu. Sau khi bắt đầu, chụp ảnh tại máy (thấy nhãn mã máy hoặc màn hình) ở khối “Bằng chứng”. Làm xong thì bấm “{label}” và ghi kết quả.</p>
     </>}
     onConfirm={() => act(props, 'start', () => workOrdersApi.start(ticket.id!, incident && stop ? { stopMachine: true } : undefined))} />
 }
 
-/** IN_PROGRESS → DONE with a mandatory result note; linked alerts are resolved unless unticked. */
+/**
+ * IN_PROGRESS → PENDING_REVIEW ("Gửi duyệt", backend #82) with a mandatory result note, or straight to DONE for an
+ * assignee holding WORK_ORDER_REVIEW. Linked alerts are resolved on approval unless unticked. A 409 EVIDENCE_INCOMPLETE
+ * keeps the sheet open and lists every missing item in Vietnamese.
+ */
 export function CompleteSheet(props: ActionProps) {
   const { ticket, close } = props
+  const viewer = useEvidenceViewer()
+  const review = submitsForReview(ticket, viewer)
+  const label = completeLabel(ticket, viewer)
+  const [missing, setMissing] = useState<string[]>([])
   const form = useForm({ note: '' })
   const openAlerts = (ticket.linkedAlerts ?? []).filter(alert => alert.status !== 'RESOLVED')
   const [resolve, setResolve] = useState(true)
   const note = form.values.note
-  return <FormSheet title="Hoàn tất phiếu" submitLabel="Hoàn tất" close={close} onFieldErrors={form.setErrors}
-    successMessage="Đã hoàn tất phiếu" successDescription={summary(ticket)}
-    description="Chỉ hoàn tất khi việc tại máy đã xong. Hệ thống ghi tên bạn, thời điểm và kết quả; phiếu đã hoàn tất không mở lại được. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại."
+  return <FormSheet title={review ? 'Gửi duyệt phiếu' : 'Hoàn tất phiếu'} submitLabel={label} close={close} onFieldErrors={form.setErrors}
+    successMessage={review ? 'Đã gửi duyệt phiếu' : 'Đã hoàn tất phiếu'} successDescription={summary(ticket)}
+    description={review
+      ? 'Chỉ gửi khi việc tại máy đã xong và đã có đủ ảnh (tại máy, trước / sau khi làm) và danh sách kiểm tra. Quản trị viên xem rồi duyệt (Hoàn tất) hoặc trả lại kèm lý do. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
+      : 'Chỉ hoàn tất khi việc tại máy đã xong và đã có đủ ảnh. Bạn có quyền duyệt nên phiếu hoàn tất ngay; hệ thống ghi tên bạn, thời điểm và kết quả, phiếu đã hoàn tất không mở lại được. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'}
     onSubmit={async () => {
       const { body, error } = completeBody(note)
       if (!body) form.fail({ resultNote: error ?? '' })
-      await act(props, 'complete', () => workOrdersApi.complete(ticket.id!, resolve ? body! : { ...body!, resolveLinkedAlerts: false }))
+      setMissing([])
+      await act(props, 'complete', async () => {
+        try { await workOrdersApi.complete(ticket.id!, resolve ? body! : { ...body!, resolveLinkedAlerts: false }) } catch (failure) {
+          // Not a stale screen: something is missing. Keep the sheet open and say what.
+          if (!isEvidenceIncomplete(failure)) throw failure
+          const lines = evidenceIncompleteLines(failure)
+          setMissing(lines)
+          throw new EvidenceIncompleteError(lines)
+        }
+      })
     }}>
     <TicketFacts ticket={ticket} />
+    {missing.length > 0 && <div role="status" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive">
+      <p className="font-medium">Chưa gửi được, còn thiếu:</p>
+      <ul className="mt-1 list-disc pl-5">{missing.map(line => <li key={line}>{line}</li>)}</ul>
+      <p className="mt-1.5">Đóng bảng này, bổ sung ở khối “Bằng chứng” / “Danh sách kiểm tra” của phiếu rồi bấm “{label}” lại.</p>
+    </div>}
     <FormField label="Kết quả" required error={form.errors.resultNote} className="mb-3"
       hint={`Đã làm gì, ví dụ “Thay servo cột A, thử nhả 2 hộp”. ${note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
       <Textarea value={note} maxLength={TICKET_LIMITS.note} className="max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
     </FormField>
     {openAlerts.length > 0 && <label className="flex items-start gap-2 text-[14px]">
       <input type="checkbox" className={CHECK} checked={resolve} onChange={event => setResolve(event.target.checked)} />
-      <span>Đóng {openAlerts.length} cảnh báo gắn với phiếu ({openAlerts.map(alert => alert.title).filter(Boolean).join('; ')}). Cảnh báo mà điều kiện vẫn còn sẽ tự mở lại ở lần kiểm tra sau.</span>
+      <span>{review ? 'Khi được duyệt, đóng' : 'Đóng'} {openAlerts.length} cảnh báo gắn với phiếu ({openAlerts.map(alert => alert.title).filter(Boolean).join('; ')}). Cảnh báo mà điều kiện vẫn còn sẽ tự mở lại ở lần kiểm tra sau.</span>
     </label>}
   </FormSheet>
 }

@@ -124,3 +124,22 @@ export async function auditScreen(page: Page, testInfo: TestInfo, screen: string
     await checkAxe(page, testInfo, screen, theme, viewport)
   }
 }
+
+/** A valid 1×1 PNG: the mock reads the real bytes (JPEG / PNG only, size from the header) like the backend (#80/#82). */
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')
+
+/**
+ * Work order evidence (docs/work-order-evidence.md): picks a small PNG in the "Bằng chứng" group named `group` (its
+ * heading starts with the phase label, e.g. "Ảnh tại máy") the way the phone camera input would get it, uploads it and
+ * waits for the new thumbnail. `tag` changes the bytes (after IEND, ignored by decoders) so two work orders never share a
+ * photo and no DUPLICATE_PHOTO flag shows up unless a test wants one.
+ */
+export async function uploadEvidence(page: Page, group: string, tag: string) {
+  const box = page.getByRole('group', { name: new RegExp(`^${group}`) })
+  const thumbs = box.getByRole('button', { name: /xem ảnh lớn$/ })
+  const before = await thumbs.count()
+  await box.locator('input[type="file"]').setInputFiles({ name: `${tag}.png`, mimeType: 'image/png', buffer: Buffer.concat([PNG_1PX, Buffer.from(tag)]) })
+  await expect(box.getByRole('img', { name: /^Ảnh vừa chọn/ })).toBeVisible()
+  await box.getByRole('button', { name: 'Tải ảnh lên' }).click()
+  await expect(thumbs).toHaveCount(before + 1)
+}

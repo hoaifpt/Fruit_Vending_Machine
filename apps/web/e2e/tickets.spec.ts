@@ -2,9 +2,11 @@
 // tickets given to it, and every screen only offers the valid next step for the account and the status. Also: ADMIN
 // assigns, cancels with a reason and creates (from the list and from an alert, "Mở phiếu"), 409 / 400 in the dialogs,
 // 403, 404 (gone or not the caller's), network and server errors, screenshots + axe at 1440/768/390 light and dark.
+// Backend #82 (docs/work-order-evidence.md): finishing is "Gửi duyệt" with photos (at the machine, before / after) →
+// "Chờ duyệt"; an Admin approves (→ Hoàn tất) or sends it back with a reason. Seed 8 waits for review, seed 9 was sent back.
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { ACCOUNTS, auditScreen, loginAs, THEMES, typeLogin, useThemeChoice } from './support.ts'
+import { ACCOUNTS, auditScreen, loginAs, THEMES, typeLogin, uploadEvidence, useThemeChoice } from './support.ts'
 
 const id = (prefix: string, n: number) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const T = (n: number) => id('61000000', n)
@@ -15,6 +17,8 @@ const TITLES = {
   3: 'Rút hộp hết hạn ngăn B1 · máy DEV-MACHINE-01',
   4: 'Vệ sinh khay nhả hàng · máy DEV-MACHINE-01',
   5: 'Kiểm tra gioăng cửa · máy DEV-MACHINE-02',
+  8: 'Vệ sinh dàn lạnh · máy DEV-MACHINE-02',
+  9: 'Thay gioăng cửa · máy DEV-MACHINE-01',
 } as const
 /** dd/mm/yyyy hh:mm, the only time format of the portal. */
 const TIME = String.raw`\d{2}/\d{2}/\d{4} \d{2}:\d{2}`
@@ -28,7 +32,8 @@ const info = (page: Page) => page.getByRole('region', { name: 'Thông tin phiế
 const linkedAlert = (page: Page, alertId: string) => page.getByRole('region', { name: 'Cảnh báo gắn với phiếu' }).locator(`a[href="/admin/alerts/${alertId}"]`)
 /** Signs out by dropping the stored session (and any mock scenario), then signs in as `role`. */
 async function switchTo(page: Page, role: 'ADMIN' | 'STAFF') {
-  await page.evaluate(() => sessionStorage.clear())
+  // The session sits in localStorage when "Ghi nhớ đăng nhập" is on (the default), else in sessionStorage: drop both.
+  await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('fruit-vending-session-v1') })
   await loginAs(page, role)
 }
 /**
@@ -45,10 +50,15 @@ async function switchInPlace(page: Page, role: 'ADMIN' | 'STAFF') {
 }
 const openTicketsFromNav = (page: Page) => page.getByRole('navigation', { name: 'Quản trị' }).getByRole('link', { name: 'Phiếu công việc', exact: true }).click()
 /** Every action button a row or screen can show (the names start with the visible label). */
-const ACTIONS = /^(Phân công|Đổi người phụ trách|Bỏ phân công|Bắt đầu|Hoàn tất|Hủy phiếu)/
+const ACTIONS = /^(Phân công|Đổi người phụ trách|Bỏ phân công|Bắt đầu|Gửi duyệt|Hoàn tất|Hủy phiếu)/
+/** The three photos a MAINTENANCE work order needs before "Gửi duyệt" (at the machine, before, after). */
+async function maintenancePhotos(page: Page, tag: string) {
+  for (const group of ['Ảnh tại máy', 'Trước khi làm', 'Sau khi làm']) await uploadEvidence(page, group, `${tag}-${group}`)
+  await expect(page.getByRole('region', { name: 'Bằng chứng' }).getByRole('status')).toHaveText('Đã đủ ảnh theo loại phiếu.')
+}
 const BACK_TO_LIST = '← Danh sách phiếu công việc'
 
-test('Tiêu chí xong: STAFF chỉ thấy phiếu của mình; mỗi phiếu chỉ có đúng bước tiếp theo; bắt đầu rồi hoàn tất ghi tên và giờ', async ({ page }) => {
+test('Tiêu chí xong: STAFF chỉ thấy phiếu của mình; mỗi phiếu chỉ có đúng bước tiếp theo; chụp ảnh rồi gửi duyệt ghi tên và giờ', async ({ page }) => {
   await loginAs(page, 'STAFF')
   await page.getByRole('navigation', { name: 'Quản trị' }).getByRole('link', { name: 'Phiếu công việc', exact: true }).click()
   await expect(page).toHaveURL('/admin/tickets')
@@ -59,7 +69,8 @@ test('Tiêu chí xong: STAFF chỉ thấy phiếu của mình; mỗi phiếu ch�
   const status = page.getByLabel('Trạng thái', { exact: true })
   await expect(status).toHaveValue('')
   await expect(status.locator('option:checked')).toHaveText('Chưa xong')
-  await expect(rows(page)).toHaveCount(2)
+  // 2, 3 and the evidence seed (8 waiting for review, 9 sent back): PENDING_REVIEW is still unfinished.
+  await expect(rows(page)).toHaveCount(4)
   for (const n of [1, 4, 5]) await expect(row(page, T(n))).toHaveCount(0)
   // No admin tools: no create, no assignee column or filter.
   await expect(page.getByRole('button', { name: 'Tạo phiếu' })).toHaveCount(0)
@@ -67,15 +78,22 @@ test('Tiêu chí xong: STAFF chỉ thấy phiếu của mình; mỗi phiếu ch�
   await expect(page.getByLabel('Người phụ trách')).toHaveCount(0)
 
   // RESTOCK with lines → only the link to the restock screen (no plain Bắt đầu, which would skip the door and the
-  // reconciliation); IN_PROGRESS without lines → only "Hoàn tất"; COMPLETED → nothing.
+  // reconciliation); IN_PROGRESS without lines → only "Gửi duyệt" (Staff never finishes alone, backend #82);
+  // PENDING_REVIEW → nothing, waiting for an Admin; COMPLETED → nothing.
   await expect(row(page, T(2)).getByRole('button')).toHaveCount(0)
   await expect(row(page, T(2)).getByRole('link', { name: `Thực hiện nạp hàng: ${TITLES[2]}` })).toHaveAttribute('href', `/admin/tickets/${T(2)}/restock`)
   await expect(row(page, T(3)).getByRole('button')).toHaveCount(1)
-  await expect(row(page, T(3)).getByRole('button', { name: `Hoàn tất: ${TITLES[3]}` })).toBeVisible()
+  await expect(row(page, T(3)).getByRole('button', { name: `Gửi duyệt: ${TITLES[3]}` })).toBeVisible()
   await expect(row(page, T(3))).toContainText('Quá hạn')
+  await expect(row(page, T(8)).getByRole('button')).toHaveCount(0)
+  await expect(row(page, T(8)).getByRole('link', { name: /^Xem và duyệt/ })).toHaveCount(0)
+  await expect(row(page, T(8))).toContainText('Chờ duyệt')
+  await expect(row(page, T(8))).toContainText('Chờ quản trị viên duyệt')
+  await expect(row(page, T(9)).getByRole('button')).toHaveCount(1)
+  await expect(row(page, T(9)).getByRole('button', { name: `Gửi duyệt: ${TITLES[9]}` })).toBeVisible()
   await status.selectOption({ label: 'Tất cả' })
   await expect(page).toHaveURL('/admin/tickets?status=ALL')
-  await expect(rows(page)).toHaveCount(3)
+  await expect(rows(page)).toHaveCount(5)
   for (const n of [1, 5]) await expect(row(page, T(n))).toHaveCount(0)
   await expect(row(page, T(4)).getByRole('button')).toHaveCount(0)
   await expect(row(page, T(4))).toContainText('Không còn bước nào')
@@ -94,28 +112,34 @@ test('Tiêu chí xong: STAFF chỉ thấy phiếu của mình; mỗi phiếu ch�
   await expect(page.getByRole('link', { name: 'Thực hiện nạp hàng', exact: true })).toHaveAttribute('href', `/admin/tickets/${T(2)}/restock`)
   await page.getByRole('link', { name: BACK_TO_LIST }).click()
 
-  // Plain completion of a ticket without restock lines.
+  // A ticket without restock lines: photos at the machine, before and after, then "Gửi duyệt" (backend #82).
   await row(page, T(3)).getByRole('link', { name: TITLES[3], exact: true }).click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(TITLES[3])
   await expect(progress(page)).toContainText(new RegExp(`Bắt đầu · ${TIME}`))
-  await expect(progress(page)).toContainText('Bước tiếp theo: Làm xong việc tại máy thì bấm “Hoàn tất”')
+  await expect(progress(page)).toContainText('Bước tiếp theo: Chụp ảnh tại máy, trước và sau khi làm ở khối “Bằng chứng”')
+  await expect(progress(page)).toContainText('xong thì bấm “Gửi duyệt” và ghi kết quả (bắt buộc)')
   await expect(info(page)).toContainText('Nhân viên vận hành (bạn)')
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Hoàn tất' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
-  // resultNote is required to complete (backend #66).
+  await maintenancePhotos(page, 't3')
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Gửi duyệt phiếu' })
+  // resultNote is required to submit (backend #66/#82).
   await sheet.getByRole('textbox', { name: 'Kết quả' }).fill('Đã rút 2 hộp hết hạn ở ngăn B1.')
-  await sheet.getByRole('button', { name: 'Hoàn tất' }).click()
+  await sheet.getByRole('button', { name: 'Gửi duyệt' }).click()
   await expect(sheet).toBeHidden()
-  await expect(info(page)).toContainText('Hoàn tất')
-  await expect(progress(page)).toContainText(new RegExp(`Hoàn tất · ${TIME}`))
+  await expect(info(page)).toContainText('Chờ duyệt')
+  await expect(info(page)).toContainText(new RegExp(`Gửi duyệt bởi Nhân viên vận hành · ${TIME}`))
+  await expect(progress(page)).toContainText(new RegExp(`Nộp chờ duyệt · ${TIME}`))
   await expect(progress(page)).toContainText('Đã rút 2 hộp hết hạn ở ngăn B1.')
-  await expect(progress(page)).toContainText('Phiếu đã hoàn tất, không còn bước nào.')
+  await expect(progress(page)).toContainText('Bước tiếp theo: Bạn đã gửi duyệt. Chờ quản trị viên duyệt')
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveCount(0)
+  // Read only once submitted: no more photos, no review buttons for Staff.
+  await expect(page.getByRole('button', { name: /^Chụp hoặc chọn ảnh/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(Duyệt|Trả lại)$/ })).toHaveCount(0)
   await expect(page.getByRole('button', { name: /xóa|xoá|delete/i })).toHaveCount(0)
 })
 
-test('Phiếu không có dòng nạp: STAFF bấm Bắt đầu (focus sang Hoàn tất) rồi Hoàn tất ghi tên và giờ', async ({ page }) => {
+test('Phiếu không có dòng nạp: STAFF bấm Bắt đầu (focus sang Gửi duyệt), chụp ảnh rồi Gửi duyệt; ADMIN duyệt thì Hoàn tất ghi tên và giờ', async ({ page }) => {
   // The seed's ASSIGNED ticket of the staff account is a restock with lines (restock screen), so the admin first gives
   // it a maintenance ticket; switching accounts in place keeps that ticket in the in-memory mock.
   await loginAs(page, 'ADMIN')
@@ -140,28 +164,126 @@ test('Phiếu không có dòng nạp: STAFF bấm Bắt đầu (focus sang Hoàn
   await expect(confirm).toBeHidden()
   await expect(mine).toContainText('Đang thực hiện')
   await expect(mine.getByRole('button')).toHaveCount(1)
-  await expect(mine.getByRole('button', { name: /^Hoàn tất/ })).toBeFocused()
+  await expect(mine.getByRole('button', { name: /^Gửi duyệt/ })).toBeFocused()
 
   await mine.getByRole('link', { name: 'Lau kính cửa máy', exact: true }).click()
   await expect(progress(page)).toContainText(new RegExp(`Bắt đầu · ${TIME}`))
-  await page.getByRole('button', { name: 'Hoàn tất' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
+  await maintenancePhotos(page, 'lau-kinh')
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Gửi duyệt phiếu' })
   await sheet.getByRole('textbox', { name: 'Kết quả' }).fill('Đã lau kính.')
-  await sheet.getByRole('button', { name: 'Hoàn tất' }).click()
+  await sheet.getByRole('button', { name: 'Gửi duyệt' }).click()
   await expect(sheet).toBeHidden()
-  await expect(progress(page)).toContainText(new RegExp(`Hoàn tất · ${TIME}`))
+  await expect(progress(page)).toContainText(new RegExp(`Nộp chờ duyệt · ${TIME}`))
+  await expect(page.getByRole('button', { name: ACTIONS })).toHaveCount(0)
+
+  // The Admin approves it from "Chờ duyệt": DONE, with the reviewer's name and time.
+  await switchInPlace(page, 'ADMIN')
+  await openTicketsFromNav(page)
+  await page.getByRole('group', { name: 'Xem nhanh theo trạng thái' }).getByRole('button', { name: 'Chờ duyệt' }).click()
+  await page.getByRole('link', { name: 'Xem và duyệt: Lau kính cửa máy' }).click()
+  const review = page.getByRole('region', { name: 'Duyệt phiếu' })
+  await expect(review).toContainText('Đủ bằng chứng theo quy tắc.')
+  await review.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  const approve = page.getByRole('dialog', { name: 'Duyệt phiếu' })
+  await approve.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  await expect(approve).toBeHidden()
+  await expect(info(page)).toContainText('Hoàn tất')
+  await expect(progress(page)).toContainText(new RegExp(`Duyệt phiếu · ${TIME}`))
   await expect(progress(page)).toContainText('Phiếu đã hoàn tất, không còn bước nào.')
   await expect(page.getByRole('button', { name: ACTIONS })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Duyệt phiếu' })).toHaveCount(0)
+})
+
+test('Bằng chứng (#82): STAFF gửi duyệt thiếu ảnh thấy danh sách thiếu, bổ sung rồi gửi; ADMIN trả lại có lý do và duyệt phiếu khác', async ({ page }) => {
+  // Seed 9 was sent back once: its BEFORE / AFTER photos still count, the old photo at the machine does not.
+  await loginAs(page, 'STAFF')
+  await openTicketsFromNav(page)
+  await row(page, T(9)).getByRole('link', { name: TITLES[9], exact: true }).click()
+  const banner = page.getByRole('status').filter({ has: page.getByRole('heading', { name: 'Phiếu bị trả lại' }) })
+  await expect(banner).toContainText('Lý do: Ảnh tại máy không thấy mã máy, chụp lại')
+  await expect(page.getByRole('region', { name: 'Bằng chứng' })).toContainText('Ảnh tại máy: cần thêm 1 ảnh.')
+
+  // Submitting anyway: the server's 409 EVIDENCE_INCOMPLETE is listed in Vietnamese and the sheet stays open.
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Gửi duyệt phiếu' })
+  await sheet.getByRole('textbox', { name: 'Kết quả' }).fill('Đã thay gioăng cửa mới, chụp lại ảnh tại máy.')
+  await sheet.getByRole('button', { name: 'Gửi duyệt' }).click()
+  const missing = sheet.getByRole('status').filter({ hasText: 'Chưa gửi được, còn thiếu:' })
+  await expect(missing.getByRole('listitem')).toHaveText(['Chụp ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình) sau khi bắt đầu lần làm này.'])
+  await expect(sheet).toBeVisible()
+  await expect(page.getByText('Đã gửi duyệt phiếu')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Hủy' }).click()
+  await expect(sheet).toBeHidden()
+
+  // Add the photo, then submit: "Chờ duyệt".
+  await uploadEvidence(page, 'Ảnh tại máy', 'wo9-tai-may')
+  await expect(page.getByRole('region', { name: 'Bằng chứng' }).getByRole('status')).toHaveText('Đã đủ ảnh theo loại phiếu.')
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
+  await sheet.getByRole('textbox', { name: 'Kết quả' }).fill('Đã thay gioăng cửa mới, chụp lại ảnh tại máy.')
+  await sheet.getByRole('button', { name: 'Gửi duyệt' }).click()
+  await expect(sheet).toBeHidden()
+  await expect(info(page)).toContainText('Chờ duyệt')
+  await expect(page.getByRole('heading', { name: 'Phiếu bị trả lại' })).toHaveCount(0)
+
+  // The Admin's "Chờ duyệt" view: both submitted work orders, each opened with "Xem và duyệt".
+  await switchInPlace(page, 'ADMIN')
+  await openTicketsFromNav(page)
+  await page.getByRole('group', { name: 'Xem nhanh theo trạng thái' }).getByRole('button', { name: 'Chờ duyệt' }).click()
+  await expect(page).toHaveURL('/admin/tickets?status=PENDING_REVIEW')
+  await expect(page.getByRole('button', { name: 'Chờ duyệt' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows(page)).toHaveCount(2)
+  await row(page, T(9)).getByRole('link', { name: `Xem và duyệt: ${TITLES[9]}` }).click()
+  const review = page.getByRole('region', { name: 'Duyệt phiếu' })
+  await expect(review).toContainText('Đã thay gioăng cửa mới, chụp lại ảnh tại máy.')
+  await expect(review.getByRole('group', { name: 'Các lần trả lại trước' })).toContainText('Ảnh tại máy không thấy mã máy, chụp lại')
+
+  // Send it back: the reason is required.
+  await review.getByRole('button', { name: 'Trả lại' }).click()
+  const reject = page.getByRole('dialog', { name: 'Trả lại phiếu' })
+  await reject.getByRole('button', { name: 'Trả lại' }).click()
+  const reason = reject.getByRole('textbox', { name: 'Lý do trả lại' })
+  await expect(reason).toHaveAttribute('aria-invalid', 'true')
+  await reason.fill('Ảnh sau khi làm chưa thấy gioăng mới, chụp gần hơn.')
+  await reject.getByRole('button', { name: 'Trả lại' }).click()
+  await expect(reject).toBeHidden()
+  await expect(info(page)).toContainText('Đang thực hiện')
+  await expect(progress(page)).toContainText(new RegExp(`Trả lại phiếu · ${TIME}`))
+  await expect(page.getByRole('heading', { name: 'Phiếu bị trả lại (lần 2)' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Duyệt phiếu' })).toHaveCount(0)
+
+  // Approve the other one from the same view.
+  await page.getByRole('link', { name: BACK_TO_LIST }).click()
+  await page.getByRole('group', { name: 'Xem nhanh theo trạng thái' }).getByRole('button', { name: 'Chờ duyệt' }).click()
+  await expect(rows(page)).toHaveCount(1)
+  await row(page, T(8)).getByRole('link', { name: `Xem và duyệt: ${TITLES[8]}` }).click()
+  await review.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  const approve = page.getByRole('dialog', { name: 'Duyệt phiếu' })
+  await approve.getByRole('textbox', { name: 'Ghi chú duyệt (không bắt buộc)' }).fill('Ảnh rõ, đúng máy.')
+  await approve.getByRole('button', { name: 'Duyệt', exact: true }).click()
+  await expect(approve).toBeHidden()
+  await expect(info(page)).toContainText('Hoàn tất')
+  await expect(info(page)).toContainText('Ảnh rõ, đúng máy.')
+  await expect(progress(page)).toContainText(new RegExp(`Duyệt phiếu · ${TIME}`))
+  await expect(page.getByRole('button', { name: ACTIONS })).toHaveCount(0)
+
+  // The staff sees why it came back.
+  await switchInPlace(page, 'STAFF')
+  await openTicketsFromNav(page)
+  await row(page, T(9)).getByRole('link', { name: TITLES[9], exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Phiếu bị trả lại (lần 2)' })).toBeVisible()
+  await expect(page.getByText('Lý do: Ảnh sau khi làm chưa thấy gioăng mới, chụp gần hơn.')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Bằng chứng' })).toContainText('Ảnh tại máy: cần thêm 1 ảnh.')
 })
 
 test('ADMIN thấy mọi phiếu; nút đúng theo trạng thái (Phân công/Bỏ phân công/Hủy, làm thay người được giao); phân công rồi hủy kèm lý do', async ({ page }) => {
   await loginAs(page, 'ADMIN')
   await page.goto('/admin/tickets')
-  // Default "Chưa xong": the 5 unfinished of the 7 (DONE ticket 4 and CANCELLED ticket 7 left out).
-  await expect(rows(page)).toHaveCount(5)
+  // Default "Chưa xong": the 7 unfinished of the 9 (DONE ticket 4 and CANCELLED ticket 7 left out; PENDING_REVIEW 8 stays).
+  await expect(rows(page)).toHaveCount(7)
   for (const n of [4, 7]) await expect(row(page, T(n))).toHaveCount(0)
   await page.goto('/admin/tickets?status=ALL')
-  await expect(rows(page)).toHaveCount(7)
+  await expect(rows(page)).toHaveCount(9)
   await expect(page.getByLabel('Trạng thái', { exact: true }).locator('option:checked')).toHaveText('Tất cả')
   await expect(table(page).getByRole('columnheader', { name: 'Người phụ trách' })).toBeVisible()
   await expect(page.getByText('Danh sách chỉ gồm phiếu được giao cho bạn.')).toHaveCount(0)
@@ -169,9 +291,13 @@ test('ADMIN thấy mọi phiếu; nút đúng theo trạng thái (Phân công/B�
   expect(await names(T(1))).toEqual(['Phân công', 'Hủy phiếu'])
   // ASSIGNED: re-assign, unassign (back to OPEN, backend #66) or cancel.
   expect(await names(T(2))).toEqual(['Đổi người phụ trách', 'Bỏ phân công', 'Hủy phiếu'])
-  // IN_PROGRESS: the assignee or an Admin completes (backend #66), an Admin may re-assign (stays IN_PROGRESS) or cancel.
-  expect(await names(T(3))).toEqual(['Hoàn tất', 'Đổi người phụ trách', 'Hủy phiếu'])
+  // IN_PROGRESS: the assignee or an Admin acting for them submits (backend #66; an Admin submitting for Staff still goes to
+  // review, #82), an Admin may re-assign (stays IN_PROGRESS) or cancel.
+  expect(await names(T(3))).toEqual(['Gửi duyệt', 'Đổi người phụ trách', 'Hủy phiếu'])
   expect(await names(T(4))).toEqual([])
+  // PENDING_REVIEW: the reviewer's only step is to open it ("Xem và duyệt").
+  expect(await names(T(8))).toEqual([])
+  await expect(row(page, T(8)).getByRole('link', { name: `Xem và duyệt: ${TITLES[8]}` })).toHaveAttribute('href', `/admin/tickets/${T(8)}`)
   // Nobody to act for on an unassigned ticket: no Bắt đầu / Hoàn tất there.
   await expect(row(page, T(1)).getByRole('button', { name: /^(Bắt đầu|Hoàn tất)/ })).toHaveCount(0)
   await expect(row(page, T(1))).toContainText('Chưa phân công')
@@ -214,7 +340,7 @@ test('ADMIN thấy mọi phiếu; nút đúng theo trạng thái (Phân công/B�
 test('ADMIN tạo phiếu từ danh sách (chỉ gửi trường có trong hợp đồng) và mở phiếu từ cảnh báo; STAFF không có nút mở phiếu', async ({ page }) => {
   await loginAs(page, 'ADMIN')
   await page.goto('/admin/tickets')
-  await expect(rows(page)).toHaveCount(5)
+  await expect(rows(page)).toHaveCount(7)
   // The mock answers inside the page (no network request to inspect). It rejects any field outside
   // CreateWorkTicketRequest with a 400, so a successful create proves only contract fields were sent; the exact bodies
   // are unit-tested (createTicketBody in tests/tickets.test.mjs).
@@ -233,7 +359,7 @@ test('ADMIN tạo phiếu từ danh sách (chỉ gửi trường có trong hợp
   await sheet.getByRole('button', { name: 'Tạo phiếu' }).click()
   await expect(sheet).toBeHidden()
   // The new ticket is ASSIGNED, so it is in the default "Chưa xong" list.
-  await expect(rows(page)).toHaveCount(6)
+  await expect(rows(page)).toHaveCount(8)
   // The list is sorted by priority (URGENT first), then due date (backend #66): the new NORMAL ticket is not on top.
   const created = rows(page).filter({ hasText: 'Kiểm tra cảm biến cửa' })
   await expect(created).toHaveCount(1)
@@ -305,21 +431,21 @@ test('ADMIN tạo phiếu từ danh sách (chỉ gửi trường có trong hợp
 test('409 đóng hộp thoại và giải thích; 400 đánh dấu ô; 403, 404, mất mạng và lỗi máy chủ đều có lời giải thích', async ({ page }) => {
   await loginAs(page, 'STAFF')
   await page.goto('/admin/tickets?scenario=409')
-  await row(page, T(3)).getByRole('button', { name: /^Hoàn tất/ }).click()
-  const conflictSheet = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
+  await row(page, T(3)).getByRole('button', { name: /^Gửi duyệt/ }).click()
+  const conflictSheet = page.getByRole('dialog', { name: 'Gửi duyệt phiếu' })
   await conflictSheet.getByRole('textbox', { name: 'Kết quả' }).fill('Đã rút hộp hết hạn.')
-  await conflictSheet.getByRole('button', { name: 'Hoàn tất' }).click()
+  await conflictSheet.getByRole('button', { name: 'Gửi duyệt' }).click()
   await expect(conflictSheet).toBeHidden()
   await expect(page.getByText(/không còn ở trạng thái đang thực hiện.*Danh sách đã được tải lại/)).toBeVisible()
-  await expect(page.getByText('Đã hoàn tất phiếu')).toHaveCount(0)
-  await expect(row(page, T(3)).getByRole('button', { name: /^Hoàn tất/ })).toBeFocused()
+  await expect(page.getByText('Đã gửi duyệt phiếu')).toHaveCount(0)
+  await expect(row(page, T(3)).getByRole('button', { name: /^Gửi duyệt/ })).toBeFocused()
 
   await page.goto(`/admin/tickets/${T(3)}?scenario=400`)
-  await page.getByRole('button', { name: 'Hoàn tất' }).click()
-  const sheet = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
+  await page.getByRole('button', { name: 'Gửi duyệt' }).click()
+  const sheet = page.getByRole('dialog', { name: 'Gửi duyệt phiếu' })
   const note = sheet.getByRole('textbox', { name: 'Kết quả' })
   await note.fill('Ghi chú thử')
-  await sheet.getByRole('button', { name: 'Hoàn tất' }).click()
+  await sheet.getByRole('button', { name: 'Gửi duyệt' }).click()
   await expect(note).toHaveAttribute('aria-invalid', 'true')
   await expect(note).toHaveAccessibleDescription(/Giá trị không hợp lệ \(mô phỏng\)\./)
   await expect(sheet.getByRole('alert')).toHaveText('Vui lòng kiểm tra các trường được đánh dấu.')
@@ -347,7 +473,7 @@ test('409 đóng hộp thoại và giải thích; 400 đánh dấu ô; 403, 404,
   // Back to the default "Chưa xong" (not "Tất cả").
   await expect(page).not.toHaveURL(/[?&]status=/)
   await expect(page.getByLabel('Trạng thái', { exact: true }).locator('option:checked')).toHaveText('Chưa xong')
-  await expect(rows(page)).toHaveCount(2)
+  await expect(rows(page)).toHaveCount(4)
 })
 
 for (const theme of THEMES) {
@@ -355,11 +481,18 @@ for (const theme of THEMES) {
     await useThemeChoice(page, theme)
     await loginAs(page, 'STAFF')
     await page.goto('/admin/tickets')
-    await auditScreen(page, testInfo, 'tickets', theme, () => expect(rows(page)).toHaveCount(2))
+    await auditScreen(page, testInfo, 'tickets', theme, () => expect(rows(page)).toHaveCount(4))
+    // IN_PROGRESS for the assignee: the "Bằng chứng" block with the camera buttons.
     await page.goto(`/admin/tickets/${T(3)}`)
-    await auditScreen(page, testInfo, 'ticket-detail', theme, () => expect(progress(page)).toBeVisible())
+    await auditScreen(page, testInfo, 'ticket-detail', theme, () => expect(page.getByRole('region', { name: 'Bằng chứng' })).toBeVisible())
+    // Sent back once: the reason banner, the old photo at the machine no longer counting, the checklist-free evidence.
+    await page.goto(`/admin/tickets/${T(9)}`)
+    await auditScreen(page, testInfo, 'ticket-rejected', theme, () => expect(page.getByRole('heading', { name: 'Phiếu bị trả lại' })).toBeVisible())
     await switchTo(page, 'ADMIN')
     await page.goto('/admin/tickets')
-    await auditScreen(page, testInfo, 'tickets-admin', theme, () => expect(rows(page)).toHaveCount(5))
+    await auditScreen(page, testInfo, 'tickets-admin', theme, () => expect(rows(page)).toHaveCount(7))
+    // The reviewer's panel of a PENDING_REVIEW work order (photos by group, checklist, machine activity, Duyệt / Trả lại).
+    await page.goto(`/admin/tickets/${T(8)}`)
+    await auditScreen(page, testInfo, 'ticket-review', theme, () => expect(page.getByRole('region', { name: 'Duyệt phiếu' }).getByRole('button', { name: 'Trả lại' })).toBeVisible())
   })
 }

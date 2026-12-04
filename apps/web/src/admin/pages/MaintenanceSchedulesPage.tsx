@@ -3,8 +3,10 @@
 // delete) and create the current occurrence's work order now; Staff (MAINTENANCE_PLAN_READ) read them to plan visits.
 // API: /maintenance-plans of api-contract/api.yaml (backend #70). The server creates the MAINTENANCE work order
 // `leadDays` before the due day and moves the due day after it is done; PATCH carries the version (stale → 409, reload).
-import { CalendarPlus, X } from 'lucide-react'
-import { useState } from 'react'
+// Checklist template (backend #82): edited in the same sheet and saved with PUT /maintenance-plans/{id}/checklist after
+// the plan itself (create / PATCH); every work order generated afterwards gets a copy. The list shows its item count.
+import { ArrowDown, ArrowUp, CalendarPlus, ListPlus, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError } from '../../api/client.ts'
 import { maintenancePlansApi } from '../../api/resources.ts'
@@ -21,11 +23,13 @@ import { machinePath } from '../alerts.ts'
 import { Badge, ConfirmDialog, DataTable, FormSheet, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import {
+  CHECKLIST_LIMITS, checklistBody, checklistChanged, checklistDraft, checklistField, checklistSummary, describeChecklistError, moveChecklistItem,
+  newChecklistItem, validateChecklist,
   PLAN_LIMITS, SCHEDULES_MISSING, SCHEDULE_ACTIVE_OPTIONS, SCHEDULE_FILTER_KEYS, createScheduleBody, dueInfo, dueLabel, formatDay, intervalText,
   isStaleSchedule, leadText, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues,
   schedulesAvailability, updateScheduleBody, validateSchedule, vietnamDate,
 } from '../maintenance-schedules.ts'
-import type { DueState, ScheduleValues } from '../maintenance-schedules.ts'
+import type { ChecklistDraftItem, DueState, ScheduleValues } from '../maintenance-schedules.ts'
 import { useMachineOptions, useStaffOptions } from '../options.ts'
 import { LINK } from '../payment-parts.tsx'
 import { PRIORITY_OPTIONS, priorityLabel, ticketPath } from '../tickets.ts'
@@ -76,6 +80,7 @@ function MaintenanceSchedulesPage() {
     { head: 'Lịch bảo trì', cell: plan => <span className="grid max-w-[44ch] gap-0.5">
       <span className="font-medium text-foreground">{plan.title}</span>
       {plan.instructions && <span className="line-clamp-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">{plan.instructions}</span>}
+      <span className="text-xs text-muted-foreground">Checklist: {checklistSummary(plan.checklist).replace(/^Chưa có checklist$/, 'chưa có')}</span>
       {saved?.plan.id === plan.id && <span className={cn(PILL, 'bg-status-info text-status-info-foreground')}>{saved?.kind === 'created' ? 'Mới tạo' : 'Vừa cập nhật'}</span>}
     </span> },
     { head: 'Máy', nowrap: true, cell: plan => canMachines && machinePath(plan.machineId)
@@ -172,32 +177,49 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
   const staff = useStaffOptions(canUsers)
   const form = useForm<ScheduleValues>(plan ? scheduleValues(plan) : newScheduleValues())
   const { values, errors } = form
-  const preview = editing ? undefined : previewFirstDue(values, now)
-  return <FormSheet title={editing ? 'Sửa lịch bảo trì' : 'Tạo lịch bảo trì'} submitLabel={editing ? 'Lưu thay đổi' : 'Tạo lịch'} close={close} onFieldErrors={form.setErrors}
+  const [checklist, setChecklist] = useState<ChecklistDraftItem[]>(() => checklistDraft(plan?.checklist))
+  // The plan as saved by this sheet when its checklist then failed: a retry PATCHes from it (its version) and only
+  // sends what is still different, so nothing is created twice.
+  const [stored, setStored] = useState<MaintenancePlan | null>(null)
+  const base = stored ?? plan
+  const preview = base ? undefined : previewFirstDue(values, now)
+  const pendingChecklist = !!stored && checklistChanged(stored.checklist, checklist)
+  return <FormSheet title={editing ? 'Sửa lịch bảo trì' : 'Tạo lịch bảo trì'} submitLabel={pendingChecklist ? 'Lưu checklist' : base ? 'Lưu thay đổi' : 'Tạo lịch'} close={close}
+    onFieldErrors={form.setErrors}
     successMessage={editing ? 'Đã lưu lịch bảo trì' : 'Đã tạo lịch bảo trì'} successDescription={values.title.trim() || null}
     description="Hệ thống tạo phiếu bảo trì trước ngày đến hạn theo số ngày bạn chọn và giao cho người nhận mặc định. Ngày giờ theo giờ Việt Nam. Lịch không xóa được, chỉ tắt."
     onSubmit={async () => {
-      const problems = validateSchedule(values, Date.now(), plan)
+      const problems = { ...validateSchedule(values, Date.now(), base), ...validateChecklist(checklist) }
       if (Object.keys(problems).length) form.fail(problems)
       let result: MaintenancePlan
+      const action = base ? 'update' : 'create'
       try {
-        if (plan) {
-          const body = updateScheduleBody(plan, values)
-          if (!body) throw new Error('Chưa có thay đổi nào để lưu. Sửa một ô rồi bấm “Lưu thay đổi”, hoặc bấm Hủy.')
-          result = await maintenancePlansApi.update(plan.id!, body)
+        if (base) {
+          const body = updateScheduleBody(base, values)
+          if (!body && !checklistChanged(base.checklist, checklist)) throw new Error('Chưa có thay đổi nào để lưu. Sửa một ô hoặc checklist rồi bấm “Lưu thay đổi”, hoặc bấm Hủy.')
+          result = body ? await maintenancePlansApi.update(base.id!, body) : base
         } else result = await maintenancePlansApi.create(createScheduleBody(values))
       } catch (error) {
-        const action = editing ? 'update' : 'create'
         if (isStaleSchedule(error, action)) { reload(); close(); toast.error(errorText(scheduleActionError(error, action)), { description: values.title.trim() }) }
         throw scheduleActionError(error, action)
       }
+      if (checklistChanged(result.checklist, checklist)) {
+        try { result = await maintenancePlansApi.replaceChecklist(result.id!, checklistBody(checklist)) } catch (error) {
+          // The plan itself is saved: keep it, refresh the list behind the sheet, and let the person retry the checklist.
+          setStored(result); reload()
+          throw describeChecklistError(error)
+        }
+      }
       saved(result, editing ? 'updated' : 'created')
     }}>
-    <FormField label="Máy" required error={errors.machineId} className="mb-4" disabled={editing}
+    {pendingChecklist && <p role="status" className="mb-4 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
+      Lịch “{stored.title}” đã được {editing ? 'lưu' : 'tạo'}, nhưng checklist chưa lưu được. Kiểm tra checklist rồi bấm “Lưu checklist”; bấm Hủy thì lịch vẫn giữ checklist cũ.
+    </p>}
+    <FormField label="Máy" required error={errors.machineId} className="mb-4" disabled={!!base}
       hint={editing ? 'Không đổi được máy. Muốn chuyển sang máy khác, hãy tắt lịch này và tạo lịch mới.' : machines.length ? undefined : 'Đang tải danh sách máy…'}>
       <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('machineId')(event.target.value)}>
         <option value="">Chọn máy…</option>
-        {editing && plan.machineId && !machines.some(option => option.value === plan.machineId) && <option value={plan.machineId}>{plan.machineCode}</option>}
+        {base?.machineId && !machines.some(option => option.value === base.machineId) && <option value={base.machineId}>{base.machineCode}</option>}
         {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect>
     </FormField>
@@ -239,12 +261,101 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
         {staff.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect>
     </FormField>
-    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions} className="mb-2" hint={`Cho người làm. ${values.instructions.trim().length}/${PLAN_LIMITS.instructions} ký tự.`}>
+    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions} className="mb-4" hint={`Cho người làm. ${values.instructions.trim().length}/${PLAN_LIMITS.instructions} ký tự.`}>
       <Textarea value={values.instructions} maxLength={PLAN_LIMITS.instructions} className="max-sm:text-base" onChange={event => form.set('instructions')(event.target.value)} />
     </FormField>
+    <ChecklistEditor items={checklist} errors={errors}
+      onChange={(next, row) => { setChecklist(next); form.setErrors(previous => clearChecklistErrors(previous, row)) }} />
   </FormSheet>
 }
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Lịch đã thay đổi.')
+
+/**
+ * Errors to drop after a checklist edit: the edited row's (and the list-level one) when `row` is given; all of them after
+ * adding, moving or taking out a row, since row errors are tied to positions (they come back on the next submit).
+ */
+function clearChecklistErrors(errors: Record<string, string>, row?: string): Record<string, string> {
+  const keys = Object.keys(errors).filter(key => key === 'checklist' || (row ? key === row : key.startsWith('checklist.')))
+  if (!keys.some(key => errors[key])) return errors
+  const next = { ...errors }
+  for (const key of keys) delete next[key]
+  return next
+}
+
+/**
+ * Checklist template: rows in order, each with its text, "Bắt buộc" (must be ticked before submitting for review) and
+ * "Cần ảnh" (needs a CHECKLIST photo); add (up to 30), move up / down, take a row out. Focus follows the row that moved,
+ * the new row, or the next row after one is taken out.
+ */
+function ChecklistEditor({ items, errors, onChange }: { items: ChecklistDraftItem[]; errors: Record<string, string>; onChange: (items: ChecklistDraftItem[], row?: string) => void }) {
+  const root = useRef<HTMLFieldSetElement>(null)
+  const focusTarget = useRef<string | null>(null)
+  useEffect(() => {
+    const key = focusTarget.current
+    if (!key) return
+    focusTarget.current = null
+    const candidates = root.current?.querySelectorAll<HTMLElement>('[data-checklist-focus]') ?? []
+    const target = Array.from(candidates).find(element => element.dataset.checklistFocus === key && !(element as HTMLButtonElement).disabled)
+    target?.focus()
+  }, [items])
+  const full = items.length >= CHECKLIST_LIMITS.items
+  const photos = items.filter(item => item.photoRequired).length
+  const patch = (index: number, change: Partial<ChecklistDraftItem>) => onChange(items.map((item, at) => (at === index ? { ...item, ...change } : item)), checklistField(index))
+  function move(index: number, delta: -1 | 1) {
+    const item = items[index]
+    const target = index + delta
+    // Keep focus on the same arrow while it can still move that way, else on the other one.
+    const edge = target === 0 || target === items.length - 1
+    focusTarget.current = `${item.key}:${edge ? (delta < 0 ? 'down' : 'up') : delta < 0 ? 'up' : 'down'}`
+    onChange(moveChecklistItem(items, index, delta))
+  }
+  function takeOut(index: number) {
+    const next = items[index + 1] ?? items[index - 1]
+    focusTarget.current = next ? `${next.key}:label` : 'add'
+    onChange(items.filter((_, at) => at !== index))
+  }
+  function add() {
+    const item = newChecklistItem()
+    focusTarget.current = `${item.key}:label`
+    onChange([...items, item])
+  }
+  return <fieldset ref={root} className="mb-2 min-w-0 rounded-lg border px-3.5 pt-2.5 pb-3.5">
+    <legend className="px-1 text-[13px] font-medium">Checklist mẫu ({items.length}/{CHECKLIST_LIMITS.items} mục{photos ? `, ${photos} cần ảnh` : ''})</legend>
+    <p className="mb-3! text-xs text-muted-foreground">
+      Mỗi phiếu bảo trì tạo từ lịch này nhận một bản sao checklist; sửa checklist không đổi các phiếu đã tạo. Người làm phải tick các mục “Bắt buộc”
+      và chụp ảnh cho mục “Cần ảnh” trước khi gửi duyệt. Để trống nếu không cần checklist.
+    </p>
+    {errors.checklist && <p role="alert" className="mb-3! text-xs font-medium text-destructive">{errors.checklist}</p>}
+    {items.length > 0 && <ol className="mb-3 grid gap-2.5" aria-label="Các mục checklist">
+      {items.map((item, index) => <li key={item.key} className="grid gap-2 rounded-md border bg-muted/30 p-2.5">
+        <FormField label={`Mục ${index + 1}`} required error={errors[checklistField(index)]}
+          hint={item.label.trim().length > CHECKLIST_LIMITS.label - 20 ? `${item.label.trim().length}/${CHECKLIST_LIMITS.label} ký tự.` : undefined}>
+          <Input value={item.label} maxLength={CHECKLIST_LIMITS.label} data-checklist-focus={`${item.key}:label`} placeholder="Ví dụ: Vệ sinh khay nhả hàng"
+            className="max-sm:h-11 max-sm:text-base" onChange={event => patch(index, { label: event.target.value })} />
+        </FormField>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+          <label className="inline-flex min-h-8 items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={item.required} onChange={event => patch(index, { required: event.target.checked })} />Bắt buộc
+          </label>
+          <label className="inline-flex min-h-8 items-center gap-2">
+            <input type="checkbox" className="size-4 accent-primary" checked={item.photoRequired} onChange={event => patch(index, { photoRequired: event.target.checked })} />Cần ảnh
+          </label>
+          <span className="ml-auto flex gap-1">
+            <Button type="button" size="icon-sm" variant="ghost" className="max-sm:size-11" aria-label={`Đưa mục ${index + 1} lên`} disabled={index === 0}
+              data-checklist-focus={`${item.key}:up`} onClick={() => move(index, -1)}><ArrowUp aria-hidden="true" /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className="max-sm:size-11" aria-label={`Đưa mục ${index + 1} xuống`} disabled={index === items.length - 1}
+              data-checklist-focus={`${item.key}:down`} onClick={() => move(index, 1)}><ArrowDown aria-hidden="true" /></Button>
+            <Button type="button" size="icon-sm" variant="ghost" className="text-destructive max-sm:size-11" aria-label={`Bỏ mục ${index + 1} khỏi checklist`}
+              onClick={() => takeOut(index)}><X aria-hidden="true" /></Button>
+          </span>
+        </div>
+      </li>)}
+    </ol>}
+    <Button type="button" size="sm" variant="outline" className="max-sm:h-11" disabled={full} data-checklist-focus="add" onClick={add}>
+      <ListPlus aria-hidden="true" />Thêm mục</Button>
+    {full && <p className="mt-2! text-xs text-muted-foreground">Đã đủ {CHECKLIST_LIMITS.items} mục, mức tối đa của một checklist.</p>}
+  </fieldset>
+}
 
 /** Deactivate or activate, after a confirmation. A 409: retrying cannot help, so the dialog closes and the list reloads. */
 function ToggleDialog({ plan, close, changed }: { plan: MaintenancePlan; close: () => void; changed: () => void }) {

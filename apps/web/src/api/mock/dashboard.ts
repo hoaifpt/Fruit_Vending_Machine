@@ -15,7 +15,7 @@ import type { components } from '../schema'
 import { addDays, dueInstant, vietnamDate } from '../../admin/maintenance-schedules.ts'
 
 type S = components['schemas']
-const UNFINISHED = ['OPEN', 'ASSIGNED', 'IN_PROGRESS']
+const UNFINISHED = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW']
 const expired = (item: MockItem, now: number) => Date.parse(item.expiresAt) <= now
 
 /** Bowls of a slot the kiosk can sell now: none when the head is blocked (expired or DISPENSE_FAILED). */
@@ -52,7 +52,9 @@ export function dashboardOverview(ctx: HandlerContext): S['DashboardOverviewResp
   const unfinished = store.workOrders.filter(order => UNFINISHED.includes(order.status))
   const workOrders: S['WorkOrders'] = {
     open: count(unfinished, order => order.status === 'OPEN' || order.status === 'ASSIGNED'), inProgress: count(unfinished, order => order.status === 'IN_PROGRESS'),
-    overdue: count(unfinished, order => !!order.dueAt && Date.parse(order.dueAt) < now), assignedToMe: count(unfinished, order => order.assigneeId === ctx.user?.id),
+    // PENDING_REVIEW is unfinished (assignedToMe) but never overdue (docs/work-order-evidence.md).
+    overdue: count(unfinished, order => order.status !== 'PENDING_REVIEW' && !!order.dueAt && Date.parse(order.dueAt) < now), assignedToMe: count(unfinished, order => order.assigneeId === ctx.user?.id),
+    pendingReview: count(unfinished, order => order.status === 'PENDING_REVIEW'),
   }
   const serving = new Set(store.machines.filter(machine => machine.status !== 'INACTIVE').map(machine => machine.id))
   const slots = store.slots.filter(slot => serving.has(slot.machineId!))

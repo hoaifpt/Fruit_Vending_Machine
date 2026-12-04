@@ -28,7 +28,8 @@ const table = (page: Page) => page.getByRole('table', { name: /Danh sách lịch
 const rows = (page: Page) => table(page).locator('tbody tr')
 const row = (page: Page, title: string) => rows(page).filter({ hasText: title })
 async function switchTo(page: Page, role: 'ADMIN' | 'STAFF') {
-  await page.evaluate(() => sessionStorage.clear())
+  // The session sits in localStorage when "Ghi nhớ đăng nhập" is on (the default), else in sessionStorage: drop both.
+  await page.evaluate(() => { sessionStorage.clear(); localStorage.removeItem('fruit-vending-session-v1') })
   await loginAs(page, role)
 }
 
