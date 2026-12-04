@@ -21,7 +21,7 @@ from DB for each JWT request. No public catalog/kiosk endpoint is introduced.
 
 ## Input and business policies
 
-Create accepts sku, name, description, price, imageUrl only.
+Create accepts sku, name, description, price, imageUrl only (imageUrl text is deprecated since issue #80: upload with `PUT /api/v1/products/{id}/image`, see [media-storage.md](media-storage.md); responses show the uploaded image first, then the legacy text, plus `thumbnailUrl`).
 SKU is stripped and uppercased with Locale.ROOT before validation, 1–64 characters,
 nonblank and unique; stored SKU is immutable. New products are ACTIVE server-side.
 Duplicate precheck -> 409; DB UNIQUE is the final concurrent-create guard (safe 409).

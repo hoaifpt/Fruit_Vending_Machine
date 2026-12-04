@@ -119,6 +119,8 @@ public class OpenApiConfig {
                             case "403" -> "Forbidden";
                             case "404" -> "Not Found";
                             case "409" -> "Conflict";
+                            case "413" -> "Payload Too Large";
+                            case "503" -> "Service Unavailable";
                             default -> "Internal Server Error";
                         };
                         String message = switch (code) {
@@ -169,13 +171,14 @@ public class OpenApiConfig {
     public OpenApiCustomizer productDocumentation() {
         return api -> api.getPaths().forEach((name, path) -> {
             if (!name.startsWith("/api/v1/products")) return;
-            var product = Map.of("id", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02", "sku", "MANGO-BOX-001",
+            var product = new java.util.LinkedHashMap<String, Object>(Map.of("id", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02", "sku", "MANGO-BOX-001",
                     "name", "Mango Fruit Box", "description", "Fresh prepared mango", "price", new java.math.BigDecimal("35000.00"),
                     "imageUrl", "https://example.com/products/mango.jpg", "status", "ACTIVE",
-                    "createdAt", "2026-10-06T00:00:00Z", "updatedAt", "2026-10-06T00:00:00Z");
+                    "createdAt", "2026-10-06T00:00:00Z", "updatedAt", "2026-10-06T00:00:00Z"));
+            product.put("thumbnailUrl", null);
             path.readOperations().forEach(operation -> {
                 String id = operation.getOperationId();
-                if (operation.getRequestBody() != null) {
+                if (operation.getRequestBody() != null && operation.getRequestBody().getContent().get("application/json") != null) {
                     var fields = new java.util.HashMap<String, Object>();
                     if (id.equals("updateProductStatus")) fields.put("status", "INACTIVE");
                     else {
@@ -196,6 +199,10 @@ public class OpenApiConfig {
                         var updated = new java.util.HashMap<String, Object>(product);
                         if (id.equals("updateProductStatus")) updated.put("status", "INACTIVE");
                         if (id.equals("updateProduct")) updated.put("name", "Updated Mango Fruit Box");
+                        if (id.equals("uploadProductImage")) {
+                            updated.put("imageUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50.jpg");
+                            updated.put("thumbnailUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50-thumb.jpg");
+                        }
                         Object data = id.equals("listProducts") ? Map.of("content", List.of(product), "page", 0, "size", 20,
                                 "totalElements", 1, "totalPages", 1) : updated;
                         String message = switch (id) {
@@ -203,6 +210,8 @@ public class OpenApiConfig {
                             case "createProduct" -> "Product created";
                             case "updateProduct" -> "Product updated";
                             case "updateProductStatus" -> "Product status updated";
+                            case "uploadProductImage" -> "Product image updated";
+                            case "deleteProductImage" -> "Product image removed";
                             default -> "Product retrieved";
                         };
                         example = Map.of("timestamp", "2026-10-06T00:00:00Z", "message", message, "data", data);
@@ -214,6 +223,8 @@ public class OpenApiConfig {
                             case "403" -> "Forbidden";
                             case "404" -> "Not Found";
                             case "409" -> "Conflict";
+                            case "413" -> "Payload Too Large";
+                            case "503" -> "Service Unavailable";
                             default -> "Internal Server Error";
                         };
                         String message = switch (code) {
@@ -222,6 +233,8 @@ public class OpenApiConfig {
                             case "403" -> "Access denied";
                             case "404" -> "Product not found";
                             case "409" -> "SKU is already in use";
+                            case "413" -> "Payload Too Large";
+                            case "503" -> "MEDIA_STORAGE_UNAVAILABLE: media storage is currently unavailable, try again later";
                             default -> "An unexpected error occurred";
                         };
                         example = Map.of("timestamp", "2026-10-06T00:00:00Z", "status", Integer.parseInt(code),
@@ -253,11 +266,13 @@ public class OpenApiConfig {
             machine.put("uptimeSeconds", null);
             machine.put("wifiRssi", null);
             machine.put("freeHeapBytes", null);
+            machine.put("imageUrl", null);
+            machine.put("thumbnailUrl", null);
             machine.put("createdAt", "2026-10-10T00:00:00Z");
             machine.put("updatedAt", "2026-10-10T00:00:00Z");
             path.readOperations().forEach(operation -> {
                 String id = operation.getOperationId();
-                if (operation.getRequestBody() != null) {
+                if (operation.getRequestBody() != null && operation.getRequestBody().getContent().get("application/json") != null) {
                     var fields = new java.util.HashMap<String, Object>();
                     if (id.equals("updateMachineStatus")) fields.put("status", "MAINTENANCE");
                     else {
@@ -280,6 +295,10 @@ public class OpenApiConfig {
                         var updated = new java.util.HashMap<String, Object>(machine);
                         if (id.equals("updateMachineStatus")) updated.put("status", "MAINTENANCE");
                         if (id.equals("updateMachine")) updated.put("name", "Updated Campus Machine");
+                        if (id.equals("uploadMachineImage")) {
+                            updated.put("imageUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/machines/c6a33ea7-0c1c-4bbf-a890-3b7286d10a03/5e2b7c1a-8d4f-4a6b-b3c9-2f1e0d9a7c64.jpg");
+                            updated.put("thumbnailUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/machines/c6a33ea7-0c1c-4bbf-a890-3b7286d10a03/5e2b7c1a-8d4f-4a6b-b3c9-2f1e0d9a7c64-thumb.jpg");
+                        }
                         Object data = id.equals("listMachines") ? Map.of("content", List.of(machine), "page", 0, "size", 20,
                                 "totalElements", 1, "totalPages", 1) : updated;
                         String message = switch (id) {
@@ -287,6 +306,8 @@ public class OpenApiConfig {
                             case "createMachine" -> "Machine created";
                             case "updateMachine" -> "Machine updated";
                             case "updateMachineStatus" -> "Machine status updated";
+                            case "uploadMachineImage" -> "Machine image updated";
+                            case "deleteMachineImage" -> "Machine image removed";
                             default -> "Machine retrieved";
                         };
                         example = Map.of("timestamp", "2026-10-10T00:00:00Z", "message", message, "data", data);
@@ -306,6 +327,8 @@ public class OpenApiConfig {
                             case "403" -> "Access denied";
                             case "404" -> "Machine not found";
                             case "409" -> "Machine code is already in use";
+                            case "413" -> "Payload Too Large";
+                            case "503" -> "MEDIA_STORAGE_UNAVAILABLE: media storage is currently unavailable, try again later";
                             default -> "An unexpected error occurred";
                         };
                         example = Map.of("timestamp", "2026-10-10T00:00:00Z", "status", Integer.parseInt(code),
@@ -643,7 +666,9 @@ public class OpenApiConfig {
         var catalog = Map.of("machineId", "9b1e0000-0000-4000-8000-000000000001", "machineCode", "FV-HCM-001", "acceptingOrders", true,
                 "products", List.of(Map.of("productId", "1c2d3e4f-0000-4000-8000-000000000001", "sku", "BOWL-MIX",
                         "name", "Mixed Fruit Bowl", "description", "Seasonal mixed fruit", "price", 35000.00,
-                        "imageUrl", "https://example.com/mix.png", "availableQuantity", 3)));
+                        "imageUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f.jpg",
+                        "thumbnailUrl", "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f-thumb.jpg",
+                        "availableQuantity", 3)));
         var identity = Map.of("machineId", "9b1e0000-0000-4000-8000-000000000001", "machineCode", "FV-HCM-001",
                 "machineName", "Fruit Machine - Campus A", "machineStatus", "ACTIVE");
         var summary = new java.util.LinkedHashMap<String, Object>();

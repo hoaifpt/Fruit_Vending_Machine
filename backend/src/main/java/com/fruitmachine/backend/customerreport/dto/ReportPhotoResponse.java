@@ -1,6 +1,9 @@
 package com.fruitmachine.backend.customerreport.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.UUID;
 
-public record ReportPhotoResponse(UUID id, String contentType, int sizeBytes) {
+public record ReportPhotoResponse(UUID id, String contentType, int sizeBytes,
+        @Schema(description = "Issue #80: signed read-only URL of the 400 px thumbnail, valid for a few minutes (fetch the report again for a new one); "
+                + "null for photos not yet moved to blob storage. The full photo: GET .../photos/{photoId}.", types = {"string", "null"}) String thumbnailUrl) {
 }

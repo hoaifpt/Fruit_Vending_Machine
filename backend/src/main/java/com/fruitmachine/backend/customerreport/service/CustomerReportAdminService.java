@@ -9,6 +9,7 @@ import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.customerreport.dto.*;
 import com.fruitmachine.backend.customerreport.entity.CustomerReport;
 import com.fruitmachine.backend.customerreport.entity.CustomerReportPhoto;
+import com.fruitmachine.backend.media.entity.MediaFile;
 import com.fruitmachine.backend.customerreport.enums.ReportResolution;
 import com.fruitmachine.backend.customerreport.enums.ReportStatus;
 import com.fruitmachine.backend.customerreport.enums.ReportType;
@@ -56,6 +57,8 @@ public class CustomerReportAdminService {
 
     private final CustomerReportRepository reports;
     private final CustomerReportPhotoRepository photos;
+    private final com.fruitmachine.backend.media.repository.MediaFileRepository mediaFiles;
+    private final com.fruitmachine.backend.media.service.MediaService media;
     private final EntityManager entityManager;
     private final BusinessCalendar calendar;
     private final ReportAudit audit;
@@ -96,9 +99,19 @@ public class CustomerReportAdminService {
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
-    public CustomerReportPhoto photo(UUID id, UUID photoId) {
+    public PhotoContent photo(UUID id, UUID photoId) {
         visible(id);
-        return photos.findByIdAndReportId(photoId, id).orElseThrow(() -> new ResourceNotFoundException("Photo not found"));
+        CustomerReportPhoto photo = photos.findByIdAndReportId(photoId, id).orElseThrow(() -> new ResourceNotFoundException("Photo not found"));
+        // Issue #80: blob photos are read through a short-lived signed URL; rows not moved yet are still streamed from the database.
+        if (photo.getMediaId() != null) {
+            MediaFile file = mediaFiles.findById(photo.getMediaId()).orElseThrow(() -> new ResourceNotFoundException("Photo not found"));
+            return new PhotoContent(media.signedUrl(file), null, null);
+        }
+        return new PhotoContent(null, photo.getContentType(), photo.getData());
+    }
+
+    /** Either a redirect to a signed URL or the bytes of a legacy row. */
+    public record PhotoContent(String signedUrl, String contentType, byte[] data) {
     }
 
     @Transactional
@@ -197,7 +210,7 @@ public class CustomerReportAdminService {
             batch = new ReportBatchResponse(report.getBatchId(), (String) row[0], (String) row[1], (Instant) row[2]);
         }
         var photoList = photos.findInfoByReportId(report.getId()).stream()
-                .map(p -> new ReportPhotoResponse(p.getId(), p.getContentType(), p.getSizeBytes())).toList();
+                .map(p -> new ReportPhotoResponse(p.getId(), p.getContentType(), p.getSizeBytes(), media.signedUrl(p.getThumbnailBlobName()))).toList();
         var by = report.getResolvedBy();
         var machine = report.getMachine();
         return new CustomerReportDetailResponse(report.getId(), report.getCode(), report.getType(), report.getStatus(), report.getVerdict(),

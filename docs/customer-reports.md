@@ -14,7 +14,7 @@ Admin: xem, hoàn tiền hoặc giao Staff, giải quyết / từ chối (spam)
 ```
 
 Không làm ở đây: giao diện form (frontend), tài khoản khách, trang theo dõi trạng thái, trả lời qua email/SMS, thu số tài khoản
-ngân hàng, CAPTCHA, giới hạn tốc độ nhiều instance, lưu ảnh trên object storage, job xóa dữ liệu liên hệ / ảnh.
+ngân hàng, CAPTCHA, giới hạn tốc độ nhiều instance, job xóa dữ liệu liên hệ / ảnh.
 
 ## Link QR của máy
 
@@ -58,7 +58,7 @@ Token không tồn tại / đã xoay / máy INACTIVE → 404 cùng một nội d
 | liên hệ | PAID_NOT_RECEIVED, PRODUCT_QUALITY: cần phone hoặc email; phone `^(0\|\+84)[0-9]{9,10}$`; email dạng đơn giản ≤ 254; tên ≤ 100 |
 | `consent` | phải `true` (form hiển thị thông báo quyền riêng tư) |
 | `website` | honeypot: có giá trị → 201 với mã giả, không lưu gì |
-| ảnh | ≤ 3, mỗi ảnh ≤ 2 MB; nhận diện JPEG/PNG theo **magic bytes** (bỏ qua tên file và content type khai báo); ≤ 4000×4000 px (kiểm tra trước khi giải mã); giải mã rồi **mã hóa lại** → mất mọi metadata (EXIF, GPS…) |
+| ảnh | ≤ 3, mỗi ảnh ≤ 2 MB; nhận diện JPEG/PNG theo **magic bytes** (bỏ qua tên file và content type khai báo); ≤ 25 megapixel (kiểm tra trước khi giải mã); xoay theo EXIF, thu nhỏ ≤ 1600 px + thumbnail 400 px, **mã hóa lại** → mất mọi metadata (EXIF, GPS…); lưu trong container `private` của Azure Blob (issue #80, [media-storage.md](media-storage.md)) |
 | field lạ | 400 |
 
 Kết quả: `201 { "reportCode": "RPT-20261114-7KQ2", "message": "Đã ghi nhận…" }` — giống hệt nhau cho mọi lần gửi hợp lệ, không
@@ -135,7 +135,7 @@ Thông tin liên hệ không bao giờ có trong tiêu đề / mô tả work ord
   `a***@example.com`). Chi tiết: liên hệ đầy đủ chỉ cho người có `CUSTOMER_REPORT_MANAGE`; kèm đơn, lô, ảnh (id, loại, dung lượng),
   work order, kết quả xử lý.
 - Không có `CUSTOMER_REPORT_MANAGE` (STAFF): chỉ thấy phản ánh gắn với work order được giao cho mình, liên hệ bị che; còn lại 404.
-- Ảnh: trả đúng Content-Type đã lưu, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
+- Ảnh (issue #80): **302** tới URL ký chỉ-đọc của blob (5 phút, `Cache-Control: private, no-store`); chi tiết phản ánh có `thumbnailUrl` ký sẵn cho từng ảnh. Ảnh cũ còn trong database: trả đúng Content-Type đã lưu, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
 - RESOLVED / REJECTED là cuối → 409 `REPORT_ALREADY_CLOSED`; review khi không NEW → 409 `REPORT_NOT_NEW`; resolution sai nhóm → 400.
   Mỗi lần đổi trạng thái ghi `audit_logs` (`CUSTOMER_REPORT_REVIEWED` / `_RESOLVED` / `_REJECTED`).
 - Work order (#66) có `linkedReports [{id, code, type, verdict, status}]` (không có dữ liệu liên hệ).
@@ -144,7 +144,7 @@ Thông tin liên hệ không bao giờ có trong tiêu đề / mô tả work ord
 
 `machines.report_token` (backfill, NOT NULL, UNIQUE, CHECK `^[A-Za-z0-9_-]{22,32}$`), `customer_reports` (loại, verdict, trạng thái,
 kết quả xử lý với CHECK; PAID_NOT_RECEIVED cần mã đơn; loại khác cần mô tả; RESOLVED / REJECTED ⇔ có resolution và resolved_at),
-`customer_report_photos` (JPEG / PNG, 1..2 MB, bytea, xóa theo phản ánh). Quyền `CUSTOMER_REPORT_READ` (ADMIN, STAFF),
+`customer_report_photos` (JPEG / PNG, xóa theo phản ánh; từ V27 ảnh mới nằm ở blob `private`, `media_id` trỏ tới `media_files`, `data` = NULL; ảnh bytea cũ chuyển bằng `MEDIA_MIGRATE_REPORT_PHOTOS`). Quyền `CUSTOMER_REPORT_READ` (ADMIN, STAFF),
 `CUSTOMER_REPORT_MANAGE`, `MACHINE_REPORT_LINK_MANAGE` (ADMIN). Chi tiết: [database-migration.md](database-migration.md).
 
 ## Cấu hình triển khai

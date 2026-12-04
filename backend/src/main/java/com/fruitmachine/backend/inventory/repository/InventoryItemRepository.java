@@ -23,7 +23,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
     interface CatalogRow {
         UUID getProductId(); String getSku(); String getName(); String getDescription();
         java.math.BigDecimal getOriginalPrice(); java.math.BigDecimal getPrice(); Integer getDiscountPercent(); String getDiscountReason();
-        String getImageUrl(); Long getAvailableQuantity();
+        String getImageUrl(); String getImageBlobName(); String getThumbnailBlobName(); Long getAvailableQuantity();
     }
     /**
      * Products that can be dispensed now, as one aggregate statement (nothing is counted in Java). A slot's head is its
@@ -63,10 +63,12 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                case when n.eligible then cast(floor(p.price * (100 - cast(:percent as integer)) / 100) as numeric(12,2)) else p.price end as "price",
                case when n.eligible then cast(:percent as integer) else 0 end as "discountPercent",
                case when n.eligible then 'NEAR_EXPIRY' else 'NONE' end as "discountReason",
-               p.image_url as "imageUrl", c.available as "availableQuantity"
+               p.image_url as "imageUrl", m.blob_name as "imageBlobName", m.thumbnail_blob_name as "thumbnailBlobName",
+               c.available as "availableQuantity"
         from next_bowl n
         join products p on p.id = n.product_id
         join stock c on c.product_id = n.product_id
+        left join media_files m on m.id = p.image_media_id and m.deleted_at is null
         where p.status = 'ACTIVE'
         order by p.name, p.id
         """, nativeQuery = true)

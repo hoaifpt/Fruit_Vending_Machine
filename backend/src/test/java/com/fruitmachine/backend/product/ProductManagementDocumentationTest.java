@@ -75,7 +75,7 @@ class ProductManagementDocumentationTest {
         assertThat(actual.at("/components/schemas/UpdateProductRequest/properties").has("sku")).isFalse();
         assertThat(actual.at("/components/schemas/UpdateProductRequest/properties").has("status")).isFalse();
         assertThat(actual.at("/components/schemas/ProductResponse/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("id", "sku", "name", "description", "price", "imageUrl", "status", "createdAt", "updatedAt");
+                .containsExactlyInAnyOrder("id", "sku", "name", "description", "price", "imageUrl", "thumbnailUrl", "status", "createdAt", "updatedAt");
         assertThat(actual.at("/components/schemas/UpdateProductStatusRequest/properties/status/enum")).contains(
                 mapper.getNodeFactory().textNode("ACTIVE"), mapper.getNodeFactory().textNode("INACTIVE"));
         validateReferences(expected, expected);

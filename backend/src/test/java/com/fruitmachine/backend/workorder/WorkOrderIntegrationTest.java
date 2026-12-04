@@ -66,6 +66,11 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         return reload(order).path("version").asLong();
     }
 
+    /** Issue #82: a Staff submission waits for review; the Admin approves it. */
+    JsonNode approve(JsonNode order) throws Exception {
+        return fixtures.api("POST", path(order, "approve"), Map.of("version", version(order)), admin.token(), 200);
+    }
+
     String machineStatus(UUID machine) {
         return jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine);
     }
@@ -154,9 +159,20 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", path(open, "notes"), Map.of("note", "Đã tháo servo 2"), other.token(), 200);
         fixtures.response("POST", path(open, "complete"), Map.of("resultNote", " "), other.token(), 400);
         fixtures.response("PATCH", path(open, null), Map.of("title", "Old version", "version", started.path("version").asLong()), admin.token(), 409);
-        var done = fixtures.api("POST", path(open, "complete"), Map.of("resultNote", "Thay servo 2"), other.token(), 200);
+        var submitted = fixtures.api("POST", path(open, "complete"), Map.of("resultNote", "Thay servo 2"), other.token(), 200);
+        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
+        assertThat(submitted.path("submittedBy").path("id").asText()).isEqualTo(other.id().toString());
+        assertThat(submitted.path("completedBy").isNull()).isTrue();
+        // Issue #82: waiting for review; the executor can do nothing more, a reviewer decides with the current version.
+        assertThat(conflictCode(fixtures.response("POST", path(open, "start"), null, other.token(), 409))).isEqualTo("INVALID_WORK_ORDER_TRANSITION");
+        fixtures.response("POST", path(open, "approve"), Map.of("version", submitted.path("version").asLong()), other.token(), 403);
+        assertThat(conflictCode(fixtures.response("POST", path(open, "approve"), Map.of("version", started.path("version").asLong()), admin.token(), 409)))
+                .isEqualTo("STALE_VERSION");
+        var done = fixtures.api("POST", path(open, "approve"), Map.of("version", submitted.path("version").asLong(), "note", "Ok"), admin.token(), 200);
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("completedBy").path("id").asText()).isEqualTo(other.id().toString());
+        assertThat(done.path("reviewedBy").path("id").asText()).isEqualTo(admin.id().toString());
+        assertThat(done.path("reviewNote").asText()).isEqualTo("Ok");
         assertThat(done.path("resultNote").asText()).isEqualTo("Thay servo 2");
 
         // Final.
@@ -166,12 +182,14 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.response("POST", path(open, "notes"), Map.of("note", "after"), admin.token(), 409);
 
         var history = fixtures.api("GET", path(open, "events"), null, admin.token(), 200);
-        assertThat(types(history)).containsExactly("CREATED", "ASSIGNED", "UNASSIGNED", "ASSIGNED", "STARTED", "ASSIGNED", "NOTE", "COMPLETED");
+        assertThat(types(history)).containsExactly("CREATED", "ASSIGNED", "UNASSIGNED", "ASSIGNED", "STARTED", "ASSIGNED", "NOTE", "SUBMITTED", "APPROVED");
         assertThat(history.get(0).path("actor").path("id").asText()).isEqualTo(admin.id().toString());
         assertThat(history.get(4).path("statusBefore").asText()).isEqualTo("ASSIGNED");
         assertThat(history.get(4).path("statusAfter").asText()).isEqualTo("IN_PROGRESS");
         assertThat(history.get(6).path("note").asText()).isEqualTo("Đã tháo servo 2");
         assertThat(history.get(7).path("actor").path("id").asText()).isEqualTo(other.id().toString());
+        assertThat(history.get(8).path("actor").path("id").asText()).isEqualTo(admin.id().toString());
+        assertThat(history.get(8).path("details").path("selfApproved").asBoolean()).isFalse();
 
         // Cancel from OPEN; Admin can start for an assignee.
         var cancelled = create("INCIDENT", machine, null);
@@ -218,6 +236,9 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         jdbc.update("UPDATE maintenance_commands SET status = 'FAILED', finished_at = now() WHERE machine_id = ?", shop.machineId());
         fixtures.api("POST", path(order, "complete"), Map.of("resultNote", "Đã nạp"), staff.token(), 200);
         assertThat(machineStatus(shop.machineId())).isEqualTo("MAINTENANCE");
+        // Issue #82: still unfinished while waiting for review.
+        assertThat(conflictCode(fixtures.response("PATCH", status, Map.of("status", "ACTIVE"), admin.token(), 409))).isEqualTo("WORK_ORDER_IN_PROGRESS");
+        approve(order);
         fixtures.api("PATCH", status, Map.of("status", "ACTIVE"), admin.token(), 200);
         assertThat(started.path("status").asText()).isEqualTo("IN_PROGRESS");
 
@@ -271,8 +292,12 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         addRestockLine(fromAlert, createSlot(machine, "A", 6), createProduct("Restock bowl", "35000"));
         fixtures.api("POST", path(fromAlert, "start"), null, staff.token(), 200);
         fixtures.api("POST", path(fromAlert, "complete"), Map.of("resultNote", "Đã nạp 5 tô"), staff.token(), 200);
+        // Issue #82: alerts are resolved on approval, by the reviewer; a pending review still handles them.
+        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, lowStock)).isEqualTo("ACKNOWLEDGED");
+        assertThat(conflictCode(fixtures.response("POST", "/api/v1/alerts/" + lowStock + "/work-orders", null, admin.token(), 409))).isEqualTo("ALERT_ALREADY_HANDLED");
+        approve(fromAlert);
         var resolved = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowStock);
-        assertThat(resolved).containsEntry("status", "RESOLVED").containsEntry("resolved_by", staff.id())
+        assertThat(resolved).containsEntry("status", "RESOLVED").containsEntry("resolved_by", admin.id())
                 .containsEntry("resolution_note", "Resolved by " + fromAlert.path("code").asText());
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, fault)).isEqualTo("RESOLVED");
         assertThat(fixtures.api("GET", "/api/v1/alerts/" + lowStock, null, admin.token(), 200).path("workOrderId").isNull()).isTrue();
@@ -285,6 +310,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(keep.path("priority").asText()).isEqualTo("NORMAL");
         fixtures.api("POST", path(keep, "start"), null, staff.token(), 200);
         fixtures.api("POST", path(keep, "complete"), Map.of("resultNote", "Wifi ok", "resolveLinkedAlerts", false), staff.token(), 200);
+        approve(keep);
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, kept)).isEqualTo("ACKNOWLEDGED");
 
         // Unlinking frees the alert for another work order.
@@ -304,9 +330,13 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(notifications(admin.id(), order)).isZero();
         fixtures.api("POST", path(order, "start"), null, staff.token(), 200);
         fixtures.api("POST", path(order, "complete"), Map.of("resultNote", "Xong"), staff.token(), 200);
-        // The creator hears about the completion; the completer does not.
+        // Issue #82: the reviewers hear about the submission; the submitter does not.
         assertThat(notifications(admin.id(), order)).isEqualTo(1);
         assertThat(notifications(staff.id(), order)).isEqualTo(1);
+        approve(order);
+        // The assignee hears about the approval; the reviewer does not.
+        assertThat(notifications(admin.id(), order)).isEqualTo(1);
+        assertThat(notifications(staff.id(), order)).isEqualTo(2);
         var mine = fixtures.api("GET", "/api/v1/notifications/me?size=100", null, admin.token(), 200).path("content");
         assertThat(mine.findValuesAsText("workOrderId")).contains(order.path("id").asText());
 
@@ -347,6 +377,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         var finished = fixtures.api("POST", BASE, Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Done early", "assigneeId", staff.id(),
                 "dueAt", clock.instant().plusSeconds(60).toString()), admin.token(), 201);
         fixtures.api("POST", path(finished, "start"), null, staff.token(), 200);
+        // Submitted before the due time and still waiting for review: not overdue for the Staff (issue #82).
         fixtures.api("POST", path(finished, "complete"), Map.of("resultNote", "ok"), staff.token(), 200);
         clock.advance(Duration.ofMinutes(2));
         overdueJob.runOnce(clock.instant());

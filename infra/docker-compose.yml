@@ -9,3 +9,18 @@ services:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./mosquitto/acl:/mosquitto/config/acl
       - ./mosquitto/passwd:/mosquitto/config/passwd
+
+  # Issue #80: Azure Storage emulator for media (blob only). Use the backend with SPRING_PROFILES_ACTIVE=dev
+  # (connection string UseDevelopmentStorage=true, containers created at startup). Data is kept in the azurite_data volume.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.33.0
+    container_name: fruit-vending-azurite
+    restart: unless-stopped
+    command: azurite-blob --blobHost 0.0.0.0 --loose --location /data
+    ports:
+      - "10000:10000"
+    volumes:
+      - azurite_data:/data
+
+volumes:
+  azurite_data:

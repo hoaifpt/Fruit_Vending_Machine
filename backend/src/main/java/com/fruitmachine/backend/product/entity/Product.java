@@ -32,8 +32,14 @@ public class Product extends UpdatedEntity {
     @Column(name = "price", precision = 12, scale = 2, nullable = false)
     private BigDecimal price;
 
+    /** Legacy external URL typed by Admin (deprecated by issue #80; shown only when no uploaded image exists). */
     @Column(name = "image_url", length = 2048)
     private String imageUrl;
+
+    /** Issue #80: uploaded image in the public catalog container; null = none. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "image_media_id")
+    private com.fruitmachine.backend.media.entity.MediaFile imageMedia;
 
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)

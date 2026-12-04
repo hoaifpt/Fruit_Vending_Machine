@@ -25,7 +25,8 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     @Query("""
             select w from WorkOrder w join fetch w.machine left join fetch w.assignee left join fetch w.createdBy
-            left join fetch w.completedBy left join fetch w.cancelledBy left join fetch w.maintenancePlan where w.id = :id""")
+            left join fetch w.completedBy left join fetch w.cancelledBy left join fetch w.maintenancePlan
+            left join fetch w.submittedBy left join fetch w.reviewedBy where w.id = :id""")
     Optional<WorkOrder> findDetailsById(@Param("id") UUID id);
 
     @Query("select w.machineId from WorkOrder w where w.id = :id")
@@ -35,10 +36,19 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMachineIdAndStatus(UUID machineId, WorkOrderStatus status);
 
+    boolean existsByMachineIdAndStatusIn(UUID machineId, Collection<WorkOrderStatus> statuses);
+
+    /** Issue #82: reviews pending since before {@code submittedBefore} whose reviewers were not reminded yet. */
+    @Query("""
+            select w.id from WorkOrder w where w.status = com.fruitmachine.backend.workorder.enums.WorkOrderStatus.PENDING_REVIEW
+            and w.submittedAt < :submittedBefore and w.reviewRemindedAt is null order by w.submittedAt, w.id""")
+    List<UUID> findReviewReminderIds(@Param("submittedBefore") Instant submittedBefore, Pageable limit);
+
     /** Priority first (URGENT, HIGH, NORMAL, LOW), then due time (none last), then oldest first; every filter optional. */
     @Query(value = """
             select w from WorkOrder w join fetch w.machine left join fetch w.assignee left join fetch w.createdBy
             left join fetch w.completedBy left join fetch w.cancelledBy left join fetch w.maintenancePlan
+            left join fetch w.submittedBy left join fetch w.reviewedBy
             where w.status in :statuses
               and (:planId is null or w.maintenancePlanId = :planId)
               and (:type is null or w.type = :type)
@@ -76,7 +86,7 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     @Query(value = """
             SELECT maintenance_plan_id AS "planId", id AS "id", code AS "code", status AS "status" FROM work_orders
-            WHERE maintenance_plan_id IN (:planIds) AND status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS')""", nativeQuery = true)
+            WHERE maintenance_plan_id IN (:planIds) AND status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW')""", nativeQuery = true)
     List<PlanWorkOrder> findUnfinishedByPlanIds(@Param("planIds") Collection<UUID> planIds);
 
     boolean existsByMaintenancePlanIdAndStatusIn(UUID maintenancePlanId, Collection<WorkOrderStatus> statuses);
@@ -101,4 +111,10 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
             SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
             JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_MANAGE'""", nativeQuery = true)
     List<UUID> findManagerIds();
+
+    /** Issue #82: ACTIVE users holding WORK_ORDER_REVIEW (told about submissions and long reviews). */
+    @Query(value = """
+            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
+            JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_REVIEW'""", nativeQuery = true)
+    List<UUID> findReviewerIds();
 }
