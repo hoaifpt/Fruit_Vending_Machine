@@ -1,0 +1,147 @@
+# Đưa máy thật vào hoạt động (checklist)
+
+Tài liệu cho người lắp đặt / vận hành: các bước để một máy bán hàng thật (ESP32) chạy được với backend staging / production. Backend
+không phân biệt máy thật và máy ảo ([virtual-machine.md](virtual-machine.md)): mọi luồng đã thử với máy ảo chạy y hệt với máy thật.
+
+Giá trị staging hiện tại:
+
+| Mục | Giá trị |
+| --- | --- |
+| Backend | `https://104-214-184-23.sslip.io` |
+| Broker MQTT | `mqtt.104-214-184-23.sslip.io:8883`, chỉ TLS (chứng chỉ Let's Encrypt, root ISRG Root X1) |
+| Web | `https://vending-machine-fe.vercel.app` |
+| Server | `/opt/afvm-server/Fruit_Vending_Machine` (chạy lệnh bằng `sudo`) |
+
+## A. Điều kiện trước (làm một lần, không phải cho từng máy)
+
+### A1. Firmware
+
+Firmware trên nhánh `dev` (tháng 12/2026) **chưa đủ** cho staging. Trước khi lắp máy đầu tiên, người làm firmware cần:
+
+- [ ] **TLS**: `WiFiClientSecure` + `setCACert(ISRG Root X1)`, kết nối bằng **tên** `mqtt.<domain>` cổng 8883 (không dùng IP, không
+      `setInsecure()`), đồng bộ giờ NTP trước khi kết nối ([contract](../api-contract/mqtt-contract.md) §8.1). Hiện firmware dùng
+      `WiFiClient` (1883, không mã hóa) → không kết nối được staging.
+- [ ] **`columnCode`**: đọc `payload.columnCode` (`"A"` / `"B"`) của lệnh `DISPENSE` (contract §3.1). Hiện firmware đọc `column` /
+      `slot` và mặc định cột A → đơn của khay B sẽ nhả nhầm cột A.
+- [ ] **Merge nhánh bảo trì** (`feature/firmware-staff-refill-and-maintenance`): heartbeat 30 s, telemetry, lệnh `MAINTENANCE_*`,
+      `RESET`, sự kiện `FAULT` / `FAULT_CLEARED` / `BOOT`, `reason` và `bowlCount` (contract §4, §5, §6).
+- [ ] **Đối chiếu**: tin firmware gửi phải giống tin máy ảo gửi (log console của `scripts/virtual_machine.py`) và các mẫu trong
+      `api-contract/mqtt/examples/`.
+
+### A2. Server
+
+- [ ] Broker staging đang chạy: `sudo docker ps` có `fruit-vending-mosquitto`; cổng 8883 mở trong Network Security Group của Azure,
+      1883 không mở.
+- [ ] Backend đã kết nối broker: `sudo docker logs fruit_vending_machine-app-1 2>&1 | grep -i mqtt` có
+      `MQTT connected to ssl://mqtt.<domain>:8883`.
+- [ ] `.env` có `KIOSK_PAIRING_SECRET`, `REPORT_IP_HASH_SECRET`, `PUBLIC_REPORT_BASE_URL`, `PUBLIC_REPORT_ALLOWED_ORIGINS`
+      (README, mục "Triển khai bằng compose.yaml"), và từ issue #80 `AZURE_STORAGE_CONNECTION_STRING`, `MEDIA_PUBLIC_BASE_URL`
+      ([infra/azure/README.md](../infra/azure/README.md); thiếu thì backend không khởi động).
+- [ ] Thanh toán thật: `PAYMENT_PROVIDER=PAYOS` với khóa payOS; MOCK chỉ để thử.
+- [ ] IP public của VM là **Static** (tên miền sslip.io và chứng chỉ phụ thuộc vào IP).
+
+## B. Cho từng máy
+
+### B1. Đăng ký máy trên backend (web quản trị, ADMIN)
+
+- [ ] Tạo máy: **mã máy** (ví dụ `FV-01`; chữ, số, `_`, `-`; sẽ là tên tài khoản broker), tên, vị trí, khoảng nhiệt độ (mặc định
+      2–8 °C), độ ẩm. Máy mới ở trạng thái **INACTIVE** — để nguyên trong lúc lắp.
+- [ ] Tạo hai khay mã **A** và **B** (đúng hai cột vật lý; khay A = servo 1 + 2, khay B = servo 3 + 4), sức chứa thực tế.
+
+### B2. Tài khoản broker cho máy (trên server)
+
+```bash
+cd /opt/afvm-server/Fruit_Vending_Machine
+```
+
+```bash
+sudo ./infra/mosquitto/add-user.sh FV-01
+```
+
+- Mật khẩu riêng cho từng máy, chỉ gồm chữ và số; script tự khởi động lại broker (máy khác và backend kết nối lại trong vài giây).
+- Cảnh báo `owner is not root` là bình thường; **không** `chown root` file `passwd` (broker sẽ không đọc được).
+- Kiểm tra ngay:
+  `sudo docker exec -it fruit-vending-mosquitto mosquitto_pub -h 127.0.0.1 -p 1883 -u FV-01 -P '<mật khẩu>' -t vending/FV-01/status -m '{}'`
+  (không in gì = đúng).
+- Giao mật khẩu cho người nạp firmware qua kênh riêng, không gửi công khai.
+
+### B3. Nạp firmware
+
+1. `firmware/fruit/include/secrets.h.example` → `secrets.h` (Git bỏ qua file này), điền:
+
+   ```c
+   #define APP_WIFI_SSID "<Wi-Fi 2.4 GHz tại nơi đặt máy>"
+   #define APP_WIFI_PASSWORD "<mật khẩu Wi-Fi>"
+   #define APP_MQTT_HOST "mqtt.104-214-184-23.sslip.io"
+   #define APP_MQTT_PORT 8883
+   #define APP_MACHINE_CODE "FV-01"
+   #define APP_MQTT_PASSWORD "<mật khẩu broker của FV-01>"
+   ```
+
+2. Nạp và xem log (cần driver USB của board, ví dụ CP210x):
+
+   ```bash
+   pio run -t upload
+   ```
+
+   ```bash
+   pio device monitor -b 115200
+   ```
+
+   Phải thấy `MQTT connected as FV-01, listening on vending/FV-01/commands`.
+
+### B4. Kiểm tra kết nối trên web
+
+- [ ] Máy **ONLINE**, "Lần cuối thấy máy" cập nhật, có phiên bản firmware.
+- [ ] Có nhiệt độ / độ ẩm (nếu đã gắn cảm biến); giá trị hợp lý.
+- [ ] Rút điện máy → trong khoảng 1 phút máy **OFFLINE** và có cảnh báo MACHINE_OFFLINE; cắm lại → ONLINE, cảnh báo tự đóng.
+
+### B5. Nạp hàng cho khớp thực tế
+
+1. Chuyển máy sang **MAINTENANCE** (Admin).
+2. Với từng cột: lệnh bảo trì `OPEN_REFILL` (cửa trên mở) → đặt tô đầu tiên vào vị trí bán → `CLOSE_REFILL` → xếp các tô còn lại.
+3. Ghi nhận trên web: tạo lô sản phẩm (hạn dùng thật), nạp vào khay A / B (work order RESTOCK, hoặc nạp trực tiếp với quyền ADMIN).
+4. [ ] Số tô trên hệ thống = số tô thật trong từng cột, đúng sản phẩm từng cột.
+
+### B6. Kiosk (tablet)
+
+- [ ] Mở `https://vending-machine-fe.vercel.app/buy` trên tablet.
+- [ ] Ghép: Admin tạo mã ghép cho máy (`Ghép kiosk`, mã `XXXX-XXXX`, 10 phút) → nhập trên màn hình cài đặt của `/buy` (khi frontend
+      có màn hình này; trước đó dùng kiosk key do Admin cấp, không nhúng vào bản build). Chi tiết: [kiosk-setup.md](kiosk-setup.md).
+- [ ] Tablet hiển thị đúng sản phẩm và giá của máy.
+
+### B7. Chạy thử với tiền thật
+
+1. Chuyển máy sang **ACTIVE**.
+2. [ ] Mua một tô ở khay **A** (số tiền nhỏ, payOS) → máy nhả đúng cột A, đơn **COMPLETED**, tồn kho giảm 1.
+3. [ ] Mua một tô ở khay **B** → nhả đúng cột **B** (kiểm tra `columnCode`).
+4. [ ] Lịch sử sự kiện của máy có `DISPENSE_ACCEPTED`, `DISPENSE_COMPLETED`.
+5. [ ] (Tùy chọn) In QR "Báo sự cố" trên kiosk và gửi thử một phản ánh.
+
+### B8. Dọn dẹp
+
+- [ ] Tắt mọi máy ảo đang dùng cùng mã máy (hai thiết bị cùng mã sẽ đá nhau khỏi broker liên tục).
+- [ ] Thu hồi kiosk key / mã ghép thử nghiệm không dùng nữa.
+- [ ] Ghi lại: mã máy, vị trí, ngày lắp, phiên bản firmware, người giữ mật khẩu broker.
+
+## C. Thay thế / gỡ máy
+
+| Tình huống | Làm gì |
+| --- | --- |
+| Thay bo mạch ESP32 | nạp firmware với cùng mã máy và mật khẩu (hoặc đổi mật khẩu bằng `add-user.sh`); không cần sửa backend |
+| Đổi Wi-Fi | sửa `secrets.h`, nạp lại |
+| Thay / reset tablet | Admin tạo mã ghép mới, ghép lại (key cũ bị thu hồi) |
+| Lộ mật khẩu broker | `sudo ./infra/mosquitto/add-user.sh <mã>` đặt mật khẩu mới, nạp lại firmware |
+| Gỡ máy | chuyển máy sang **INACTIVE**, thu hồi kiosk key; xóa tài khoản broker bằng `mosquitto_passwd -D` (trong container, như `add-user.sh`) rồi khởi động lại broker |
+
+## D. Sự cố thường gặp
+
+| Hiện tượng | Nguyên nhân / cách xử lý |
+| --- | --- |
+| Log firmware / máy ảo: `not authorized` | sai mật khẩu hoặc chưa có tài khoản: đặt lại bằng `add-user.sh`, thử bằng `mosquitto_pub` trong container (B2) |
+| Lỗi TLS / chứng chỉ | dùng **tên** `mqtt.<domain>` (không dùng IP); firmware phải tin ISRG Root X1; đồng hồ ESP32 phải đúng (NTP) |
+| Không kết nối được, không lỗi rõ ràng | cổng 8883 chưa mở trong NSG; Wi-Fi 5 GHz (ESP32 chỉ hỗ trợ 2.4 GHz) |
+| Máy ONLINE nhưng không nhận lệnh nhả | máy hoặc khay không ACTIVE; backend chưa kết nối broker (A2); mã máy trên firmware khác mã trên backend |
+| Nhả nhầm cột | firmware chưa đọc `columnCode` (A1) |
+| Máy chuyển MAINTENANCE sau khi nhả | đọc lịch sử sự kiện: `DISPENSE_ABORTED` (kẹt / không thấy tô), rơi nhiều tô, hết giờ; xử lý theo [mqtt-dispense.md](mqtt-dispense.md) và [maintenance-commands.md](maintenance-commands.md) |
+| Máy ảo và máy thật cùng mã | broker ngắt kết nối luân phiên: tắt máy ảo |

@@ -72,6 +72,8 @@ Backend là nguồn dữ liệu chính. Kiosk không duy trì hàng đợi đồ
 │  └─ mosquitto/          # Cấu hình MQTT broker
 ├─ docs/                  # Tài liệu kiến trúc, giao thức, phần cứng
 ├─ scripts/
+│  ├─ virtual_machine.py      # Máy ảo đóng vai ESP32 qua MQTT cho mọi luồng (docs/virtual-machine.md)
+│  ├─ payment_test_data.py    # Tạo dữ liệu, đặt hàng, thanh toán MOCK
 │  └─ simulate-controller.ts  # Giả lập ESP32 phục vụ phát triển kiosk
 ├─ .github/workflows/     # CI/CD với GitHub Actions (khi được bổ sung)
 └─ README.md
@@ -201,6 +203,13 @@ Admin xem gợi ý nạp từng cột và lập work order RESTOCK có dòng; St
 hạn dùng) rồi hoàn thành với đối soát planned/loaded; cảnh báo tồn kho đóng ngay. Nạp trực tiếp chỉ còn cho ADMIN.
 Xem [docs/restock.md](docs/restock.md).
 
+## Bằng chứng hoàn thành và duyệt work order — Issue #82
+
+Staff chụp ảnh máy tại chỗ, ảnh trước / sau và tick checklist rồi gửi duyệt; thiếu bằng chứng thì 409 `EVIDENCE_INCOMPLETE` liệt kê đủ.
+Admin xem ảnh (URL ký, Azure private), checklist, hoạt động của máy rồi duyệt (DONE, mọi tác dụng hoàn thành) hoặc trả lại có lý do.
+Ảnh dùng lại / thiếu giờ chụp được gắn cờ cho người duyệt. Lịch bảo trì có checklist mẫu. Xem
+[docs/work-order-evidence.md](docs/work-order-evidence.md).
+
 ## Lịch bảo trì định kỳ — Issue #70
 
 Admin lập kế hoạch bảo trì theo máy (mỗi N ngày, báo trước, giờ hạn, người nhận); hệ thống tự tạo work order MAINTENANCE khi tới hạn
@@ -228,3 +237,39 @@ chuỗi thời gian, giờ cao điểm, sản phẩm, máy) theo giờ Việt Na
 Một bản build `/buy` cho mọi kiosk: Admin tạo mã ghép một lần (10 phút) cho máy, kỹ thuật viên nhập trên tablet và nhận key của máy
 qua endpoint công khai có giới hạn tốc độ; key cũ bị thu hồi. Key lộ chỉ giữ được một đơn mở mỗi máy và bị giới hạn tốc độ; Admin thấy
 lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/kiosk-setup.md](docs/kiosk-setup.md).
+
+## Máy ảo khi chưa có phần cứng
+
+`scripts/virtual_machine.py` đóng vai ESP32 qua MQTT (trạng thái, heartbeat, telemetry, nhả hàng, bảo trì, reset, lỗi phần cứng) để đi
+hết các luồng mà không cần máy thật. Xem [docs/virtual-machine.md](docs/virtual-machine.md).
+Khi có máy thật: checklist lắp đặt và điều kiện firmware trong [docs/machine-onboarding.md](docs/machine-onboarding.md).
+
+Ảnh (issue #80): sản phẩm, máy và ảnh phản ánh nằm trong Azure Blob Storage. Backend **không khởi động** nếu thiếu
+`AZURE_STORAGE_CONNECTION_STRING` (đặt trong `.env`, cùng `MEDIA_PUBLIC_BASE_URL`); tạo storage account bằng
+[infra/azure/setup-storage.sh](infra/azure/setup-storage.sh) ([hướng dẫn, xoay khóa](infra/azure/README.md)). Local: Azurite trong
+`infra/docker-compose.yml` + `SPRING_PROFILES_ACTIVE=dev`. Thiết kế: [docs/media-storage.md](docs/media-storage.md).
+
+## Triển khai bằng `compose.yaml` (staging)
+
+`compose.yaml` ở gốc repo chạy `db`, `app` (backend) và `caddy` (HTTPS). Mọi bí mật nằm trong `.env` ở gốc (không commit). Ngoài
+các biến cũ (`DB_PASSWORD`, `JWT_SECRET`, payOS / MOCK, MQTT…), backend nhận thêm:
+
+| Biến | Issue | Ghi chú |
+| --- | --- | --- |
+| `PUBLIC_REPORT_BASE_URL` | #74 | route form phản ánh trên web, vd `https://<web-domain>/report`; trống → link QR / xoay token trả 409 |
+| `PUBLIC_REPORT_ALLOWED_ORIGINS` | #74 | origin của web app (CORS cho `/api/v1/public/**`), vd `https://<web-domain>` |
+| `REPORT_IP_HASH_SECRET` | #74 | **bắt buộc**, chuỗi ngẫu nhiên; trống → secret đổi mỗi lần khởi động |
+| `REPORT_TRUSTED_PROXIES` | #74 | mặc định `172.30.0.10` = địa chỉ cố định của Caddy trong network `backend`; giới hạn tốc độ tính theo IP khách thật |
+| `KIOSK_PAIRING_SECRET` | #78 | **bắt buộc**, chuỗi ngẫu nhiên; trống → mã ghép mất hiệu lực khi khởi động lại |
+| `REPORT_RATE_*`, `KIOSK_RATE_*`, `KIOSK_PAIRING_*`, `ORDER_MAX_OPEN_PER_MACHINE` | #74, #78 | giới hạn tốc độ / số đơn mở; mặc định như `application.yaml` |
+
+Tạo secret ngẫu nhiên: `openssl rand -base64 32`.
+
+Network `backend` có subnet cố định `172.30.0.0/24` (để Caddy có địa chỉ cố định). Lần đầu áp dụng thay đổi này trên server đang chạy
+phải tạo lại network (dữ liệu nằm trong volume nên không mất):
+
+```bash
+sudo docker compose down
+sudo docker compose up -d --build
+```
+

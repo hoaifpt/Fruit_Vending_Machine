@@ -56,6 +56,34 @@ services:
       MQTT_TRUSTSTORE_PATH: ${MQTT_TRUSTSTORE_PATH:-}
       MQTT_TRUSTSTORE_PASSWORD: ${MQTT_TRUSTSTORE_PASSWORD:-}
       API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+
+      # Issue #74: public customer report form (kiosk QR). REPORT_IP_HASH_SECRET must be set (random) on staging / production.
+      PUBLIC_REPORT_BASE_URL: ${PUBLIC_REPORT_BASE_URL:-}
+      PUBLIC_REPORT_ALLOWED_ORIGINS: ${PUBLIC_REPORT_ALLOWED_ORIGINS:-}
+      REPORT_IP_HASH_SECRET: ${REPORT_IP_HASH_SECRET:-}
+      # X-Forwarded-For is honoured only from Caddy (fixed address on the backend network below); without it every customer
+      # would share Caddy's address and therefore one rate-limit budget.
+      REPORT_TRUSTED_PROXIES: ${REPORT_TRUSTED_PROXIES:-172.30.0.10}
+      REPORT_RATE_LIMIT_PER_MINUTE: ${REPORT_RATE_LIMIT_PER_MINUTE:-5}
+      REPORT_RATE_LIMIT_PER_MACHINE_HOUR: ${REPORT_RATE_LIMIT_PER_MACHINE_HOUR:-60}
+      REPORT_FORM_RATE_LIMIT_PER_MINUTE: ${REPORT_FORM_RATE_LIMIT_PER_MINUTE:-30}
+
+      # Issue #78: kiosk pairing (KIOSK_PAIRING_SECRET must be set, random, on staging / production), per-key limits, open orders.
+      KIOSK_PAIRING_SECRET: ${KIOSK_PAIRING_SECRET:-}
+      KIOSK_PAIRING_TTL: ${KIOSK_PAIRING_TTL:-PT10M}
+      KIOSK_PAIRING_ATTEMPTS_PER_MINUTE: ${KIOSK_PAIRING_ATTEMPTS_PER_MINUTE:-5}
+      KIOSK_PAIRING_FAILED_PER_TEN_MINUTES: ${KIOSK_PAIRING_FAILED_PER_TEN_MINUTES:-30}
+      KIOSK_RATE_CREATE_ORDER: ${KIOSK_RATE_CREATE_ORDER:-10}
+      KIOSK_RATE_CREATE_PAYMENT: ${KIOSK_RATE_CREATE_PAYMENT:-10}
+      KIOSK_RATE_CANCEL_ORDER: ${KIOSK_RATE_CANCEL_ORDER:-20}
+      KIOSK_RATE_READ: ${KIOSK_RATE_READ:-120}
+      ORDER_MAX_OPEN_PER_MACHINE: ${ORDER_MAX_OPEN_PER_MACHINE:-1}
+
+      # Issue #80: images in Azure Blob Storage (infra/azure/README.md). The backend does not start without the connection string.
+      AZURE_STORAGE_CONNECTION_STRING: ${AZURE_STORAGE_CONNECTION_STRING:-}
+      MEDIA_PUBLIC_BASE_URL: ${MEDIA_PUBLIC_BASE_URL:-}
+      MEDIA_SIGNED_URL_TTL: ${MEDIA_SIGNED_URL_TTL:-PT5M}
+      MEDIA_MIGRATE_REPORT_PHOTOS: ${MEDIA_MIGRATE_REPORT_PHOTOS:-false}
       # Trust X-Forwarded-* from Caddy so generated URLs (Swagger) use the public https origin.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
     ports:
@@ -82,7 +110,9 @@ services:
     depends_on:
       - app
     networks:
-      - backend
+      backend:
+        # Fixed so the backend can trust Caddy's X-Forwarded-For (REPORT_TRUSTED_PROXIES).
+        ipv4_address: 172.30.0.10
 
 volumes:
   postgres_data:
@@ -92,3 +122,6 @@ volumes:
 networks:
   backend:
     driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

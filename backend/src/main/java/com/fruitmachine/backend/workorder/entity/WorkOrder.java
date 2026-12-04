@@ -112,6 +112,33 @@ public class WorkOrder extends UpdatedEntity {
     @Column(name = "overdue_notified_at", columnDefinition = "timestamptz")
     private Instant overdueNotifiedAt;
 
+    /** Issue #82: the last submission for review (IN_PROGRESS -> PENDING_REVIEW). */
+    @Column(name = "submitted_at", columnDefinition = "timestamptz")
+    private Instant submittedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "submitted_by")
+    private User submittedBy;
+
+    /** Issue #82: the last approval or rejection. */
+    @Column(name = "reviewed_at", columnDefinition = "timestamptz")
+    private Instant reviewedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reviewed_by")
+    private User reviewedBy;
+
+    /** Approval note, or the reason of the last rejection. */
+    @Column(name = "review_note", length = 1000)
+    private String reviewNote;
+
+    @Column(name = "rejection_count", nullable = false)
+    private int rejectionCount;
+
+    /** The one reminder to reviewers about a long review (cleared on every submit). */
+    @Column(name = "review_reminded_at", columnDefinition = "timestamptz")
+    private Instant reviewRemindedAt;
+
     /** Optimistic version the Admin sends back on edit / assign / cancel (stale -> 409). */
     @Version
     @Column(name = "version", nullable = false)

@@ -56,6 +56,7 @@ public class MaintenancePlanService {
     private final MachineRepository machines;
     private final UserRepository users;
     private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanChecklistItemRepository checklistTemplates;
     private final BusinessCalendar calendar;
     private final EntityManager entityManager;
 
@@ -130,6 +131,38 @@ public class MaintenancePlanService {
         return response(id);
     }
 
+    /** Issue #82: replaces the checklist template; work orders already generated keep their own checklist. Audited. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
+    public MaintenancePlanResponse replaceChecklist(UUID id, @Valid com.fruitmachine.backend.workorder.evidence.dto.ReplacePlanChecklistRequest request) {
+        User actor = actor();
+        MaintenancePlan plan = lock(id);
+        var before = checklistSnapshot(id);
+        checklistTemplates.deleteByPlan(id);
+        int position = 1;
+        for (var input : request.items()) {
+            var item = new com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanChecklistItem();
+            item.setPlanId(id);
+            item.setPosition(position++);
+            item.setLabel(input.label());
+            item.setRequired(input.isRequired());
+            item.setPhotoRequired(input.isPhotoRequired());
+            checklistTemplates.save(item);
+        }
+        checklistTemplates.flush();
+        var after = checklistSnapshot(id);
+        if (!after.equals(before)) audit(actor, plan, "MAINTENANCE_PLAN_CHECKLIST_UPDATED", before, after);
+        return response(id);
+    }
+
+    private ObjectNode checklistSnapshot(UUID planId) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        var items = node.putArray("checklist");
+        for (var i : checklistTemplates.findByPlanIdOrderByPosition(planId))
+            items.addObject().put("label", i.getLabel()).put("required", i.isRequired()).put("photoRequired", i.isPhotoRequired());
+        return node;
+    }
+
     /** The current occurrence now, regardless of lead days; 409 for an inactive plan or while a work order of the plan is unfinished. */
     @Transactional
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
@@ -181,13 +214,16 @@ public class MaintenancePlanService {
         Map<UUID, WorkOrderRepository.PlanWorkOrder> open = workOrders.findUnfinishedByPlanIds(page.stream().map(MaintenancePlan::getId).toList()).stream()
                 .collect(Collectors.toMap(WorkOrderRepository.PlanWorkOrder::getPlanId, Function.identity(), (a, b) -> a));
         LocalDate today = calendar.today();
+        Map<UUID, List<PlanChecklistItemResponse>> checklists = checklistTemplates.findByPlanIds(page.stream().map(MaintenancePlan::getId).toList()).stream()
+                .collect(Collectors.groupingBy(com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanChecklistItem::getPlanId, Collectors.mapping(
+                        i -> new PlanChecklistItemResponse(i.getId(), i.getPosition(), i.getLabel(), i.isRequired(), i.isPhotoRequired()), Collectors.toList())));
         return page.stream().map(p -> {
             var current = open.get(p.getId());
             return new MaintenancePlanResponse(p.getId(), p.getMachineId(), p.getMachine().getCode(), p.getMachine().getName(), p.getTitle(),
                     p.getInstructions(), p.getIntervalDays(), p.getLeadDays(), p.getDueTime(), p.getPriority(), user(p.getDefaultAssignee()),
                     p.getNextDueDate(), p.isActive(), p.getNextDueDate().isBefore(today) && current == null,
                     current == null ? null : new MaintenancePlanResponse.PlanWorkOrder(current.getId(), current.getCode(), current.getStatus()),
-                    p.getLastCompletedAt(), user(p.getCreatedBy()), p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
+                    p.getLastCompletedAt(), user(p.getCreatedBy()), checklists.getOrDefault(p.getId(), List.of()), p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
         }).toList();
     }
 

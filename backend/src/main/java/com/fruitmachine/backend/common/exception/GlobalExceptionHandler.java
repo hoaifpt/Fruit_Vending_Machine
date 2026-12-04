@@ -64,6 +64,14 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return error(HttpStatus.BAD_GATEWAY, "Bad Gateway", "Payment provider is currently unavailable", Map.of(), request);
     }
 
+    @ExceptionHandler(com.fruitmachine.backend.media.storage.MediaStorageUnavailableException.class)
+    public ResponseEntity<Object> handleMediaStorage(WebRequest request) {
+        // Issue #80: storage details stay in the server log (container and blob name only); the request was rolled back.
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Retry-After", "30")
+                .body(response(503, "Service Unavailable", com.fruitmachine.backend.media.storage.MediaStorageUnavailableException.CODE
+                        + ": media storage is currently unavailable, try again later", Map.of(), request));
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Object> handleDataConflict(DataIntegrityViolationException ex, WebRequest request) {
         // Never expose SQL, constraint contents or rejected values to clients.

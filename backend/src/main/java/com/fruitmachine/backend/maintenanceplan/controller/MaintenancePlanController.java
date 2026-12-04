@@ -35,7 +35,8 @@ import org.springframework.web.bind.annotation.*;
 public class MaintenancePlanController {
     public static final String TAG = "Maintenance Plans";
     public static final String TAG_DESCRIPTION = "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) "
-            + "leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers. Completing it moves "
+            + "leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the "
+            + "plan's checklist template. Approving it (DONE) moves "
             + "the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, "
             + "MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted.";
 
@@ -114,6 +115,21 @@ public class MaintenancePlanController {
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> update(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
             @RequestBody UpdateMaintenancePlanRequest request) {
         return ok("Maintenance plan updated", service.update(id, request));
+    }
+
+    @PutMapping(value = "/{id}/checklist", consumes = "application/json")
+    @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
+    @Operation(operationId = "replaceMaintenancePlanChecklist", summary = "Set the checklist template of a plan",
+            description = "MAINTENANCE_PLAN_MANAGE. Issue #82: replaces the whole template, 0..30 items in order (label, required default true, photoRequired "
+                    + "default false). Every work order the plan generates from now on starts with a copy; work orders already generated keep theirs. "
+                    + "Audited (MAINTENANCE_PLAN_CHECKLIST_UPDATED) when it changes.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Plan with its checklist"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<MaintenancePlanResponse>> replaceChecklist(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
+            @RequestBody com.fruitmachine.backend.workorder.evidence.dto.ReplacePlanChecklistRequest request) {
+        return ok("Maintenance plan checklist updated", service.replaceChecklist(id, request));
     }
 
     @PostMapping("/{id}/activate")

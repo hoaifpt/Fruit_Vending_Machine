@@ -91,3 +91,10 @@ Chi tiết: [database-migration.md](database-migration.md).
 
 `MaintenancePlanDatesTest` (ranh giới ngày giờ VN, giờ hạn), `MaintenancePlanIntegrationTest` (schema, quản lý + audit + quyền, upcoming,
 sinh việc, chạy lặp / đồng thời, nghỉ 3 tuần, kế hoạch lỗi, generate-now, hạn kế tiếp), `MaintenancePlanDocumentationTest`.
+
+## Checklist mẫu (issue #82)
+
+`PUT /api/v1/maintenance-plans/{id}/checklist` (`MAINTENANCE_PLAN_MANAGE`): thay toàn bộ mẫu checklist (0..30 mục: `label`, `required`
+mặc định true, `photoRequired` mặc định false), audit `MAINTENANCE_PLAN_CHECKLIST_UPDATED`. Response lịch có `checklist`. Mỗi work order
+lịch tạo ra nhận bản sao của mẫu; đổi mẫu sau đó không ảnh hưởng work order đã tạo. Hạn kế tiếp được tính khi work order được **duyệt**
+(DONE), không phải lúc gửi duyệt; trong lúc chờ duyệt lịch không tạo work order mới. Xem [work-order-evidence.md](work-order-evidence.md).

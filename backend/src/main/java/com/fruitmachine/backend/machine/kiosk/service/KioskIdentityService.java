@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class KioskIdentityService {
     private final MachineRepository machines;
     private final com.fruitmachine.backend.machine.kiosk.repository.KioskCredentialRepository credentials;
+    private final com.fruitmachine.backend.media.service.MediaService media;
 
     @Transactional(readOnly = true)
     public KioskIdentityResponse identity(AuthenticatedKiosk kiosk) {
@@ -22,6 +23,7 @@ public class KioskIdentityService {
         // Issue #78: the setup screen verifies a stored key with its credential metadata.
         var credential = credentials.findById(kiosk.credentialId()).orElse(null);
         return new KioskIdentityResponse(machine.getId(), machine.getCode(), machine.getName(), machine.getStatus(), kiosk.credentialId(),
-                credential == null ? null : credential.getDeviceLabel(), credential == null ? null : credential.getIssuedVia());
+                credential == null ? null : credential.getDeviceLabel(), credential == null ? null : credential.getIssuedVia(),
+                media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()));
     }
 }

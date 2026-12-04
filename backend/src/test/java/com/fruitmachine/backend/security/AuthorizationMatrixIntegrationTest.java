@@ -29,7 +29,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
     static final Path BASELINE = Path.of("src/test/resources/security/authorization-matrix-baseline.tsv");
     /**
      * ADMIN-only operations added later: role/permission APIs (#48, PERMISSION_MANAGE), the audit log (#56, AUDIT_LOG_READ) and the
-     * near-expiry discount change (#61, PRICING_MANAGE).
+     * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order review and
+     * checklists (#82, WORK_ORDER_REVIEW / WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
     static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/permissions", "GET /api/v1/roles", "GET /api/v1/roles/{id}",
             "PUT /api/v1/roles/{id}/permissions", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
@@ -45,7 +46,10 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "POST /api/v1/machines/{id}/report-token/rotate", "GET /api/v1/reports/sales/summary", "GET /api/v1/reports/sales/timeseries",
             "GET /api/v1/reports/sales/peak-hours", "GET /api/v1/reports/sales/products", "GET /api/v1/reports/sales/machines",
             "GET /api/v1/reports/sales/export", "POST /api/v1/machines/{machineId}/kiosk-pairing-codes", "GET /api/v1/machines/{machineId}/kiosk-pairing-codes",
-            "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel");
+            "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel", "PUT /api/v1/products/{id}/image",
+            "DELETE /api/v1/products/{id}/image", "PUT /api/v1/machines/{id}/image", "DELETE /api/v1/machines/{id}/image",
+            "POST /api/v1/work-orders/{id}/approve", "POST /api/v1/work-orders/{id}/reject", "GET /api/v1/work-orders/{id}/review",
+            "PUT /api/v1/work-orders/{id}/checklist", "PUT /api/v1/maintenance-plans/{id}/checklist");
     /**
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications); anonymous and kiosk keys are unauthenticated here.
@@ -61,7 +65,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads", "GET /api/v1/work-orders/{id}/restock", "GET /api/v1/maintenance-plans",
             "GET /api/v1/maintenance-plans/upcoming", "GET /api/v1/maintenance-plans/{id}", "GET /api/v1/maintenance-plans/{id}/work-orders",
             "GET /api/v1/customer-reports", "GET /api/v1/customer-reports/{id}", "GET /api/v1/customer-reports/{id}/photos/{photoId}",
-            "GET /api/v1/dashboard/overview");
+            "GET /api/v1/dashboard/overview", "POST /api/v1/work-orders/{id}/attachments", "GET /api/v1/work-orders/{id}/attachments",
+            "DELETE /api/v1/work-orders/{id}/attachments/{attachmentId}", "POST /api/v1/work-orders/{id}/checklist/{itemId}/check");
     /** Issue #74: the public customer report form, the only anonymous operations under /api/v1 (any identity, never 401/403). */
     static final Set<String> PUBLIC_OPERATIONS = Set.of("GET /api/v1/public/report-forms/{reportToken}",
             "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings");

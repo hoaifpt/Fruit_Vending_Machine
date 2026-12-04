@@ -39,6 +39,11 @@ public class Machine extends UpdatedEntity {
     @Column(name = "location", length = 500)
     private String location;
 
+    /** Issue #80: uploaded image in the public catalog container; null = none. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "image_media_id")
+    private com.fruitmachine.backend.media.entity.MediaFile imageMedia;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", length = 16, nullable = false)

@@ -31,6 +31,7 @@ public final class Permissions {
     public static final String WORK_ORDER_READ_ASSIGNED = "WORK_ORDER_READ_ASSIGNED";
     public static final String WORK_ORDER_MANAGE = "WORK_ORDER_MANAGE";
     public static final String WORK_ORDER_EXECUTE = "WORK_ORDER_EXECUTE";
+    public static final String WORK_ORDER_REVIEW = "WORK_ORDER_REVIEW";
     public static final String RESTOCK_PLAN = "RESTOCK_PLAN";
     public static final String RESTOCK_EXECUTE = "RESTOCK_EXECUTE";
     public static final String INVENTORY_LOAD_DIRECT = "INVENTORY_LOAD_DIRECT";
@@ -75,6 +76,7 @@ public final class Permissions {
     public static final String HAS_WORK_ORDER_READ_ASSIGNED = "hasAuthority('" + WORK_ORDER_READ_ASSIGNED + "')";
     public static final String HAS_WORK_ORDER_MANAGE = "hasAuthority('" + WORK_ORDER_MANAGE + "')";
     public static final String HAS_WORK_ORDER_EXECUTE = "hasAuthority('" + WORK_ORDER_EXECUTE + "')";
+    public static final String HAS_WORK_ORDER_REVIEW = "hasAuthority('" + WORK_ORDER_REVIEW + "')";
     public static final String HAS_RESTOCK_PLAN = "hasAuthority('" + RESTOCK_PLAN + "')";
     public static final String HAS_RESTOCK_EXECUTE = "hasAuthority('" + RESTOCK_EXECUTE + "')";
     public static final String HAS_INVENTORY_LOAD_DIRECT = "hasAuthority('" + INVENTORY_LOAD_DIRECT + "')";
@@ -105,7 +107,7 @@ public final class Permissions {
             WORK_ORDER_EXECUTE, RESTOCK_PLAN, RESTOCK_EXECUTE, INVENTORY_LOAD_DIRECT,
             MAINTENANCE_PLAN_READ, MAINTENANCE_PLAN_MANAGE, PAYMENT_REFUND, REFUND_READ,
             CUSTOMER_REPORT_READ, CUSTOMER_REPORT_MANAGE, MACHINE_REPORT_LINK_MANAGE,
-            DASHBOARD_READ, REPORT_SALES_READ, REPORT_EXPORT, KIOSK_PAIRING_MANAGE);
+            DASHBOARD_READ, REPORT_SALES_READ, REPORT_EXPORT, KIOSK_PAIRING_MANAGE, WORK_ORDER_REVIEW);
 
     /** The ADMIN role must always keep these, otherwise nobody could manage users or permissions any more. */
     public static final List<String> ADMIN_REQUIRED = List.of(PERMISSION_MANAGE, USER_WRITE);

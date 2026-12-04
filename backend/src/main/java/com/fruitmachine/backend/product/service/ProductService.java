@@ -3,6 +3,10 @@ package com.fruitmachine.backend.product.service;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
+import com.fruitmachine.backend.media.entity.MediaFile;
+import com.fruitmachine.backend.media.enums.MediaKind;
+import com.fruitmachine.backend.media.service.MediaAudit;
+import com.fruitmachine.backend.media.service.MediaService;
 import com.fruitmachine.backend.product.dto.*;
 import com.fruitmachine.backend.product.entity.Product;
 import com.fruitmachine.backend.product.enums.ProductStatus;
@@ -22,14 +26,19 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 @RequiredArgsConstructor
 @Validated
 public class ProductService {
+    public static final String AUDIT_IMAGE_UPDATED = "PRODUCT_IMAGE_UPDATED";
+    public static final String AUDIT_IMAGE_REMOVED = "PRODUCT_IMAGE_REMOVED";
     private static final Set<String> SORT_FIELDS = Set.of("id", "sku", "name", "price", "status", "createdAt", "updatedAt");
     private final ProductRepository products;
     private final ProductMapper mapper;
+    private final MediaService media;
+    private final MediaAudit audit;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_PRODUCT_READ)
@@ -101,6 +110,36 @@ public class ProductService {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
         product.setStatus(request.status());
         products.flush();
+        return mapper.toResponse(product);
+    }
+
+    /** Issue #80: stores a new image (validated before the row lock); the previous one is soft-deleted. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    public ProductResponse replaceImage(UUID id, MultipartFile file) {
+        var image = media.prepare(file, "file");
+        Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        MediaFile previous = product.getImageMedia();
+        MediaFile stored = media.store(MediaKind.PRODUCT_IMAGE, image, id, MediaAudit.actorId());
+        product.setImageMedia(stored);
+        media.softDelete(previous);
+        products.flush();
+        audit.write(AUDIT_IMAGE_UPDATED, "Product", id, MediaAudit.describe(previous), MediaAudit.describe(stored));
+        return mapper.toResponse(product);
+    }
+
+    /** Issue #80: removes the uploaded image (soft delete); the legacy imageUrl text is not touched. No image = no change. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    public ProductResponse removeImage(UUID id) {
+        Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        MediaFile previous = product.getImageMedia();
+        if (previous != null) {
+            product.setImageMedia(null);
+            media.softDelete(previous);
+            products.flush();
+            audit.write(AUDIT_IMAGE_REMOVED, "Product", id, MediaAudit.describe(previous), null);
+        }
         return mapper.toResponse(product);
     }
 

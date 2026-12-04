@@ -1,28 +1,28 @@
-# Issue #78 — [BE] Kiosk Credential (runtime pairing and hardening)
+# Issue #82 — [BE] Work Order Completion Evidence & Review
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/78
-Branch: feature/78-kiosk-credential (from origin/dev c239349, includes #76 via PR #77)
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/82
+Branch: feature/82-work-order-evidence (from origin/dev ebbd4f2, includes #80 via PR #83)
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge. Ticking verified GitHub checkboxes allowed.
 
 ## Scope
-V26 (kiosk_pairing_codes, kiosk_credentials.issued_via / device_label / last_used_at, KIOSK_PAIRING_MANAGE), KioskPairingService
-(create / list / cancel / pair), KioskCredentialService shared issue core + unpair, KioskLastUsedRecorder, pairing and per-key rate-limit
-interceptors (shared SlidingWindowRateLimiter), one-open-order limit in OrderService.createOrder (machine row FOR UPDATE), GET
-/kiosk/orders/current, POST /kiosk/unpair, /kiosk/me metadata, SecurityConfig exact public paths, docs/kiosk-setup.md, api.yaml.
+V28 (PENDING_REVIEW + review columns, work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments,
+WORK_ORDER_REVIEW), workorder/evidence (EvidenceService, EvidenceRules, ChecklistService, WorkOrderReviewService, controller),
+submit / approve / reject / review reminder in WorkOrderService, plan checklist template + copy on generation, PENDING_REVIEW as
+unfinished (machine reactivation, plan open index, alert links, dashboard), docs/work-order-evidence.md, api.yaml.
 
 ## Non-goals
-/buy setup screen, localStorage, removing VITE_KIOSK_API_KEY (frontend); detecting shared keys; device certificates / MDM; distributed limits.
+GPS / geofence / QR, face recognition, video / PDF, per-item time tracking, multi-level approval, frontend screens.
 
 ## Status and verification
-Done locally, not committed. `mvn clean verify` (JDK 21.0.10, PostgreSQL 18 Testcontainers): see HANDOFF.md.
-New: KioskPairingIntegrationTest (14), KioskPairingMigrationTest (1), KioskLastUsedRecorderTest (1), KioskPairingDocumentationTest (1).
-Adjusted: V26 counts (tables 34, entities 33), permissions 42, path lists, matrix (public pairing path, kiosk ops, throwaway key for
-unpair), served operations 112, credential field lists, OrderPropertiesTest; classes that hold several PENDING orders on one machine
-raise app.order.max-open-orders-per-machine (and OrderCreationIntegrationTest the create-order rate limit) by @TestPropertySource.
-CustomerReportIntegrationTest: GET /api/v1/public now 401 (public rule narrowed to exact paths).
+Done locally, not committed. `mvn clean verify` 924 tests, 0 failures, BUILD SUCCESS. All 19 issue checkboxes verified and ticked.
+New: WorkOrderEvidenceIntegrationTest (10), WorkOrderEvidenceAzuriteIntegrationTest (1), WorkOrderEvidenceMigrationTest (1).
+Adjusted: work order / restock / maintenance plan suites (Staff submit -> Admin approve), V28 counts (tables 38, entities 37,
+permissions 43, served operations 125), matrix and path lists, doc test path lists, entity package map.
 
 Decisions / notes:
-- Expired-but-unswept PENDING_PAYMENT orders do not count towards the one-open-order limit.
-- Pairing locks Machine then the code row (same order as code creation); every failure is the same 400 INVALID_PAIRING_CODE.
-- KIOSK_PAIRED audit stores ipHash (HMAC with the pairing secret), not the raw address; user_id NULL (public request).
-- Unpair leaves revoked_by NULL (no user).
+- Test profile sets the photo minimums to 0 (suites about other behaviour); the evidence suite restores production values.
+- resolveLinkedAlerts chosen at submit is read back from the SUBMITTED history row at approval.
+- Extra beyond spec: review_reminded_at column, REVIEW_REMINDER event type, composite FK checklist photo -> item of the same work order,
+  MAINTENANCE_PLAN_CHECKLIST_UPDATED audit.
+- Delete attachment: uploader only (Admin who did not upload: 403), idempotent.
+- Machine activity window uses history row times (same DB clock as machine rows).

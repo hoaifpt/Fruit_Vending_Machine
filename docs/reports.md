@@ -80,7 +80,7 @@ Một `SalesReport` (summary + chuỗi DAY + giờ cao điểm + **tất cả** 
 | `today` | ngày làm việc (giờ VN), ordersSold, netSales hôm nay, netSales hôm qua — **chỉ khi có `REPORT_SALES_READ`** |
 | `machines` | total, active, maintenance, inactive, online, warning, offline, neverSeen (quy tắc connectivity của #53) |
 | `alerts` | cảnh báo chưa RESOLVED: open, critical, warning, info |
-| `workOrders` | open (OPEN, ASSIGNED), inProgress, overdue (chưa xong và quá hạn), assignedToMe |
+| `workOrders` | open (OPEN, ASSIGNED), inProgress, overdue (OPEN / ASSIGNED / IN_PROGRESS quá hạn), assignedToMe (chưa xong, kể cả PENDING_REVIEW), pendingReview (#82, chờ duyệt) |
 | `stock` | máy không INACTIVE, cùng SQL với health check (#58): lowStockSlots (slot ACTIVE có số tô bán được ≤ ngưỡng), blockedSlots (slot ERROR hoặc tô đầu hàng DISPENSE_FAILED), bowlsExpiringToday (tô vật lý chưa hết hạn sẽ hết hạn trước cuối ngày) |
 | `refunds` | pendingCount, pendingAmount — **chỉ khi có `REPORT_SALES_READ`** |
 | `machinesDetail` | mỗi máy: mã, tên, trạng thái, connectivity, lastSeenAt, nhiệt độ mới nhất, số tô bán được, số cảnh báo mở |

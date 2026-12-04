@@ -39,7 +39,7 @@ tags:
   - name: "Maintenance Commands"
     description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close the refill gate (Staff/Admin), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE."
   - name: "Maintenance Plans"
-    description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers. Completing it moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
+    description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Approving it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
     description: "Portal notifications of the signed-in user: one per new alert for users holding ALERT_NOTIFY (ADMIN by default). Any signed-in user, own notifications only; no extra permission. Poll unread-count every 30 s."
   - name: Orders
@@ -69,7 +69,7 @@ tags:
   - name: Users
     description: Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403.
   - name: "Work Orders"
-    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts and completes; Admin may act for them. OPEN -> ASSIGNED -> IN_PROGRESS -> DONE, CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED."
+    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED."
 paths:
   "/api/v1/inventory/transactions":
     "get":
@@ -2316,6 +2316,7 @@ paths:
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
+                  "imageUrl": null
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -2323,6 +2324,7 @@ paths:
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
+                  "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machine retrieved"
                 "timestamp": "2026-10-10T00:00:00Z"
@@ -2447,6 +2449,7 @@ paths:
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
+                  "imageUrl": null
                   "name": "Updated Campus Machine"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -2454,6 +2457,7 @@ paths:
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
+                  "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machine updated"
                 "timestamp": "2026-10-10T00:00:00Z"
@@ -2678,6 +2682,7 @@ paths:
                       "createdAt": "2026-10-10T00:00:00Z"
                       "connectivity": "NEVER_SEEN"
                       "minTemperature": 2.0
+                      "imageUrl": null
                       "name": "Fruit Machine - Campus A"
                       "location": "Building A - Ground Floor"
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -2685,6 +2690,7 @@ paths:
                       "wifiRssi": null
                       "firmwareVersion": null
                       "status": "INACTIVE"
+                      "thumbnailUrl": null
                       "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machines retrieved"
                 "timestamp": "2026-10-10T00:00:00Z"
@@ -2740,6 +2746,7 @@ paths:
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
+                  "imageUrl": null
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -2747,6 +2754,7 @@ paths:
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
+                  "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machine created"
                 "timestamp": "2026-10-10T00:00:00Z"
@@ -2867,6 +2875,7 @@ paths:
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
+                  "imageUrl": null
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -2874,6 +2883,7 @@ paths:
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "MAINTENANCE"
+                  "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machine status updated"
                 "timestamp": "2026-10-10T00:00:00Z"
@@ -3379,613 +3389,618 @@ paths:
                 $ref: '#/components/schemas/ApiErrorResponse'
               example: {"timestamp":"2026-10-06T00:00:00Z","status":409,"error":"Conflict","message":"You cannot disable or lock your own account","path":"/api/v1/users/{id}/status"}
   "/api/v1/products/{id}":
-    get:
-      "x-required-permission": "PRODUCT_READ"
-      tags:
+    "get":
+      "tags":
         - "Products"
-      summary: "Get catalog product details"
-      description: "ADMIN or STAFF. Returns catalog fields for an existing UUID, including INACTIVE products; no batch/inventory collections."
-      operationId: "getProduct"
-      parameters:
+      "summary": "Get catalog product details"
+      "description": "ADMIN or STAFF. Returns catalog fields for an existing UUID, including INACTIVE products; no batch/inventory collections."
+      "operationId": "getProduct"
+      "parameters":
         -
-          name: "id"
-          in: "path"
-          description: "Product UUID."
-          required: true
-          schema:
-            type: "string"
-            format: "uuid"
-      responses:
+          "name": "id"
+          "in": "path"
+          "description": "Product UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
         "200":
-          description: "Catalog product"
-          headers:
-            Cache-Control:
-              schema:
-                type: "string"
-                const: "no-store"
-          content:
+          "description": "Catalog product"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiResponseProductResponse"
-              example:
-                timestamp: "2026-10-06T00:00:00Z"
-                data:
-                  createdAt: "2026-10-06T00:00:00Z"
-                  price: 35000
-                  imageUrl: "https://example.com/products/mango.jpg"
-                  name: "Mango Fruit Box"
-                  description: "Fresh prepared mango"
-                  id: "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  sku: "MANGO-BOX-001"
-                  status: "ACTIVE"
-                  updatedAt: "2026-10-06T00:00:00Z"
-                message: "Product retrieved"
-        "400":
-          description: "Invalid parameters, validation failure or malformed/unknown JSON fields"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Bad Request"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Request body is missing or malformed"
-                status: 400
-                path: "/api/v1/products/{id}"
-        "401":
-          description: "Missing/invalid/expired Bearer token or unavailable account"
-          headers:
-            WWW-Authenticate:
-              schema:
-                type: "string"
-                const: "Bearer"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Unauthorized"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Authentication required or access token invalid"
-                status: 401
-                path: "/api/v1/products/{id}"
-        "403":
-          description: "Authenticated account lacks the required role"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Forbidden"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Access denied"
-                status: 403
-                path: "/api/v1/products/{id}"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                  "thumbnailUrl": null
+                "message": "Product retrieved"
+                "timestamp": "2026-10-06T00:00:00Z"
         "404":
-          description: "Product not found"
-          content:
+          "description": "Product not found"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Not Found"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Product not found"
-                status: 404
-                path: "/api/v1/products/{id}"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product not found"
+                "status": 404
+                "path": "/api/v1/products/{id}"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products/{id}"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products/{id}"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products/{id}"
         "500":
-          description: "Unexpected server error; no internal details"
-          content:
+          "description": "Unexpected server error; no internal details"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Internal Server Error"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "An unexpected error occurred"
-                status: 500
-                path: "/api/v1/products/{id}"
-      security:
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products/{id}"
+      "security":
         -
-          bearerAuth: []
-    put:
-      "x-required-permission": "PRODUCT_WRITE"
-      tags:
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_READ"
+    "put":
+      "tags":
         - "Products"
-      summary: "Replace catalog product fields"
-      description: "ADMIN only. Replaces name/description/price/imageUrl. Omitted/null description/imageUrl clears them. SKU/status/id/timestamps are rejected. Does not rewrite historical order prices, payments or batches."
-      operationId: "updateProduct"
-      parameters:
+      "summary": "Replace catalog product fields"
+      "description": "ADMIN only. Replaces name/description/price/imageUrl. Omitted/null description/imageUrl clears them. SKU/status/id/timestamps are rejected. Does not rewrite historical order prices, payments or batches."
+      "operationId": "updateProduct"
+      "parameters":
         -
-          name: "id"
-          in: "path"
-          description: "Product UUID."
-          required: true
-          schema:
-            type: "string"
-            format: "uuid"
-      requestBody:
-        content:
+          "name": "id"
+          "in": "path"
+          "description": "Product UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
           "application/json":
-            schema:
+            "schema":
               "$ref": "#/components/schemas/UpdateProductRequest"
-            example:
-              price: 35000
-              imageUrl: "https://example.com/products/mango.jpg"
-              name: "Updated Mango Fruit Box"
-              description: "Fresh prepared mango"
-        required: true
-      responses:
+            "example":
+              "price": 35000.0
+              "imageUrl": "https://example.com/products/mango.jpg"
+              "name": "Updated Mango Fruit Box"
+              "description": "Fresh prepared mango"
+        "required": true
+      "responses":
         "200":
-          description: "Updated catalog product"
-          headers:
-            Cache-Control:
-              schema:
-                type: "string"
-                const: "no-store"
-          content:
+          "description": "Updated catalog product"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiResponseProductResponse"
-              example:
-                timestamp: "2026-10-06T00:00:00Z"
-                data:
-                  createdAt: "2026-10-06T00:00:00Z"
-                  price: 35000
-                  imageUrl: "https://example.com/products/mango.jpg"
-                  name: "Updated Mango Fruit Box"
-                  description: "Fresh prepared mango"
-                  id: "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  sku: "MANGO-BOX-001"
-                  status: "ACTIVE"
-                  updatedAt: "2026-10-06T00:00:00Z"
-                message: "Product updated"
-        "400":
-          description: "Invalid parameters, validation failure or malformed/unknown JSON fields"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Bad Request"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Request body is missing or malformed"
-                status: 400
-                path: "/api/v1/products/{id}"
-        "401":
-          description: "Missing/invalid/expired Bearer token or unavailable account"
-          headers:
-            WWW-Authenticate:
-              schema:
-                type: "string"
-                const: "Bearer"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Unauthorized"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Authentication required or access token invalid"
-                status: 401
-                path: "/api/v1/products/{id}"
-        "403":
-          description: "Authenticated account lacks the required role"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Forbidden"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Access denied"
-                status: 403
-                path: "/api/v1/products/{id}"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Updated Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                  "thumbnailUrl": null
+                "message": "Product updated"
+                "timestamp": "2026-10-06T00:00:00Z"
         "404":
-          description: "Product not found"
-          content:
+          "description": "Product not found"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Not Found"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Product not found"
-                status: 404
-                path: "/api/v1/products/{id}"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product not found"
+                "status": 404
+                "path": "/api/v1/products/{id}"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products/{id}"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products/{id}"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products/{id}"
         "500":
-          description: "Unexpected server error; no internal details"
-          content:
+          "description": "Unexpected server error; no internal details"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Internal Server Error"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "An unexpected error occurred"
-                status: 500
-                path: "/api/v1/products/{id}"
-      security:
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products/{id}"
+      "security":
         -
-          bearerAuth: []
-  "/api/v1/products/{id}/status":
-    patch:
+          "bearerAuth": []
       "x-required-permission": "PRODUCT_WRITE"
-      tags:
+  "/api/v1/products/{id}/status":
+    "patch":
+      "tags":
         - "Products"
-      summary: "Activate/deactivate catalog product"
-      description: "ADMIN only. Sets ACTIVE or INACTIVE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No inventory/batch/order changes or hard deletion."
-      operationId: "updateProductStatus"
-      parameters:
+      "summary": "Activate/deactivate catalog product"
+      "description": "ADMIN only. Sets ACTIVE or INACTIVE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No inventory/batch/order changes or hard deletion."
+      "operationId": "updateProductStatus"
+      "parameters":
         -
-          name: "id"
-          in: "path"
-          description: "Product UUID."
-          required: true
-          schema:
-            type: "string"
-            format: "uuid"
-      requestBody:
-        content:
+          "name": "id"
+          "in": "path"
+          "description": "Product UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
           "application/json":
-            schema:
+            "schema":
               "$ref": "#/components/schemas/UpdateProductStatusRequest"
-            example:
-              status: "INACTIVE"
-        required: true
-      responses:
+            "example":
+              "status": "INACTIVE"
+        "required": true
+      "responses":
         "200":
-          description: "Product with current catalog status"
-          headers:
-            Cache-Control:
-              schema:
-                type: "string"
-                const: "no-store"
-          content:
+          "description": "Product with current catalog status"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiResponseProductResponse"
-              example:
-                timestamp: "2026-10-06T00:00:00Z"
-                data:
-                  createdAt: "2026-10-06T00:00:00Z"
-                  price: 35000
-                  imageUrl: "https://example.com/products/mango.jpg"
-                  name: "Mango Fruit Box"
-                  description: "Fresh prepared mango"
-                  id: "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  sku: "MANGO-BOX-001"
-                  status: "INACTIVE"
-                  updatedAt: "2026-10-06T00:00:00Z"
-                message: "Product status updated"
-        "400":
-          description: "Invalid parameters, validation failure or malformed/unknown JSON fields"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Bad Request"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Request body is missing or malformed"
-                status: 400
-                path: "/api/v1/products/{id}/status"
-        "401":
-          description: "Missing/invalid/expired Bearer token or unavailable account"
-          headers:
-            WWW-Authenticate:
-              schema:
-                type: "string"
-                const: "Bearer"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Unauthorized"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Authentication required or access token invalid"
-                status: 401
-                path: "/api/v1/products/{id}/status"
-        "403":
-          description: "Authenticated account lacks the required role"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Forbidden"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Access denied"
-                status: 403
-                path: "/api/v1/products/{id}/status"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "INACTIVE"
+                  "thumbnailUrl": null
+                "message": "Product status updated"
+                "timestamp": "2026-10-06T00:00:00Z"
         "404":
-          description: "Product not found"
-          content:
+          "description": "Product not found"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Not Found"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Product not found"
-                status: 404
-                path: "/api/v1/products/{id}/status"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product not found"
+                "status": 404
+                "path": "/api/v1/products/{id}/status"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products/{id}/status"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products/{id}/status"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products/{id}/status"
         "500":
-          description: "Unexpected server error; no internal details"
-          content:
+          "description": "Unexpected server error; no internal details"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Internal Server Error"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "An unexpected error occurred"
-                status: 500
-                path: "/api/v1/products/{id}/status"
-      security:
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products/{id}/status"
+      "security":
         -
-          bearerAuth: []
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_WRITE"
   "/api/v1/products":
-    get:
-      "x-required-permission": "PRODUCT_READ"
-      tags:
+    "get":
+      "tags":
         - "Products"
-      summary: "List/search catalog products"
-      description: "ADMIN or STAFF. Database pagination with combined optional status and case-insensitive literal substring search on name/SKU. Default page 0, size 20; maximum size 100. One sort field/direction using Spring conventions, default createdAt,desc; UUID ascending tie-break. Both statuses are visible by default; out-of-range pages are empty."
-      operationId: "listProducts"
-      parameters:
+      "summary": "List/search catalog products"
+      "description": "ADMIN or STAFF. Database pagination with combined optional status and case-insensitive literal substring search on name/SKU. Default page 0, size 20; maximum size 100. One sort field/direction using Spring conventions, default createdAt,desc; UUID ascending tie-break. Both statuses are visible by default; out-of-range pages are empty."
+      "operationId": "listProducts"
+      "parameters":
         -
-          name: "page"
-          in: "query"
-          description: "Zero-based page index."
-          required: false
-          schema:
-            type: "integer"
-            format: "int32"
-            default: 0
-            minimum: 0
+          "name": "page"
+          "in": "query"
+          "description": "Zero-based page index."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 0
+            "minimum": 0
         -
-          name: "size"
-          in: "query"
-          description: "Page size, 1 to 100."
-          required: false
-          schema:
-            type: "integer"
-            format: "int32"
-            default: 20
-            maximum: 100
-            minimum: 1
+          "name": "size"
+          "in": "query"
+          "description": "Page size, 1 to 100."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 20
+            "maximum": 100
+            "minimum": 1
         -
-          name: "status"
-          in: "query"
-          description: "Optional ACTIVE or INACTIVE filter."
-          required: false
-          schema:
-            type: "string"
-            enum:
+          "name": "status"
+          "in": "query"
+          "description": "Optional ACTIVE or INACTIVE filter."
+          "required": false
+          "schema":
+            "type": "string"
+            "enum":
               - "ACTIVE"
               - "INACTIVE"
         -
-          name: "search"
-          in: "query"
-          description: "Optional literal substring of name/SKU, case-insensitive, stripped; blank means no filter. Maximum 200 characters."
-          required: false
-          schema:
-            type: "string"
-            maxLength: 200
-            minLength: 0
+          "name": "search"
+          "in": "query"
+          "description": "Optional literal substring of name/SKU, case-insensitive, stripped; blank means no filter. Maximum 200 characters."
+          "required": false
+          "schema":
+            "type": "string"
+            "maxLength": 200
+            "minLength": 0
         -
-          name: "sort"
-          in: "query"
-          description: "One approved field: id, sku, name, price, status, createdAt, updatedAt; optional asc/desc (asc when omitted). Example name,asc."
-          required: false
-          schema:
-            type: "string"
-            default: "createdAt,desc"
-      responses:
+          "name": "sort"
+          "in": "query"
+          "description": "One approved field: id, sku, name, price, status, createdAt, updatedAt; optional asc/desc (asc when omitted). Example name,asc."
+          "required": false
+          "schema":
+            "type": "string"
+            "default": "createdAt,desc"
+      "responses":
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products"
         "200":
-          description: "Paginated catalog products"
-          headers:
-            Cache-Control:
-              schema:
-                type: "string"
-                const: "no-store"
-          content:
+          "description": "Paginated catalog products"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiResponseProductPageResponse"
-              example:
-                timestamp: "2026-10-06T00:00:00Z"
-                data:
-                  content:
+              "example":
+                "data":
+                  "size": 20
+                  "page": 0
+                  "totalPages": 1
+                  "totalElements": 1
+                  "content":
                     -
-                      status: "ACTIVE"
-                      sku: "MANGO-BOX-001"
-                      id: "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                      imageUrl: "https://example.com/products/mango.jpg"
-                      price: 35000
-                      name: "Mango Fruit Box"
-                      updatedAt: "2026-10-06T00:00:00Z"
-                      createdAt: "2026-10-06T00:00:00Z"
-                      description: "Fresh prepared mango"
-                  size: 20
-                  page: 0
-                  totalPages: 1
-                  totalElements: 1
-                message: "Products retrieved"
-        "400":
-          description: "Invalid parameters, validation failure or malformed/unknown JSON fields"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Bad Request"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Request body is missing or malformed"
-                status: 400
-                path: "/api/v1/products"
-        "401":
-          description: "Missing/invalid/expired Bearer token or unavailable account"
-          headers:
-            WWW-Authenticate:
-              schema:
-                type: "string"
-                const: "Bearer"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Unauthorized"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Authentication required or access token invalid"
-                status: 401
-                path: "/api/v1/products"
-        "403":
-          description: "Authenticated account lacks the required role"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Forbidden"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Access denied"
-                status: 403
-                path: "/api/v1/products"
-        "500":
-          description: "Unexpected server error; no internal details"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Internal Server Error"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "An unexpected error occurred"
-                status: 500
-                path: "/api/v1/products"
-      security:
+                      "sku": "MANGO-BOX-001"
+                      "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                      "imageUrl": "https://example.com/products/mango.jpg"
+                      "price": 35000.0
+                      "name": "Mango Fruit Box"
+                      "updatedAt": "2026-10-06T00:00:00Z"
+                      "createdAt": "2026-10-06T00:00:00Z"
+                      "description": "Fresh prepared mango"
+                      "status": "ACTIVE"
+                      "thumbnailUrl": null
+                "message": "Products retrieved"
+                "timestamp": "2026-10-06T00:00:00Z"
+      "security":
         -
-          bearerAuth: []
-    post:
-      "x-required-permission": "PRODUCT_WRITE"
-      tags:
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_READ"
+    "post":
+      "tags":
         - "Products"
-      summary: "Create catalog product"
-      description: "ADMIN only. Creates ACTIVE product with stripped/uppercased unique SKU and positive BigDecimal price. Only sku/name/description/price/imageUrl are accepted. Status/id/timestamps/batch/inventory fields are rejected. Price is at most 9999999999.99 and two decimal places; no silent rounding. Database UNIQUE protects concurrent creates."
-      operationId: "createProduct"
-      requestBody:
-        content:
+      "summary": "Create catalog product"
+      "description": "ADMIN only. Creates ACTIVE product with stripped/uppercased unique SKU and positive BigDecimal price. Only sku/name/description/price/imageUrl are accepted. Status/id/timestamps/batch/inventory fields are rejected. Price is at most 9999999999.99 and two decimal places; no silent rounding. Database UNIQUE protects concurrent creates."
+      "operationId": "createProduct"
+      "requestBody":
+        "content":
           "application/json":
-            schema:
+            "schema":
               "$ref": "#/components/schemas/CreateProductRequest"
-            example:
-              price: 35000
-              imageUrl: "https://example.com/products/mango.jpg"
-              name: "Mango Fruit Box"
-              description: "Fresh prepared mango"
-              sku: "MANGO-BOX-001"
-        required: true
-      responses:
+            "example":
+              "price": 35000.0
+              "imageUrl": "https://example.com/products/mango.jpg"
+              "name": "Mango Fruit Box"
+              "description": "Fresh prepared mango"
+              "sku": "MANGO-BOX-001"
+        "required": true
+      "responses":
         "201":
-          description: "ACTIVE product created; Location points to the product"
-          headers:
-            Cache-Control:
-              schema:
-                type: "string"
-                const: "no-store"
-            Location:
-              description: "Relative URL of the created product."
-              schema:
-                type: "string"
-          content:
+          "description": "ACTIVE product created; Location points to the product"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+            "Location":
+              "description": "Relative URL of the created product."
+              "schema":
+                "type": "string"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiResponseProductResponse"
-              example:
-                timestamp: "2026-10-06T00:00:00Z"
-                data:
-                  createdAt: "2026-10-06T00:00:00Z"
-                  price: 35000
-                  imageUrl: "https://example.com/products/mango.jpg"
-                  name: "Mango Fruit Box"
-                  description: "Fresh prepared mango"
-                  id: "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  sku: "MANGO-BOX-001"
-                  status: "ACTIVE"
-                  updatedAt: "2026-10-06T00:00:00Z"
-                message: "Product created"
-        "400":
-          description: "Invalid parameters, validation failure or malformed/unknown JSON fields"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Bad Request"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Request body is missing or malformed"
-                status: 400
-                path: "/api/v1/products"
-        "401":
-          description: "Missing/invalid/expired Bearer token or unavailable account"
-          headers:
-            WWW-Authenticate:
-              schema:
-                type: "string"
-                const: "Bearer"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Unauthorized"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Authentication required or access token invalid"
-                status: 401
-                path: "/api/v1/products"
-        "403":
-          description: "Authenticated account lacks the required role"
-          content:
-            "application/json":
-              schema:
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Forbidden"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "Access denied"
-                status: 403
-                path: "/api/v1/products"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                  "thumbnailUrl": null
+                "message": "Product created"
+                "timestamp": "2026-10-06T00:00:00Z"
         "409":
-          description: "SKU already exists or concurrent database uniqueness conflict"
-          content:
+          "description": "SKU already exists or concurrent database uniqueness conflict"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Conflict"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "SKU is already in use"
-                status: 409
-                path: "/api/v1/products"
+              "example":
+                "error": "Conflict"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "SKU is already in use"
+                "status": 409
+                "path": "/api/v1/products"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products"
         "500":
-          description: "Unexpected server error; no internal details"
-          content:
+          "description": "Unexpected server error; no internal details"
+          "content":
             "application/json":
-              schema:
+              "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-              example:
-                error: "Internal Server Error"
-                timestamp: "2026-10-06T00:00:00Z"
-                message: "An unexpected error occurred"
-                status: 500
-                path: "/api/v1/products"
-      security:
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products"
+      "security":
         -
-          bearerAuth: []
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_WRITE"
   "/api/v1/machines/{machineId}/kiosk-credentials":
     "get":
       "tags":
@@ -4301,11 +4316,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "message": "Authentication required or access token invalid"
                 "status": 401
                 "path": "/api/v1/kiosk/me"
-                "error": "Unauthorized"
-                "timestamp": "2026-10-15T04:00:00Z"
         "403":
           "description": "Authenticated as a user, not a kiosk"
           "content":
@@ -4313,11 +4328,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "message": "Access denied"
                 "status": 403
                 "path": "/api/v1/kiosk/me"
-                "error": "Forbidden"
-                "timestamp": "2026-10-15T04:00:00Z"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -4325,11 +4340,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
                 "message": "An unexpected error occurred"
                 "status": 500
                 "path": "/api/v1/kiosk/me"
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-15T04:00:00Z"
         "200":
           "description": "Machine bound to the key"
           "headers":
@@ -4342,13 +4357,13 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseKioskIdentityResponse"
               "example":
-                "message": "Success"
-                "timestamp": "2026-10-15T04:00:00Z"
                 "data":
+                  "machineName": "Fruit Machine - Campus A"
                   "machineId": "9b1e0000-0000-4000-8000-000000000001"
                   "machineStatus": "ACTIVE"
                   "machineCode": "FV-HCM-001"
-                  "machineName": "Fruit Machine - Campus A"
+                "message": "Success"
+                "timestamp": "2026-10-15T04:00:00Z"
       "security":
         -
           "kioskKey": []
@@ -4372,10 +4387,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-15T04:00:00Z"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
                 "path": "/api/v1/kiosk/catalog"
         "403":
           "description": "Authenticated as a user, not a kiosk"
@@ -4384,10 +4399,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-15T04:00:00Z"
                 "error": "Forbidden"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "message": "Access denied"
+                "status": 403
                 "path": "/api/v1/kiosk/catalog"
         "500":
           "description": "Unexpected server error; no internal details"
@@ -4396,10 +4411,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-15T04:00:00Z"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-15T04:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
                 "path": "/api/v1/kiosk/catalog"
         "200":
           "description": "Sellable catalog"
@@ -4413,20 +4428,21 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseKioskCatalogResponse"
               "example":
-                "message": "Success"
                 "data":
                   "machineId": "9b1e0000-0000-4000-8000-000000000001"
-                  "machineCode": "FV-HCM-001"
+                  "acceptingOrders": true
                   "products":
                     -
-                      "name": "Mixed Fruit Bowl"
-                      "description": "Seasonal mixed fruit"
-                      "sku": "BOWL-MIX"
-                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
-                      "imageUrl": "https://example.com/mix.png"
                       "availableQuantity": 3
+                      "imageUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f.jpg"
+                      "thumbnailUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/1c2d3e4f-0000-4000-8000-000000000001/7d3e9a20-4b1c-4f5e-8a6d-1c2b3a4d5e6f-thumb.jpg"
+                      "sku": "BOWL-MIX"
+                      "description": "Seasonal mixed fruit"
+                      "name": "Mixed Fruit Bowl"
+                      "productId": "1c2d3e4f-0000-4000-8000-000000000001"
                       "price": 35000.0
-                  "acceptingOrders": true
+                  "machineCode": "FV-HCM-001"
+                "message": "Success"
                 "timestamp": "2026-10-15T04:00:00Z"
       "security":
         -
@@ -7921,6 +7937,7 @@ paths:
                 - "OPEN"
                 - "ASSIGNED"
                 - "IN_PROGRESS"
+                - "PENDING_REVIEW"
                 - "DONE"
                 - "CANCELLED"
         -
@@ -8139,6 +8156,7 @@ paths:
                 - "OPEN"
                 - "ASSIGNED"
                 - "IN_PROGRESS"
+                - "PENDING_REVIEW"
                 - "DONE"
                 - "CANCELLED"
         -
@@ -8663,8 +8681,8 @@ paths:
     "post":
       "tags":
         - "Work Orders"
-      "summary": "Complete a work order"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). IN_PROGRESS -> DONE with resultNote; 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs. Linked OPEN/ACKNOWLEDGED alerts are resolved (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
+      "summary": "Submit a work order for review"
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
       "operationId": "completeWorkOrder"
       "parameters":
         -
@@ -8733,7 +8751,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Cancel a work order"
-      "description": "WORK_ORDER_MANAGE. Any unfinished status -> CANCELLED with a reason; the machine status is not changed."
+      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed."
       "operationId": "cancelWorkOrder"
       "parameters":
         -
@@ -11081,7 +11099,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Get a report photo"
-      "description": "CUSTOMER_REPORT_READ, same visibility as the report. The re-encoded image with its stored Content-Type, inline, nosniff, private no-store."
+      "description": "CUSTOMER_REPORT_READ, same visibility as the report. Issue #80: 302 to a signed read-only URL of the private blob (valid 5 minutes, private no-store); photos not yet moved to blob storage are still streamed: the re-encoded image with its stored Content-Type, inline, nosniff, private no-store."
       "operationId": "getCustomerReportPhoto"
       "parameters":
         -
@@ -11101,6 +11119,27 @@ paths:
             "type": "string"
             "format": "uuid"
       "responses":
+        "302":
+          "description": "Location: signed URL of the photo"
+          "content":
+            "image/jpeg":
+              "schema":
+                "type": "string"
+                "format": "byte"
+            "image/png":
+              "schema":
+                "type": "string"
+                "format": "byte"
+            "application/json":
+              "schema":
+                "type": "string"
+                "format": "byte"
+        "503":
+          "description": "MEDIA_STORAGE_UNAVAILABLE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
         "200":
           "description": "The image"
           "content":
@@ -12449,6 +12488,1047 @@ paths:
       "security":
         -
           "kioskKey": []
+  "/api/v1/products/{id}/image":
+    "put":
+      "tags":
+        - "Products"
+      "summary": "Upload or replace the product image"
+      "description": "ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). The previous image is soft-deleted (blobs removed after 7 days). Audited as PRODUCT_IMAGE_UPDATED. The legacy imageUrl text is kept and shown again when no uploaded image exists."
+      "operationId": "uploadProductImage"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Product UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "multipart/form-data":
+            "schema":
+              "type": "object"
+              "properties":
+                "file":
+                  "type": "string"
+                  "format": "binary"
+                  "description": "JPEG or PNG image, at most 10 MB."
+              "required":
+                - "file"
+      "responses":
+        "200":
+          "description": "Product with imageUrl and thumbnailUrl of the new image"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseProductResponse"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                  "thumbnailUrl": "https://stfreshvendstg.blob.core.windows.net/catalog/products/c6a33ea7-0c1c-4bbf-a890-3b7286d10a02/0b9c4f6e-5d1a-4c2e-9f7b-3a8e2d1c6b50-thumb.jpg"
+                "message": "Product image updated"
+                "timestamp": "2026-10-06T00:00:00Z"
+        "404":
+          "description": "Product not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product not found"
+                "status": 404
+                "path": "/api/v1/products/{id}/image"
+        "413":
+          "description": "Request larger than the upload limit"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Payload Too Large"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Payload Too Large"
+                "status": 413
+                "path": "/api/v1/products/{id}/image"
+        "503":
+          "description": "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Service Unavailable"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "MEDIA_STORAGE_UNAVAILABLE: media storage is currently unavailable, try again later"
+                "status": 503
+                "path": "/api/v1/products/{id}/image"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products/{id}/image"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products/{id}/image"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products/{id}/image"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products/{id}/image"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_WRITE"
+    "delete":
+      "tags":
+        - "Products"
+      "summary": "Remove the product image"
+      "description": "ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as PRODUCT_IMAGE_REMOVED. Idempotent: without an uploaded image nothing changes. The legacy imageUrl text is kept and shown again when no uploaded image exists."
+      "operationId": "deleteProductImage"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Product UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Product without the uploaded image"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseProductResponse"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                  "thumbnailUrl": null
+                "message": "Product image removed"
+                "timestamp": "2026-10-06T00:00:00Z"
+        "404":
+          "description": "Product not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product not found"
+                "status": 404
+                "path": "/api/v1/products/{id}/image"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/products/{id}/image"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/products/{id}/image"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/products/{id}/image"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/products/{id}/image"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_WRITE"
+  "/api/v1/machines/{id}/image":
+    "put":
+      "tags":
+        - "Machines"
+      "summary": "Upload or replace the machine image"
+      "description": "ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). The previous image is soft-deleted (blobs removed after 7 days). Audited as MACHINE_IMAGE_UPDATED."
+      "operationId": "uploadMachineImage"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "multipart/form-data":
+            "schema":
+              "type": "object"
+              "properties":
+                "file":
+                  "type": "string"
+                  "format": "binary"
+                  "description": "JPEG or PNG image, at most 10 MB."
+              "required":
+                - "file"
+      "responses":
+        "200":
+          "description": "Machine with imageUrl and thumbnailUrl of the new image"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMachineResponse"
+        "404":
+          "description": "Machine not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "413":
+          "description": "Request larger than the upload limit"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
+    "delete":
+      "tags":
+        - "Machines"
+      "summary": "Remove the machine image"
+      "description": "ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as MACHINE_IMAGE_REMOVED. Idempotent: without an uploaded image nothing changes."
+      "operationId": "deleteMachineImage"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Machine without the uploaded image"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMachineResponse"
+        "404":
+          "description": "Machine not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
+  "/api/v1/work-orders/{id}/checklist":
+    "put":
+      "tags":
+        - "Work Orders"
+      "summary": "Set the checklist of a work order"
+      "description": "WORK_ORDER_MANAGE, work order OPEN or ASSIGNED (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist)."
+      "operationId": "replaceWorkOrderChecklist"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ReplaceChecklistRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Work order with the new checklist"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "409":
+          "description": "Not OPEN / ASSIGNED, or stale version"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_MANAGE"
+  "/api/v1/maintenance-plans/{id}/checklist":
+    "put":
+      "tags":
+        - "Maintenance Plans"
+      "summary": "Set the checklist template of a plan"
+      "description": "MAINTENANCE_PLAN_MANAGE. Issue #82: replaces the whole template, 0..30 items in order (label, required default true, photoRequired default false). Every work order the plan generates from now on starts with a copy; work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_CHECKLIST_UPDATED) when it changes."
+      "operationId": "replaceMaintenancePlanChecklist"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Plan UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ReplacePlanChecklistRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Plan with its checklist"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMaintenancePlanResponse"
+        "404":
+          "description": "Plan not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks MAINTENANCE_PLAN_READ / MAINTENANCE_PLAN_MANAGE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MAINTENANCE_PLAN_MANAGE"
+  "/api/v1/work-orders/{id}/reject":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Send a submitted work order back"
+      "description": "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> IN_PROGRESS with a required reason and the version (409 STALE_VERSION). rejectionCount + 1; the attempt restarts now, so a new AT_MACHINE photo is required before the next submission; the assignee is notified."
+      "operationId": "rejectWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RejectWorkOrderRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Not PENDING_REVIEW, or stale version"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_REVIEW"
+  "/api/v1/work-orders/{id}/checklist/{itemId}/check":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Tick or untick a checklist item"
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the submission."
+      "operationId": "checkWorkOrderChecklistItem"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "itemId"
+          "in": "path"
+          "description": "Checklist item UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CheckChecklistItemRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Work order with the checklist"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "409":
+          "description": "WORK_ORDER_NOT_IN_PROGRESS"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/attachments":
+    "get":
+      "tags":
+        - "Work Orders"
+      "summary": "List the photos of a work order"
+      "description": "WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed, oldest first. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order)."
+      "operationId": "listWorkOrderAttachments"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Attachments"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListWorkOrderAttachmentResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_READ_ASSIGNED"
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Attach a photo to a work order"
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept for the reviewer. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type=\"file\" accept=\"image/*\" capture=\"environment\">."
+      "operationId": "uploadWorkOrderAttachment"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "phase"
+          "in": "query"
+          "description": "AT_MACHINE, BEFORE, AFTER or CHECKLIST."
+          "required": true
+          "schema":
+            "type": "string"
+            "enum":
+              - "AT_MACHINE"
+              - "BEFORE"
+              - "AFTER"
+              - "CHECKLIST"
+        -
+          "name": "checklistItemId"
+          "in": "query"
+          "description": "Checklist item of this work order; phase CHECKLIST only."
+          "required": false
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "caption"
+          "in": "query"
+          "description": "At most 300 characters."
+          "required": false
+          "schema":
+            "type": "string"
+      "requestBody":
+        "content":
+          "multipart/form-data":
+            "schema":
+              "type": "object"
+              "properties":
+                "file":
+                  "type": "string"
+                  "format": "binary"
+                  "description": "JPEG or PNG photo, at most 10 MB."
+              "required":
+                - "file"
+      "responses":
+        "201":
+          "description": "Attachment with signed url / thumbnailUrl and flags"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderAttachmentResponse"
+        "409":
+          "description": "WORK_ORDER_NOT_IN_PROGRESS or EVIDENCE_LIMIT_REACHED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "413":
+          "description": "Request larger than the upload limit"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "More than 30 uploads in a minute; Retry-After says when to retry"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/approve":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Approve a submitted work order"
+      "description": "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> DONE with an optional note and the version the reviewer looked at (409 STALE_VERSION). completedBy = the submitter. Every completion effect runs now: linked alerts resolved (unless the submission said otherwise), RESTOCK health check, maintenance plan next due date; the assignee is notified."
+      "operationId": "approveWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ApproveWorkOrderRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Not PENDING_REVIEW, or stale version"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_REVIEW"
+  "/api/v1/work-orders/{id}/review":
+    "get":
+      "tags":
+        - "Work Orders"
+      "summary": "Review view of a work order"
+      "description": "WORK_ORDER_REVIEW (ADMIN). The work order (result note, linked alerts in their current state, restock summary, checklist), the checklist with its photos, the photos grouped by phase (signed URLs and flags), the evidence rules not met now, what the machine reported from the first start to the submission (maintenance commands incl. refill gate, machine events) and earlier rejections. Any status. Pending reviews: GET /api/v1/work-orders?status=PENDING_REVIEW."
+      "operationId": "getWorkOrderReview"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Review view"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderReviewResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_REVIEW"
+  "/api/v1/work-orders/{id}/attachments/{attachmentId}":
+    "delete":
+      "tags":
+        - "Work Orders"
+      "summary": "Remove a photo"
+      "description": "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing."
+      "operationId": "deleteWorkOrderAttachment"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "attachmentId"
+          "in": "path"
+          "description": "Attachment UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "204":
+          "description": "Removed"
+        "409":
+          "description": "WORK_ORDER_NOT_IN_PROGRESS"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, image or form field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
 
 components:
   securitySchemes:
@@ -13186,6 +14266,16 @@ components:
           "format": "int64"
           "description": "Free controller heap in bytes from the last heartbeat; null when not reported. Read-only."
           "example": 18240
+        "imageUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the uploaded machine image (PUT /machines/{id}/image); null without one."
+        "thumbnailUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the 400 px thumbnail of the machine image; null without one."
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -13325,96 +14415,102 @@ components:
         - "size"
         - "totalElements"
         - "totalPages"
-    UpdateProductRequest:
-      type: "object"
-      additionalProperties: false
-      description: "Replace catalog fields only. SKU/status/identity/timestamps are rejected."
-      properties:
-        name:
-          type: "string"
-          description: "Nonblank catalog name, stripped before saving."
-          example: "Mango Fruit Box"
-          maxLength: 200
-          minLength: 1
-        description:
-          type:
+    "UpdateProductRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Replace catalog fields only. SKU/status/identity/timestamps are rejected."
+      "properties":
+        "name":
+          "type": "string"
+          "description": "Nonblank catalog name, stripped before saving."
+          "example": "Mango Fruit Box"
+          "maxLength": 200
+          "minLength": 1
+        "description":
+          "type":
             - "string"
             - "null"
-          description: "Optional catalog description; omitted/null clears it."
-          example: "Fresh prepared mango"
-        price:
-          type: "number"
-          description: "Positive catalog price, maximum 9999999999.99, at most two decimal places; historical prices unchanged."
-          example: 35000
-          multipleOf: 0.01
-          exclusiveMinimum: 0
-          maximum: 9999999999.99
-        imageUrl:
-          type:
+          "description": "Optional catalog description; omitted/null clears it."
+          "example": "Fresh prepared mango"
+        "price":
+          "type": "number"
+          "description": "Positive catalog price, maximum 9999999999.99, at most two decimal places; historical prices unchanged."
+          "example": 35000.0
+          "exclusiveMinimum": 0
+          "maximum": 9999999999.99
+          "multipleOf": 0.01
+        "imageUrl":
+          "type":
             - "string"
             - "null"
-          description: "Optional image reference; omitted/null clears it. Maximum 2048 characters."
-          example: "https://example.com/products/mango.jpg"
-          maxLength: 2048
-          minLength: 0
-      required:
+          "deprecated": true
+          "description": "Deprecated (issue #80, upload with PUT /products/{id}/image instead): optional legacy external image URL; omitted/null clears it (the uploaded image is not touched). Maximum 2048 characters."
+          "example": "https://example.com/products/mango.jpg"
+          "maxLength": 2048
+          "minLength": 0
+      "required":
         - "name"
         - "price"
-    ApiResponseProductResponse:
-      type: "object"
-      properties:
-        timestamp:
-          type: "string"
-          format: "date-time"
-        message:
-          type: "string"
-        data:
+    "ApiResponseProductResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
           "$ref": "#/components/schemas/ProductResponse"
-    ProductResponse:
-      type: "object"
-      description: "Catalog definition only; no batch/inventory/slot or history collections."
-      properties:
-        id:
-          type: "string"
-          format: "uuid"
-          description: "Product UUID."
-        sku:
-          type: "string"
-          description: "Immutable SKU."
-          example: "MANGO-BOX-001"
-        name:
-          type: "string"
-          description: "Catalog name."
-          example: "Mango Fruit Box"
-        description:
-          type:
+    "ProductResponse":
+      "type": "object"
+      "description": "Catalog definition only; no batch/inventory/slot or history collections."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+          "description": "Product UUID."
+        "sku":
+          "type": "string"
+          "description": "Immutable SKU."
+          "example": "MANGO-BOX-001"
+        "name":
+          "type": "string"
+          "description": "Catalog name."
+          "example": "Mango Fruit Box"
+        "description":
+          "type":
             - "string"
             - "null"
-          description: "Optional description."
-        price:
-          type: "number"
-          description: "Current catalog price; historical order/payment snapshots unchanged."
-          example: 35000
-        imageUrl:
-          type:
+          "description": "Optional description."
+        "price":
+          "type": "number"
+          "description": "Current catalog price; historical order/payment snapshots unchanged."
+          "example": 35000.0
+        "imageUrl":
+          "type":
             - "string"
             - "null"
-          description: "Optional image reference."
-        status:
-          type: "string"
-          description: "Current catalog availability."
-          enum:
+          "description": "Issue #80: public URL of the uploaded image (PUT /products/{id}/image), else the legacy imageUrl text, else null."
+        "thumbnailUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the 400 px thumbnail of the uploaded image; null without an uploaded image."
+        "status":
+          "type": "string"
+          "description": "Current catalog availability."
+          "enum":
             - "ACTIVE"
             - "INACTIVE"
-        createdAt:
-          type: "string"
-          format: "date-time"
-          description: "Creation instant in UTC."
-        updatedAt:
-          type: "string"
-          format: "date-time"
-          description: "Last modification instant in UTC."
-      required:
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Creation instant in UTC."
+        "updatedAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Last modification instant in UTC."
+      "required":
         - "createdAt"
         - "id"
         - "name"
@@ -13422,104 +14518,105 @@ components:
         - "sku"
         - "status"
         - "updatedAt"
-    UpdateProductStatusRequest:
-      type: "object"
-      additionalProperties: false
-      description: "Activate/deactivate catalog product without deleting histories."
-      properties:
-        status:
-          type: "string"
-          description: "ACTIVE permits future use; INACTIVE disables new use without deletion."
-          enum:
+    "UpdateProductStatusRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Activate/deactivate catalog product without deleting histories."
+      "properties":
+        "status":
+          "type": "string"
+          "description": "ACTIVE permits future use; INACTIVE disables new use without deletion."
+          "enum":
             - "ACTIVE"
             - "INACTIVE"
-          example: "INACTIVE"
-      required:
+          "example": "INACTIVE"
+      "required":
         - "status"
-    ProductPageResponse:
-      type: "object"
-      description: "Database-paginated catalog matching combined status/search filters."
-      properties:
-        content:
-          type: "array"
-          items:
+    "ProductPageResponse":
+      "type": "object"
+      "description": "Database-paginated catalog matching combined status/search filters."
+      "properties":
+        "content":
+          "type": "array"
+          "items":
             "$ref": "#/components/schemas/ProductResponse"
-        page:
-          type: "integer"
-          format: "int32"
-          description: "Zero-based page index."
-          minimum: 0
-        size:
-          type: "integer"
-          format: "int32"
-          description: "Requested page size."
-          maximum: 100
-          minimum: 1
-        totalElements:
-          type: "integer"
-          format: "int64"
-          description: "Total matching products."
-          minimum: 0
-        totalPages:
-          type: "integer"
-          format: "int32"
-          description: "Total pages."
-          minimum: 0
-      required:
+        "page":
+          "type": "integer"
+          "format": "int32"
+          "description": "Zero-based page index."
+          "minimum": 0
+        "size":
+          "type": "integer"
+          "format": "int32"
+          "description": "Requested page size."
+          "maximum": 100
+          "minimum": 1
+        "totalElements":
+          "type": "integer"
+          "format": "int64"
+          "description": "Total matching products."
+          "minimum": 0
+        "totalPages":
+          "type": "integer"
+          "format": "int32"
+          "description": "Total pages."
+          "minimum": 0
+      "required":
         - "content"
         - "page"
         - "size"
         - "totalElements"
         - "totalPages"
-    ApiResponseProductPageResponse:
-      type: "object"
-      properties:
-        timestamp:
-          type: "string"
-          format: "date-time"
-        message:
-          type: "string"
-        data:
+    "ApiResponseProductPageResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
           "$ref": "#/components/schemas/ProductPageResponse"
-    CreateProductRequest:
-      type: "object"
-      additionalProperties: false
-      description: "Create catalog product; status is server-controlled ACTIVE."
-      properties:
-        sku:
-          type: "string"
-          description: "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation."
-          example: "MANGO-BOX-001"
-          maxLength: 64
-          minLength: 1
-        name:
-          type: "string"
-          description: "Nonblank catalog name, stripped before saving."
-          example: "Mango Fruit Box"
-          maxLength: 200
-          minLength: 1
-        description:
-          type:
+    "CreateProductRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Create catalog product; status is server-controlled ACTIVE."
+      "properties":
+        "sku":
+          "type": "string"
+          "description": "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation."
+          "example": "MANGO-BOX-001"
+          "maxLength": 64
+          "minLength": 1
+        "name":
+          "type": "string"
+          "description": "Nonblank catalog name, stripped before saving."
+          "example": "Mango Fruit Box"
+          "maxLength": 200
+          "minLength": 1
+        "description":
+          "type":
             - "string"
             - "null"
-          description: "Optional catalog description; null clears it."
-          example: "Fresh prepared mango"
-        price:
-          type: "number"
-          description: "Positive catalog price, maximum 9999999999.99, at most two decimal places; never rounded."
-          example: 35000
-          multipleOf: 0.01
-          exclusiveMinimum: 0
-          maximum: 9999999999.99
-        imageUrl:
-          type:
+          "description": "Optional catalog description; null clears it."
+          "example": "Fresh prepared mango"
+        "price":
+          "type": "number"
+          "description": "Positive catalog price, maximum 9999999999.99, at most two decimal places; never rounded."
+          "example": 35000.0
+          "exclusiveMinimum": 0
+          "maximum": 9999999999.99
+          "multipleOf": 0.01
+        "imageUrl":
+          "type":
             - "string"
             - "null"
-          description: "Optional image reference, maximum 2048 characters. No upload or URL fetching."
-          example: "https://example.com/products/mango.jpg"
-          maxLength: 2048
-          minLength: 0
-      required:
+          "deprecated": true
+          "description": "Deprecated (issue #80, upload with PUT /products/{id}/image instead): optional legacy external image URL, maximum 2048 characters, shown only while no image is uploaded. No URL fetching."
+          "example": "https://example.com/products/mango.jpg"
+          "maxLength": 2048
+          "minLength": 0
+      "required":
         - "name"
         - "price"
         - "sku"
@@ -13818,6 +14915,16 @@ components:
           "enum":
             - "ADMIN"
             - "PAIRING"
+        "imageUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the machine image; null without one."
+        "thumbnailUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the 400 px machine thumbnail; null without one."
     "ApiResponseKioskCatalogResponse":
       "type": "object"
       "properties":
@@ -13874,7 +14981,15 @@ components:
             - "NONE"
             - "NEAR_EXPIRY"
         "imageUrl":
-          "type": "string"
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the uploaded product image, else the legacy imageUrl text, else null."
+        "thumbnailUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: public URL of the 400 px thumbnail (faster tablet loading); null without an uploaded image."
         "availableQuantity":
           "type": "integer"
           "format": "int64"
@@ -15584,7 +16699,7 @@ components:
           "format": "int32"
     "WorkOrderResponse":
       "type": "object"
-      "description": "A work order. version is sent back on edit, assign, unassign and cancel."
+      "description": "A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject."
       "properties":
         "id":
           "type": "string"
@@ -15631,6 +16746,7 @@ components:
             - "OPEN"
             - "ASSIGNED"
             - "IN_PROGRESS"
+            - "PENDING_REVIEW"
             - "DONE"
             - "CANCELLED"
         "assignee":
@@ -15700,6 +16816,38 @@ components:
             - "null"
           "format": "date"
           "description": "Issue #70: the plan occurrence (business-zone date) of a SCHEDULE work order."
+        "submittedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #82: last submission for review."
+        "submittedBy":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+        "reviewedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #82: last approval or rejection."
+        "reviewedBy":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+        "reviewNote":
+          "type":
+            - "string"
+            - "null"
+          "description": "Approval note, or the reason of the last rejection."
+        "rejectionCount":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #82: how often the work was sent back."
+        "checklist":
+          "type": "array"
+          "description": "Issue #82: checklist items in order (empty when the work order has none)."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderChecklistItemResponse"
         "version":
           "type": "integer"
           "format": "int64"
@@ -15886,6 +17034,14 @@ components:
             - "UPDATED"
             - "NOTE"
             - "OVERDUE"
+            - "ATTACHMENT_ADDED"
+            - "ATTACHMENT_REMOVED"
+            - "CHECKLIST_CHECKED"
+            - "CHECKLIST_UNCHECKED"
+            - "SUBMITTED"
+            - "APPROVED"
+            - "REJECTED"
+            - "REVIEW_REMINDER"
         "statusBefore":
           "type":
             - "string"
@@ -15894,6 +17050,7 @@ components:
             - "OPEN"
             - "ASSIGNED"
             - "IN_PROGRESS"
+            - "PENDING_REVIEW"
             - "DONE"
             - "CANCELLED"
         "statusAfter":
@@ -15904,6 +17061,7 @@ components:
             - "OPEN"
             - "ASSIGNED"
             - "IN_PROGRESS"
+            - "PENDING_REVIEW"
             - "DONE"
             - "CANCELLED"
         "actor":
@@ -16533,6 +17691,11 @@ components:
           "format": "date-time"
         "createdBy":
           "$ref": "#/components/schemas/PlanUser"
+        "checklist":
+          "type": "array"
+          "description": "Issue #82: checklist template copied into every generated work order (empty = none)."
+          "items":
+            "$ref": "#/components/schemas/PlanChecklistItemResponse"
         "version":
           "type": "integer"
           "format": "int64"
@@ -17304,6 +18467,7 @@ components:
             - "OPEN"
             - "ASSIGNED"
             - "IN_PROGRESS"
+            - "PENDING_REVIEW"
             - "DONE"
             - "CANCELLED"
     "ApiResponseCustomerReportDetailResponse":
@@ -17438,6 +18602,11 @@ components:
         "sizeBytes":
           "type": "integer"
           "format": "int32"
+        "thumbnailUrl":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #80: signed read-only URL of the 400 px thumbnail, valid for a few minutes (fetch the report again for a new one); null for photos not yet moved to blob storage. The full photo: GET .../photos/{photoId}."
     "ReportActorResponse":
       "type": "object"
       "properties":
@@ -17593,7 +18762,7 @@ components:
           "format": "int64"
     "WorkOrders":
       "type": "object"
-      "description": "open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = unfinished past due, assignedToMe = unfinished assigned to the caller."
+      "description": "open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = OPEN / ASSIGNED / IN_PROGRESS past due, assignedToMe = unfinished (PENDING_REVIEW included) assigned to the caller."
       "properties":
         "open":
           "type": "integer"
@@ -17607,6 +18776,10 @@ components:
         "assignedToMe":
           "type": "integer"
           "format": "int64"
+        "pendingReview":
+          "type": "integer"
+          "format": "int64"
+          "description": "Issue #82: submitted work orders waiting for review (not overdue for Staff; counted in assignedToMe)."
     "Stock":
       "type": "object"
       "description": "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today."
@@ -18108,3 +19281,402 @@ components:
             - "ACTIVE"
             - "INACTIVE"
             - "MAINTENANCE"
+    "ReplaceChecklistRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: the whole checklist of a work order (replaces the current one)."
+      "properties":
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "Work order version (stale: 409 STALE_VERSION)."
+        "items":
+          "type": "array"
+          "description": "0..30 items in order; empty = no checklist."
+          "items":
+            "$ref": "#/components/schemas/ChecklistItemInput"
+          "maxItems": 30
+          "minItems": 0
+      "required":
+        - "items"
+        - "version"
+    "ChecklistItemInput":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: one checklist item, in list order."
+      "properties":
+        "label":
+          "type": "string"
+          "example": "Vệ sinh khay A"
+          "maxLength": 200
+          "minLength": 0
+        "required":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Default true."
+        "photoRequired":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "A CHECKLIST photo is required. Default false."
+      "required":
+        - "label"
+    "WorkOrderChecklistItemResponse":
+      "type": "object"
+      "description": "Issue #82: one checklist item of a work order."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "position":
+          "type": "integer"
+          "format": "int32"
+          "description": "1-based order."
+        "label":
+          "type": "string"
+          "example": "Vệ sinh khay A"
+        "required":
+          "type": "boolean"
+          "description": "Must be checked before submit (CHECKLIST_INCOMPLETE)."
+        "photoRequired":
+          "type": "boolean"
+          "description": "Needs a CHECKLIST photo before submit (CHECKLIST_PHOTO_REQUIRED)."
+        "checked":
+          "type": "boolean"
+        "checkedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "checkedBy":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+        "note":
+          "type":
+            - "string"
+            - "null"
+        "photoCount":
+          "type": "integer"
+          "format": "int64"
+          "description": "CHECKLIST photos attached to this item (not deleted)."
+    "ReplacePlanChecklistRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: the checklist template of a maintenance plan (replaces the current one; work orders already generated keep theirs)."
+      "properties":
+        "items":
+          "type": "array"
+          "description": "0..30 items in order; empty = no template."
+          "items":
+            "$ref": "#/components/schemas/ChecklistItemInput"
+          "maxItems": 30
+          "minItems": 0
+      "required":
+        - "items"
+    "PlanChecklistItemResponse":
+      "type": "object"
+      "description": "Issue #82: one checklist template item of a maintenance plan."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "position":
+          "type": "integer"
+          "format": "int32"
+        "label":
+          "type": "string"
+          "example": "Vệ sinh khay A"
+        "required":
+          "type": "boolean"
+        "photoRequired":
+          "type": "boolean"
+    "RejectWorkOrderRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: send a PENDING_REVIEW work order back to the assignee."
+      "properties":
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "The version the reviewer looked at (stale: 409 STALE_VERSION)."
+        "reason":
+          "type": "string"
+          "example": "Ảnh tại máy không thấy mã máy, chụp lại"
+          "maxLength": 1000
+          "minLength": 0
+      "required":
+        - "reason"
+        - "version"
+    "CheckChecklistItemRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: tick or untick a checklist item."
+      "properties":
+        "checked":
+          "type": "boolean"
+        "note":
+          "type":
+            - "string"
+            - "null"
+          "example": "Đã lau sạch"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "checked"
+    "ApiResponseListWorkOrderAttachmentResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+    "WorkOrderAttachmentResponse":
+      "type": "object"
+      "description": "Issue #82: a photo of a work order. url and thumbnailUrl are signed read-only links that expire after a few minutes: list again for fresh ones."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "workOrderId":
+          "type": "string"
+          "format": "uuid"
+        "phase":
+          "type": "string"
+          "enum":
+            - "AT_MACHINE"
+            - "BEFORE"
+            - "AFTER"
+            - "CHECKLIST"
+        "checklistItemId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Set for phase CHECKLIST."
+        "caption":
+          "type":
+            - "string"
+            - "null"
+        "uploadedBy":
+          "$ref": "#/components/schemas/WorkOrderUser"
+        "uploadedAt":
+          "type": "string"
+          "format": "date-time"
+        "capturedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "EXIF capture time read before the metadata was removed; null when the photo had none."
+        "contentType":
+          "type": "string"
+          "example": "image/jpeg"
+        "width":
+          "type": "integer"
+          "format": "int32"
+        "height":
+          "type": "integer"
+          "format": "int32"
+        "flags":
+          "type": "array"
+          "description": "Signals for the reviewer; never block a submission."
+          "items":
+            "type": "string"
+            "enum":
+              - "CAPTURE_TIME_MISSING"
+              - "CAPTURE_TIME_MISMATCH"
+              - "DUPLICATE_PHOTO"
+        "duplicateOf":
+          "type": "null"
+          "$ref": "#/components/schemas/DuplicateOf"
+          "description": "The attachment of another work order with the same image (flag DUPLICATE_PHOTO)."
+        "url":
+          "type": "string"
+          "example": "https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f.jpg?sv=...&sig=..."
+        "thumbnailUrl":
+          "type": "string"
+          "example": "https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f-thumb.jpg?sv=...&sig=..."
+    "DuplicateOf":
+      "type": "object"
+      "properties":
+        "attachmentId":
+          "type": "string"
+          "format": "uuid"
+        "workOrderId":
+          "type": "string"
+          "format": "uuid"
+        "workOrderCode":
+          "type": "string"
+    "ApiResponseWorkOrderAttachmentResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+    "ApproveWorkOrderRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #82: approve a PENDING_REVIEW work order."
+      "properties":
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "The version the reviewer looked at (stale: 409 STALE_VERSION)."
+        "note":
+          "type":
+            - "string"
+            - "null"
+          "example": "Ảnh rõ, đúng máy"
+          "maxLength": 1000
+          "minLength": 0
+      "required":
+        - "version"
+    "ApiResponseWorkOrderReviewResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderReviewResponse"
+    "WorkOrderReviewResponse":
+      "type": "object"
+      "description": "Issue #82: everything a reviewer needs to approve or reject a work order."
+      "properties":
+        "workOrder":
+          "$ref": "#/components/schemas/WorkOrderResponse"
+          "description": "The work order: result note, linked alerts (current state), restock summary, checklist, review fields."
+        "checklist":
+          "type": "array"
+          "description": "Checklist items with their CHECKLIST photos."
+          "items":
+            "$ref": "#/components/schemas/ReviewChecklistItem"
+        "attachments":
+          "$ref": "#/components/schemas/AttachmentGroups"
+        "missingEvidence":
+          "type": "object"
+          "additionalProperties":
+            "type": "string"
+          "description": "Evidence rules not met now (code -> what is missing); empty when a submit would pass them."
+        "machineActivity":
+          "$ref": "#/components/schemas/MachineActivity"
+        "previousRejections":
+          "type": "array"
+          "description": "Earlier rejections, oldest first."
+          "items":
+            "$ref": "#/components/schemas/Rejection"
+    "ReviewChecklistItem":
+      "type": "object"
+      "properties":
+        "item":
+          "$ref": "#/components/schemas/WorkOrderChecklistItemResponse"
+        "photos":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+    "AttachmentGroups":
+      "type": "object"
+      "properties":
+        "atMachine":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "before":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "after":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "checklist":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+    "MachineActivity":
+      "type": "object"
+      "description": "What the machine reported while the work order was worked on: from the first start to the last submission (to = null: still being worked on, everything so far). At most 200 rows of each list."
+      "properties":
+        "from":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "First start; null when never started."
+        "to":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "maintenanceCommands":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/MaintenanceCommandActivity"
+        "machineEvents":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/MachineEventActivity"
+    "MaintenanceCommandActivity":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "commandCode":
+          "type": "string"
+        "operation":
+          "type": "string"
+        "status":
+          "type": "string"
+        "slotCode":
+          "type":
+            - "string"
+            - "null"
+        "reason":
+          "type":
+            - "string"
+            - "null"
+        "removedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+        "finishedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+    "MachineEventActivity":
+      "type": "object"
+      "properties":
+        "eventType":
+          "type": "string"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+    "Rejection":
+      "type": "object"
+      "properties":
+        "reviewer":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+        "reason":
+          "type": "string"
+        "rejectedAt":
+          "type": "string"
+          "format": "date-time"

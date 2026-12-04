@@ -109,6 +109,37 @@ public class ProductController {
         return success("Product status updated", products.updateStatus(id, request));
     }
 
+    @PutMapping(value = "/{id}/image", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    @Operation(operationId = "uploadProductImage", summary = "Upload or replace the product image",
+            description = "ADMIN only. Issue #80, multipart/form-data with one part `file`: JPEG or PNG by content (declared type and file name are ignored), "
+                    + "at most 10 MB and 25 megapixels. The EXIF orientation is applied, metadata (EXIF, GPS) removed, the image resized to at most 1600 px "
+                    + "with a 400 px thumbnail and stored in the public catalog container under a new immutable name (cached for a year). "
+                    + "The previous image is soft-deleted (blobs removed after 7 days). Audited as PRODUCT_IMAGE_UPDATED. The legacy imageUrl text is kept and shown again when no uploaded image exists.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Product with imageUrl and thumbnailUrl of the new image"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than the upload limit", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<ProductResponse>> uploadImage(@PathVariable @Parameter(description = "Product UUID.") UUID id,
+            @RequestPart("file") @Parameter(description = "JPEG or PNG image, at most 10 MB.") org.springframework.web.multipart.MultipartFile file) {
+        return success("Product image updated", products.replaceImage(id, file));
+    }
+
+    @DeleteMapping("/{id}/image")
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    @Operation(operationId = "deleteProductImage", summary = "Remove the product image",
+            description = "ADMIN only. Issue #80: removes the uploaded image (soft delete, blobs removed after 7 days); audited as PRODUCT_IMAGE_REMOVED. "
+                    + "Idempotent: without an uploaded image nothing changes. The legacy imageUrl text is kept and shown again when no uploaded image exists.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Product without the uploaded image"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<ProductResponse>> deleteImage(@PathVariable @Parameter(description = "Product UUID.") UUID id) {
+        return success("Product image removed", products.removeImage(id));
+    }
+
     private ResponseEntity<ApiResponse<ProductResponse>> success(String message, ProductResponse product) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success(message, product));
     }

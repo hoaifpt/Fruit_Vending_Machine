@@ -1,17 +1,17 @@
-# Chat handoff - Issue #78, 2026-12-02
+# Chat handoff - Issue #82, 2026-12-04
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend, Spring module backend/.
-Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/78, [BE] Kiosk Credential.
-Branch feature/78-kiosk-credential from origin/dev c239349 (includes #76).
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/82, Work Order Completion Evidence & Review.
+Branch feature/82-work-order-evidence from origin/dev ebbd4f2 (includes #80).
 Git delivery: see the final report; do not assume commit/push/PR/merge happened.
 
-Delivered: V26 (kiosk_pairing_codes, credential metadata, KIOSK_PAIRING_MANAGE), machine.kiosk: KioskPairingService, KioskPairingCode,
-KioskLastUsedRecorder, KioskProperties, KioskWebConfig + rate-limit interceptors, KioskPairingCodeController, PublicKioskPairingController,
-KioskCredentialService (issue core, unpair), /kiosk/me metadata; order: one-open-order limit (409 KIOSK_ORDER_IN_PROGRESS), GET
-/kiosk/orders/current; ConflictException details; SlidingWindowRateLimiter peek/record; SecurityConfig exact public paths.
-Docs: docs/kiosk-setup.md, api.yaml (kioskKey scheme text), database-migration.md (ERD +1 table), permission-authorization.md,
-.ai/DATABASE.md §29, .ai/CODING_RULES.md + AGENTS.md (never log kiosk keys / pairing codes; VITE_KIOSK_API_KEY deprecated), README, .env.example.
+Delivered: V28, workorder/evidence (attachments, checklist, evidence rules, review view), submit / approve / reject / review reminder in
+WorkOrderService, plan checklist template + copy on generation, PENDING_REVIEW as unfinished (machine reactivation, plan index, alert links,
+dashboard pendingReview), SecurityConfig rules, notifications, docs/work-order-evidence.md (+ work-orders, maintenance-plans, restock,
+reports, permission-authorization, media-storage, database-migration ERD, README, .ai/DATABASE.md §31), .env.example, api.yaml.
 
-Verification: `mvn clean verify` 887 tests, 0 failures, BUILD SUCCESS (Docker Desktop must be running).
+Verification: `mvn clean verify` 924 tests, 0 failures, BUILD SUCCESS (Docker Desktop must be running; Azurite 3.33.0).
+Known pre-existing flake (also on origin/dev): NearExpiryPricingIntegrationTest and RestockIntegrationTest.suggestionsFollowTheColumnState
+fail with 401 when run shortly before midnight Asia/Ho_Chi_Minh; they pass afterwards.
 Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`.
-Deploy note: set KIOSK_PAIRING_SECRET on staging. Frontend task: /buy setup screen, localStorage, remove VITE_KIOSK_API_KEY.
+Frontend task: Staff camera upload, checklist, "Gửi duyệt"; Admin review screen; PENDING_REVIEW status everywhere.
