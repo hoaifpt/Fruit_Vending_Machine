@@ -9,6 +9,7 @@ import { headOf, history, machineView, permissionsOfUser, presentItems, setItemS
 import type { MockAlert, MockItem, MockStore, MockUser } from './seed.ts'
 import type { components } from '../schema'
 import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
+import { copyPlanChecklist, planChecklistView, requireEvidence, reviewFields, submitOrder } from './work-order-evidence.ts'
 
 type S = components['schemas']
 type Status = NonNullable<S['WorkOrderResponse']['status']>
@@ -28,6 +29,11 @@ export interface MockWorkOrder {
   alertIds: string[]; linkedReports: S['WorkOrderLinkedReport'][]
   maintenancePlanId: string | null; scheduledFor: string | null
   version: number; createdAt: string; updatedAt: string
+  /** Backend #82 (work-order-evidence.ts): submission and review; attemptStartedAt = restart after the last rejection. */
+  submittedAt?: string | null; submittedById?: string | null; reviewedAt?: string | null; reviewedById?: string | null
+  reviewNote?: string | null; rejectionCount?: number; attemptStartedAt?: string | null
+  /** resolveLinkedAlerts of the submission, applied on approval. */
+  resolveLinkedAlerts?: boolean
 }
 export type MockWorkOrderEvent = S['WorkOrderEventResponse'] & { id: string; workOrderId: string; createdAt: string }
 export interface MockRestockLine {
@@ -50,7 +56,7 @@ export interface MockPlan {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const STATUSES: readonly Status[] = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED']
+const STATUSES: readonly Status[] = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED']
 const TYPES: readonly WorkOrderType[] = ['RESTOCK', 'MAINTENANCE', 'INCIDENT']
 const SOURCES: readonly Source[] = ['MANUAL', 'ALERT', 'SCHEDULE', 'CUSTOMER_REPORT']
 const PRIORITIES: readonly Priority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT']
@@ -125,7 +131,8 @@ export function workOrderView(store: MockStore, order: MockWorkOrder, now: numbe
     id: order.id, code: order.code, type: order.type, source: order.source, machineId: order.machineId, machineCode: machine?.code, machineName: machine?.name,
     title: order.title, description: order.description, priority: order.priority, status: order.status,
     assignee: person(store, order.assigneeId), createdBy: person(store, order.createdById), dueAt: order.dueAt,
-    overdue: !closed(order.status) && !!order.dueAt && Date.parse(order.dueAt) < now,
+    // PENDING_REVIEW is never overdue (docs/work-order-evidence.md).
+    overdue: !closed(order.status) && order.status !== 'PENDING_REVIEW' && !!order.dueAt && Date.parse(order.dueAt) < now,
     startedAt: order.startedAt, completedAt: order.completedAt, completedBy: person(store, order.completedById), resultNote: order.resultNote,
     cancelledAt: order.cancelledAt, cancelledBy: person(store, order.cancelledById), cancelReason: order.cancelReason,
     linkedAlerts: order.alertIds.flatMap(alertId => {
@@ -138,6 +145,7 @@ export function workOrderView(store: MockStore, order: MockWorkOrder, now: numbe
       loadedTotal: lines.reduce((sum, line) => sum + line.loadedQuantity, 0), varianceLines: lines.filter(line => line.loadedQuantity !== line.plannedQuantity).length,
     } : null,
     maintenancePlan: plan ? { id: plan.id, title: plan.title } : null, scheduledFor: order.scheduledFor,
+    ...reviewFields(store, order),
     version: order.version, createdAt: order.createdAt, updatedAt: order.updatedAt,
   }
 }
@@ -181,19 +189,19 @@ export function activeWorkOrderOf(store: MockStore, alertId: string): MockWorkOr
 }
 
 /** A work order the caller may see: READ_ALL, or their own; anything else is the same 404 as an unknown id. */
-function findWorkOrder(ctx: HandlerContext, raw = ctx.params.id): MockWorkOrder {
+export function findWorkOrder(ctx: HandlerContext, raw = ctx.params.id): MockWorkOrder {
   const id = uuidParam(raw)
   const order = ctx.store.workOrders.find(candidate => candidate.id === id)
   if (!order || (!has(ctx, 'WORK_ORDER_READ_ALL') && order.assigneeId !== ctx.user!.id)) throw notFound('Work order not found')
   return order
 }
 /** Start, notes, complete, restock loads, linked commands: the assignee, or a manager (Admin) acting for them. */
-function findExecutable(ctx: HandlerContext, raw = ctx.params.id): MockWorkOrder {
+export function findExecutable(ctx: HandlerContext, raw = ctx.params.id): MockWorkOrder {
   const order = findWorkOrder(ctx, raw)
   if (order.assigneeId !== ctx.user!.id && !has(ctx, 'WORK_ORDER_MANAGE')) throw notFound('Work order not found')
   return order
 }
-function checkVersion(order: MockWorkOrder, version: number) {
+export function checkVersion(order: MockWorkOrder, version: number) {
   if (version !== order.version) throw conflict(`STALE_VERSION: work order ${order.code} was changed by someone else; read it again`)
 }
 function transition(order: MockWorkOrder, from: readonly Status[], action: string) {
@@ -408,7 +416,7 @@ function loadLine(ctx: HandlerContext): Reply {
 }
 
 function completeOrder(ctx: HandlerContext): Reply {
-  const { store, now } = ctx
+  const { store } = ctx
   const form = new Form(ctx.body, ['resultNote', 'resolveLinkedAlerts', 'lineVariances'])
   const data = ctx.body as Record<string, unknown>
   const note = form.text('resultNote', 2000)
@@ -431,20 +439,28 @@ function completeOrder(ctx: HandlerContext): Reply {
     const missing = lines.filter(line => line.loadedQuantity !== line.plannedQuantity && !given.get(line.id) && !line.varianceReason)
     if (missing.length) throw conflict(`RESTOCK_VARIANCE_REASON_REQUIRED: lines ${missing.map(line => line.slotCode).join(', ')} differ from the plan without a reason`)
     if (store.slots.some(slot => slot.machineId === order.machineId && slot.refillGateOpen)) throw conflict('REFILL_GATE_OPEN: a refill gate of the machine is open')
-    for (const line of lines) if (given.get(line.id)) line.varianceReason = given.get(line.id)!
   }
-  const before = order.status
-  Object.assign(order, { status: 'DONE', completedAt: iso(now), completedById: ctx.user!.id, resultNote: note })
-  touch(order, now)
-  if (data.resolveLinkedAlerts !== false) {
+  // Backend #82: the evidence rules (409 EVIDENCE_INCOMPLETE), then PENDING_REVIEW, or DONE for an assignee who reviews.
+  requireEvidence(store, order)
+  if (order.type === 'RESTOCK') {
+    for (const line of store.restockLines.filter(candidate => candidate.workOrderId === order.id)) {
+      const reason = variances.find(variance => variance.lineId === line.id)?.reason
+      if (typeof reason === 'string' && reason.trim()) line.varianceReason = reason.trim()
+    }
+  }
+  return submitOrder(ctx, order, note, data.resolveLinkedAlerts !== false)
+}
+
+/** Effects of a work order reaching DONE (approval, or a self-approved submission): linked alerts, plans, health check. */
+export function applyDone(ctx: HandlerContext, order: MockWorkOrder) {
+  const { store, now } = ctx
+  if (order.resolveLinkedAlerts !== false) {
     for (const alertId of order.alertIds) {
       const alert = store.alerts.find(candidate => candidate.id === alertId)
       if (alert && alert.status !== 'RESOLVED') Object.assign(alert, { status: 'RESOLVED', resolvedAt: iso(Math.max(now, Date.parse(alert.triggeredAt ?? ''))), resolvedBy: ctx.user!.email, resolutionNote: `Resolved by ${order.code}` })
     }
   }
-  recordEvent(store, order, 'COMPLETED', ctx.user!.id, now, { before, note })
   afterClosed(ctx, order)
-  return ok(workOrderView(store, order, now))
 }
 
 // ---- maintenance commands
@@ -648,16 +664,19 @@ export function planView(store: MockStore, plan: MockPlan, now: number) {
     intervalDays: plan.intervalDays, leadDays: plan.leadDays, dueTime: plan.dueTime, priority: plan.priority, defaultAssignee: person(store, plan.defaultAssigneeId),
     nextDueDate: plan.nextDueDate, active: plan.active, overdue: plan.active && plan.nextDueDate < today(now) && !current,
     currentWorkOrder: current ? { id: current.id, code: current.code, status: current.status } : null, lastCompletedAt: plan.lastCompletedAt,
-    createdBy: person(store, plan.createdById), version: plan.version, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
+    createdBy: person(store, plan.createdById), checklist: planChecklistView(store, plan.id), version: plan.version, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
   }
 }
 /** The work order of the plan's current occurrence, given to the default assignee when they may still execute. */
 function generate(store: MockStore, plan: MockPlan, now: number): MockWorkOrder {
   const assignee = store.users.find(user => user.id === plan.defaultAssigneeId && user.status === 'ACTIVE' && permissionsOfUser(store, user).includes('WORK_ORDER_EXECUTE'))
-  return createWorkOrder(store, {
+  const order = createWorkOrder(store, {
     type: 'MAINTENANCE', source: 'SCHEDULE', machineId: plan.machineId, title: plan.title, description: plan.instructions, priority: plan.priority,
     assigneeId: assignee?.id ?? null, dueAt: dueAtOf(plan.nextDueDate, plan.dueTime), createdById: null, maintenancePlanId: plan.id, scheduledFor: plan.nextDueDate,
   }, now)
+  // Backend #82: a copy of the plan's checklist template.
+  copyPlanChecklist(store, plan.id, order.id)
+  return order
 }
 /** The hourly job of #70, played when plans are read or written: due plans (nextDueDate − leadDays ≤ today) get their work order. */
 export function syncPlans(store: MockStore, now: number) {

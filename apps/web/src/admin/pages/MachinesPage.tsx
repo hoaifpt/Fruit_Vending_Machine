@@ -4,6 +4,7 @@
 // reloads every 30 s and a row turns OFFLINE on screen the moment its 180 s are up, without a reload. ADMIN registers a machine in a Sheet (it starts INACTIVE). No delete anywhere; the code of a row opens
 // /admin/machines/:id where configuration, slots, kiosk keys and switching to ACTIVE live (FE 3.5).
 // ADMIN: view, register (MACHINE_WRITE). STAFF: view only (MACHINE_READ, route guard).
+// Each row shows the machine's photo thumbnail (backend #80), uploaded in the machine detail.
 import { Plus } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { machinesApi } from '../../api/resources.ts'
@@ -22,6 +23,7 @@ import { ConnectionStatus } from '../connection-parts.tsx'
 import { CONNECTION_POLL_MS } from '../connection.ts'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
+import { Thumb } from '../media-parts.tsx'
 import {
   LIMITS, MACHINE_FILTER_KEYS, MACHINE_SORT, NEW_MACHINE, THRESHOLDS, createMachineBody, describeSaveError,
   machineListQuery, machineValues, readMachineFilters, saleState, updateMachineBody, validateMachine,
@@ -45,7 +47,9 @@ function MachinesPage() {
 
   const columns: Column<Machine>[] = [
     { head: 'Mã máy', sortKey: 'code', nowrap: true, cell: machine => <Link to={`/admin/machines/${machine.id}`} className="font-mono text-[13px] font-medium">{machine.code}</Link> },
-    { head: 'Tên máy', sortKey: 'name', cell: machine => <span className="font-medium">{machine.name}</span> },
+    { head: 'Tên máy', sortKey: 'name', cell: machine => <span className="flex items-center gap-2.5">
+      <Thumb entity={machine} name={machine.name} /><span className="min-w-0 font-medium">{machine.name}</span>
+    </span> },
     { head: 'Vị trí', sortKey: 'location', cell: machine => machine.location || <span className="text-muted-foreground">Chưa có vị trí</span> },
     { head: 'Bán hàng', sortKey: 'status', cell: machine => <SaleCell machine={machine} canManage={canManage} /> },
     { head: 'Kết nối', cell: machine => <ConnectionStatus lastSeenAt={machine.lastSeenAt} connectivity={machine.connectivity} source={state} /> },

@@ -6,11 +6,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
-import { alertsApi, authApi, batchesApi, inventoryApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrdersApi } from '../src/api/resources.ts'
+import { alertsApi, authApi, batchesApi, inventoryApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrderEvidenceApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { MOCK_LOW_STOCK_THRESHOLD } from '../src/api/mock/work-orders.ts'
 import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
+import { addEvidence } from './helpers.mjs'
 import { ValidationError } from '../src/admin/form-error.ts'
 import { createAttempts, sendMaintenanceCommand } from '../src/admin/maintenance-commands.ts'
 import {
@@ -193,7 +194,14 @@ test('Tiêu chí xong (mock): staff carry out the RESTOCK work order end to end;
   await rejects(workOrdersApi.complete(WO_RESTOCK, { resultNote: 'Đã nạp', lineVariances: [{ lineId: LINE_A2, reason: 'Thiếu hộp' }] }), 409, error => error.message.startsWith('REFILL_GATE_OPEN'))
   assert.equal((await run(state, 'CLOSE_REFILL', B1)).status, 'COMPLETED')
   const body = restockCompleteBody('Đã xả B1 và nạp đủ, A2 thiếu 1', reconcile((await restockApi.view(WO_RESTOCK)).lines).rows, { [LINE_A2]: 'Lô dưa hấu chỉ mang theo 3 hộp' }).body
-  const done = await workOrdersApi.complete(WO_RESTOCK, body)
+  // Backend #82: the photos first (no BEFORE needed for RESTOCK), then the submission waits for an Admin's approval.
+  await rejects(workOrdersApi.complete(WO_RESTOCK, body), 409, error => error.message.startsWith('EVIDENCE_INCOMPLETE') && !error.fieldErrors.BEFORE_PHOTO_REQUIRED)
+  await addEvidence(WO_RESTOCK)
+  const submitted = await workOrdersApi.complete(WO_RESTOCK, body)
+  assert.equal(submitted.status, 'PENDING_REVIEW')
+  assert.equal((await alertsApi.get(ALERT_LOW_A2)).status !== 'RESOLVED', true, 'alerts wait for the approval')
+  await signIn(state, 'admin')
+  const done = await workOrderEvidenceApi.approve(WO_RESTOCK, { version: submitted.version })
   assert.deepEqual([done.status, done.restockSummary.loadedTotal, done.restockSummary.varianceLines], ['DONE', 9, 1])
   const view = await restockApi.view(WO_RESTOCK)
   assert.equal(view.lines.find(row => row.id === LINE_A2).varianceReason, 'Lô dưa hấu chỉ mang theo 3 hộp')

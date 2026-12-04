@@ -5,7 +5,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, buildUrl, configureClient } from '../src/api/client.ts'
-import { alertsApi, authApi, machinesApi, workOrdersApi } from '../src/api/resources.ts'
+import { alertsApi, authApi, machinesApi, workOrderEvidenceApi, workOrdersApi } from '../src/api/resources.ts'
+import { addEvidence } from './helpers.mjs'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { STATUS_CATALOG } from '../src/lib/status.ts'
@@ -49,9 +50,9 @@ const order = (status, fields = {}) => ({ id: 'w', type: 'MAINTENANCE', status, 
 // ---- contract and vocabulary
 
 test('statuses are WorkOrderStatus of api.yaml (DONE), in lifecycle order, and the ticket domain of status.ts', NEEDS_CONTRACT, () => {
-  assert.deepEqual([...TICKET_STATUSES], ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'DONE', 'CANCELLED'])
+  assert.deepEqual([...TICKET_STATUSES], ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED'])
   assert.deepEqual(Object.keys(STATUS_CATALOG.ticket), [...TICKET_STATUSES])
-  assert.match(yaml, /- "OPEN"\n\s+- "ASSIGNED"\n\s+- "IN_PROGRESS"\n\s+- "DONE"\n\s+- "CANCELLED"/)
+  assert.match(yaml, /- "OPEN"\n\s+- "ASSIGNED"\n\s+- "IN_PROGRESS"\n\s+- "PENDING_REVIEW"\n\s+- "DONE"\n\s+- "CANCELLED"/)
   assert.deepEqual([...TICKET_TYPES], ['RESTOCK', 'MAINTENANCE', 'INCIDENT'])
   for (const path of ['/work-orders', '/work-orders/me', '/work-orders/{id}/assign', '/work-orders/{id}/unassign', '/work-orders/{id}/complete']) assert.ok(yaml.includes(`"/api/v1${path}":`), path)
 })
@@ -74,15 +75,16 @@ test('URL filters keep contract values only; READ_ALL sends every filter, /me on
   assert.deepEqual(myTicketQuery(filters, 20), { page: 2, size: 20, status: ['DONE'], overdue: true })
   const bad = readTicketFilters(new URLSearchParams('status=COMPLETED&type=X&machineId=abc&overdue=yes&page=-1'))
   // An unknown status is dropped like the other bad values, so the default "Chưa xong" applies.
-  assert.deepEqual(ticketListQuery(bad, 20), { page: 0, size: 20, status: ['OPEN', 'ASSIGNED', 'IN_PROGRESS'], type: undefined, source: undefined, priority: undefined, machineId: undefined, assigneeId: undefined, overdue: undefined })
+  assert.deepEqual(ticketListQuery(bad, 20), { page: 0, size: 20, status: ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW'], type: undefined, source: undefined, priority: undefined, machineId: undefined, assigneeId: undefined, overdue: undefined })
   assert.deepEqual([...ticketFilterKeys(false)], ['status', 'overdue'])
   assert.equal(ticketFilterKeys(true).length, 7)
 })
 
 test('Tiêu chí xong: nút chỉ hiện đúng bước tiếp theo theo quyền và trạng thái', () => {
   const matrix = viewer => Object.fromEntries(TICKET_STATUSES.map(status => [status, nextActions(order(status), viewer)]))
-  assert.deepEqual(matrix(staffViewer), { OPEN: [], ASSIGNED: ['start'], IN_PROGRESS: ['complete'], DONE: [], CANCELLED: [] })
-  assert.deepEqual(matrix(adminViewer), { OPEN: ['assign', 'cancel'], ASSIGNED: ['start', 'assign', 'unassign', 'cancel'], IN_PROGRESS: ['complete', 'assign', 'cancel'], DONE: [], CANCELLED: [] })
+  // PENDING_REVIEW (#82): nothing for the assignee; a manager may still cancel (approve / reject live on the review screen).
+  assert.deepEqual(matrix(staffViewer), { OPEN: [], ASSIGNED: ['start'], IN_PROGRESS: ['complete'], PENDING_REVIEW: [], DONE: [], CANCELLED: [] })
+  assert.deepEqual(matrix(adminViewer), { OPEN: ['assign', 'cancel'], ASSIGNED: ['start', 'assign', 'unassign', 'cancel'], IN_PROGRESS: ['complete', 'assign', 'cancel'], PENDING_REVIEW: ['cancel'], DONE: [], CANCELLED: [] })
   // Someone else's work order: staff get nothing; never a delete.
   assert.deepEqual(nextActions(order('ASSIGNED', { assignee: { id: OTHER } }), staffViewer), [])
   for (const status of TICKET_STATUSES) assert.ok(!nextActions(order(status), adminViewer).includes('delete'))
@@ -154,8 +156,8 @@ test('errors: STALE_VERSION, wrong step, known blockers and a lost assignment in
 
 // ---- mock of the real backend
 
-test('status filter: default "Chưa xong" sends OPEN, ASSIGNED, IN_PROGRESS (repeated param) on both lists; "Tất cả" sends none; one status sends that one', () => {
-  const unfinished = ['OPEN', 'ASSIGNED', 'IN_PROGRESS']
+test('status filter: default "Chưa xong" sends OPEN, ASSIGNED, IN_PROGRESS, PENDING_REVIEW (repeated param) on both lists; "Tất cả" sends none; one status sends that one', () => {
+  const unfinished = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW']
   assert.deepEqual([...UNFINISHED_TICKET_STATUSES], unfinished)
   const byDefault = readTicketFilters(new URLSearchParams(''))
   assert.equal(byDefault.status, '')
@@ -163,8 +165,8 @@ test('status filter: default "Chưa xong" sends OPEN, ASSIGNED, IN_PROGRESS (rep
   assert.deepEqual(myTicketQuery(byDefault, 20).status, unfinished)
   // The default is not an active filter: "Xóa bộ lọc" comes back to it.
   assert.equal(activeFilterCount(ticketFilterKeys(false).map(key => byDefault[key])), 0)
-  assert.equal(buildUrl('/work-orders/me', myTicketQuery(byDefault, 20), 'http://x'), 'http://x/api/v1/work-orders/me?page=0&size=20&status=OPEN&status=ASSIGNED&status=IN_PROGRESS')
-  assert.equal(buildUrl('/work-orders', ticketListQuery(byDefault, 20), 'http://x'), 'http://x/api/v1/work-orders?page=0&size=20&status=OPEN&status=ASSIGNED&status=IN_PROGRESS')
+  assert.equal(buildUrl('/work-orders/me', myTicketQuery(byDefault, 20), 'http://x'), 'http://x/api/v1/work-orders/me?page=0&size=20&status=OPEN&status=ASSIGNED&status=IN_PROGRESS&status=PENDING_REVIEW')
+  assert.equal(buildUrl('/work-orders', ticketListQuery(byDefault, 20), 'http://x'), 'http://x/api/v1/work-orders?page=0&size=20&status=OPEN&status=ASSIGNED&status=IN_PROGRESS&status=PENDING_REVIEW')
 
   const all = readTicketFilters(new URLSearchParams(`status=${TICKET_STATUS_ALL}`))
   assert.equal(all.status, 'ALL')
@@ -177,7 +179,8 @@ test('status filter: default "Chưa xong" sends OPEN, ASSIGNED, IN_PROGRESS (rep
   assert.deepEqual(myTicketQuery(done, 20).status, ['DONE'])
   // Options after the default: "Tất cả", then every status with its Vietnamese label, in lifecycle order.
   assert.deepEqual(TICKET_STATUS_FILTER_OPTIONS.map(option => option.value), ['ALL', ...TICKET_STATUSES])
-  assert.deepEqual(TICKET_STATUS_FILTER_OPTIONS.map(option => option.label), ['Tất cả', 'Chưa phân công', 'Đã phân công', 'Đang thực hiện', 'Hoàn tất', 'Đã hủy'])
+  assert.deepEqual(TICKET_STATUS_FILTER_OPTIONS.map(option => option.label), ['Tất cả', 'Chưa phân công', 'Đã phân công', 'Đang thực hiện', 'Chờ duyệt', 'Hoàn tất', 'Đã hủy'])
+  assert.match(nextStepText(order('PENDING_REVIEW'), staffViewer), /chờ quản trị viên duyệt/)
 })
 
 test('mock: the default query keeps old finished work orders out of the list, for READ_ALL and for /me', async () => {
@@ -185,21 +188,21 @@ test('mock: the default query keeps old finished work orders out of the list, fo
   await signIn(state, 'admin')
   const byDefault = readTicketFilters(new URLSearchParams(''))
   const admin = await workOrdersApi.list(ticketListQuery(byDefault, 50))
-  assert.deepEqual(admin.content.map(row => row.id).sort(), [W(1), W(2), W(3), W(5), W(6)])
+  assert.deepEqual(admin.content.map(row => row.id).sort(), [W(1), W(2), W(3), W(5), W(6), W(8), W(9)])
   assert.ok(admin.content.every(row => unfinishedStatus(row.status)))
-  assert.equal((await workOrdersApi.list(ticketListQuery(readTicketFilters(new URLSearchParams('status=ALL')), 50))).totalElements, 7)
+  assert.equal((await workOrdersApi.list(ticketListQuery(readTicketFilters(new URLSearchParams('status=ALL')), 50))).totalElements, 9)
   await signIn(state, 'staff')
   const mine = await workOrdersApi.mine(myTicketQuery(byDefault, 50))
-  assert.deepEqual(mine.content.map(row => row.id).sort(), [W(2), W(3)])
-  assert.deepEqual((await workOrdersApi.mine(myTicketQuery(readTicketFilters(new URLSearchParams('status=ALL')), 50))).content.map(row => row.id).sort(), [W(2), W(3), W(4)])
+  assert.deepEqual(mine.content.map(row => row.id).sort(), [W(2), W(3), W(8), W(9)])
+  assert.deepEqual((await workOrdersApi.mine(myTicketQuery(readTicketFilters(new URLSearchParams('status=ALL')), 50))).content.map(row => row.id).sort(), [W(2), W(3), W(4), W(8), W(9)])
 })
-const unfinishedStatus = status => status === 'OPEN' || status === 'ASSIGNED' || status === 'IN_PROGRESS'
+const unfinishedStatus = status => status === 'OPEN' || status === 'ASSIGNED' || status === 'IN_PROGRESS' || status === 'PENDING_REVIEW'
 
 test('Tiêu chí xong (mock): READ_ALL lists everyone\'s by priority then due time; staff get only their own (/me) and 404 on others', async () => {
   const { state } = setup()
   await signIn(state, 'admin')
   const all = await workOrdersApi.list({ page: 0, size: 50 })
-  assert.equal(all.totalElements, 7)
+  assert.equal(all.totalElements, 9)
   assert.equal(all.content[0].priority, 'URGENT')
   assert.ok(all.content.every(row => /^WO-\d{8}-[0-9A-F]{4}$/.test(row.code)))
   assert.deepEqual((await workOrdersApi.list({ status: ['DONE', 'CANCELLED'], page: 0, size: 50 })).content.map(row => row.id).sort(), [W(4), W(7)])
@@ -210,7 +213,7 @@ test('Tiêu chí xong (mock): READ_ALL lists everyone\'s by priority then due ti
   await signIn(state, 'staff')
   await rejects(workOrdersApi.list({ page: 0, size: 5 }), 403)
   const mine = await workOrdersApi.mine({ page: 0, size: 50 })
-  assert.deepEqual(mine.content.map(row => row.id).sort(), [W(2), W(3), W(4)])
+  assert.deepEqual(mine.content.map(row => row.id).sort(), [W(2), W(3), W(4), W(8), W(9)])
   assert.ok(mine.content.every(row => row.assignee.id === STAFF))
   await rejects(workOrdersApi.get(W(6)), 404)
   const restock = await workOrdersApi.get(W(2))
@@ -236,9 +239,18 @@ test('mock: staff start (machine → MAINTENANCE) and complete their own work or
   await signIn(state, 'staff')
   await workOrdersApi.note(created.id, 'Đã tháo khay')
   await rejects(workOrdersApi.complete(created.id, { resultNote: ' ' }), 400, error => !!error.fieldErrors.resultNote)
-  const done = await workOrdersApi.complete(created.id, { resultNote: 'Đã lau kính' })
-  assert.deepEqual([done.status, done.resultNote, done.completedBy.id], ['DONE', 'Đã lau kính', STAFF])
-  assert.deepEqual((await workOrdersApi.events(created.id)).map(event => event.type), ['CREATED', 'ASSIGNED', 'STARTED', 'NOTE', 'COMPLETED'])
+  // Backend #82: without photos the submission lists every missing item; with them it waits for an Admin.
+  await rejects(workOrdersApi.complete(created.id, { resultNote: 'Đã lau kính' }), 409, error => error.message.startsWith('EVIDENCE_INCOMPLETE')
+    && ['AT_MACHINE_PHOTO_REQUIRED', 'BEFORE_PHOTO_REQUIRED', 'AFTER_PHOTO_REQUIRED'].every(code => code in error.fieldErrors))
+  await addEvidence(created.id)
+  const submitted = await workOrdersApi.complete(created.id, { resultNote: 'Đã lau kính' })
+  assert.deepEqual([submitted.status, submitted.resultNote, submitted.completedBy.id, submitted.submittedBy.id], ['PENDING_REVIEW', 'Đã lau kính', STAFF, STAFF])
+  await rejects(workOrderEvidenceApi.approve(created.id, { version: submitted.version }), 403)
+  await signIn(state, 'admin')
+  const done = await workOrderEvidenceApi.approve(created.id, { version: submitted.version })
+  assert.deepEqual([done.status, done.completedBy.id, done.reviewedBy.id], ['DONE', STAFF, ADMIN])
+  assert.deepEqual((await workOrdersApi.events(created.id)).map(event => event.type),
+    ['CREATED', 'ASSIGNED', 'STARTED', 'NOTE', 'ATTACHMENT_ADDED', 'ATTACHMENT_ADDED', 'ATTACHMENT_ADDED', 'SUBMITTED', 'APPROVED'])
   await rejects(workOrdersApi.note(created.id, 'muộn'), 409)
 })
 
@@ -286,7 +298,10 @@ test('mock: a work order from an alert links it (alert ACKNOWLEDGED, workOrderCo
   assert.deepEqual([linked.status, linked.workOrderId, linked.workOrderCode], ['ACKNOWLEDGED', created.id, created.code])
   await rejects(alertsApi.createWorkOrder(alert.id, {}), 409, error => error.message.startsWith('ALERT_ALREADY_HANDLED'))
   await workOrdersApi.start(created.id)
-  await workOrdersApi.complete(created.id, { resultNote: 'Đã chỉnh nhiệt độ' })
+  await addEvidence(created.id)
+  // The Admin is the assignee and holds WORK_ORDER_REVIEW: the submission is approved at once (#82).
+  assert.equal((await workOrdersApi.complete(created.id, { resultNote: 'Đã chỉnh nhiệt độ' })).status, 'DONE')
+  assert.deepEqual((await workOrdersApi.events(created.id)).at(-1).details, { selfApproved: true })
   const resolved = await alertsApi.get(alert.id)
   assert.deepEqual([resolved.status, resolved.resolutionNote, resolved.workOrderId], ['RESOLVED', `Resolved by ${created.code}`, null])
 })

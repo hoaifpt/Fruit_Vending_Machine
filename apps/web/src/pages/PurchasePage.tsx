@@ -3,7 +3,7 @@
 // Backend #78: the key comes from pairing with a one-time code (setup screen, reopened by a hidden gesture on the logo),
 // an open order is resumed after a reload (GET /kiosk/orders/current), and 429 answers wait for Retry-After.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent, ReactNode, RefObject } from 'react'
+import type { FormEvent, ReactNode, RefObject, SyntheticEvent } from 'react'
 import QRCode from 'qrcode'
 import { ApiError } from '../api/client'
 import { kioskPairingApi } from '../api/resources'
@@ -509,7 +509,10 @@ export default function PurchasePage() {
     return () => clearTimeout(timer)
   }, [screen.kind, dialog, currentPage, pageCount])
 
-  const imageOf = (product: KioskProduct) => productImage(product.imageUrl, placeholderImage)
+  // Backend #80: the big catalog card uses the full image (thumbnail as a stand-in), the small one beside the QR the 400 px
+  // thumbnail; without either, or when it fails to load, the neutral drawing.
+  const imageOf = (product: KioskProduct) => productImage(product.imageUrl || product.thumbnailUrl, placeholderImage)
+  const thumbOf = (product: KioskProduct) => productImage(product.thumbnailUrl || product.imageUrl, placeholderImage)
   const orderCode = 'order' in screen ? screen.order.orderCode : undefined
   const slowDispense = screen.kind === 'dispensing' && clock - enteredAt.current >= DISPENSE_SLOW_MS
   // K-07 (FE 8.3): after a paid order the machine did not serve, the incident QR also carries the order code.
@@ -557,7 +560,7 @@ export default function PurchasePage() {
             const price = priceView({ price: product.price, originalPrice: product.originalPrice, discountPercent: product.discountPercent })
             return <button className="buy-product" key={product.productId} disabled={orderWait > 0} onClick={() => void selectProduct(product)}>
               <div className="buy-product-top"><span>1 hộp</span>{price.discounted && <span className="buy-discount-tag">{price.tag}<span className="sr-only"> {discountReasonText(product.discountReason).toLowerCase()}</span></span>}<small data-low={low || undefined}>{low ? 'Còn ít' : 'Còn hàng'}</small></div>
-              <img src={imageOf(product)} alt="" draggable={false} />
+              <img src={imageOf(product)} alt="" draggable={false} decoding="async" onError={showPlaceholder} />
               <div className="buy-product-info"><span className="buy-product-name">{product.name}</span><p>{product.description || 'Trái cây tươi'}</p><div><span className="buy-price"><strong>{price.current}</strong>{price.discounted && <s><span className="sr-only">Giá gốc </span>{price.original}</s>}</span><span className="buy-product-cta">Chạm để mua <Icon name="arrow" /></span></div></div>
             </button>
           })}
@@ -572,7 +575,7 @@ export default function PurchasePage() {
       {(screen.kind === 'creating' || screen.kind === 'order') && <section className="buy-pay" aria-label="Thanh toán đơn hàng">
         <div className="buy-pay-side">
           <div className="buy-pay-product">
-            <img src={imageOf(screen.product)} alt="" />
+            <img src={thumbOf(screen.product)} alt="" decoding="async" onError={showPlaceholder} />
             <div><p className="buy-kicker">Bạn đã chọn</p><h1 ref={heading} tabIndex={-1}>{screen.product.name}</h1><p className="buy-pay-qty">1 hộp</p></div>
           </div>
           <dl className="buy-pay-total">
@@ -910,6 +913,12 @@ function IncidentPanel({ api, machine, orderCode }: { api: KioskApi; machine: Ki
         ? <><p role="alert" className="buy-error">{link.problem}</p><div className="buy-dialog-actions"><button className="buy-primary" onClick={() => { setLink(null); setAttempt(value => value + 1) }}>Thử lại</button></div></>
         : <div className="buy-qr-sample" role="status" aria-label="Đang tạo mã QR báo sự cố"><span className="buy-spinner" /></div>}
   </div>
+}
+
+/** A catalog photo that cannot be loaded (blob gone, tablet offline) gives way to the neutral drawing, once. */
+function showPlaceholder(event: SyntheticEvent<HTMLImageElement>) {
+  const img = event.currentTarget
+  if (!img.src.endsWith(placeholderImage)) img.src = placeholderImage
 }
 
 /** Renders a QR payload (VietQR text or a link) as an image on the client. */

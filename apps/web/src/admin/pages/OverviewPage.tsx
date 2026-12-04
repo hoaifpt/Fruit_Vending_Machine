@@ -64,7 +64,7 @@ function OverviewPage() {
   const stockAttention = stock.some(row => row.value > 0)
   const summary = machineSummary(dashboard.machines)
   const criticalCount = dashboard.alerts?.critical ?? 0
-  const pendingTickets = (dashboard.workOrders?.open ?? 0) + (dashboard.workOrders?.inProgress ?? 0)
+  const pendingTickets = (dashboard.workOrders?.open ?? 0) + (dashboard.workOrders?.inProgress ?? 0) + (dashboard.workOrders?.pendingReview ?? 0)
 
   return <>
     {head}

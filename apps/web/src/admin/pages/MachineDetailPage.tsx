@@ -13,6 +13,7 @@
 //   never stored anywhere), revoke with a confirmation. With MACHINE_REPORT_LINK_MANAGE also "Đổi mã QR báo sự cố"
 //   (POST /machines/{id}/report-token/rotate, backend #74) after a confirmation: the old QR stops working at once.
 // No delete anywhere. STAFF (MACHINE_READ) sees the overview and the slots, read only.
+// The overview also holds the machine photo (backend #80): ADMIN (MACHINE_WRITE) uploads, replaces or removes it.
 import { useEffect, useId, useRef, useState } from 'react'
 import { CircleCheck, CircleDashed, CircleX, Copy, KeyRound, Pencil, Plus, Power, QrCode, ShieldOff } from 'lucide-react'
 import QRCode from 'qrcode'
@@ -52,6 +53,7 @@ import MachineSensorsTab from './MachineSensorsTab.tsx'
 import MachineMaintenanceTab from './MachineMaintenanceTab.tsx'
 import { PairingPanel } from './MachineKioskPairing.tsx'
 import { issuedViaLabel } from '../kiosk-pairing.ts'
+import { ImagePanel } from '../media-parts.tsx'
 
 const BACK = { to: '/admin/machines', label: 'Danh sách máy' }
 const PANEL = 'mb-5 min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
@@ -225,6 +227,10 @@ function Overview({ machine, canWrite, canKeys, canInventory, reload, jumpTo }: 
         <dt>Cập nhật lúc</dt><dd>{formatDateTime(machine.updatedAt)}</dd>
       </dl>
     </section>
+
+    <ImagePanel owner="machine" name={machine.name} image={machine} canWrite={canWrite} focusKey={`machine-image-${machine.id}`} heading="h2" className={PANEL}
+      readOnlyNote="Ảnh máy do Quản trị viên tải lên."
+      upload={file => machinesApi.uploadImage(machine.id, file)} remove={() => machinesApi.removeImage(machine.id)} onChanged={reload} />
 
     {target && <MachineStatusConfirm machine={machine} target={target} missing={target === 'ACTIVE' ? missing : []} close={() => setTarget(null)}
       done={() => { statusChanged.current = true; reload() }} />}

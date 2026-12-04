@@ -12,6 +12,8 @@ import { salesReportRoutes } from './revenue.ts'
 import { dashboardRoutes } from './dashboard.ts'
 import { activeWorkOrderOf, workOrderFromAlert, workOrderRoutes } from './work-orders.ts'
 import { kioskPairingRoutes } from './kiosk-pairing.ts'
+import { workOrderEvidenceRoutes } from './work-order-evidence.ts'
+import { mediaRoutes, syncProductImage } from './media.ts'
 import { currentOrderOf, identityExtras, openPendingOrder, orderInProgressError, revokeOwnKey } from './kiosk-session.ts'
 
 export interface HandlerContext {
@@ -396,6 +398,7 @@ export const routes: Route[] = [
     const { form, values } = productForm(ctx.body, PRODUCT_FIELDS)
     form.done()
     Object.assign(product, values, { updatedAt: iso(ctx.now) })
+    syncProductImage(ctx.store, product) // backend #80: an uploaded image wins over the typed imageUrl
     return ok(product)
   }),
   route('PATCH', '/products/:id/status', 'admin', ctx => {
@@ -723,7 +726,7 @@ export const routes: Route[] = [
   route('GET', '/kiosk/me', 'kiosk', ctx => {
     const machine = findMachine(ctx, ctx.machineId)
     // Backend #78: plus the credential of the key (credentialId, deviceLabel, issuedVia) for the kiosk setup screen.
-    return ok({ machineId: machine.id, machineCode: machine.code, machineName: machine.name, machineStatus: ctx.options.maintenance ? 'MAINTENANCE' : machine.status, ...identityExtras(ctx.store, ctx.headers?.get('x-kiosk-key')) })
+    return ok({ machineId: machine.id, machineCode: machine.code, machineName: machine.name, machineStatus: ctx.options.maintenance ? 'MAINTENANCE' : machine.status, imageUrl: machine.imageUrl ?? null, thumbnailUrl: machine.thumbnailUrl ?? null, ...identityExtras(ctx.store, ctx.headers?.get('x-kiosk-key')) })
   }),
   route('GET', '/kiosk/catalog', 'kiosk', ctx => {
     const { store, now } = ctx
@@ -738,7 +741,7 @@ export const routes: Route[] = [
       // Backend #61: price of the head POST /kiosk/orders would pick now (FEFO between heads), with the current setting.
       const next = heads.filter(({ head }) => head.productId === productId).map(({ head }) => head).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.loadedAt.localeCompare(b.loadedAt))[0]
       const pricing = boxPrice(product.price!, next?.expiresAt, now, store.pricing)
-      return { productId, sku: product.sku, name: product.name, description: product.description ?? undefined, price: pricing.unitPrice, originalPrice: pricing.originalUnitPrice, discountPercent: pricing.discountPercent, discountReason: pricing.discountReason, imageUrl: product.imageUrl ?? undefined, availableQuantity }
+      return { productId, sku: product.sku, name: product.name, description: product.description ?? undefined, price: pricing.unitPrice, originalPrice: pricing.originalUnitPrice, discountPercent: pricing.discountPercent, discountReason: pricing.discountReason, imageUrl: product.imageUrl ?? null, thumbnailUrl: product.thumbnailUrl ?? null, availableQuantity }
     })
     return ok({ machineId: machine.id, machineCode: machine.code, acceptingOrders: true, products })
   }),
@@ -812,6 +815,9 @@ export const routes: Route[] = [
   ...salesReportRoutes,
   // ---- kiosk pairing codes and the public pairing exchange (backend #78)
   ...kioskPairingRoutes,
+  // ---- work order evidence and review (backend #82), product / machine images (backend #80)
+  ...workOrderEvidenceRoutes,
+  ...mediaRoutes,
 ]
 
 export interface RaiseAlertInput { type?: MockAlert['type']; severity?: MockAlert['severity']; machineId?: string; title?: string; message?: string | null; errorCode?: string | null }

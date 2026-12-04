@@ -6,9 +6,9 @@
 // last read (stale → 409 STALE_VERSION). Plans are never deleted: they are deactivated and activated again.
 // The calendar helpers below are shared with the revenue screens (business days in Vietnam).
 import { ApiError } from '../api/client.ts'
-import type { CreateMaintenancePlanBody, MaintenancePlan, MaintenancePlanListQuery, UpdateMaintenancePlanBody, WorkOrderPriority } from '../api/resources.ts'
+import type { ChecklistItemInput, CreateMaintenancePlanBody, MaintenancePlan, MaintenancePlanListQuery, PlanChecklistItem, UpdateMaintenancePlanBody, WorkOrderPriority } from '../api/resources.ts'
 import { oneOf, uuidParam } from '../lib/table-query.ts'
-import { errorCode } from './form-error.ts'
+import { ValidationError, errorCode } from './form-error.ts'
 
 const DAY_MS = 86_400_000
 /** Asia/Ho_Chi_Minh is UTC+7 all year (no DST). */
@@ -266,4 +266,94 @@ export function isStaleSchedule(error: unknown, action: ScheduleAction): boolean
   if (!(error instanceof ApiError) || error.status !== 409) return false
   const code = errorCode(error)
   return code === 'STALE_VERSION' || action === 'deactivate' || action === 'activate' || action === 'generate'
+}
+
+// ---- checklist template (backend #82, PUT /maintenance-plans/{id}/checklist)
+// Replaces the whole template: 0..30 items in order, each `label` (≤ 200), `required` (default true) and `photoRequired`
+// (default false). Every work order the plan generates from then on gets a copy; work orders already generated keep theirs.
+
+export const CHECKLIST_LIMITS = { items: 30, label: 200 } as const
+
+/** One row of the template editor; `key` only keeps React rows stable while moving them (never sent). */
+export interface ChecklistDraftItem { key: string; label: string; required: boolean; photoRequired: boolean }
+
+let draftKeys = 0
+const nextKey = () => `item-${++draftKeys}`
+export function newChecklistItem(): ChecklistDraftItem {
+  return { key: nextKey(), label: '', required: true, photoRequired: false }
+}
+/** The plan's template in server order (by `position`), as editor rows. */
+export function checklistDraft(items: readonly PlanChecklistItem[] | null | undefined): ChecklistDraftItem[] {
+  return [...(items ?? [])]
+    .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+    .map(item => ({ key: item.id ? `saved-${item.id}` : nextKey(), label: item.label ?? '', required: item.required ?? true, photoRequired: item.photoRequired ?? false }))
+}
+
+/** `items` moved one place up (-1) or down (+1); unchanged at the ends. */
+export function moveChecklistItem<T>(items: readonly T[], index: number, delta: -1 | 1): T[] {
+  const target = index + delta
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length) return [...items]
+  const next = [...items]
+  ;[next[index], next[target]] = [next[target], next[index]]
+  return next
+}
+
+/** Field key of an item's label error (`checklist.<index>`), the same shape the server's list field errors take. */
+export const checklistField = (index: number) => `checklist.${index}`
+
+/** Client checks before the PUT: at most 30 items, each label not blank and at most 200 characters. */
+export function validateChecklist(items: readonly Pick<ChecklistDraftItem, 'label'>[]): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (items.length > CHECKLIST_LIMITS.items) errors.checklist = `Tối đa ${CHECKLIST_LIMITS.items} mục; hãy bỏ bớt ${items.length - CHECKLIST_LIMITS.items} mục.`
+  items.forEach((item, index) => {
+    const label = item.label.trim()
+    if (!label) errors[checklistField(index)] = `Nhập nội dung mục ${index + 1}, hoặc bỏ mục này.`
+    else if (label.length > CHECKLIST_LIMITS.label) errors[checklistField(index)] = `Tối đa ${CHECKLIST_LIMITS.label} ký tự.`
+  })
+  return errors
+}
+
+/** Body of PUT /maintenance-plans/{id}/checklist: the items in order with label (trimmed), required and photoRequired only. */
+export function checklistBody(items: readonly ChecklistDraftItem[]): { items: ChecklistItemInput[] } {
+  return { items: items.map(item => ({ label: item.label.trim(), required: item.required, photoRequired: item.photoRequired })) }
+}
+
+/** Whether the edited template differs from the saved one (order, text, flags); an unchanged template is not sent. */
+export function checklistChanged(saved: readonly PlanChecklistItem[] | null | undefined, items: readonly ChecklistDraftItem[]): boolean {
+  return JSON.stringify(checklistBody(checklistDraft(saved)).items) !== JSON.stringify(checklistBody(items).items)
+}
+
+/** Short summary of a plan's template for the list: "Chưa có checklist", "3 mục · 1 cần ảnh". */
+export function checklistSummary(items: readonly Pick<PlanChecklistItem, 'photoRequired'>[] | null | undefined): string {
+  const count = items?.length ?? 0
+  if (!count) return 'Chưa có checklist'
+  const photos = items!.filter(item => item.photoRequired).length
+  return `${count} mục${photos ? ` · ${photos} cần ảnh` : ''}`
+}
+
+/** A 400 of the checklist PUT: field errors such as `items[2].label` go to that row (`checklist.2`). */
+export function checklistFieldErrors(fieldErrors: Record<string, string>): Record<string, string> {
+  const shown: Record<string, string> = {}
+  for (const [field, message] of Object.entries(fieldErrors)) {
+    const row = /^items\[(\d+)\]/.exec(field) ?? /^items\.(\d+)/.exec(field)
+    if (row) shown[checklistField(Number(row[1]))] = /size|length|200/i.test(message) ? `Tối đa ${CHECKLIST_LIMITS.label} ký tự.` : /blank|empty|required|null/i.test(message) ? 'Nhập nội dung mục này.' : message
+    else if (field === 'items') shown.checklist = /size|30/i.test(message) ? `Tối đa ${CHECKLIST_LIMITS.items} mục.` : message
+  }
+  return shown
+}
+
+/**
+ * Vietnamese explanation of a failed checklist PUT: a 400 naming items goes beside those rows (ValidationError), other
+ * 400s get the limits, 403/404 the next step. 401 and network errors keep the client's message.
+ */
+export function describeChecklistError(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error
+  if (error.status === 400) {
+    const rows = checklistFieldErrors(error.fieldErrors)
+    if (Object.keys(rows).length) return new ValidationError(rows)
+    return new ApiError(400, `Máy chủ không nhận checklist này: tối đa ${CHECKLIST_LIMITS.items} mục, mỗi mục 1–${CHECKLIST_LIMITS.label} ký tự. Kiểm tra lại rồi lưu lần nữa.`)
+  }
+  if (error.status === 403) return new ApiError(403, 'Tài khoản của bạn không có quyền sửa checklist của lịch bảo trì. Chỉ Quản trị viên được sửa.')
+  if (error.status === 404) return new ApiError(404, 'Không tìm thấy lịch này nữa, hoặc máy chủ chưa hỗ trợ checklist mẫu. Tải lại danh sách rồi thử lại.')
+  return scheduleActionError(error, 'update')
 }

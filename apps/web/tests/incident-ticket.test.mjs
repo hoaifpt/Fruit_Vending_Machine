@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, customerReportsApi, machinesApi, ordersApi, publicReportsApi, refundsApi, workOrdersApi } from '../src/api/resources.ts'
+import { addEvidence } from './helpers.mjs'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { seedReportToken } from '../src/api/mock/customer-reports.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
@@ -271,7 +272,8 @@ test('mock: STAFF hold CUSTOMER_REPORT_READ but only see the reports of work ord
   assert.deepEqual(seen.map(row => row.id), [mineOrder.id])
   await rejects(workOrdersApi.get(theirOrder.id), 404)
   assert.equal((await workOrdersApi.start(mineOrder.id)).status, 'IN_PROGRESS')
-  assert.equal((await workOrdersApi.complete(mineOrder.id, { resultNote: 'Khởi động lại bộ điều khiển, màn hình sáng lại.' })).status, 'DONE')
+  await addEvidence(mineOrder.id)
+  assert.equal((await workOrdersApi.complete(mineOrder.id, { resultNote: 'Khởi động lại bộ điều khiển, màn hình sáng lại.' })).status, 'PENDING_REVIEW', 'backend #82: staff submit for review')
 })
 
 test('mock: rotating a machine\'s report QR (ADMIN) answers the new URL; the old token is 404 at once; STAFF are refused', async () => {

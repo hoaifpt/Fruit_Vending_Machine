@@ -9,6 +9,9 @@ import type { MockRefund } from './refunds.ts'
 import { boxPrice, lineDiscount, linePricing } from './pricing.ts'
 import type { MockPricing } from './pricing.ts'
 import { seedMaintenanceCommands, seedPlans, seedWorkOrders } from './work-orders.ts'
+import { seedEvidence } from './work-order-evidence.ts'
+import type { MockAttachment, MockChecklistItem, MockPlanChecklistItem } from './work-order-evidence.ts'
+import type { MockCatalogImage } from './media.ts'
 import type { MockMaintenanceCommand, MockPlan, MockRestockLine, MockWorkOrder, MockWorkOrderEvent } from './work-orders.ts'
 
 type S = components['schemas']
@@ -78,6 +81,13 @@ export interface MockStore {
   workOrderEvents: MockWorkOrderEvent[]
   restockLines: MockRestockLine[]
   maintenancePlans: MockPlan[]
+  /** Backend #82: photos (soft-deleted ones kept), checklists of work orders, checklist templates of plans, upload times per user (429). */
+  workOrderAttachments: MockAttachment[]
+  workOrderChecklist: MockChecklistItem[]
+  planChecklist: MockPlanChecklistItem[]
+  evidenceUploadLog: Record<string, number[]>
+  /** Backend #80: uploaded product / machine images by `product:<id>` / `machine:<id>`. */
+  catalogImages: Record<string, MockCatalogImage>
   /** Maintenance commands of backend #64 (with the Idempotency-Key they were created with). */
   maintenanceCommands: MockMaintenanceCommand[]
   /** The near-expiry discount setting of backend #61. */
@@ -148,6 +158,7 @@ export const SEED_PERMISSIONS: readonly MockPermission[] = [
   { code: 'WORK_ORDER_MANAGE', description: "Create, edit, assign and cancel work orders" },
   { code: 'WORK_ORDER_READ_ALL', description: "List and view every work order" },
   { code: 'WORK_ORDER_READ_ASSIGNED', description: "View the work orders assigned to me" },
+  { code: 'WORK_ORDER_REVIEW', description: "Review submitted work orders: approve (DONE) or reject (back to IN_PROGRESS)" },
 ]
 /** V8 role ids (fixed in every environment); V13 maps ADMIN to every permission and STAFF to the operations ones. */
 export const SEED_ROLE_IDS = { ADMIN: '10000000-0000-0000-0000-000000000001', STAFF: '10000000-0000-0000-0000-000000000002' } as const
@@ -399,10 +410,12 @@ export function createStore(nowMs: number): MockStore {
   const { heartbeats, readings, machineEvents } = seedTelemetry(nowMs, machines)
   const { workOrders, workOrderEvents, restockLines, doneAt } = seedWorkOrders(nowMs, { machines, users, alerts, slots, products })
   const maintenancePlans = seedPlans(nowMs, { machines, users }, doneAt)
+  const evidence = seedEvidence(nowMs, { machines, users, workOrders, workOrderEvents, maintenancePlans })
   const pricing: MockPricing = { enabled: true, percent: 50, version: 3, updatedAt: iso(-30 * DAY), updatedById: adminId }
 
   return {
     users, products, machines, slots, credentials, batches, items, transactions, orders, payments, alerts, workOrders, workOrderEvents, restockLines, maintenancePlans,
+    ...evidence, evidenceUploadLog: {}, catalogImages: {},
     pricing, webhookLogs, heartbeats, readings, machineEvents, maintenanceCommands: seedMaintenanceCommands(nowMs, { machines, users, slots, items }),
     refunds: seedRefunds(payments, users[0]), exportLog: [],
     customerReports: [], reportTokens: Object.fromEntries(machines.map(machine => [machine.id!, seedReportToken(machine.code!)])),

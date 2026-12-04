@@ -1,6 +1,8 @@
 // C1 Sản phẩm: list (server paging, sort, status/search filters in the URL), create and edit in a Sheet (SKU fixed after
 // creation), stop/resume selling through PATCH /products/{id}/status with a confirmation. No delete anywhere.
 // ADMIN: view, create, edit, change status (PRODUCT_WRITE). STAFF: view only (PRODUCT_READ, route guard).
+// Images (backend #80): the list shows each product's thumbnail; the edit sheet uploads, replaces or removes the image
+// (PUT/DELETE /products/{id}/image, ../media-parts.tsx). The legacy image URL text is only offered while no image is uploaded.
 import { useState } from 'react'
 import { CirclePause, CirclePlay, PackagePlus, Pencil } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
@@ -17,6 +19,9 @@ import { Badge, ConfirmDialog, DataTable, FormSheet, PAGE_SIZE, PageHead, Pagina
 import type { Column } from '../kit.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
+import { ImagePanel, Thumb } from '../media-parts.tsx'
+import { hasUploadedImage } from '../media.ts'
+import type { ImageFields } from '../media.ts'
 import {
   LIMITS, PRODUCT_FILTER_KEYS, PRODUCT_SORT, createProductBody, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
   productListQuery, readProductFilters, statusAction, updateProductBody, validateProduct,
@@ -43,9 +48,12 @@ function ProductsPage() {
 
   const columns: Column<Product>[] = [
     { head: 'SKU', sortKey: 'sku', nowrap: true, cell: product => <span className="font-mono text-[13px]">{product.sku}</span> },
-    { head: 'Tên sản phẩm', sortKey: 'name', cell: product => <span className="grid gap-0.5">
-      <span className="font-medium">{product.name}</span>
-      {product.description && <span className="line-clamp-2 text-xs text-muted-foreground">{product.description}</span>}
+    { head: 'Tên sản phẩm', sortKey: 'name', cell: product => <span className="flex items-start gap-2.5">
+      <Thumb entity={product} name={product.name} />
+      <span className="grid min-w-0 gap-0.5">
+        <span className="font-medium">{product.name}</span>
+        {product.description && <span className="line-clamp-2 text-xs text-muted-foreground">{product.description}</span>}
+      </span>
     </span> },
     { head: 'Giá bán', sortKey: 'price', nowrap: true, cell: product => <span className="tabular-nums">{formatPrice(product.price)}</span> },
     { head: 'Trạng thái', sortKey: 'status', cell: product => <Badge domain="product" value={product.status} /> },
@@ -93,9 +101,13 @@ function RowActions({ product, onEdit, onStatus }: { product: Product; onEdit: (
 /** Create (no product) or edit. The price is checked as it is typed and when the field is left, not only on submit. */
 function ProductSheet({ product, close, done }: { product?: Product; close: () => void; done: () => void }) {
   const editing = !!product
+  // Image fields as last answered by the server (upload / removal happen at once, apart from "Lưu thay đổi").
+  const [image, setImage] = useState<ImageFields>({ imageUrl: product?.imageUrl, thumbnailUrl: product?.thumbnailUrl })
+  const uploaded = hasUploadedImage(image)
   const form = useForm<ProductValues>({
     sku: product?.sku ?? '', name: product?.name ?? '', description: product?.description ?? '',
-    price: priceInputValue(product?.price), imageUrl: product?.imageUrl ?? '',
+    // With an uploaded image `imageUrl` is the upload's address, not the legacy text: never copy it into that field.
+    price: priceInputValue(product?.price), imageUrl: hasUploadedImage(product) ? '' : product?.imageUrl ?? '',
   })
   const { values, errors } = form
   // Once the price field has been left, every change is checked again; before that only a value ≤ 0 is reported at once.
@@ -126,11 +138,13 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
       : 'Sản phẩm mới ở trạng thái Đang bán. SKU không đổi được sau khi tạo.'}
     onSubmit={async () => {
       const mode = editing ? 'edit' : 'create'
-      const problems = validateProduct(values, mode)
+      const sent = uploaded ? { ...values, imageUrl: '' } : values
+      const problems = validateProduct(sent, mode)
       if (Object.keys(problems).length) { setPriceTouched(true); form.fail(problems) }
       try {
-        if (product) await productsApi.update(product.id, updateProductBody(values))
-        else await productsApi.create(createProductBody(values))
+        // The legacy URL field is hidden while an image is uploaded; PUT replaces, so it goes as null then.
+        if (product) await productsApi.update(product.id, updateProductBody(sent))
+        else await productsApi.create(createProductBody(sent))
       } catch (error) { throw describeSaveError(error, mode) }
       done()
     }}>
@@ -145,8 +159,14 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
       <Input value={values.price} inputMode="decimal" autoComplete="off" onChange={event => changePrice(event.target.value)} onBlur={leavePrice} /></FormField>
     <FormField label="Mô tả (không bắt buộc)" error={errors.description} hint={editing ? 'Để trống để xóa mô tả.' : undefined} className="mb-4">
       <Textarea value={values.description} onChange={event => form.set('description')(event.target.value)} /></FormField>
-    <FormField label="Đường dẫn ảnh (không bắt buộc)" error={errors.imageUrl} hint={`Đường dẫn tới ảnh đã có sẵn, tối đa ${LIMITS.imageUrl} ký tự.${editing ? ' Để trống để bỏ ảnh.' : ''}`} className="mb-4">
-      <Input type="url" value={values.imageUrl} maxLength={LIMITS.imageUrl} autoComplete="off" spellCheck={false} onChange={event => form.set('imageUrl')(event.target.value)} /></FormField>
+    {product
+      ? <ImagePanel owner="product" name={product.name} image={image} canWrite focusKey={`product-image-${product.id}`}
+        upload={file => productsApi.uploadImage(product.id, file)} remove={() => productsApi.removeImage(product.id)}
+        onChanged={updated => { setImage({ imageUrl: updated.imageUrl, thumbnailUrl: updated.thumbnailUrl }); done() }} />
+      : <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Ảnh sản phẩm (JPEG hoặc PNG, tối đa 10 MB) được tải lên sau khi tạo: bấm “Sửa” ở dòng sản phẩm.</p>}
+    {!uploaded && <FormField label="Đường dẫn ảnh nhập tay (không khuyến khích)" error={errors.imageUrl}
+      hint={`Cách cũ, chỉ dùng khi chưa tải ảnh lên. Tối đa ${LIMITS.imageUrl} ký tự.${editing ? ' Để trống để bỏ đường dẫn.' : ''}`} className="mb-4">
+      <Input type="url" value={values.imageUrl} maxLength={LIMITS.imageUrl} autoComplete="off" spellCheck={false} onChange={event => form.set('imageUrl')(event.target.value)} /></FormField>}
     {product && <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/40 px-3.5 py-3 text-[13px]">
       <dt className="text-muted-foreground">Trạng thái</dt>
       <dd><Badge domain="product" value={product.status} /></dd>
