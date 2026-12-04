@@ -17,6 +17,7 @@ public:
     const char *wifiPassword() const { return wifiPasswordValue.c_str(); }
     const char *mqttHost() const { return mqttHostValue.c_str(); }
     uint16_t mqttPort() const { return mqttPortValue; }
+    bool mqttTls() const { return mqttTlsValue; }
     const char *machineCode() const { return machineCodeValue.c_str(); }
     const char *mqttPassword() const { return mqttPasswordValue.c_str(); }
 
@@ -28,6 +29,7 @@ private:
     String wifiPasswordValue;
     String mqttHostValue;
     uint16_t mqttPortValue = 1883;
+    bool mqttTlsValue = false;
     String machineCodeValue;
     String mqttPasswordValue;
     bool active = false;

@@ -20,6 +20,9 @@ void ConfigPortalService::load()
     mqttPortValue = preferences.getUShort("mqtt_port", AppConfig::MQTT_PORT);
     machineCodeValue = preferences.getString("machine_code", AppConfig::MACHINE_CODE);
     mqttPasswordValue = preferences.getString("mqtt_pass", AppConfig::MQTT_PASSWORD);
+    // Saved before this setting existed: TLS exactly when the saved port is 8883.
+    mqttTlsValue = preferences.isKey("mqtt_tls") ? preferences.getBool("mqtt_tls", AppConfig::MQTT_TLS)
+                                                 : (preferences.isKey("mqtt_port") ? mqttPortValue == 8883 : AppConfig::MQTT_TLS);
 
     wifiSsidValue = wifiSsidValue.substring(0, 32);
     wifiPasswordValue = wifiPasswordValue.substring(0, 64);
@@ -82,6 +85,7 @@ void ConfigPortalService::handleSave()
     const String mqttPassword = webServer.arg("mqtt_pass");
     const String portText = webServer.arg("mqtt_port");
     const long port = portText.toInt();
+    const bool tls = webServer.arg("mqtt_tls") == "1";
 
     if (!validField(wifiSsid, 32, true) ||
         !validField(wifiPassword, 64, false) ||
@@ -99,6 +103,7 @@ void ConfigPortalService::handleSave()
     preferences.putString("wifi_pass", wifiPassword);
     preferences.putString("mqtt_host", mqttHost);
     preferences.putUShort("mqtt_port", static_cast<uint16_t>(port));
+    preferences.putBool("mqtt_tls", tls);
     preferences.putString("machine_code", machineCode);
     preferences.putString("mqtt_pass", mqttPassword);
 
@@ -106,6 +111,7 @@ void ConfigPortalService::handleSave()
     wifiPasswordValue = wifiPassword;
     mqttHostValue = mqttHost;
     mqttPortValue = static_cast<uint16_t>(port);
+    mqttTlsValue = tls;
     machineCodeValue = machineCode;
     mqttPasswordValue = mqttPassword;
 
@@ -153,7 +159,10 @@ String ConfigPortalService::page(const char *message) const
               "<label>Tên Wi-Fi (SSID)</label><input name='wifi_ssid' maxlength='32' required>"
               "<label>Mật khẩu Wi-Fi</label><input name='wifi_pass' type='password' maxlength='64'>"
               "<label>Địa chỉ MQTT Broker</label><input name='mqtt_host' maxlength='64' required>"
-              "<label>Cổng MQTT Port</label><input name='mqtt_port' type='number' min='1' max='65535' value='1883' required>"
+              "<label>Cổng MQTT Port</label><input name='mqtt_port' type='number' min='1' max='65535' value='8883' required>"
+              "<label>Kết nối</label><select name='mqtt_tls' style='width:100%;padding:12px;border-radius:9px;font-size:16px'>"
+              "<option value='1' selected>TLS - cổng 8883, staging / production (địa chỉ broker phải là tên miền)</option>"
+              "<option value='0'>Không mã hóa - cổng 1883, chỉ trong mạng LAN tin cậy</option></select>"
               "<label>Mã định danh máy</label><input name='machine_code' maxlength='32' value='FV-DEV-001' required>"
               "<label>Mật khẩu MQTT</label><input name='mqtt_pass' type='password' maxlength='64'>"
               "<button type='submit'>LƯU &amp; KHỞI ĐỘNG LẠI</button></form></main></body></html>");

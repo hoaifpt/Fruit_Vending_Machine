@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.6.0
+Contract version:        1.6.1
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -20,7 +20,7 @@ Status of each message:
 The issue in brackets (3.3, 3.4, …) is the backlog item that implements the missing side.
 
 Reference implementations (statuses refer to `dev`): backend `backend/src/main/java/com/fruitmachine/backend/mqtt/` (constants in
-`mqtt/contract/`), firmware `firmware/fruit/` v0.3.0 on `dev` (`src/services/MqttService.cpp`, `src/main.cpp`, `include/app_config.h`).
+`mqtt/contract/`), firmware `firmware/` v0.3.0 on `dev` (`src/services/MqttService.cpp`, `src/main.cpp`, `include/app_config.h`).
 The unmerged branch `feature/firmware-staff-refill-and-maintenance` (737b7b9) already implements `columnCode`, heartbeat and the maintenance commands
 in its firmware; until it is merged into `dev` those items stay pending here.
 
@@ -35,6 +35,7 @@ in its firmware; until it is merged into `dev` those items stay pending here.
 | 1.4.0 | 2026-11-13 | Issue #58: the backend handles `FAULT`, `BOOT` and `FAULT_CLEARED` (HARDWARE_FAULT alerts, MAINTENANCE for the codes in §6.2), raises DISPENSE_FAILED / MULTIPLE_BOWLS_DETECTED alerts and MACHINE_OFFLINE alerts. No message shape changed. |
 | 1.5.0 | 2026-11-13 | Issue #59: connection section (§8.1): staging and production brokers accept MQTT only over TLS 1.2+ on 8883 (`mqtt.<domain>`, hostname-verified); 1883 stays for local development. No message shape changed. |
 | 1.6.0 | 2026-11-13 | Issue #64: the backend sends `MAINTENANCE_*` and `RESET` (command code `MC-<32 hex>`) and handles their events (§3.2, §3.3); RESET command codes are `MC-…` (was `RS-…`). No message shape changed. |
+| 1.6.1 | 2026-12-04 | Firmware: MQTT over TLS implemented (§8.1: `WiFiClientSecure`, ISRG Root X1, host name check, NTP before connecting; TLS or plain chosen in the captive portal). No message shape changed. |
 
 ## Versioning rules
 
@@ -393,8 +394,9 @@ client id       machine code (backend: fruit-backend-<random suffix>)
 backend URL     tcp://127.0.0.1:1883          ssl://mqtt.<staging-domain>:8883 with MQTT_REQUIRE_TLS=true (startup fails otherwise)
 ```
 
-ESP32 (FIRMWARE_PENDING): `WiFiClientSecure` + `setCACert(ISRG Root X1)`, host name and port 8883, NTP time sync before connecting,
-credentials in build flags / NVS. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
+ESP32 (IMPLEMENTED, firmware `MqttService` + `include/mqtt_ca.h`): `WiFiClientSecure` + `setCACert(ISRG Root X1)`, host name and port
+8883, NTP time sync before connecting, credentials in NVS (captive portal; `secrets.h` only as first-boot defaults). Plain MQTT stays
+selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
 
 ---
 

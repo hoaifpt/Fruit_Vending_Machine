@@ -1,9 +1,9 @@
 # ESP32 firmware (fruit)
 
 Two channels. Every MQTT topic, message, field, timing and error code is defined in the contract
-[api-contract/mqtt-contract.md](../../api-contract/mqtt-contract.md) (examples: `api-contract/mqtt/examples/`, usable as
+[api-contract/mqtt-contract.md](../api-contract/mqtt-contract.md) (examples: `api-contract/mqtt/examples/`, usable as
 test fixtures; implementation status of each message: contract §1, §3, §4). The purchase flow is explained in
-[docs/mqtt-dispense.md](../../docs/mqtt-dispense.md).
+[docs/mqtt-dispense.md](../docs/mqtt-dispense.md).
 
 - **Dispense over MQTT** (purchase flow): the backend publishes `{"type":"DISPENSE","commandId":"D-…"}` to
   `vending/{MACHINE_CODE}/commands`; the board answers on `vending/{MACHINE_CODE}/events` with `DISPENSE_ACCEPTED`,
@@ -41,7 +41,8 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
-Optional: copy `include/secrets.h.example` to `include/secrets.h` (ignored by Git) for Wi-Fi/MQTT.
+Optional: copy `include/secrets.h.example` to `include/secrets.h` (ignored by Git) for first-boot Wi-Fi/MQTT defaults; normally the
+captive portal below sets them.
 
 ## Serial protocol (draft)
 
@@ -77,22 +78,34 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 ## MQTT test (optional)
 
 Backend repo: create machine `FV-DEV-001`, start the broker (`infra/mosquitto`, reachable from the LAN) and the backend with
-<<<<<<< HEAD
-the machine broker password. Expected: `# MQTT connected as FV-DEV-001`; the backend receives `status` ONLINE at every connect,
-`events` DISPENSE_COMPLETED / DISPENSE_ABORTED / BOWL_SENSOR_TRIGGERED, and `status` OFFLINE (Last Will) when the board loses power.
-Telemetry starts after DS18B20 initialization. The MQTT telemetry payload is
-`{"temperature":23.50,"humidity":null}`. A separate humidity-capable sensor is
-required if the backend needs humidity values.
+`MQTT_ENABLED=true` (`docs/mqtt-dispense.md`). Configure the board in the captive portal below: broker = LAN IP of the computer, port
+1883, connection "Không mã hóa", the machine code and its broker password. Expected: `# MQTT connected as FV-DEV-001`; the backend
+receives `status` ONLINE at every connect, `heartbeat` every 30 s, `events` DISPENSE_* / MAINTENANCE_* / BOWL_SENSOR_TRIGGERED, and
+`status` OFFLINE (Last Will) when the board loses power. Telemetry starts after DS18B20 initialization; the payload is
+`{"temperature":23.50,"humidity":null}` (a humidity-capable sensor is needed for humidity values).
+
+## TLS (staging / production)
+
+The staging broker accepts MQTT only over TLS on port 8883 (`api-contract/mqtt-contract.md` §8.1). With connection "TLS" the firmware:
+
+- uses `WiFiClientSecure` with the Let's Encrypt root **ISRG Root X1** (`include/mqtt_ca.h`, valid until 2035; broker certificate
+  renewals need no reflash) and checks the broker host name against the certificate (never `setInsecure()`);
+- syncs the clock over NTP (`pool.ntp.org`, `time.google.com`) before the first TLS connect (certificate dates); the log shows
+  `Waiting for NTP time before the TLS connection`, then `Clock synced over NTP`;
+- must be given the broker **host name** (`mqtt.<domain>`), not an IP: an IP fails the certificate check (warned at boot).
+
+A failed handshake logs `MQTT TLS error: …` (wrong host name, clock not set, port 1883 with TLS, broker certificate from another CA).
+Plain MQTT (port 1883) is for a trusted LAN broker only.
 
 ### Captive portal cấu hình
 
-Thiết bị lưu cấu hình Wi-Fi/MQTT vào NVS của ESP32. Khi chưa có SSID hoặc kết nối
-Wi-Fi thất bại sau 15 giây, máy phát Access Point `FreshVend-Setup`. Kết nối điện
-thoại vào AP và mở `http://192.168.4.1` để nhập SSID/mật khẩu Wi-Fi, MQTT host/port,
-machine code và MQTT password. Sau khi lưu, máy tự khởi động lại.
+Thiết bị lưu cấu hình Wi-Fi/MQTT vào NVS của ESP32. Khi chưa có SSID hoặc kết nối Wi-Fi thất bại sau 15 giây, máy phát Access Point
+`FreshVend-Setup`. Kết nối điện thoại vào AP và mở `http://192.168.4.1` để nhập SSID/mật khẩu Wi-Fi (2.4 GHz), địa chỉ broker, cổng,
+kiểu kết nối (TLS 8883 cho staging, không mã hóa 1883 chỉ trong LAN), mã máy và mật khẩu broker. Sau khi lưu, máy tự khởi động lại.
+Cấu hình lưu trước khi có lựa chọn TLS: TLS khi cổng đã lưu là 8883.
 
-Các giá trị `APP_WIFI_SSID`, `APP_WIFI_PASSWORD`, `APP_MQTT_HOST`, `APP_MACHINE_CODE`
-trong `include/secrets.h` (nếu có) chỉ được dùng làm fallback cho lần khởi động đầu tiên.
+Các giá trị `APP_WIFI_SSID`, `APP_WIFI_PASSWORD`, `APP_MQTT_HOST`, `APP_MQTT_PORT`, `APP_MQTT_TLS`, `APP_MACHINE_CODE` trong
+`include/secrets.h` (nếu có, Git bỏ qua file này) chỉ được dùng làm giá trị mặc định cho lần khởi động đầu tiên.
 
 ## Maintenance operations
 
@@ -125,16 +138,3 @@ MQTT `DISPENSE` also requires `columnCode`:
 Column A maps to the lower/upper servo masks `0b0001`/`0b0010`; column B maps
 to `0b0100`/`0b1000`. The firmware rejects a MQTT dispense command without a
 single-character column code.
-=======
-`MQTT_ENABLED=true` (see `docs/mqtt-dispense.md`). In `secrets.h` set Wi-Fi, `APP_MQTT_HOST` (computer IP), `APP_MACHINE_CODE`
-and the machine broker password. Expected: `# MQTT connected as FV-DEV-001`; the backend receives `status` ONLINE at every connect,
-`events` DISPENSE_COMPLETED / DISPENSE_ABORTED / BOWL_SENSOR_TRIGGERED, and `status` OFFLINE (Last Will) when the board loses power.
-Telemetry starts once a temperature/humidity sensor is added (`MqttService::publishTelemetry`).
-
-## Differences from the MQTT contract (v1.0.0)
-
-- `DISPENSE` reads the column from `payload.column` (`1`/`2`) or `payload.slot` (`"B"`/`"2"` → column 2); the contract field is
-  `columnCode` (`"A"`/`"B"`), FIRMWARE_PENDING. Without a column the firmware uses column 1 (A).
-- No `heartbeat` and no maintenance commands in this firmware yet (FIRMWARE_PENDING; implemented on the unmerged branch
-  `feature/firmware-staff-refill-and-maintenance`).
->>>>>>> origin/dev

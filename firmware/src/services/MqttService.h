@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <PubSubClient.h>
 #include <WiFiClient.h>
+#include <WiFiClientSecure.h>
 
 class ConfigPortalService;
 
@@ -37,13 +38,18 @@ public:
 
 private:
     bool connect();
+    bool clockReady();
     bool publishHeartbeat();
     bool publish(const char *channel, const char *payloadJson);
     void buildEnvelope(char *out, size_t size, const char *messageId, const char *payloadJson);
     void topicFor(char *out, size_t size, const char *channel);
     void handleMessage(char *topic, uint8_t *payload, unsigned int length);
 
-    WiFiClient networkClient;
+    WiFiClient plainClient;
+    WiFiClientSecure secureClient;
+    bool tls = false;
+    bool ntpStarted = false;
+    bool clockLogged = false;
     PubSubClient mqttClient;
     char statusTopic[96] = {};
     char commandTopic[96] = {};
