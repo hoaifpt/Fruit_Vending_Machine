@@ -50,6 +50,7 @@ void DispenseController::startDropWatch(uint8_t servos)
     }
     limits->update();
     dropWasPressed = (limits->pressedMask() & dropMask) != 0;
+    limits->takePressEdges(dropMask); // forget presses from before this dispense
     dropWatchStartedAt = millis();
     if (dropWasPressed)
     {
@@ -66,10 +67,12 @@ void DispenseController::pollDrop()
     }
     limits->update();
     const bool pressed = (limits->pressedMask() & dropMask) != 0;
-    if (pressed && !dropWasPressed)
+    const bool shortPress = limits->takePressEdges(dropMask) != 0;
+    if ((pressed && !dropWasPressed) || shortPress)
     {
         dropSeen = true;
-        Logger::info("Bowl drop confirmed by limit switch after %lu ms", millis() - dropWatchStartedAt);
+        Logger::info("Bowl drop confirmed by limit switch after %lu ms%s", millis() - dropWatchStartedAt,
+                     (pressed && !dropWasPressed) ? "" : " (short press)");
     }
     dropWasPressed = pressed;
 }
@@ -283,8 +286,15 @@ void DispenseController::update()
         {
             // No bowl fell (stuck in the column or the gate did not open): do not drop the next bowl onto it. The controller stays
             // IDLE so staff can clear the column with a maintenance command; the backend puts the machine in MAINTENANCE.
-            Logger::error(ErrorCode::ERR_DISPENSE_ABORTED, "No bowl detected within %lu ms: NO_BOWL_DETECTED, upper gate not opened",
-                          AppConfig::DROP_TIMEOUT_MS);
+            for (uint8_t i = 0; i < LimitSwitchDriver::COUNT; i++)
+            {
+                if (dropMask & (1u << i))
+                {
+                    Logger::error(ErrorCode::ERR_DISPENSE_ABORTED,
+                                  "No bowl detected within %lu ms on drop switch GPIO %u (now %s): NO_BOWL_DETECTED, upper gate not opened",
+                                  AppConfig::DROP_TIMEOUT_MS, limits->pin(i), (limits->pressedMask() & (1u << i)) ? "pressed" : "open");
+                }
+            }
             strncpy(abortReason, "NO_BOWL_DETECTED", sizeof(abortReason) - 1);
             dropMask = 0;
             finish(DispenseOutcome::ABORTED);

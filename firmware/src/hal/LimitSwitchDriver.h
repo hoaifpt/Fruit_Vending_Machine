@@ -17,6 +17,9 @@ public:
     // Bit n-1 set = switch of servo n fitted.
     uint8_t configuredMask() const { return configured; }
     uint8_t pin(uint8_t index) const { return index < COUNT ? pins[index] : 0xFF; }
+    // Presses caught by the pin interrupt since the last call (bit per servo), however short; clears the returned bits.
+    // A falling bowl may close a switch for only a few milliseconds, shorter than the debounce.
+    uint8_t takePressEdges(uint8_t mask);
 
 private:
     uint8_t pins[COUNT] = {};
@@ -24,4 +27,12 @@ private:
     uint8_t pressed = 0;
     uint8_t lastRaw = 0;
     unsigned long lastChangeAt[COUNT] = {};
+    volatile uint8_t pressEdges = 0;
+    struct EdgeArg
+    {
+        LimitSwitchDriver *driver;
+        uint8_t bit;
+    };
+    EdgeArg edgeArgs[COUNT] = {};
+    static void IRAM_ATTR onFallingEdge(void *arg);
 };

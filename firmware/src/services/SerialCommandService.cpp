@@ -250,7 +250,12 @@ void SerialCommandService::reportResult(const DispenseController::Result &result
     nextSlot = (nextSlot + 1) % REMEMBERED;
     slot.columnCode = result.columnCode;
     Serial.printf("DONE %s %c %s\n", result.commandId, result.columnCode, outcomeName(result.outcome));
-    if (result.outcome == DispenseOutcome::ABORTED)
+    if (result.outcome == DispenseOutcome::ABORTED && strcmp(result.reason, "NO_BOWL_DETECTED") == 0)
+    {
+        Logger::info("Dispense %s: no bowl reached the drop switch; check the column and clear it (REMOVE_ITEM / EMPTY_COLUMN), "
+                     "no RESET needed", result.commandId);
+    }
+    else if (result.outcome == DispenseOutcome::ABORTED)
     {
         Logger::info("Dispense %s aborted: check both gates, then send RESET", result.commandId);
     }

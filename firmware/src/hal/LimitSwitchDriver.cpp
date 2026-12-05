@@ -20,6 +20,8 @@ void LimitSwitchDriver::begin(const uint8_t wanted[COUNT])
         }
         pinMode(pins[i], INPUT_PULLUP);
         configured |= static_cast<uint8_t>(1u << i);
+        edgeArgs[i] = {this, static_cast<uint8_t>(1u << i)};
+        attachInterruptArg(digitalPinToInterrupt(pins[i]), onFallingEdge, &edgeArgs[i], FALLING);
     }
     delay(5);
     pressed = 0;
@@ -63,4 +65,19 @@ void LimitSwitchDriver::update()
             pressed = raw ? (pressed | bit) : (pressed & ~bit);
         }
     }
+}
+
+void IRAM_ATTR LimitSwitchDriver::onFallingEdge(void *arg)
+{
+    auto *edge = static_cast<EdgeArg *>(arg);
+    edge->driver->pressEdges |= edge->bit;
+}
+
+uint8_t LimitSwitchDriver::takePressEdges(uint8_t mask)
+{
+    noInterrupts();
+    const uint8_t taken = pressEdges & mask;
+    pressEdges &= static_cast<uint8_t>(~mask);
+    interrupts();
+    return taken;
 }
