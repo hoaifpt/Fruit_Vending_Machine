@@ -75,9 +75,9 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         return jdbc.queryForObject("SELECT count(*) FROM alerts WHERE machine_id=? AND type=?", Long.class, machine, type);
     }
 
-    void reading(UUID machine, Instant at, String temperature, String humidity) {
-        jdbc.update("INSERT INTO sensor_readings (machine_id, temperature, humidity, recorded_at) VALUES (?, ?, ?, ?)", machine,
-                temperature == null ? null : new BigDecimal(temperature), humidity == null ? null : new BigDecimal(humidity), Timestamp.from(at));
+    void reading(UUID machine, Instant at, String temperature) {
+        jdbc.update("INSERT INTO sensor_readings (machine_id, temperature, recorded_at) VALUES (?, ?, ?)", machine, new BigDecimal(temperature),
+                Timestamp.from(at));
     }
 
     void seen(UUID machine, Instant at) {
@@ -154,48 +154,49 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID machine = activeMachine();
         seen(machine, now());
         // fixtures.machine: 2..8 C, 40..80 %RH. Out of range for 4 minutes only: no alert yet.
-        reading(machine, now().minus(Duration.ofMinutes(4)), "9.0", "60");
-        reading(machine, now().minus(Duration.ofMinutes(1)), "9.5", "60");
+        reading(machine, now().minus(Duration.ofMinutes(4)), "9.0");
+        reading(machine, now().minus(Duration.ofMinutes(1)), "9.5");
         runner.runOnce();
         assertThat(count(machine, "HIGH_TEMPERATURE")).isZero();
         // An in-range reading inside the window restarts the run.
-        reading(machine, now().minus(Duration.ofMinutes(7)), "9.1", "60");
-        reading(machine, now().minus(Duration.ofMinutes(6)), "5.0", "60");
+        reading(machine, now().minus(Duration.ofMinutes(7)), "9.1");
+        reading(machine, now().minus(Duration.ofMinutes(6)), "5.0");
         runner.runOnce();
         assertThat(count(machine, "HIGH_TEMPERATURE")).isZero();
         clock.advance(Duration.ofMinutes(2));
         seen(machine, now());
-        reading(machine, now(), "9.2", "60");
+        reading(machine, now(), "9.2");
         runner.runOnce();
         assertThat(open(machine, "HIGH_TEMPERATURE")).hasSize(1).first().satisfies(a -> assertThat(a.get("severity")).isEqualTo("CRITICAL"));
         assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
         assertThat(count(machine, "LOW_TEMPERATURE")).isZero();
 
-        reading(machine, now(), "5.0", "60");
+        reading(machine, now(), "5.0");
         runner.runOnce();
         assertThat(open(machine, "HIGH_TEMPERATURE")).isEmpty();
         assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
     }
 
     @Test
-    void lowTemperatureHumidityStaleReadingsAndASensorFault() throws Exception {
-        UUID cold = activeMachine(), humid = activeMachine(), stale = activeMachine(), none = activeMachine(), faulty = activeMachine();
-        for (UUID m : List.of(cold, humid, stale, none, faulty)) seen(m, now());
-        reading(cold, now().minus(Duration.ofMinutes(10)), "1.0", null);
-        reading(cold, now().minus(Duration.ofMinutes(1)), "0.5", null);
-        reading(humid, now().minus(Duration.ofMinutes(10)), "5.0", "85");
-        reading(humid, now().minus(Duration.ofMinutes(1)), "5.0", "90");
+    void lowTemperatureInRangeStaleReadingsAndASensorFault() throws Exception {
+        UUID cold = activeMachine(), normal = activeMachine(), stale = activeMachine(), none = activeMachine(), faulty = activeMachine();
+        for (UUID m : List.of(cold, normal, stale, none, faulty)) seen(m, now());
+        reading(cold, now().minus(Duration.ofMinutes(10)), "1.0");
+        reading(cold, now().minus(Duration.ofMinutes(1)), "0.5");
+        reading(normal, now().minus(Duration.ofMinutes(10)), "5.0");
+        reading(normal, now().minus(Duration.ofMinutes(1)), "5.0");
         // Out of range, but the latest reading is older than the offline threshold: not evaluated.
-        reading(stale, now().minus(Duration.ofMinutes(20)), "20.0", null);
-        reading(stale, now().minus(Duration.ofMinutes(4)), "20.0", null);
-        reading(faulty, now().minus(Duration.ofMinutes(10)), "20.0", null);
-        reading(faulty, now().minus(Duration.ofMinutes(1)), "20.0", null);
+        reading(stale, now().minus(Duration.ofMinutes(20)), "20.0");
+        reading(stale, now().minus(Duration.ofMinutes(4)), "20.0");
+        reading(faulty, now().minus(Duration.ofMinutes(10)), "20.0");
+        reading(faulty, now().minus(Duration.ofMinutes(1)), "20.0");
         event(faulty, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"TEMP_SENSOR_ERROR\"}}");
         runner.runOnce();
         assertThat(open(cold, "LOW_TEMPERATURE")).hasSize(1);
         assertThat(machineStatus(cold)).isEqualTo("MAINTENANCE");
-        assertThat(open(humid, "HIGH_HUMIDITY")).hasSize(1).first().satisfies(a -> assertThat(a.get("severity")).isEqualTo("WARNING"));
-        assertThat(machineStatus(humid)).isEqualTo("ACTIVE");
+        // Issue #87: a machine in its temperature range raises nothing (no other environment alert exists).
+        assertThat(alerts(normal)).isEmpty();
+        assertThat(machineStatus(normal)).isEqualTo("ACTIVE");
         assertThat(count(stale, "HIGH_TEMPERATURE")).isZero();
         assertThat(alerts(none)).isEmpty();
         assertThat(count(faulty, "HIGH_TEMPERATURE")).isZero();

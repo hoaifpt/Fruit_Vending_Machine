@@ -102,7 +102,7 @@ class KioskPairingIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void creatingCodesNeedsAnOperatingMachineAndThePermission() throws Exception {
         UUID inactive = TestIds.id(fixtures.api("POST", "/api/v1/machines", Map.of("code", "PAIR-" + UUID.randomUUID(), "name", "Inactive",
-                "location", "Test", "minTemperature", 2, "maxTemperature", 8, "minHumidity", 40, "maxHumidity", 80), admin.token(), 201));
+                "location", "Test", "minTemperature", 2, "maxTemperature", 8), admin.token(), 201));
         assertThat(fixtures.response("POST", "/api/v1/machines/" + inactive + "/kiosk-pairing-codes", null, admin.token(), 409).path("message").asText())
                 .startsWith("MACHINE_INACTIVE");
         UUID machine = fixtures.machine(admin.token());

@@ -35,8 +35,6 @@ import org.springframework.transaction.annotation.Transactional;
 public class TelemetryService {
     public static final BigDecimal MIN_TEMPERATURE = new BigDecimal("-40.00");
     public static final BigDecimal MAX_TEMPERATURE = new BigDecimal("85.00");
-    public static final BigDecimal MIN_HUMIDITY = new BigDecimal("0.00");
-    public static final BigDecimal MAX_HUMIDITY = new BigDecimal("100.00");
     private static final int PRUNE_ABOVE = 1_000;
 
     private final SensorReadingRepository readings;
@@ -52,9 +50,9 @@ public class TelemetryService {
     /** @throws MachineEnvelope.Invalid when the payload breaks the telemetry rules (nothing is written) */
     @Transactional
     public void record(UUID machineId, String machineCode, String messageId, JsonNode payload, Instant now) throws MachineEnvelope.Invalid {
+        // Issue #87: temperature only; any other field sent by older firmware is ignored.
         BigDecimal temperature = value(payload.path("temperature"), MIN_TEMPERATURE, MAX_TEMPERATURE, "temperature");
-        BigDecimal humidity = value(payload.path("humidity"), MIN_HUMIDITY, MAX_HUMIDITY, "humidity");
-        if (temperature == null && humidity == null) throw new MachineEnvelope.Invalid("telemetry needs temperature or humidity");
+        if (temperature == null) throw new MachineEnvelope.Invalid("telemetry needs temperature");
         // A valid message proves the machine is alive, even when the reading itself is not stored.
         presence.touch(machineId, machineCode, now);
         if (seenBefore(machineId, messageId, now)) {
@@ -68,10 +66,9 @@ public class TelemetryService {
         var reading = new SensorReading();
         reading.setMachine(machines.getReferenceById(machineId));
         reading.setTemperature(temperature);
-        reading.setHumidity(humidity);
         reading.setRecordedAt(now);
         readings.save(reading);
-        events.publishEvent(new TelemetryRecordedEvent(machineId, temperature, humidity, now));
+        events.publishEvent(new TelemetryRecordedEvent(machineId, temperature, now));
     }
 
     /** null when absent; finite number, rounded HALF_UP to 2 decimals, inside the sensor range. */

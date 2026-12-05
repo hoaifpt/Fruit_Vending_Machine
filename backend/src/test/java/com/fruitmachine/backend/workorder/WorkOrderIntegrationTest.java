@@ -314,7 +314,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, kept)).isEqualTo("ACKNOWLEDGED");
 
         // Unlinking frees the alert for another work order.
-        UUID free = raise(machine, AlertType.HIGH_HUMIDITY, AlertSeverity.WARNING);
+        UUID free = raise(machine, AlertType.LOW_TEMPERATURE, AlertSeverity.WARNING);
         var first = fixtures.api("POST", "/api/v1/alerts/" + free + "/work-orders", null, admin.token(), 201);
         fixtures.api("DELETE", path(first, "alerts") + "/" + free, null, admin.token(), 200);
         fixtures.api("POST", "/api/v1/alerts/" + free + "/work-orders", null, admin.token(), 201);

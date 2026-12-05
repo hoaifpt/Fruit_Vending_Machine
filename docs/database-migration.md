@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V28 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V29 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -111,8 +111,6 @@ erDiagram
         varchar status "ACTIVE, INACTIVE, MAINTENANCE"
         numeric temperature_min "default 2"
         numeric temperature_max "default 8"
-        numeric humidity_min "default 0"
-        numeric humidity_max "default 100"
         timestamptz last_seen_at "nullable"
         timestamptz last_heartbeat_at "nullable (V15)"
         timestamptz last_offline_at "nullable (V15)"
@@ -198,8 +196,7 @@ erDiagram
     sensor_readings {
         bigint id PK "identity"
         uuid machine_id FK
-        numeric temperature "nullable"
-        numeric humidity "nullable"
+        numeric temperature "NOT NULL (V29)"
         timestamptz recorded_at
     }
     alerts {
@@ -631,7 +628,7 @@ Các cột trạng thái dài được ghi mã E1–E6 trong sơ đồ; giá tr�
 | E2 | dispense_commands.status | PENDING, SENT, ACKNOWLEDGED, SUCCESS, FAILED, TIMEOUT |
 | E3 | inventory_items.status | AVAILABLE, RESERVED, SOLD, EXPIRED, REMOVED, DISPENSE_FAILED |
 | E4 | inventory_transactions.type | LOAD, RESERVE, SALE, EXPIRE, REMOVE, RETURN, ADJUSTMENT |
-| E5 | alerts.type | HIGH_TEMPERATURE, LOW_TEMPERATURE, HIGH_HUMIDITY, MACHINE_OFFLINE, PRODUCT_EXPIRED, PRODUCT_EXPIRING, DISPENSE_FAILED, LOW_STOCK, HARDWARE_FAULT (V17) |
+| E5 | alerts.type | HIGH_TEMPERATURE, LOW_TEMPERATURE, MACHINE_OFFLINE, PRODUCT_EXPIRED, PRODUCT_EXPIRING, DISPENSE_FAILED, LOW_STOCK, HARDWARE_FAULT (V17; V29 bỏ chỉ số môi trường thứ hai) |
 | E6 | payments.status | PENDING, SUCCESS, FAILED, EXPIRED, REFUNDED |
 
 Webhook logs độc lập với payment/order ở cấp FK: đối soát bằng provider, order_code và
@@ -713,6 +710,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V29 | Chỉ theo dõi nhiệt độ (issue #87): xóa cảnh báo của chỉ số môi trường đã bỏ (kèm notifications, liên kết work_order_alerts; work order giữ lại) và loại nó khỏi CHECK `alerts.type`; xóa bản ghi `sensor_readings` không có nhiệt độ, bỏ cột của chỉ số đó, `temperature` NOT NULL; bỏ khoảng ngưỡng của chỉ số đó trên `machines` |
 | V28 | work_orders: status PENDING_REVIEW (CHECK status / started, index plan-open và status-due tính cả nó), submitted_at/by, reviewed_at/by, review_note, rejection_count, review_reminded_at; work_order_events: loại sự kiện mới; work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments; quyền WORK_ORDER_REVIEW → ADMIN (issue #82, [work-order-evidence.md](work-order-evidence.md)) |
 | V27 | media_files (ảnh trong Azure Blob: catalog public / private); products.image_media_id, machines.image_media_id; customer_report_photos.media_id, data cho phép NULL + CHECK data hoặc media_id, size ≤ 5 MB (issue #80, [media-storage.md](media-storage.md)) |
 | V26 | kiosk_pairing_codes (một mã mở mỗi máy); kiosk_credentials.issued_via (ADMIN / PAIRING, key cũ = ADMIN), device_label, last_used_at; quyền KIOSK_PAIRING_MANAGE → ADMIN (issue #78, [kiosk-setup.md](kiosk-setup.md)) |

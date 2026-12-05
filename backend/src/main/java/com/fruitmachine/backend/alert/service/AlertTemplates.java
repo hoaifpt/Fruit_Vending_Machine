@@ -16,7 +16,6 @@ public final class AlertTemplates {
             case MACHINE_OFFLINE -> "Máy mất kết nối";
             case HIGH_TEMPERATURE -> "Nhiệt độ quá cao";
             case LOW_TEMPERATURE -> "Nhiệt độ quá thấp";
-            case HIGH_HUMIDITY -> "Độ ẩm quá cao";
             case LOW_STOCK -> "Ngăn sắp hết hàng";
             case PRODUCT_EXPIRING -> "Hàng sắp hết hạn";
             case PRODUCT_EXPIRED -> "Hàng đã hết hạn";
@@ -31,10 +30,6 @@ public final class AlertTemplates {
 
     public static String temperature(String machineCode, BigDecimal value, BigDecimal min, BigDecimal max) {
         return "Máy " + machineCode + ": nhiệt độ " + value + " °C ngoài khoảng " + min + "–" + max + " °C. Máy đã chuyển sang bảo trì.";
-    }
-
-    public static String humidity(String machineCode, BigDecimal value, BigDecimal max) {
-        return "Máy " + machineCode + ": độ ẩm " + value + " % vượt mức tối đa " + max + " %.";
     }
 
     public static String lowStock(String machineCode, String slotCode, long sellable) {

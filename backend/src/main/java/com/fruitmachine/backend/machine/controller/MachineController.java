@@ -71,8 +71,8 @@ public class MachineController {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     @Operation(operationId = "createMachine", summary = "Register machine",
             description = "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. "
-                    + "Only code/name/location/minTemperature/maxTemperature/minHumidity/maxHumidity are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. "
-                    + "Temperature bounds -100 to 100 Celsius; humidity 0 to 100 percent; minima strictly below maxima; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.")
+                    + "Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. "
+                    + "Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "INACTIVE machine created; Location points to the machine"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "code already exists or concurrent database uniqueness conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

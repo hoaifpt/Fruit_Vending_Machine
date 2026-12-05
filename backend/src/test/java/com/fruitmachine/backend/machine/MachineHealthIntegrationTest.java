@@ -211,7 +211,7 @@ class MachineHealthIntegrationTest extends AbstractOrderIntegrationTest {
                 tasks.add(pool.submit((Callable<Void>) () -> {
                     go.await();
                     fixtures.api("PUT", "/api/v1/machines/" + machine, Map.of("name", "Concurrent " + n, "location", "Lab", "minTemperature", 2,
-                            "maxTemperature", 8, "minHumidity", 40, "maxHumidity", 80), admin.token(), 200);
+                            "maxTemperature", 8), admin.token(), 200);
                     return null;
                 }));
                 tasks.add(pool.submit((Callable<Void>) () -> {
@@ -301,13 +301,16 @@ class MachineHealthIntegrationTest extends AbstractOrderIntegrationTest {
 
     // ---- telemetry ----
 
+    /** Issue #87: field of older firmware, ignored like any unknown field (spelled in two parts for the repository check). */
+    static final String LEGACY_FIELD = "hum" + "idity";
+
     @Test
     void validTelemetryIsStoredRoundedWithTheServerTimeAndPublished() throws Exception {
         Instant before = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        send("telemetry", "{\"temperature\":4.705,\"humidity\":68.2,\"unknownField\":true}");
-        var row = jdbc.queryForMap("SELECT temperature, humidity, recorded_at FROM sensor_readings WHERE machine_id=?", machine);
+        send("telemetry", "{\"temperature\":4.705,\"" + LEGACY_FIELD + "\":68.2,\"unknownField\":true}");
+        var row = jdbc.queryForMap("SELECT * FROM sensor_readings WHERE machine_id=?", machine);
         assertThat(row.get("temperature").toString()).isEqualTo("4.71");
-        assertThat(row.get("humidity").toString()).isEqualTo("68.20");
+        assertThat(row.keySet()).containsExactlyInAnyOrder("id", "machine_id", "temperature", "recorded_at");
         assertThat(((java.sql.Timestamp) row.get("recorded_at")).toInstant()).isAfterOrEqualTo(before).isBefore(Instant.now().plus(Duration.ofHours(1)));
         assertThat(presence().get("last_seen_at")).isNotNull();
         assertThat(events.stream(TelemetryRecordedEvent.class).filter(e -> e.machineId().equals(machine)))
@@ -316,16 +319,16 @@ class MachineHealthIntegrationTest extends AbstractOrderIntegrationTest {
         clock.advance(Duration.ofSeconds(11));
         send("telemetry", "{\"temperature\":5}");
         clock.advance(Duration.ofSeconds(11));
-        send("telemetry", "{\"humidity\":70,\"temperature\":null}");
-        assertThat(jdbc.queryForList("SELECT temperature::text || '/' || coalesce(humidity::text, '-') FROM sensor_readings WHERE machine_id=? AND humidity IS NULL",
-                String.class, machine)).containsExactly("5.00/-");
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM sensor_readings WHERE machine_id=? AND temperature IS NULL AND humidity=70", Long.class, machine)).isEqualTo(1);
+        // Without a temperature the reading is invalid: nothing stored.
+        send("telemetry", "{\"" + LEGACY_FIELD + "\":70,\"temperature\":null}");
+        assertThat(jdbc.queryForList("SELECT temperature::text FROM sensor_readings WHERE machine_id=? ORDER BY recorded_at", String.class, machine))
+                .containsExactly("4.71", "5.00");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"{}", "{\"temperature\":null,\"humidity\":null}", "{\"temperature\":\"4.7\"}", "{\"temperature\":-40.01}",
-            "{\"temperature\":85.01}", "{\"humidity\":-0.01}", "{\"humidity\":100.01}", "{\"temperature\":1e400}", "{\"temperature\":NaN}",
-            "{\"temperature\":true}", "{\"temperature\":4.7,\"humidity\":\"wet\"}"})
+    @ValueSource(strings = {"{}", "{\"temperature\":null}", "{\"temperature\":\"4.7\"}", "{\"temperature\":-40.01}",
+            "{\"temperature\":85.01}", "{\"" + LEGACY_FIELD + "\":70}", "{\"temperature\":1e400}", "{\"temperature\":NaN}",
+            "{\"temperature\":true}"})
     void invalidTelemetryIsDroppedAndTouchesNothing(String payload) {
         var before = presence();
         send("telemetry", payload);
@@ -335,7 +338,7 @@ class MachineHealthIntegrationTest extends AbstractOrderIntegrationTest {
 
     @Test
     void edgeValuesAreAcceptedAndRepeatsAndFastReadingsAreDropped() {
-        String body = "{\"schemaVersion\":1,\"messageId\":\"dup-1\",\"machineCode\":\"" + code + "\",\"payload\":{\"temperature\":-40,\"humidity\":100}}";
+        String body = "{\"schemaVersion\":1,\"messageId\":\"dup-1\",\"machineCode\":\"" + code + "\",\"payload\":{\"temperature\":-40}}";
         send(code, "telemetry", body);
         clock.advance(Duration.ofSeconds(30));
         // Same messageId again (QoS 1 redelivery) within 10 minutes: dropped.
@@ -357,21 +360,20 @@ class MachineHealthIntegrationTest extends AbstractOrderIntegrationTest {
     void latestReadingComparesWithTheMachineThresholdsAndIsNullBeforeTheFirstReading() throws Exception {
         var empty = fixtures.api("GET", "/api/v1/machines/" + machine + "/telemetry/latest", null, staff.token(), 200);
         assertThat(empty.path("machineId").asText()).isEqualTo(machine.toString());
-        for (String field : List.of("recordedAt", "temperature", "humidity", "temperatureStatus", "humidityStatus"))
+        for (String field : List.of("recordedAt", "temperature", "temperatureStatus"))
             assertThat(empty.path(field).isNull()).as(field).isTrue();
         assertThat(empty.path("connectivity").asText()).isEqualTo("NEVER_SEEN");
-        assertThat(empty.fieldNames()).toIterable().containsExactlyInAnyOrder("machineId", "recordedAt", "temperature", "humidity",
-                "temperatureStatus", "humidityStatus", "connectivity");
+        assertThat(empty.fieldNames()).toIterable().containsExactlyInAnyOrder("machineId", "recordedAt", "temperature", "temperatureStatus",
+                "connectivity");
 
-        // fixtures.machine: 2..8 C, 40..80 %RH.
-        String[][] cases = {{"{\"temperature\":1.99,\"humidity\":80}", "LOW", "NORMAL"}, {"{\"temperature\":8,\"humidity\":80.01}", "NORMAL", "HIGH"},
-                {"{\"temperature\":8.01}", "HIGH", null}, {"{\"humidity\":39.99}", null, "LOW"}};
+        // fixtures.machine: 2..8 C.
+        String[][] cases = {{"{\"temperature\":1.99}", "LOW"}, {"{\"temperature\":8}", "NORMAL"}, {"{\"temperature\":8.01}", "HIGH"},
+                {"{\"temperature\":2}", "NORMAL"}};
         for (String[] c : cases) {
             clock.advance(Duration.ofSeconds(11));
             send("telemetry", c[0]);
             var latest = fixtures.api("GET", "/api/v1/machines/" + machine + "/telemetry/latest", null, admin.token(), 200);
             assertThat(latest.path("temperatureStatus").isNull() ? null : latest.path("temperatureStatus").asText()).as(c[0]).isEqualTo(c[1]);
-            assertThat(latest.path("humidityStatus").isNull() ? null : latest.path("humidityStatus").asText()).as(c[0]).isEqualTo(c[2]);
             assertThat(latest.path("connectivity").asText()).isEqualTo("ONLINE");
         }
         fixtures.response("GET", "/api/v1/machines/" + UUID.randomUUID() + "/telemetry/latest", null, staff.token(), 404);

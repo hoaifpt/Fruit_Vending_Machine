@@ -55,8 +55,8 @@ và **không chặn bán hàng** trong issue này (cảnh báo và tự chuyển
 
 ## Telemetry
 
-- Ít nhất một trong `temperature` / `humidity`; số hữu hạn, làm tròn HALF_UP 2 chữ số; nhiệt độ -40..85 °C, độ ẩm 0..100 %RH;
-  trường lạ bị bỏ qua. Sai → bỏ cả tin (không ghi gì).
+- `temperature` bắt buộc (issue #87: chỉ theo dõi nhiệt độ); số hữu hạn, làm tròn HALF_UP 2 chữ số, -40..85 °C; trường lạ (kể cả
+  trường mà firmware cũ còn gửi) bị bỏ qua, không lưu. Sai hoặc thiếu nhiệt độ → bỏ cả tin (không ghi gì).
 - Lưu `sensor_readings` với giờ nhận của backend. Bỏ tin trùng `messageId` trong 10 phút và tin cách tin đã lưu trước của máy
   dưới `TELEMETRY_MIN_INTERVAL` (10 s). Trạng thái chống trùng nằm trong bộ nhớ một instance backend.
 - Tin bị xếp hàng khi backend tắt sẽ được lưu với thời điểm nhận được (giới hạn đã biết).
@@ -66,7 +66,7 @@ và **không chặn bán hàng** trong issue này (cảnh báo và tự chuyển
 | Method | Endpoint | Việc |
 | --- | --- | --- |
 | `GET` | `/api/v1/machines`, `/api/v1/machines/{id}` | thêm `connectivity`, `lastHeartbeatAt`, `firmwareVersion`, `uptimeSeconds`, `wifiRssi`, `freeHeapBytes`; lọc `?connectivity=ONLINE\|WARNING\|OFFLINE\|NEVER_SEEN` bằng SQL, phân trang trong DB |
-| `GET` | `/api/v1/machines/{machineId}/telemetry/latest` | bản ghi mới nhất, `temperatureStatus` / `humidityStatus` = LOW / NORMAL / HIGH theo ngưỡng của máy, `connectivity`; chưa có bản ghi → 200 với các trường null |
+| `GET` | `/api/v1/machines/{machineId}/telemetry/latest` | bản ghi mới nhất, `temperatureStatus` = LOW / NORMAL / HIGH theo ngưỡng nhiệt độ của máy, `connectivity`; chưa có bản ghi → 200 với các trường null |
 | `GET` | `/api/v1/machines/{machineId}/telemetry?from=&to=&page=&size=` | lịch sử: `from` (gồm) và `to` (không gồm) bắt buộc, `to > from`, tối đa 31 ngày, `size` 1..500 (mặc định 100); mới nhất trước; máy không có → 404 |
 
 Chỉ để hiển thị: không tạo cảnh báo. Ẩn danh và khóa kiosk → 401; tài khoản không có MACHINE_READ → 403.

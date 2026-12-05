@@ -257,8 +257,6 @@ public class OpenApiConfig {
             machine.put("status", "INACTIVE");
             machine.put("minTemperature", new java.math.BigDecimal("2.00"));
             machine.put("maxTemperature", new java.math.BigDecimal("8.00"));
-            machine.put("minHumidity", new java.math.BigDecimal("40.00"));
-            machine.put("maxHumidity", new java.math.BigDecimal("80.00"));
             machine.put("connectivity", "NEVER_SEEN");
             machine.put("lastSeenAt", null);
             machine.put("lastHeartbeatAt", null);
@@ -280,8 +278,6 @@ public class OpenApiConfig {
                         fields.put("location", "Building A - Ground Floor");
                         fields.put("minTemperature", new java.math.BigDecimal("2.00"));
                         fields.put("maxTemperature", new java.math.BigDecimal("8.00"));
-                        fields.put("minHumidity", new java.math.BigDecimal("40.00"));
-                        fields.put("maxHumidity", new java.math.BigDecimal("80.00"));
                         if (id.equals("createMachine")) fields.put("code", "FV-HCM-001");
                     }
                     operation.getRequestBody().getContent().get("application/json").setExample(fields);
@@ -353,15 +349,13 @@ public class OpenApiConfig {
                         latest.put("machineId", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03");
                         latest.put("recordedAt", "2026-11-10T13:05:00Z");
                         latest.put("temperature", new java.math.BigDecimal("4.70"));
-                        latest.put("humidity", new java.math.BigDecimal("68.20"));
                         latest.put("temperatureStatus", "NORMAL");
-                        latest.put("humidityStatus", "NORMAL");
                         latest.put("connectivity", "ONLINE");
                         data = latest;
                     } else {
                         data = Map.of("content", List.of(
-                                        Map.of("recordedAt", "2026-11-10T13:05:00Z", "temperature", new java.math.BigDecimal("4.70"), "humidity", new java.math.BigDecimal("68.20")),
-                                        Map.of("recordedAt", "2026-11-10T13:04:00Z", "temperature", new java.math.BigDecimal("4.60"), "humidity", new java.math.BigDecimal("68.00"))),
+                                        Map.of("recordedAt", "2026-11-10T13:05:00Z", "temperature", new java.math.BigDecimal("4.70")),
+                                        Map.of("recordedAt", "2026-11-10T13:04:00Z", "temperature", new java.math.BigDecimal("4.60"))),
                                 "page", 0, "size", 100, "totalElements", 2, "totalPages", 1);
                     }
                     example = Map.of("timestamp", "2026-11-10T13:05:12Z",

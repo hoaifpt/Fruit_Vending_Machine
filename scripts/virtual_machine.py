@@ -214,7 +214,6 @@ class VirtualMachine:
         self.sequence = 0
         self.started = time.time()
         self.temperature = args.temp
-        self.humidity = args.humidity
         self.sensor_ok = True
         self.heartbeats = True
         self.cycle = args.cycle
@@ -276,8 +275,7 @@ class VirtualMachine:
     def telemetry(self, quiet=True):
         if not self.sensor_ok:
             return
-        self.publish("telemetry", {"temperature": round(self.temperature + random.uniform(-0.2, 0.2), 1),
-                                   "humidity": round(self.humidity + random.uniform(-0.5, 0.5), 1)}, quiet=quiet)
+        self.publish("telemetry", {"temperature": round(self.temperature + random.uniform(-0.2, 0.2), 1)}, quiet=quiet)
 
     def periodic(self):
         next_heartbeat = time.time() + self.args.heartbeat
@@ -429,7 +427,7 @@ class VirtualMachine:
   next <mode> [REASON]           same choices, for the next dispense only
   mmode ok|abort|reject|silent [REASON]   behaviour of maintenance commands
   cycle <seconds>                dispense cycle time
-  temp <celsius> | humidity <%>  sensor values (telemetry every --telemetry-interval s)
+  temp <celsius>                 sensor value (telemetry every --telemetry-interval s)
   telemetry                      send a reading now
   sensor off|on                  sensor unreadable (FAULT TEMP_SENSOR_ERROR, no telemetry) / back
   fault <CODE>                   FAULT event (CONTROLLER_FAULT also blocks commands until RESET)
@@ -461,7 +459,7 @@ class VirtualMachine:
         elif cmd == "status":
             say(f"machine {self.code} connected={bool(self.client and self.client.connected)} uptime={self.uptime()}s "
                 f"dispense={self.dispense_mode} next={self.next_mode} maintenance={self.maintenance_mode} cycle={self.cycle}s "
-                f"temp={self.temperature} humidity={self.humidity} sensor={'ok' if self.sensor_ok else 'off'} "
+                f"temp={self.temperature} sensor={'ok' if self.sensor_ok else 'off'} "
                 f"heartbeats={'on' if self.heartbeats else 'off'} controllerFault={self.controller_fault} running={self.running}")
         elif cmd in ("mode", "next"):
             mode = (rest[0].lower() if rest else "ok")
@@ -486,9 +484,6 @@ class VirtualMachine:
         elif cmd == "temp":
             self.temperature = float(rest[0])
             say(f"temperature {self.temperature} C (machine range is configured per machine, default 2..8)")
-            self.telemetry(quiet=False)
-        elif cmd == "humidity":
-            self.humidity = float(rest[0])
             self.telemetry(quiet=False)
         elif cmd == "telemetry":
             self.telemetry(quiet=False)
@@ -562,7 +557,6 @@ def main():
     parser.add_argument("--root", default="vending", help="topic root (MQTT_TOPIC_ROOT of the backend)")
     parser.add_argument("--cycle", type=float, default=7.0, help="dispense cycle in seconds (real machine about 7.3)")
     parser.add_argument("--temp", type=float, default=4.5)
-    parser.add_argument("--humidity", type=float, default=65.0)
     parser.add_argument("--heartbeat", type=int, default=30, help="heartbeat interval in seconds")
     parser.add_argument("--telemetry-interval", type=int, default=60)
     args = parser.parse_args()

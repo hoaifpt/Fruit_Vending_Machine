@@ -18,17 +18,16 @@ tokens or unavailable accounts return 401, insufficient roles 403. No public kio
 
 ## Configuration and lifecycle
 
-POST accepts code, name, location, minTemperature, maxTemperature, minHumidity, maxHumidity.
+POST accepts code, name, location, minTemperature, maxTemperature (issue #87: temperature only; any other field is 400).
 Code is stripped and uppercased with Locale.ROOT before validation, nonblank, maximum 64
 characters, unique and immutable. Duplicate code returns safe 409, including a database
 UNIQUE conflict between concurrent requests. Existing legacy codes are not rewritten.
 Name/location are stripped and required, maximum 200/500 characters.
 
-Thresholds use BigDecimal: Celsius -100..100, humidity 0..100 percent, at most two
-fractional digits. Excess precision returns 400 rather than rounding. Each minimum
-must be strictly below its maximum; this API rule is stricter than the DB's <= CHECK.
-API minTemperature/maxTemperature/minHumidity/maxHumidity map explicitly to existing
-temperatureMin/temperatureMax/humidityMin/humidityMax entity properties.
+Thresholds use BigDecimal: Celsius -100..100, at most two fractional digits. Excess precision
+returns 400 rather than rounding. The minimum must be strictly below the maximum; this API rule
+is stricter than the DB's <= CHECK. API minTemperature/maxTemperature map explicitly to the
+temperatureMin/temperatureMax entity properties.
 
 Registration explicitly creates INACTIVE with null lastSeenAt. Existing entity/DB ACTIVE
 defaults remain unchanged for other persistence use cases. PUT replaces required name,

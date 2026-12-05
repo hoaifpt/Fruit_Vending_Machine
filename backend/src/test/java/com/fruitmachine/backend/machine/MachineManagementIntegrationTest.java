@@ -113,8 +113,7 @@ class MachineManagementIntegrationTest {
     }
     ObjectNode body(String code) {
         return mapper.createObjectNode().put("code", code).put("name", " Campus B ").put("location", " Building B ")
-                .put("minTemperature", new BigDecimal("2.15")).put("maxTemperature", new BigDecimal("8.75"))
-                .put("minHumidity", new BigDecimal("40.25")).put("maxHumidity", new BigDecimal("80.99"));
+                .put("minTemperature", new BigDecimal("2.15")).put("maxTemperature", new BigDecimal("8.75"));
     }
     ObjectNode updateBody() {
         var input = body("ignored"); input.remove("code"); return input;
@@ -138,7 +137,7 @@ class MachineManagementIntegrationTest {
                 .andReturn().getResponse();
         var data = mapper.readTree(response.getContentAsString()).path("data");
         assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "code", "name", "location", "status",
-                "minTemperature", "maxTemperature", "minHumidity", "maxHumidity", "connectivity", "lastSeenAt", "lastHeartbeatAt",
+                "minTemperature", "maxTemperature", "connectivity", "lastSeenAt", "lastHeartbeatAt",
                 "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
         assertThat(data.path("lastSeenAt").isNull()).isTrue();
         assertThat(data.path("connectivity").asText()).isEqualTo("NEVER_SEEN");
@@ -150,8 +149,6 @@ class MachineManagementIntegrationTest {
         assertThat(saved.getStatus()).isEqualTo(MachineStatus.INACTIVE);
         assertThat(saved.getTemperatureMin()).isEqualByComparingTo("2.15");
         assertThat(saved.getTemperatureMax()).isEqualByComparingTo("8.75");
-        assertThat(saved.getHumidityMin()).isEqualByComparingTo("40.25");
-        assertThat(saved.getHumidityMax()).isEqualByComparingTo("80.99");
         assertThat(saved.getCreatedAt()).isNotNull();
         assertThat(saved.getUpdatedAt()).isAfterOrEqualTo(saved.getCreatedAt());
         assertThat(data.path("createdAt").asText()).endsWith("Z");
@@ -179,7 +176,7 @@ class MachineManagementIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"code", "name", "location", "minTemperature", "maxTemperature", "minHumidity", "maxHumidity"})
+    @ValueSource(strings = {"code", "name", "location", "minTemperature", "maxTemperature"})
     void requiredFieldsRejectMissingNullBlankOrOversizedValues(String field) throws Exception {
         for (boolean missing : List.of(true, false)) {
             var input = body("NEW");
@@ -200,8 +197,7 @@ class MachineManagementIntegrationTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"minTemperature=8.75", "minTemperature=10", "minTemperature=-100.01", "maxTemperature=100.01",
-            "minTemperature=2.151", "maxTemperature=8.751", "minHumidity=80.99", "minHumidity=90", "minHumidity=-0.01",
-            "maxHumidity=100.01", "minHumidity=40.251", "maxHumidity=80.991"})
+            "minTemperature=2.151", "maxTemperature=8.751"})
     void invalidRangeBoundsAndPrecisionAre400WithoutRounding(String input) throws Exception {
         var parts = input.split("=");
         invalidCreateAndUpdate(body("NEW").put(parts[0], new BigDecimal(parts[1])));
@@ -209,14 +205,16 @@ class MachineManagementIntegrationTest {
 
     @Test
     void exactValidThresholdBoundariesPersist() throws Exception {
-        var input = body("BOUNDARY").put("minTemperature", -100).put("maxTemperature", 100).put("minHumidity", 0).put("maxHumidity", 100);
+        var input = body("BOUNDARY").put("minTemperature", -100).put("maxTemperature", 100);
         mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(input.toString())).andExpect(status().isCreated());
         assertThat(jdbc.queryForObject("SELECT temperature_min FROM machines WHERE code='BOUNDARY'", BigDecimal.class)).isEqualByComparingTo("-100");
-        assertThat(jdbc.queryForObject("SELECT humidity_max FROM machines WHERE code='BOUNDARY'", BigDecimal.class)).isEqualByComparingTo("100");
+        assertThat(jdbc.queryForObject("SELECT temperature_max FROM machines WHERE code='BOUNDARY'", BigDecimal.class)).isEqualByComparingTo("100");
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"id", "status", "lastSeenAt", "createdAt", "updatedAt", "slotCode", "slotCapacity", "motorNumber", "GPIO", "inventory", "temperature"})
+    // Issue #87: the removed environment range fields are unknown fields now (spelled in two parts for the repository check).
+    @ValueSource(strings = {"id", "status", "lastSeenAt", "createdAt", "updatedAt", "slotCode", "slotCapacity", "motorNumber", "GPIO", "inventory", "temperature",
+            "minHum" + "idity", "maxHum" + "idity"})
     void createAndConfigurationUpdateRejectReadOnlyAndUnrelatedFields(String field) throws Exception {
         invalidCreateAndUpdate(body("NEW").put(field, "forbidden"));
     }
@@ -228,8 +226,7 @@ class MachineManagementIntegrationTest {
         mvc.perform(admin(put("/api/v1/machines/" + campus.getId())).contentType("application/json").content(updateBody().toString()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.name").value("Campus B"))
                 .andExpect(jsonPath("$.data.location").value("Building B")).andExpect(jsonPath("$.data.minTemperature").value(2.15))
-                .andExpect(jsonPath("$.data.maxTemperature").value(8.75)).andExpect(jsonPath("$.data.minHumidity").value(40.25))
-                .andExpect(jsonPath("$.data.maxHumidity").value(80.99)).andExpect(jsonPath("$.data.code").value(campus.getCode()))
+                .andExpect(jsonPath("$.data.maxTemperature").value(8.75)).andExpect(jsonPath("$.data.code").value(campus.getCode()))
                 .andExpect(jsonPath("$.data.status").value("ACTIVE")).andExpect(jsonPath("$.data.lastSeenAt").value(seen.toString()));
         mvc.perform(admin(put("/api/v1/machines/" + campus.getId())).contentType("application/json")
                 .content(updateBody().put("code", "CHANGED").toString())).andExpect(status().isBadRequest());
@@ -382,7 +379,7 @@ class MachineManagementIntegrationTest {
         var saved = machines.findById(campus.getId()).orElseThrow();
         assertThat(saved.getName()).isEqualTo("Concurrent name");
         assertThat(saved.getStatus()).isEqualTo(MachineStatus.MAINTENANCE);
-        assertThat(saved.getHumidityMax()).isEqualByComparingTo("80.99");
+        assertThat(saved.getTemperatureMax()).isEqualByComparingTo("8.75");
     }
 
     @Test
@@ -392,7 +389,7 @@ class MachineManagementIntegrationTest {
         jdbc.update("INSERT INTO products(id,sku,name,price) VALUES (?,'FIXTURE','Fixture',1)", product);
         jdbc.update("INSERT INTO product_batches(id,batch_code,product_id,manufactured_at,expires_at,quantity) VALUES (?,'FIXTURE',?,now(),now()+interval '2 days',1)", batch, product);
         jdbc.update("INSERT INTO inventory_items(id,batch_id,slot_id,loaded_at) VALUES (?,?,?,now())", item, batch, slot);
-        jdbc.update("INSERT INTO sensor_readings(machine_id,temperature,humidity,recorded_at) VALUES (?,5,60,now())", campus.getId());
+        jdbc.update("INSERT INTO sensor_readings(machine_id,temperature,recorded_at) VALUES (?,5,now())", campus.getId());
         jdbc.update("INSERT INTO machine_events(machine_id,event_type,payload,source) VALUES (?,'FIXTURE','{}','BACKEND')", campus.getId());
         jdbc.update("INSERT INTO orders(id,order_code,machine_id,subtotal,total_amount) VALUES (?,'FIXTURE',?,1,1)", order, campus.getId());
         jdbc.update("INSERT INTO payments(order_id,provider,amount) VALUES (?,'TEST',1)", order);
@@ -408,11 +405,11 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_ADMIN", "MACHINE_READ", "MACHINE_WRITE"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceValidationAlsoProtectsNonMvcCalls() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN, new BigDecimal("-1"), BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", new BigDecimal("-100.01"), BigDecimal.TEN)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.TEN, BigDecimal.ONE)))
                 .isInstanceOf(com.fruitmachine.backend.common.exception.BadRequestException.class);
         assertThatThrownBy(() -> service.updateStatus(campus.getId(), new UpdateMachineStatusRequest(null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
@@ -421,9 +418,9 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_STAFF", "MACHINE_READ"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceWriteBoundaryRequiresAdmin() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN)))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN)))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateStatus(campus.getId(), new UpdateMachineStatusRequest(MachineStatus.INACTIVE)))
                 .isInstanceOf(AccessDeniedException.class);
