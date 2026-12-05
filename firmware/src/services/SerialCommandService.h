@@ -3,11 +3,16 @@
 #include <Arduino.h>
 
 #include "application/DispenseController.h"
+#include "hal/LimitSwitchDriver.h"
+#include "hal/TemperatureSensorDriver.h"
 
 // Line protocol on USB Serial (115200, '\n'), DRAFT until the kiosk/tablet dispense channel issue fixes it.
-// Requests:  PING | STATUS | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> | SERVO <1-4> <pulseUs> <ms>
+// Requests:  PING | STATUS | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> | SERVO <1-4> <pulseUs> <ms> |
+//            INPUTS | TEMP
 // Replies:   READY <fw> <machineCode> | PONG | STATE <state> [<commandId>] | ACK <id> | BUSY <id> <state> |
-//            DONE <id> OK|ABORTED | STOPPED | RESET OK | OK GATE | OK SERVO | ERR <reason>
+//            DONE <id> OK|ABORTED | STOPPED | RESET OK | OK GATE | OK SERVO | ERR <reason> |
+//            INPUT LIMIT1_TOP=<1|0> LIMIT1_BOT=.. LIMIT2_TOP=.. LIMIT2_BOT=.. (1 open, 0 pressed, - not fitted) |
+//            TEMP DS18B20 C=<value> | TEMP NONE
 // Lines starting with "# " are logs, not replies. DISPENSE is idempotent: a repeated commandId never moves a servo again.
 class SerialCommandService
 {
@@ -30,6 +35,11 @@ public:
 
     void begin();
     void loop();
+    void attachInputs(const LimitSwitchDriver *switches, const TemperatureSensorDriver *temperature)
+    {
+        limits = switches;
+        temperatureSensor = temperature;
+    }
     // Called by the main loop when a cycle finished; prints DONE and remembers the outcome for retries.
     void reportResult(const DispenseController::Result &result);
 
@@ -45,6 +55,8 @@ private:
     };
 
     DispenseController &dispenser;
+    const LimitSwitchDriver *limits = nullptr;
+    const TemperatureSensorDriver *temperatureSensor = nullptr;
     char line[LINE_SIZE] = {};
     size_t length = 0;
     bool overflow = false;
@@ -55,6 +67,8 @@ private:
     void handleDispense(const char *commandId, char columnCode);
     void handleServo(char *arguments);
     void handleGate(char *arguments);
+    void printInputs() const;
+    void printTemperature() const;
     const Completed *findCompleted(const char *commandId, char columnCode) const;
     static bool validCommandId(const char *commandId);
     static const char *outcomeName(DispenseOutcome outcome);

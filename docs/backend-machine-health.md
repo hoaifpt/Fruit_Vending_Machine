@@ -28,7 +28,7 @@ Tối thiểu cho mỗi máy (mở rộng bảng `machines` hoặc bảng riêng
 | `last_status_at`, `last_heartbeat_at` | lần cuối nhận `status` / `heartbeat` |
 | `health_status` | `ONLINE`, `WARNING`, `OFFLINE`, tách khỏi trạng thái vận hành `MachineStatus` |
 | `uptime_seconds`, `wifi_rssi`, `free_heap`, `firmware_version` | từ heartbeat gần nhất; thiếu thì `null`, không bao giờ `0` |
-| `temperature`, `humidity` | từ telemetry gần nhất (khi firmware có cảm biến) |
+| `temperature` | từ telemetry gần nhất (khi firmware có cảm biến); chỉ theo dõi nhiệt độ (issue #87) |
 | `last_error` | mã lỗi gần nhất theo catalog của contract |
 
 Lịch sử event (`machine_events`) thuộc backlog 3.5.
@@ -50,7 +50,7 @@ now - last_seen_at > 180 s           → OFFLINE (ngưỡng offline của contra
 
 - Giá trị lấy từ `telemetry` (contract §5.3). Cảm biến lỗi được báo bằng `FAULT` `TEMP_SENSOR_ERROR`, không có telemetry giả.
 - Không biến giá trị thiếu, `null`, NaN hoặc vô cực thành `0`; giá trị ngoài miền đo hợp lý bị từ chối.
-- So sánh với ngưỡng của máy (`min/max_temperature`, `min/max_humidity` đã có trong `machines`); ngưỡng không hard-code ở frontend.
+- So sánh với ngưỡng nhiệt độ của máy (`temperature_min/max` trong `machines`); ngưỡng không hard-code ở frontend.
 - Nhiệt độ bất thường là cảnh báo sức khỏe (3.6), không tự chuyển máy sang `OFFLINE`.
 
 ## 5. REST API cho web quản trị

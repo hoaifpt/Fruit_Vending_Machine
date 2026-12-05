@@ -84,7 +84,7 @@ python scripts/virtual_machine.py --code <mãMáy> --host mqtt.<staging-domain> 
 | `next <mode> [LÝ_DO]` | như trên, chỉ cho **lần nhả kế tiếp** |
 | `mmode ok` / `abort` / `reject` / `silent` | hành vi cho lệnh bảo trì |
 | `cycle <giây>` | thời gian một chu kỳ nhả (máy thật ≈ 7,3 s) |
-| `temp <°C>`, `humidity <%>`, `telemetry` | đổi giá trị cảm biến / gửi ngay một lần đo |
+| `temp <°C>`, `telemetry` | đổi nhiệt độ / gửi ngay một lần đo (chỉ nhiệt độ, issue #87) |
 | `sensor off` / `sensor on` | cảm biến hỏng (`FAULT TEMP_SENSOR_ERROR`, ngừng telemetry) / hoạt động lại |
 | `fault <MÃ>` | sự kiện `FAULT`; `CONTROLLER_FAULT` còn làm máy từ chối mọi lệnh cho tới khi `RESET` |
 | `boot [LÝ_DO]` | sự kiện `BOOT` (`WATCHDOG`, `PANIC`, `BROWNOUT` tạo cảnh báo), uptime đếm lại |
@@ -139,7 +139,6 @@ máy MAINTENANCE, cảnh báo `MULTIPLE_BOWLS_DETECTED`), `next reject BUSY` (ba
 | `online` | máy **ONLINE** lại, cảnh báo offline tự đóng |
 | `quiet` + `sensor off` | không còn tin nào → **WARNING** sau 60 s, **OFFLINE** sau 180 s |
 | `temp 12` | telemetry ngoài khoảng 2–8 °C; sau thời gian ân hạn (`ALERT_ENVIRONMENT_GRACE`, mặc định 5 phút) → cảnh báo **HIGH_TEMPERATURE** (CRITICAL); `temp 4.5` → tự đóng |
-| `humidity 95` | cảnh báo **HIGH_HUMIDITY** theo cùng quy tắc |
 | `fault SERVO_INIT_FAILED` | cảnh báo HARDWARE_FAULT, máy MAINTENANCE |
 | `boot WATCHDOG` | cảnh báo `REBOOT_WATCHDOG` |
 

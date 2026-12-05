@@ -38,10 +38,9 @@ public class TelemetryQueryService {
     public TelemetryLatestResponse latest(UUID machineId) {
         var machine = machines.findById(machineId).orElseThrow(TelemetryQueryService::missing);
         var reading = readings.findFirstByMachine_IdOrderByRecordedAtDescIdDesc(machineId).orElse(null);
-        BigDecimal temperature = reading == null ? null : reading.getTemperature(), humidity = reading == null ? null : reading.getHumidity();
-        return new TelemetryLatestResponse(machineId, reading == null ? null : reading.getRecordedAt(), temperature, humidity,
-                status(temperature, machine.getTemperatureMin(), machine.getTemperatureMax()),
-                status(humidity, machine.getHumidityMin(), machine.getHumidityMax()), connectivity.evaluate(machine));
+        BigDecimal temperature = reading == null ? null : reading.getTemperature();
+        return new TelemetryLatestResponse(machineId, reading == null ? null : reading.getRecordedAt(), temperature,
+                status(temperature, machine.getTemperatureMin(), machine.getTemperatureMax()), connectivity.evaluate(machine));
     }
 
     @Transactional(readOnly = true)
@@ -66,7 +65,7 @@ public class TelemetryQueryService {
     }
 
     private static TelemetryReadingResponse toResponse(SensorReading reading) {
-        return new TelemetryReadingResponse(reading.getRecordedAt(), reading.getTemperature(), reading.getHumidity());
+        return new TelemetryReadingResponse(reading.getRecordedAt(), reading.getTemperature());
     }
 
     private static ResourceNotFoundException missing() {

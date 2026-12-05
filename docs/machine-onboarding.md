@@ -17,11 +17,11 @@ Giá trị staging hiện tại:
 ### A1. Firmware
 
 Firmware trên nhánh `dev` đã có `columnCode`, heartbeat 30 s, telemetry nhiệt độ (DS18B20), lệnh `MAINTENANCE_*` / `RESET`, sự kiện
-`FAULT` / `BOOT` và trang cấu hình `FreshVend-Setup`. Từ nhánh `feature/firmware-mqtt-tls`: MQTT qua **TLS** (`WiFiClientSecure` + ISRG
-Root X1, kiểm tên miền, đồng bộ giờ NTP trước khi kết nối; contract §8.1), chọn TLS / không mã hóa trong trang cấu hình. Trước khi lắp máy
-đầu tiên:
+`FAULT` / `BOOT`, MQTT qua **TLS** (`WiFiClientSecure` + ISRG Root X1, kiểm tên miền, đồng bộ giờ NTP trước khi kết nối; contract
+§8.1). Cấu hình máy (Wi-Fi, broker, mã máy, mật khẩu) được **build vào firmware** từ `firmware/.env`: nạp code là máy được onboard, không
+còn trang cấu hình `FreshVend-Setup`. Trước khi lắp máy đầu tiên:
 
-- [ ] Nhánh TLS đã được merge vào `dev` và firmware nạp vào board là bản đó (log khởi động có `Clock synced over NTP` trước
+- [ ] Firmware nạp vào board là bản `dev` hiện tại (log khởi động có `Machine <mã>, Wi-Fi …`, `Clock synced over NTP` rồi
       `MQTT connected`).
 - [ ] **Đối chiếu**: tin firmware gửi phải giống tin máy ảo gửi (log console của `scripts/virtual_machine.py`) và các mẫu trong
       `api-contract/mqtt/examples/`.
@@ -65,18 +65,20 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 
 ### B3. Nạp firmware
 
-1. Cấu hình bằng trang cấu hình (không cần sửa code; giá trị lưu trong NVS của ESP32): bật board lần đầu (hoặc khi không vào được
-   Wi-Fi sau 15 giây) → điện thoại kết nối Wi-Fi `FreshVend-Setup` → mở `http://192.168.4.1` và nhập:
+1. Tạo `firmware/.env` từ `firmware/.env.example` (Git bỏ qua file này) và điền cho đúng máy sẽ nạp:
 
-   | Ô | Giá trị |
-   | --- | --- |
-   | Tên / mật khẩu Wi-Fi | Wi-Fi **2.4 GHz** tại nơi đặt máy |
-   | Địa chỉ MQTT Broker | `mqtt.104-214-184-23.sslip.io` (**tên miền**, không dùng IP) |
-   | Cổng / Kết nối | `8883` / **TLS** |
-   | Mã định danh máy | `FV-01` (đúng mã trên backend) |
-   | Mật khẩu MQTT | mật khẩu broker của FV-01 (B2) |
+   ```text
+   FV_WIFI_SSID=<Wi-Fi 2.4 GHz tại nơi đặt máy>
+   FV_WIFI_PASSWORD=<mật khẩu Wi-Fi>
+   FV_MQTT_HOST=mqtt.104-214-184-23.sslip.io
+   FV_MQTT_PORT=8883
+   FV_MQTT_TLS=true
+   FV_MACHINE_CODE=FV-01
+   FV_MQTT_PASSWORD=<mật khẩu broker của FV-01 (B2)>
+   ```
 
-   `firmware/include/secrets.h` (Git bỏ qua) chỉ là giá trị mặc định cho lần khởi động đầu, không bắt buộc.
+   Broker phải là **tên miền** (bản build từ chối IP khi dùng TLS). Nạp máy tiếp theo: đổi `FV_MACHINE_CODE` / `FV_MQTT_PASSWORD` trong
+   `.env` (hoặc đặt biến môi trường cùng tên) rồi nạp lại. File firmware đã build (`.pio/`) có chứa mật khẩu: không chia sẻ.
 
 2. Nạp và xem log (cần driver USB của board, ví dụ CP210x):
 
@@ -84,12 +86,15 @@ sudo ./infra/mosquitto/add-user.sh FV-01
    pio run -t upload
    ```
 
+   Lúc build phải in `Device config (.env): machine FV-01, Wi-Fi '…', MQTT mqtt.104-214-184-23.sslip.io:8883 TLS, passwords set: …`.
+
    ```bash
    pio device monitor -b 115200
    ```
 
    Phải thấy `Clock synced over NTP` rồi `MQTT connected as FV-01, listening on vending/FV-01/commands`. Lỗi `MQTT TLS error: …`:
-   sai tên miền / dùng IP, chọn TLS với cổng 1883, hoặc chưa có giờ NTP (mạng chặn cổng UDP 123).
+   sai tên miền, TLS với cổng 1883, hoặc chưa có giờ NTP (mạng chặn cổng UDP 123). Không vào được Wi-Fi: máy thử lại liên tục; sửa
+   `.env` (Wi-Fi 2.4 GHz, đúng mật khẩu) rồi nạp lại.
 
 ### B4. Kiểm tra kết nối trên web
 
@@ -130,7 +135,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 | Tình huống | Làm gì |
 | --- | --- |
 | Thay bo mạch ESP32 | nạp firmware với cùng mã máy và mật khẩu (hoặc đổi mật khẩu bằng `add-user.sh`); không cần sửa backend |
-| Đổi Wi-Fi | khi không vào được Wi-Fi cũ, máy tự mở `FreshVend-Setup` sau 15 giây: nhập Wi-Fi mới, không cần nạp lại |
+| Đổi Wi-Fi | sửa `FV_WIFI_SSID` / `FV_WIFI_PASSWORD` trong `firmware/.env`, nạp lại |
 | Thay / reset tablet | Admin tạo mã ghép mới, ghép lại (key cũ bị thu hồi) |
 | Lộ mật khẩu broker | `sudo ./infra/mosquitto/add-user.sh <mã>` đặt mật khẩu mới, nạp lại firmware |
 | Gỡ máy | chuyển máy sang **INACTIVE**, thu hồi kiosk key; xóa tài khoản broker bằng `mosquitto_passwd -D` (trong container, như `add-user.sh`) rồi khởi động lại broker |

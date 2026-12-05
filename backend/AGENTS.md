@@ -36,7 +36,7 @@ The system supports:
 - Individual fruit bowl inventory
 - Vending machines
 - Machine slots
-- Temperature/humidity monitoring
+- Temperature monitoring
 - Expiration tracking
 - Orders
 - QR payments

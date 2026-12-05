@@ -10,7 +10,7 @@
 #include "app_config.h"
 #include "error_codes.h"
 #include "mqtt_ca.h"
-#include "services/ConfigPortalService.h"
+#include "services/DeviceConfig.h"
 #include "utils/Logger.h"
 
 namespace
@@ -52,9 +52,9 @@ namespace
 MqttService::MqttService()
     : mqttClient(plainClient) {}
 
-bool MqttService::begin(ConfigPortalService &config)
+bool MqttService::begin(DeviceConfig &config)
 {
-    configPortal = &config;
+    deviceConfig = &config;
     if (config.mqttHost()[0] == '\0')
     {
         Logger::warn("MQTT broker is not configured; running Serial-only");
@@ -90,6 +90,7 @@ bool MqttService::begin(ConfigPortalService &config)
     mqttClient.setServer(config.mqttHost(), config.mqttPort());
     mqttClient.setBufferSize(AppConfig::MQTT_BUFFER_SIZE);
     mqttClient.setKeepAlive(AppConfig::MQTT_KEEP_ALIVE_SECONDS);
+    mqttClient.setSocketTimeout(AppConfig::MQTT_SOCKET_TIMEOUT_S);
     mqttClient.setCallback([this](char *topic, uint8_t *payload, unsigned int length) { handleMessage(topic, payload, length); });
     configured = true;
     return true;
@@ -104,6 +105,10 @@ void MqttService::loop()
 
     if (!mqttClient.connected())
     {
+        if (!connectAllowed)
+        {
+            return;
+        }
         if (tls && !clockReady())
         {
             return;
@@ -136,9 +141,9 @@ bool MqttService::connect()
 {
     // Username = client id = machine code; the broker ACL lets this account publish only vending/<code>/....
     const bool ok = mqttClient.connect(
-        configPortal->machineCode(),
-        configPortal->machineCode(),
-        configPortal->mqttPassword(),
+        deviceConfig->machineCode(),
+        deviceConfig->machineCode(),
+        deviceConfig->mqttPassword(),
         statusTopic,
         1,
         false,
@@ -149,7 +154,7 @@ bool MqttService::connect()
         // state 5 = not authorised (password/ACL), -2 = broker unreachable.
         setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
         Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT connect to %s:%u%s failed, state=%d",
-                      configPortal->mqttHost(), configPortal->mqttPort(), tls ? " (TLS)" : "", mqttClient.state());
+                      deviceConfig->mqttHost(), deviceConfig->mqttPort(), tls ? " (TLS)" : "", mqttClient.state());
         if (tls)
         {
             char reason[96];
@@ -174,7 +179,7 @@ bool MqttService::connect()
     {
         Logger::warn("MQTT subscribe to %s failed", commandTopic);
     }
-    Logger::info("MQTT connected as %s, listening on %s", configPortal->machineCode(), commandTopic);
+    Logger::info("MQTT connected as %s, listening on %s", deviceConfig->machineCode(), commandTopic);
     return true;
 }
 
@@ -288,10 +293,10 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     const char *column = doc["payload"]["columnCode"] | "";
     const uint8_t schemaVersion = doc["schemaVersion"] | 0;
     const char *messageId = doc["messageId"] | "";
-    if (strcmp(machine, configPortal->machineCode()) != 0)
+    if (strcmp(machine, deviceConfig->machineCode()) != 0)
     {
         Logger::warn("MQTT command ignored: type %s for machine %s (expected %s)",
-                     type, machine, configPortal->machineCode());
+                     type, machine, deviceConfig->machineCode());
         return;
     }
     if (schemaVersion != 1 || messageId[0] == '\0')
@@ -394,10 +399,10 @@ void MqttService::buildEnvelope(char *out, size_t size, const char *messageId, c
 {
     // sentAt is omitted: the ESP32 has no reliable clock; the backend records receivedAt itself.
     snprintf(out, size, "{\"schemaVersion\":1,\"messageId\":\"%s\",\"machineCode\":\"%s\",\"payload\":%s}",
-             messageId, configPortal->machineCode(), payloadJson);
+             messageId, deviceConfig->machineCode(), payloadJson);
 }
 
 void MqttService::topicFor(char *out, size_t size, const char *channel)
 {
-    snprintf(out, size, "%s/%s/%s", AppConfig::MQTT_TOPIC_ROOT, configPortal->machineCode(), channel);
+    snprintf(out, size, "%s/%s/%s", AppConfig::MQTT_TOPIC_ROOT, deviceConfig->machineCode(), channel);
 }

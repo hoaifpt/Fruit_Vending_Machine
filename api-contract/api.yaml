@@ -31,7 +31,7 @@ tags:
   - name: "Machine Events"
     description: "History of each machine for ADMIN/STAFF with MACHINE_READ: every valid MQTT event and status message it sent (source MACHINE, once per messageId) and the backend decisions about it (source BACKEND). Read-only evidence; heartbeats and telemetry are not part of it."
   - name: "Machine Health"
-    description: "Temperature/humidity readings sent by the machines over MQTT (telemetry channel), for ADMIN/STAFF with MACHINE_READ. Machine connectivity and controller diagnostics are part of the Machines responses. Display only: no alerts."
+    description: "Temperature readings sent by the machines over MQTT (telemetry channel), for ADMIN/STAFF with MACHINE_READ. Machine connectivity and controller diagnostics are part of the Machines responses. Display only: no alerts."
   - name: Machine Slots
     description: Machine-scoped slot configuration. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No stock or hardware API.
   - name: Machines
@@ -2305,6 +2305,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine retrieved"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2312,7 +2314,6 @@ paths:
                   "freeHeapBytes": null
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
-                  "minHumidity": 40.0
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
@@ -2320,14 +2321,11 @@ paths:
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                  "maxHumidity": 80.0
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machine retrieved"
-                "timestamp": "2026-10-10T00:00:00Z"
         "404":
           "description": "Machine not found"
           "content":
@@ -2335,11 +2333,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine not found"
-                "status": 404
                 "path": "/api/v1/machines/{id}"
+                "status": 404
+                "message": "Machine not found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Not Found"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2347,11 +2345,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Request body is missing or malformed"
-                "status": 400
                 "path": "/api/v1/machines/{id}"
+                "status": 400
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2364,11 +2362,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines/{id}"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2376,11 +2374,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines/{id}"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2388,11 +2386,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines/{id}"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
       "security":
         -
           "bearerAuth": []
@@ -2422,8 +2420,6 @@ paths:
               "minTemperature": 2.0
               "name": "Updated Campus Machine"
               "location": "Building A - Ground Floor"
-              "maxHumidity": 80.0
-              "minHumidity": 40.0
         "required": true
       "responses":
         "200":
@@ -2438,6 +2434,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2445,7 +2443,6 @@ paths:
                   "freeHeapBytes": null
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
-                  "minHumidity": 40.0
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
@@ -2453,14 +2450,11 @@ paths:
                   "name": "Updated Campus Machine"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                  "maxHumidity": 80.0
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machine updated"
-                "timestamp": "2026-10-10T00:00:00Z"
         "404":
           "description": "Machine not found"
           "content":
@@ -2468,11 +2462,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine not found"
-                "status": 404
                 "path": "/api/v1/machines/{id}"
+                "status": 404
+                "message": "Machine not found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Not Found"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2480,11 +2474,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Request body is missing or malformed"
-                "status": 400
                 "path": "/api/v1/machines/{id}"
+                "status": 400
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2497,11 +2491,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines/{id}"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2509,11 +2503,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines/{id}"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2521,11 +2515,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines/{id}"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
       "security":
         -
           "bearerAuth": []
@@ -2607,11 +2601,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Request body is missing or malformed"
-                "status": 400
                 "path": "/api/v1/machines"
+                "status": 400
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2624,11 +2618,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2636,11 +2630,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2648,11 +2642,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
         "200":
           "description": "Paginated machines"
           "headers":
@@ -2665,11 +2659,9 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachinePageResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machines retrieved"
                 "data":
-                  "size": 20
-                  "page": 0
-                  "totalPages": 1
-                  "totalElements": 1
                   "content":
                     -
                       "maxTemperature": 8.0
@@ -2678,7 +2670,6 @@ paths:
                       "freeHeapBytes": null
                       "lastHeartbeatAt": null
                       "uptimeSeconds": null
-                      "minHumidity": 40.0
                       "createdAt": "2026-10-10T00:00:00Z"
                       "connectivity": "NEVER_SEEN"
                       "minTemperature": 2.0
@@ -2686,14 +2677,15 @@ paths:
                       "name": "Fruit Machine - Campus A"
                       "location": "Building A - Ground Floor"
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                      "maxHumidity": 80.0
                       "wifiRssi": null
                       "firmwareVersion": null
                       "status": "INACTIVE"
                       "thumbnailUrl": null
                       "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machines retrieved"
-                "timestamp": "2026-10-10T00:00:00Z"
+                  "totalElements": 1
+                  "totalPages": 1
+                  "page": 0
+                  "size": 20
       "security":
         -
           "bearerAuth": []
@@ -2702,7 +2694,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Register machine"
-      "description": "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature/minHumidity/maxHumidity are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; humidity 0 to 100 percent; minima strictly below maxima; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
+      "description": "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
       "operationId": "createMachine"
       "requestBody":
         "content":
@@ -2715,8 +2707,6 @@ paths:
               "minTemperature": 2.0
               "name": "Fruit Machine - Campus A"
               "location": "Building A - Ground Floor"
-              "maxHumidity": 80.0
-              "minHumidity": 40.0
         "required": true
       "responses":
         "201":
@@ -2735,6 +2725,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine created"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2742,7 +2734,6 @@ paths:
                   "freeHeapBytes": null
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
-                  "minHumidity": 40.0
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
@@ -2750,14 +2741,11 @@ paths:
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                  "maxHumidity": 80.0
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machine created"
-                "timestamp": "2026-10-10T00:00:00Z"
         "409":
           "description": "code already exists or concurrent database uniqueness conflict"
           "content":
@@ -2765,11 +2753,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Conflict"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine code is already in use"
-                "status": 409
                 "path": "/api/v1/machines"
+                "status": 409
+                "message": "Machine code is already in use"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Conflict"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2777,11 +2765,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Request body is missing or malformed"
-                "status": 400
                 "path": "/api/v1/machines"
+                "status": 400
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2794,11 +2782,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2806,11 +2794,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2818,11 +2806,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
       "security":
         -
           "bearerAuth": []
@@ -2864,6 +2852,8 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine status updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2871,7 +2861,6 @@ paths:
                   "freeHeapBytes": null
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
-                  "minHumidity": 40.0
                   "createdAt": "2026-10-10T00:00:00Z"
                   "connectivity": "NEVER_SEEN"
                   "minTemperature": 2.0
@@ -2879,14 +2868,11 @@ paths:
                   "name": "Fruit Machine - Campus A"
                   "location": "Building A - Ground Floor"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                  "maxHumidity": 80.0
                   "wifiRssi": null
                   "firmwareVersion": null
                   "status": "MAINTENANCE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machine status updated"
-                "timestamp": "2026-10-10T00:00:00Z"
         "404":
           "description": "Machine not found"
           "content":
@@ -2894,11 +2880,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine not found"
-                "status": 404
                 "path": "/api/v1/machines/{id}/status"
+                "status": 404
+                "message": "Machine not found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Not Found"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2906,11 +2892,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Request body is missing or malformed"
-                "status": 400
                 "path": "/api/v1/machines/{id}/status"
+                "status": 400
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2923,11 +2909,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines/{id}/status"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2935,11 +2921,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines/{id}/status"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2947,11 +2933,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines/{id}/status"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
       "security":
         -
           "bearerAuth": []
@@ -6246,11 +6232,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "The time range must not exceed 31 days"
-                "status": 400
                 "path": "/api/v1/machines/{machineId}/telemetry"
+                "status": 400
+                "message": "The time range must not exceed 31 days"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -6263,11 +6249,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines/{machineId}/telemetry"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks MACHINE_READ"
           "content":
@@ -6275,11 +6261,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines/{machineId}/telemetry"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Forbidden"
         "404":
           "description": "Machine not found"
           "content":
@@ -6287,11 +6273,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Machine not found"
-                "status": 404
                 "path": "/api/v1/machines/{machineId}/telemetry"
+                "status": 404
+                "message": "Machine not found"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Not Found"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -6299,11 +6285,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines/{machineId}/telemetry"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Internal Server Error"
         "200":
           "description": "Page of readings"
           "headers":
@@ -6316,22 +6302,20 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseTelemetryPageResponse"
               "example":
+                "timestamp": "2026-11-10T13:05:12Z"
+                "message": "Telemetry retrieved"
                 "data":
-                  "size": 100
-                  "page": 0
-                  "totalPages": 1
-                  "totalElements": 2
                   "content":
                     -
                       "recordedAt": "2026-11-10T13:05:00Z"
                       "temperature": 4.7
-                      "humidity": 68.2
                     -
                       "recordedAt": "2026-11-10T13:04:00Z"
                       "temperature": 4.6
-                      "humidity": 68.0
-                "message": "Telemetry retrieved"
-                "timestamp": "2026-11-10T13:05:12Z"
+                  "totalElements": 2
+                  "totalPages": 1
+                  "page": 0
+                  "size": 100
       "security":
         -
           "bearerAuth": []
@@ -6360,11 +6344,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Invalid parameter"
-                "status": 400
                 "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                "status": 400
+                "message": "Invalid parameter"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -6377,11 +6361,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Authentication required or access token invalid"
-                "status": 401
                 "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                "status": 401
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks MACHINE_READ"
           "content":
@@ -6389,11 +6373,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Access denied"
-                "status": 403
                 "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                "status": 403
+                "message": "Access denied"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Forbidden"
         "404":
           "description": "Machine not found"
           "content":
@@ -6401,11 +6385,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "Machine not found"
-                "status": 404
                 "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                "status": 404
+                "message": "Machine not found"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Not Found"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -6413,11 +6397,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-11-10T13:05:12Z"
-                "message": "An unexpected error occurred"
-                "status": 500
                 "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                "status": 500
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-11-10T13:05:12Z"
+                "error": "Internal Server Error"
         "200":
           "description": "Latest reading, or null reading fields"
           "headers":
@@ -6430,16 +6414,14 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseTelemetryLatestResponse"
               "example":
+                "timestamp": "2026-11-10T13:05:12Z"
+                "message": "Latest telemetry retrieved"
                 "data":
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "recordedAt": "2026-11-10T13:05:00Z"
                   "temperature": 4.7
-                  "humidity": 68.2
                   "temperatureStatus": "NORMAL"
-                  "humidityStatus": "NORMAL"
                   "connectivity": "ONLINE"
-                "message": "Latest telemetry retrieved"
-                "timestamp": "2026-11-10T13:05:12Z"
       "security":
         -
           "bearerAuth": []
@@ -6925,7 +6907,6 @@ paths:
             "enum":
               - "HIGH_TEMPERATURE"
               - "LOW_TEMPERATURE"
-              - "HIGH_HUMIDITY"
               - "MACHINE_OFFLINE"
               - "PRODUCT_EXPIRED"
               - "PRODUCT_EXPIRING"
@@ -14149,25 +14130,9 @@ components:
           "maximum": 100
           "minimum": -100
           "multipleOf": 0.01
-        "minHumidity":
-          "type": "number"
-          "description": "Minimum configured humidity percentage, strictly below maxHumidity; at most two decimals."
-          "example": 40.0
-          "maximum": 100
-          "minimum": 0
-          "multipleOf": 0.01
-        "maxHumidity":
-          "type": "number"
-          "description": "Maximum configured humidity percentage, strictly above minHumidity; at most two decimals."
-          "example": 80.0
-          "maximum": 100
-          "minimum": 0
-          "multipleOf": 0.01
       "required":
         - "location"
-        - "maxHumidity"
         - "maxTemperature"
-        - "minHumidity"
         - "minTemperature"
         - "name"
     "ApiResponseMachineResponse":
@@ -14213,12 +14178,6 @@ components:
         "maxTemperature":
           "type": "number"
           "description": "Configured maximum Celsius threshold."
-        "minHumidity":
-          "type": "number"
-          "description": "Configured minimum humidity percentage."
-        "maxHumidity":
-          "type": "number"
-          "description": "Configured maximum humidity percentage."
         "connectivity":
           "type": "string"
           "description": "Derived from presence, never stored: NEVER_SEEN (no message yet), OFFLINE (Last Will after the last message, or silent more than 180 s), WARNING (silent more than 60 s), otherwise ONLINE. Independent of status; does not block sales."
@@ -14289,9 +14248,7 @@ components:
         - "connectivity"
         - "createdAt"
         - "id"
-        - "maxHumidity"
         - "maxTemperature"
-        - "minHumidity"
         - "minTemperature"
         - "name"
         - "status"
@@ -14333,26 +14290,10 @@ components:
           "maximum": 100
           "minimum": -100
           "multipleOf": 0.01
-        "minHumidity":
-          "type": "number"
-          "description": "Minimum configured humidity percentage, strictly below maxHumidity; at most two decimals."
-          "example": 40.0
-          "maximum": 100
-          "minimum": 0
-          "multipleOf": 0.01
-        "maxHumidity":
-          "type": "number"
-          "description": "Maximum configured humidity percentage, strictly above minHumidity; at most two decimals."
-          "example": 80.0
-          "maximum": 100
-          "minimum": 0
-          "multipleOf": 0.01
       "required":
         - "code"
         - "location"
-        - "maxHumidity"
         - "maxTemperature"
-        - "minHumidity"
         - "minTemperature"
         - "name"
     "UpdateMachineStatusRequest":
@@ -15728,26 +15669,19 @@ components:
         - "totalPages"
     "TelemetryReadingResponse":
       "type": "object"
-      "description": "One stored telemetry reading; at least one value is present."
+      "description": "One stored telemetry reading (temperature only)."
       "properties":
         "recordedAt":
           "type": "string"
           "format": "date-time"
           "description": "Backend receive instant, UTC."
         "temperature":
-          "type":
-            - "number"
-            - "null"
-          "description": "Temperature in Celsius, 2 decimals; null when not reported."
+          "type": "number"
+          "description": "Temperature in Celsius, 2 decimals."
           "example": 4.7
-        "humidity":
-          "type":
-            - "number"
-            - "null"
-          "description": "Relative humidity in percent, 2 decimals; null when not reported."
-          "example": 68.2
       "required":
         - "recordedAt"
+        - "temperature"
     "ApiResponseTelemetryLatestResponse":
       "type": "object"
       "properties":
@@ -15776,28 +15710,13 @@ components:
           "type":
             - "number"
             - "null"
-          "description": "Temperature in Celsius, 2 decimals; null when not reported."
+          "description": "Temperature in Celsius, 2 decimals; null when there is no reading."
           "example": 4.7
-        "humidity":
-          "type":
-            - "number"
-            - "null"
-          "description": "Relative humidity in percent, 2 decimals; null when not reported."
-          "example": 68.2
         "temperatureStatus":
           "type":
             - "string"
             - "null"
-          "description": "Temperature against minTemperature/maxTemperature of the machine; null when there is no temperature."
-          "enum":
-            - "LOW"
-            - "NORMAL"
-            - "HIGH"
-        "humidityStatus":
-          "type":
-            - "string"
-            - "null"
-          "description": "Humidity against minHumidity/maxHumidity of the machine; null when there is no humidity."
+          "description": "Temperature against minTemperature/maxTemperature of the machine; null when there is no reading."
           "enum":
             - "LOW"
             - "NORMAL"
@@ -16082,7 +16001,6 @@ components:
           "enum":
             - "HIGH_TEMPERATURE"
             - "LOW_TEMPERATURE"
-            - "HIGH_HUMIDITY"
             - "MACHINE_OFFLINE"
             - "PRODUCT_EXPIRED"
             - "PRODUCT_EXPIRING"
@@ -16876,7 +16794,6 @@ components:
           "enum":
             - "HIGH_TEMPERATURE"
             - "LOW_TEMPERATURE"
-            - "HIGH_HUMIDITY"
             - "MACHINE_OFFLINE"
             - "PRODUCT_EXPIRED"
             - "PRODUCT_EXPIRING"

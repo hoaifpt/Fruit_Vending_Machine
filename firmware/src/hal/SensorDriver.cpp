@@ -1,10 +1,17 @@
 #include "SensorDriver.h"
 
 #include "app_config.h"
+#include "pin_config.h"
+#include "utils/Logger.h"
 
 void SensorDriver::begin(uint8_t sensorPin)
 {
     pin = sensorPin;
+    if (pin == PinConfig::UNSET)
+    {
+        Logger::warn("Bowl sensor has no pin in include/pin_config.h; sensor off");
+        return;
+    }
     pinMode(pin, INPUT_PULLUP);
     stableState = digitalRead(pin);
     lastRawState = stableState;

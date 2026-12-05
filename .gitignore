@@ -6,6 +6,7 @@
 # Local MQTT broker accounts and ESP32 Wi-Fi/broker secrets.
 /infra/mosquitto/passwd
 /firmware/include/secrets.h
+/firmware/.env
 /firmware/.pio/
 /firmware/driver_cp2102_installer/
 /firmware/driver_cp210x/

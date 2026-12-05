@@ -3,16 +3,16 @@
 #include <WiFi.h>
 
 #include "app_config.h"
-#include "services/ConfigPortalService.h"
+#include "services/DeviceConfig.h"
 #include "error_codes.h"
 #include "utils/Logger.h"
 
-bool WifiService::begin(ConfigPortalService &config)
+bool WifiService::begin(DeviceConfig &config)
 {
-    configPortal = &config;
+    deviceConfig = &config;
     if (config.wifiSsid()[0] == '\0')
     {
-        Logger::warn("Wi-Fi is not configured; starting configuration portal");
+        Logger::warn("Wi-Fi is not configured in this build (firmware/.env); running Serial-only");
         return false;
     }
 
@@ -29,8 +29,9 @@ bool WifiService::begin(ConfigPortalService &config)
     }
     if (WiFi.status() != WL_CONNECTED)
     {
-        configured = false;
-        Logger::warn("Wi-Fi connection timed out after 15 seconds");
+        // No portal any more: keep retrying in loop() (wrong SSID / password needs a reflash with the right firmware/.env).
+        Logger::error(ErrorCode::ERR_WIFI_DISCONNECTED, "Wi-Fi %s not reached within 15 seconds; retrying (2.4 GHz only; check FV_WIFI_SSID / FV_WIFI_PASSWORD)",
+                      config.wifiSsid());
         return false;
     }
     return true;

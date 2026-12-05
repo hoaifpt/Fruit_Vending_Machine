@@ -16,7 +16,7 @@ public class MachineMapper {
     public MachineResponse toResponse(Machine machine) {
         return new MachineResponse(machine.getId(), machine.getCode(), machine.getName(), machine.getLocation(),
                 machine.getStatus(), machine.getTemperatureMin(), machine.getTemperatureMax(),
-                machine.getHumidityMin(), machine.getHumidityMax(), connectivity.evaluate(machine), machine.getLastSeenAt(),
+                connectivity.evaluate(machine), machine.getLastSeenAt(),
                 machine.getLastHeartbeatAt(), machine.getFirmwareVersion(), machine.getUptimeSeconds(),
                 machine.getWifiRssi() == null ? null : machine.getWifiRssi().intValue(), machine.getFreeHeapBytes(),
                 media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()), machine.getCreatedAt(), machine.getUpdatedAt());

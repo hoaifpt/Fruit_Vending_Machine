@@ -101,7 +101,7 @@ public class MachineService {
         if (machines.existsByCode(request.code())) throw new ConflictException("Machine code is already in use");
         Machine machine = new Machine();
         machine.setCode(request.code());
-        applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature(), request.minHumidity(), request.maxHumidity());
+        applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setStatus(MachineStatus.INACTIVE);
         return mapper.toResponse(machines.saveAndFlush(machine));
     }
@@ -110,7 +110,7 @@ public class MachineService {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse updateMachine(UUID id, @Valid UpdateMachineRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
-        applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature(), request.minHumidity(), request.maxHumidity());
+        applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machines.flush();
         return mapper.toResponse(machine);
     }
@@ -186,17 +186,14 @@ public class MachineService {
     }
 
     private void applyConfiguration(Machine machine, String name, String location,
-            java.math.BigDecimal minTemperature, java.math.BigDecimal maxTemperature,
-            java.math.BigDecimal minHumidity, java.math.BigDecimal maxHumidity) {
-        if (minTemperature.compareTo(maxTemperature) >= 0 || minHumidity.compareTo(maxHumidity) >= 0) {
-            throw new BadRequestException("Minimum environmental thresholds must be strictly below maximum thresholds");
+            java.math.BigDecimal minTemperature, java.math.BigDecimal maxTemperature) {
+        if (minTemperature.compareTo(maxTemperature) >= 0) {
+            throw new BadRequestException("minTemperature must be strictly below maxTemperature");
         }
         machine.setName(name);
         machine.setLocation(location);
         machine.setTemperatureMin(minTemperature);
         machine.setTemperatureMax(maxTemperature);
-        machine.setHumidityMin(minHumidity);
-        machine.setHumidityMax(maxHumidity);
     }
 
     private ResourceNotFoundException notFound() {

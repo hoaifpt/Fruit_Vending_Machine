@@ -15,7 +15,6 @@ FAULT / BOOT MQTT ─┘                       └─ AFTER_COMMIT ─► notifi
 | --- | --- | --- | --- | --- | --- |
 | `MACHINE_OFFLINE` | WARNING | health check: kết nối OFFLINE (180 s, Last Will) | `MACHINE_OFFLINE:{machineId}` | máy ONLINE lại | — |
 | `HIGH_TEMPERATURE` / `LOW_TEMPERATURE` | CRITICAL | health check: ngoài `temperature_min..max` liên tục ≥ 5 phút | `{TYPE}:{machineId}` | đọc trong ngưỡng | MAINTENANCE (chỉ khi cảnh báo mới) |
-| `HIGH_HUMIDITY` | WARNING | health check: trên `humidity_max` liên tục ≥ 5 phút | `HIGH_HUMIDITY:{machineId}` | đọc trong ngưỡng | — |
 | `LOW_STOCK` | WARNING | health check: slot ACTIVE còn ≤ 2 tô bán được | `LOW_STOCK:{slotId}` | nạp thêm / slot không ACTIVE | — |
 | `PRODUCT_EXPIRING` | INFO | health check: slot có tô hết hạn trong 12 h | `PRODUCT_EXPIRING:{slotId}` | không còn tô như vậy | — |
 | `PRODUCT_EXPIRED` | WARNING | health check: slot còn tô đã hết hạn | `PRODUCT_EXPIRED:{slotId}` | tô được gỡ | — |

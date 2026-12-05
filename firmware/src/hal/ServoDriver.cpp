@@ -2,6 +2,21 @@
 #include "ServoDriver.h"
 
 #include "app_config.h"
+#include "pin_config.h"
+#include "utils/Logger.h"
+
+namespace
+{
+    constexpr uint32_t PWM_FREQUENCY_HZ = 50;
+    constexpr uint8_t PWM_BITS = 14;
+    constexpr uint32_t PWM_PERIOD_US = 1000000UL / PWM_FREQUENCY_HZ;
+    constexpr uint32_t PWM_MAX_DUTY = (1UL << PWM_BITS) - 1UL;
+
+    uint32_t dutyFor(int pulseUs)
+    {
+        return static_cast<uint32_t>((static_cast<uint64_t>(pulseUs) * PWM_MAX_DUTY) / PWM_PERIOD_US);
+    }
+}
 
 bool ServoDriver::begin(
     uint8_t pin1,
@@ -9,16 +24,34 @@ bool ServoDriver::begin(
     uint8_t pin3,
     uint8_t pin4)
 {
-    const uint8_t pins[SERVO_COUNT] = {pin1, pin2, pin3, pin4};
+    const uint8_t wanted[SERVO_COUNT] = {pin1, pin2, pin3, pin4};
+    for (uint8_t i = 0; i < SERVO_COUNT; i++)
+    {
+        if (wanted[i] == PinConfig::UNSET)
+        {
+            Logger::warn("Servo %u has no pin in include/pin_config.h; servos stay off", static_cast<unsigned>(i + 1));
+            initialized = false;
+            return false;
+        }
+    }
     initialized = true;
     for (uint8_t i = 0; i < SERVO_COUNT; i++)
     {
-        servos[i].setPeriodHertz(50);
-        servos[i].attach(pins[i], AppConfig::SERVO_MIN_US, AppConfig::SERVO_MAX_US);
-        initialized = initialized && servos[i].attached();
+        pins[i] = wanted[i];
+        // Servo n always uses LEDC channel n-1, so no two servos ever share an output.
+        attached[i] = ledcAttachChannel(pins[i], PWM_FREQUENCY_HZ, PWM_BITS, i);
+        if (!attached[i])
+        {
+            Logger::warn("Servo %u: PWM on GPIO %u failed", static_cast<unsigned>(i + 1), static_cast<unsigned>(pins[i]));
+        }
+        initialized = initialized && attached[i];
     }
 
     stopAll();
+    if (initialized)
+    {
+        Logger::info("Servos on GPIO %u, %u, %u, %u (LEDC channels 0-3, 50 Hz)", pins[0], pins[1], pins[2], pins[3]);
+    }
     return initialized;
 }
 
@@ -26,9 +59,10 @@ void ServoDriver::writeMask(uint8_t servoMask, int pulseUs)
 {
     for (uint8_t i = 0; i < SERVO_COUNT; i++)
     {
-        if ((servoMask & (1u << i)) && initialized && servos[i].attached())
+        if ((servoMask & (1u << i)) && initialized && attached[i])
         {
-            servos[i].writeMicroseconds(pulseUs);
+            ledcWrite(pins[i], dutyFor(pulseUs));
+            moving = pulseUs == AppConfig::SERVO_STOP_US ? (moving & ~(1u << i)) : (moving | (1u << i));
         }
     }
 }
@@ -58,9 +92,10 @@ void ServoDriver::stopAll()
 {
     for (uint8_t i = 0; i < SERVO_COUNT; i++)
     {
-        if (servos[i].attached())
+        if (attached[i])
         {
-            servos[i].writeMicroseconds(AppConfig::SERVO_STOP_US);
+            ledcWrite(pins[i], dutyFor(AppConfig::SERVO_STOP_US));
         }
     }
+    moving = 0;
 }

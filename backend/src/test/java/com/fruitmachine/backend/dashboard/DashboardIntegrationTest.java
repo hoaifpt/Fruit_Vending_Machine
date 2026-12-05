@@ -33,7 +33,7 @@ class DashboardIntegrationTest extends AbstractOrderIntegrationTest {
         // Machines: A ACTIVE + ONLINE, B MAINTENANCE + never seen, C INACTIVE (never activated) + OFFLINE.
         UUID a = fixtures.machine(admin.token()), b = fixtures.machine(admin.token());
         UUID c = TestIds.id(fixtures.api("POST", "/api/v1/machines", Map.of("code", "DASH-" + UUID.randomUUID(), "name", "Dashboard C",
-                "location", "Test", "minTemperature", 2, "maxTemperature", 8, "minHumidity", 40, "maxHumidity", 80), admin.token(), 201));
+                "location", "Test", "minTemperature", 2, "maxTemperature", 8), admin.token(), 201));
         jdbc.update("UPDATE machines SET status='MAINTENANCE' WHERE id=?", b);
         jdbc.update("UPDATE machines SET last_seen_at=? WHERE id=?", Timestamp.from(now.minusSeconds(5)), a);
         jdbc.update("UPDATE machines SET last_seen_at=? WHERE id=?", Timestamp.from(now.minusSeconds(600)), c);

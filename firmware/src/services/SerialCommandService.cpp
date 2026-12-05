@@ -107,6 +107,14 @@ void SerialCommandService::handleLine(char *text)
     {
         handleGate(rest);
     }
+    else if (strcmp(command, "INPUTS") == 0)
+    {
+        printInputs();
+    }
+    else if (strcmp(command, "TEMP") == 0)
+    {
+        printTemperature();
+    }
     else
     {
         Logger::error(ErrorCode::ERR_UNKNOWN_COMMAND, "Unknown serial command: %s", command);
@@ -242,7 +250,12 @@ void SerialCommandService::reportResult(const DispenseController::Result &result
     nextSlot = (nextSlot + 1) % REMEMBERED;
     slot.columnCode = result.columnCode;
     Serial.printf("DONE %s %c %s\n", result.commandId, result.columnCode, outcomeName(result.outcome));
-    if (result.outcome == DispenseOutcome::ABORTED)
+    if (result.outcome == DispenseOutcome::ABORTED && strcmp(result.reason, "NO_BOWL_DETECTED") == 0)
+    {
+        Logger::info("Dispense %s: no bowl reached the drop switch; check the column and clear it (REMOVE_ITEM / EMPTY_COLUMN), "
+                     "no RESET needed", result.commandId);
+    }
+    else if (result.outcome == DispenseOutcome::ABORTED)
     {
         Logger::info("Dispense %s aborted: check both gates, then send RESET", result.commandId);
     }
@@ -282,4 +295,32 @@ bool SerialCommandService::validCommandId(const char *commandId)
 const char *SerialCommandService::outcomeName(DispenseOutcome outcome)
 {
     return outcome == DispenseOutcome::OK ? "OK" : "ABORTED";
+}
+
+// Names follow the PCB: servo 1 = column 1 bottom (J6), 2 = column 1 top (J5), 3 = column 2 bottom (J8), 4 = column 2 top (J7).
+void SerialCommandService::printInputs() const
+{
+    static const char *const names[LimitSwitchDriver::COUNT] = {"LIMIT1_BOT", "LIMIT1_TOP", "LIMIT2_BOT", "LIMIT2_TOP"};
+    static const uint8_t order[LimitSwitchDriver::COUNT] = {1, 0, 3, 2}; // print TOP before BOT, column 1 first
+    Serial.print("INPUT");
+    for (uint8_t k = 0; k < LimitSwitchDriver::COUNT; k++)
+    {
+        const uint8_t i = order[k];
+        const uint8_t bit = static_cast<uint8_t>(1u << i);
+        if (limits == nullptr || !(limits->configuredMask() & bit))
+            Serial.printf(" %s=-", names[i]);
+        else
+            Serial.printf(" %s=%d", names[i], (limits->pressedMask() & bit) ? 0 : 1);
+    }
+    Serial.println();
+}
+
+void SerialCommandService::printTemperature() const
+{
+    if (temperatureSensor == nullptr || !temperatureSensor->present())
+        Serial.println("TEMP NONE");
+    else if (!temperatureSensor->hasReading())
+        Serial.printf("ERR DS18B20 no reading on GPIO %u\n", temperatureSensor->pin());
+    else
+        Serial.printf("TEMP DS18B20 C=%.2f\n", temperatureSensor->lastTemperature());
 }

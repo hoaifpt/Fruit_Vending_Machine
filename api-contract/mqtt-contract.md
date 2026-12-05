@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.6.1
+Contract version:        1.7.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -36,6 +36,7 @@ in its firmware; until it is merged into `dev` those items stay pending here.
 | 1.5.0 | 2026-11-13 | Issue #59: connection section (§8.1): staging and production brokers accept MQTT only over TLS 1.2+ on 8883 (`mqtt.<domain>`, hostname-verified); 1883 stays for local development. No message shape changed. |
 | 1.6.0 | 2026-11-13 | Issue #64: the backend sends `MAINTENANCE_*` and `RESET` (command code `MC-<32 hex>`) and handles their events (§3.2, §3.3); RESET command codes are `MC-…` (was `RS-…`). No message shape changed. |
 | 1.6.1 | 2026-12-04 | Firmware: MQTT over TLS implemented (§8.1: `WiFiClientSecure`, ISRG Root X1, host name check, NTP before connecting; TLS or plain chosen in the captive portal). No message shape changed. |
+| 1.7.0 | 2026-12-05 | Issue #87: telemetry is temperature only (§5.3): `temperature` required; any other payload field is ignored and not stored. Environment alerts are temperature only. |
 
 ## Versioning rules
 
@@ -60,7 +61,7 @@ Topic root: `vending` (backend `MQTT_TOPIC_ROOT`, firmware `AppConfig::MQTT_TOPI
 | `events` | `vending/{machineCode}/events` | machine → backend | command results, sensor events, faults, boot | IMPLEMENTED (DISPENSE_*) |
 | `status` | `vending/{machineCode}/status` | machine → backend | `ONLINE` on connect, `OFFLINE` as Last Will | IMPLEMENTED (ONLINE updates presence and diagnostics; OFFLINE records `last_offline_at`, connectivity OFFLINE at once) |
 | `heartbeat` | `vending/{machineCode}/heartbeat` | machine → backend | liveness and diagnostics every 30 s | FIRMWARE_PENDING (backend handles it since #53; firmware on the unmerged firmware branch) |
-| `telemetry` | `vending/{machineCode}/telemetry` | machine → backend | temperature / humidity | FIRMWARE_PENDING (backend validates and stores it since #53; no sensor yet) |
+| `telemetry` | `vending/{machineCode}/telemetry` | machine → backend | temperature | FIRMWARE_PENDING (backend validates and stores it since #53; no sensor yet) |
 
 Rules:
 
@@ -272,16 +273,16 @@ message never moves them back). An uptime lower than the stored one is a reboot 
 ### 5.3 `telemetry` (FIRMWARE_PENDING; backend implemented #53)
 
 ```json
-{ "temperature": 4.7, "humidity": 68.2 }
+{ "temperature": 4.7 }
 ```
 
 ```text
-°C and %RH, one decimal; recommended interval 60 s
+°C, one decimal; recommended interval 60 s
 sensor unreadable → FAULT event TEMP_SENSOR_ERROR, no telemetry message (never 0, NaN or a fake value)
 ```
 
-Backend validation and storage (#53): at least one of `temperature` / `humidity`; each a finite JSON number, rounded HALF_UP to
-2 decimals, temperature -40.00..85.00 °C (sensor range), humidity 0.00..100.00 %RH; unknown fields are ignored. Stored in
+Backend validation and storage (#53, temperature only since #87): `temperature` is required, a finite JSON number, rounded HALF_UP to
+2 decimals, -40.00..85.00 °C (sensor range); any other field (also one older firmware still sends) is ignored and not stored. Stored in
 `sensor_readings` with the backend receive time. A repeated `messageId` within 10 minutes and a reading less than 10 s after the
 previous stored reading of the machine are dropped (in memory of one backend instance; `TELEMETRY_MIN_INTERVAL`).
 
@@ -317,7 +318,7 @@ not send `reason`, `FAULT` or `BOOT` yet (today a rejection carries only the con
 | `IR_SENSOR_STUCK` | PROPOSED — awaiting firmware sign-off | WARNING | IR active longer than the threshold | alert; block sales until checked |
 | `IR_SENSOR_DISCONNECTED` | PROPOSED — awaiting firmware sign-off | WARNING | no IR pulse over several dispense cycles | alert; block sales until checked |
 | `UNEXPECTED_BOWL_DETECTED` | PROPOSED — awaiting firmware sign-off | WARNING | IR triggered while idle | alert; stock reconciliation |
-| `TEMP_SENSOR_ERROR` | PROPOSED — awaiting firmware sign-off | WARNING | temperature/humidity sensor unreadable | alert; skip temperature evaluation |
+| `TEMP_SENSOR_ERROR` | PROPOSED — awaiting firmware sign-off | WARNING | temperature sensor unreadable | alert; skip temperature evaluation |
 
 ### 6.3 `BOOT` event `details.resetReason`
 
@@ -373,7 +374,7 @@ ACL (infra/mosquitto/acl):
             write vending/{own}/events | status | heartbeat | telemetry
 the topic machine code is trusted only because of the ACL; the envelope machineCode must match it
 TLS (8883) on staging (issue #59, §8.1); the local broker on 1883 is for a trusted LAN only
-no credentials, real machine codes or secrets in examples, logs or Git (passwd and secrets.h are ignored by Git)
+no credentials, real machine codes or secrets in examples, logs or Git (passwd and firmware/.env are ignored by Git)
 ```
 
 Accounts are created with `infra/mosquitto/add-user.ps1 <user>` (Windows) or `infra/mosquitto/add-user.sh <user>` (Linux host);
@@ -395,8 +396,8 @@ backend URL     tcp://127.0.0.1:1883          ssl://mqtt.<staging-domain>:8883 w
 ```
 
 ESP32 (IMPLEMENTED, firmware `MqttService` + `include/mqtt_ca.h`): `WiFiClientSecure` + `setCACert(ISRG Root X1)`, host name and port
-8883, NTP time sync before connecting, credentials in NVS (captive portal; `secrets.h` only as first-boot defaults). Plain MQTT stays
-selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
+8883, NTP time sync before connecting; host, port, TLS, machine code and broker password built into the firmware from
+`firmware/.env` (`scripts/device_env.py`, Git-ignored). Plain MQTT stays selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
 
 ---
 

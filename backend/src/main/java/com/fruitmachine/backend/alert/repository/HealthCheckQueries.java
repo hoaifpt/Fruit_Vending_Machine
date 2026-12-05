@@ -63,26 +63,20 @@ public class HealthCheckQueries {
     }
 
     /**
-     * Latest temperature/humidity and, for each direction, the start of the current run of out-of-range readings (null when the
-     * latest reading is in range). Readings without that value are ignored.
+     * Latest temperature and, for each direction, the start of the current run of out-of-range readings (null when the latest reading
+     * is in range).
      */
-    public record Environment(Instant temperatureAt, BigDecimal temperature, Instant highSince, Instant lowSince,
-            Instant humidityAt, BigDecimal humidity, Instant humidHighSince) { }
+    public record Environment(Instant temperatureAt, BigDecimal temperature, Instant highSince, Instant lowSince) { }
 
-    public Environment environment(UUID machineId, BigDecimal minTemperature, BigDecimal maxTemperature, BigDecimal maxHumidity) {
+    public Environment environment(UUID machineId, BigDecimal minTemperature, BigDecimal maxTemperature) {
         return jdbc.queryForObject("""
-                WITH t AS (SELECT recorded_at, temperature FROM sensor_readings WHERE machine_id = ? AND temperature IS NOT NULL),
-                     h AS (SELECT recorded_at, humidity FROM sensor_readings WHERE machine_id = ? AND humidity IS NOT NULL)
+                WITH t AS (SELECT recorded_at, temperature FROM sensor_readings WHERE machine_id = ?)
                 SELECT (SELECT max(recorded_at) FROM t),
                        (SELECT temperature FROM t ORDER BY recorded_at DESC LIMIT 1),
                        (SELECT min(recorded_at) FROM t WHERE recorded_at > coalesce((SELECT max(recorded_at) FROM t WHERE temperature <= ?), '-infinity')),
-                       (SELECT min(recorded_at) FROM t WHERE recorded_at > coalesce((SELECT max(recorded_at) FROM t WHERE temperature >= ?), '-infinity')),
-                       (SELECT max(recorded_at) FROM h),
-                       (SELECT humidity FROM h ORDER BY recorded_at DESC LIMIT 1),
-                       (SELECT min(recorded_at) FROM h WHERE recorded_at > coalesce((SELECT max(recorded_at) FROM h WHERE humidity <= ?), '-infinity'))""",
-                (rs, row) -> new Environment(instant(rs.getTimestamp(1)), rs.getBigDecimal(2), instant(rs.getTimestamp(3)), instant(rs.getTimestamp(4)),
-                        instant(rs.getTimestamp(5)), rs.getBigDecimal(6), instant(rs.getTimestamp(7))),
-                machineId, machineId, maxTemperature, minTemperature, maxHumidity);
+                       (SELECT min(recorded_at) FROM t WHERE recorded_at > coalesce((SELECT max(recorded_at) FROM t WHERE temperature >= ?), '-infinity'))""",
+                (rs, row) -> new Environment(instant(rs.getTimestamp(1)), rs.getBigDecimal(2), instant(rs.getTimestamp(3)), instant(rs.getTimestamp(4))),
+                machineId, maxTemperature, minTemperature);
     }
 
     public List<UUID> machinesToCheck() {
