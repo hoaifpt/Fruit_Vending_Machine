@@ -315,7 +315,7 @@ export interface paths {
         put?: never;
         /**
          * Register machine
-         * @description ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature/minHumidity/maxHumidity are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; humidity 0 to 100 percent; minima strictly below maxima; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.
+         * @description ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.
          */
         post: operations["createMachine"];
         delete?: never;
@@ -2930,16 +2930,6 @@ export interface components {
              * @example 8
              */
             maxTemperature: number;
-            /**
-             * @description Minimum configured humidity percentage, strictly below maxHumidity; at most two decimals.
-             * @example 40
-             */
-            minHumidity: number;
-            /**
-             * @description Maximum configured humidity percentage, strictly above minHumidity; at most two decimals.
-             * @example 80
-             */
-            maxHumidity: number;
         };
         ApiResponseMachineResponse: {
             /** Format: date-time */
@@ -2972,10 +2962,6 @@ export interface components {
             minTemperature: number;
             /** @description Configured maximum Celsius threshold. */
             maxTemperature: number;
-            /** @description Configured minimum humidity percentage. */
-            minHumidity: number;
-            /** @description Configured maximum humidity percentage. */
-            maxHumidity: number;
             /**
              * @description Derived from presence, never stored: NEVER_SEEN (no message yet), OFFLINE (Last Will after the last message, or silent more than 180 s), WARNING (silent more than 60 s), otherwise ONLINE. Independent of status; does not block sales.
              * @enum {string}
@@ -3056,16 +3042,6 @@ export interface components {
              * @example 8
              */
             maxTemperature: number;
-            /**
-             * @description Minimum configured humidity percentage, strictly below maxHumidity; at most two decimals.
-             * @example 40
-             */
-            minHumidity: number;
-            /**
-             * @description Maximum configured humidity percentage, strictly above minHumidity; at most two decimals.
-             * @example 80
-             */
-            maxHumidity: number;
         };
         /** @description Set administrative machine status without deleting histories. */
         UpdateMachineStatusRequest: {
@@ -3979,7 +3955,7 @@ export interface components {
              */
             totalPages: number;
         };
-        /** @description One stored telemetry reading; at least one value is present. */
+        /** @description One stored telemetry reading (temperature only). */
         TelemetryReadingResponse: {
             /**
              * Format: date-time
@@ -3987,15 +3963,10 @@ export interface components {
              */
             recordedAt: string;
             /**
-             * @description Temperature in Celsius, 2 decimals; null when not reported.
+             * @description Temperature in Celsius, 2 decimals.
              * @example 4.7
              */
-            temperature?: number | null;
-            /**
-             * @description Relative humidity in percent, 2 decimals; null when not reported.
-             * @example 68.2
-             */
-            humidity?: number | null;
+            temperature: number;
         };
         ApiResponseTelemetryLatestResponse: {
             /** Format: date-time */
@@ -4016,25 +3987,15 @@ export interface components {
              */
             recordedAt?: string | null;
             /**
-             * @description Temperature in Celsius, 2 decimals; null when not reported.
+             * @description Temperature in Celsius, 2 decimals; null when there is no reading.
              * @example 4.7
              */
             temperature?: number | null;
             /**
-             * @description Relative humidity in percent, 2 decimals; null when not reported.
-             * @example 68.2
-             */
-            humidity?: number | null;
-            /**
-             * @description Temperature against minTemperature/maxTemperature of the machine; null when there is no temperature.
+             * @description Temperature against minTemperature/maxTemperature of the machine; null when there is no reading.
              * @enum {string|null}
              */
             temperatureStatus?: "LOW" | "NORMAL" | "HIGH" | null;
-            /**
-             * @description Humidity against minHumidity/maxHumidity of the machine; null when there is no humidity.
-             * @enum {string|null}
-             */
-            humidityStatus?: "LOW" | "NORMAL" | "HIGH" | null;
             /**
              * @description Derived connectivity of the machine now.
              * @enum {string}
@@ -4256,7 +4217,7 @@ export interface components {
              * @description Alert type.
              * @enum {string}
              */
-            type: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "HIGH_HUMIDITY" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
+            type: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
             /**
              * @description INFO, WARNING or CRITICAL.
              * @enum {string}
@@ -4716,7 +4677,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             /** @enum {string} */
-            type?: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "HIGH_HUMIDITY" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
+            type?: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
             /** @enum {string} */
             severity?: "INFO" | "WARNING" | "CRITICAL";
             /** @enum {string} */
@@ -8622,6 +8583,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Machine retrieved",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
@@ -8629,7 +8592,6 @@ export interface operations {
                      *         "freeHeapBytes": null,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
-                     *         "minHumidity": 40,
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
@@ -8637,15 +8599,12 @@ export interface operations {
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *         "maxHumidity": 80,
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       },
-                     *       "message": "Machine retrieved",
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -8659,11 +8618,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8678,11 +8637,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8696,11 +8655,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8714,11 +8673,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 404,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Machine not found",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8732,11 +8691,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8761,9 +8720,7 @@ export interface operations {
                  *       "maxTemperature": 8,
                  *       "minTemperature": 2,
                  *       "name": "Updated Campus Machine",
-                 *       "location": "Building A - Ground Floor",
-                 *       "maxHumidity": 80,
-                 *       "minHumidity": 40
+                 *       "location": "Building A - Ground Floor"
                  *     }
                  */
                 "application/json": components["schemas"]["UpdateMachineRequest"];
@@ -8779,6 +8736,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Machine updated",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
@@ -8786,7 +8745,6 @@ export interface operations {
                      *         "freeHeapBytes": null,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
-                     *         "minHumidity": 40,
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
@@ -8794,15 +8752,12 @@ export interface operations {
                      *         "name": "Updated Campus Machine",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *         "maxHumidity": 80,
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       },
-                     *       "message": "Machine updated",
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -8816,11 +8771,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8835,11 +8790,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8853,11 +8808,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8871,11 +8826,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 404,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "Machine not found",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8889,11 +8844,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines/{id}"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8932,11 +8887,9 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Machines retrieved",
                      *       "data": {
-                     *         "size": 20,
-                     *         "page": 0,
-                     *         "totalPages": 1,
-                     *         "totalElements": 1,
                      *         "content": [
                      *           {
                      *             "maxTemperature": 8,
@@ -8945,7 +8898,6 @@ export interface operations {
                      *             "freeHeapBytes": null,
                      *             "lastHeartbeatAt": null,
                      *             "uptimeSeconds": null,
-                     *             "minHumidity": 40,
                      *             "createdAt": "2026-10-10T00:00:00Z",
                      *             "connectivity": "NEVER_SEEN",
                      *             "minTemperature": 2,
@@ -8953,17 +8905,18 @@ export interface operations {
                      *             "name": "Fruit Machine - Campus A",
                      *             "location": "Building A - Ground Floor",
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *             "maxHumidity": 80,
                      *             "wifiRssi": null,
                      *             "firmwareVersion": null,
                      *             "status": "INACTIVE",
                      *             "thumbnailUrl": null,
                      *             "updatedAt": "2026-10-10T00:00:00Z"
                      *           }
-                     *         ]
-                     *       },
-                     *       "message": "Machines retrieved",
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *         ],
+                     *         "totalElements": 1,
+                     *         "totalPages": 1,
+                     *         "page": 0,
+                     *         "size": 20
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachinePageResponse"];
@@ -8977,11 +8930,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8996,11 +8949,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9014,11 +8967,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9032,11 +8985,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9059,9 +9012,7 @@ export interface operations {
                  *       "code": "FV-HCM-001",
                  *       "minTemperature": 2,
                  *       "name": "Fruit Machine - Campus A",
-                 *       "location": "Building A - Ground Floor",
-                 *       "maxHumidity": 80,
-                 *       "minHumidity": 40
+                 *       "location": "Building A - Ground Floor"
                  *     }
                  */
                 "application/json": components["schemas"]["CreateMachineRequest"];
@@ -9079,6 +9030,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Machine created",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
@@ -9086,7 +9039,6 @@ export interface operations {
                      *         "freeHeapBytes": null,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
-                     *         "minHumidity": 40,
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
@@ -9094,15 +9046,12 @@ export interface operations {
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *         "maxHumidity": 80,
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       },
-                     *       "message": "Machine created",
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -9116,11 +9065,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9135,11 +9084,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9153,11 +9102,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9171,11 +9120,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Conflict",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine code is already in use",
+                     *       "path": "/api/v1/machines",
                      *       "status": 409,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "Machine code is already in use",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Conflict"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9189,11 +9138,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9231,6 +9180,8 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Machine status updated",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
@@ -9238,7 +9189,6 @@ export interface operations {
                      *         "freeHeapBytes": null,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
-                     *         "minHumidity": 40,
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "connectivity": "NEVER_SEEN",
                      *         "minTemperature": 2,
@@ -9246,15 +9196,12 @@ export interface operations {
                      *         "name": "Fruit Machine - Campus A",
                      *         "location": "Building A - Ground Floor",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *         "maxHumidity": 80,
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
                      *         "status": "MAINTENANCE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       },
-                     *       "message": "Machine status updated",
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -9268,11 +9215,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines/{id}/status",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9287,11 +9234,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{id}/status",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9305,11 +9252,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{id}/status",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9323,11 +9270,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{id}/status",
                      *       "status": 404,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "message": "Machine not found",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9341,11 +9288,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{id}/status",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13315,26 +13262,24 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "message": "Telemetry retrieved",
                      *       "data": {
-                     *         "size": 100,
-                     *         "page": 0,
-                     *         "totalPages": 1,
-                     *         "totalElements": 2,
                      *         "content": [
                      *           {
                      *             "recordedAt": "2026-11-10T13:05:00Z",
-                     *             "temperature": 4.7,
-                     *             "humidity": 68.2
+                     *             "temperature": 4.7
                      *           },
                      *           {
                      *             "recordedAt": "2026-11-10T13:04:00Z",
-                     *             "temperature": 4.6,
-                     *             "humidity": 68
+                     *             "temperature": 4.6
                      *           }
-                     *         ]
-                     *       },
-                     *       "message": "Telemetry retrieved",
-                     *       "timestamp": "2026-11-10T13:05:12Z"
+                     *         ],
+                     *         "totalElements": 2,
+                     *         "totalPages": 1,
+                     *         "page": 0,
+                     *         "size": 100
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseTelemetryPageResponse"];
@@ -13348,11 +13293,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "The time range must not exceed 31 days",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry"
+                     *       "message": "The time range must not exceed 31 days",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13367,11 +13312,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13385,11 +13330,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13403,11 +13348,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry",
                      *       "status": 404,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry"
+                     *       "message": "Machine not found",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13421,11 +13366,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13454,17 +13399,15 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "message": "Latest telemetry retrieved",
                      *       "data": {
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "recordedAt": "2026-11-10T13:05:00Z",
                      *         "temperature": 4.7,
-                     *         "humidity": 68.2,
                      *         "temperatureStatus": "NORMAL",
-                     *         "humidityStatus": "NORMAL",
                      *         "connectivity": "ONLINE"
-                     *       },
-                     *       "message": "Latest telemetry retrieved",
-                     *       "timestamp": "2026-11-10T13:05:12Z"
+                     *       }
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseTelemetryLatestResponse"];
@@ -13478,11 +13421,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Invalid parameter",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest",
                      *       "status": 400,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                     *       "message": "Invalid parameter",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13497,11 +13440,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest",
                      *       "status": 401,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13515,11 +13458,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest",
                      *       "status": 403,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13533,11 +13476,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest",
                      *       "status": 404,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                     *       "message": "Machine not found",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13551,11 +13494,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-11-10T13:05:12Z",
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest",
                      *       "status": 500,
-                     *       "path": "/api/v1/machines/{machineId}/telemetry/latest"
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-11-10T13:05:12Z",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -14019,7 +13962,7 @@ export interface operations {
                 /** @description Optional OPEN, ACKNOWLEDGED or RESOLVED; default OPEN and ACKNOWLEDGED. */
                 status?: "OPEN" | "ACKNOWLEDGED" | "RESOLVED";
                 /** @description Optional alert type. */
-                type?: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "HIGH_HUMIDITY" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
+                type?: "HIGH_TEMPERATURE" | "LOW_TEMPERATURE" | "MACHINE_OFFLINE" | "PRODUCT_EXPIRED" | "PRODUCT_EXPIRING" | "DISPENSE_FAILED" | "LOW_STOCK" | "HARDWARE_FAULT";
                 /** @description Optional INFO, WARNING or CRITICAL. */
                 severity?: "INFO" | "WARNING" | "CRITICAL";
                 /** @description Optional machine UUID. */

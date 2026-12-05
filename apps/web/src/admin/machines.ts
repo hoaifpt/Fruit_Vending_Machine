@@ -89,14 +89,12 @@ export function lastContact(machine: Pick<MachineLike, 'lastSeenAt'>): string {
 export const THRESHOLDS = [
   { key: 'minTemperature', label: 'Nhiệt độ tối thiểu (°C)', min: -100, max: 100 },
   { key: 'maxTemperature', label: 'Nhiệt độ tối đa (°C)', min: -100, max: 100 },
-  { key: 'minHumidity', label: 'Độ ẩm tối thiểu (%)', min: 0, max: 100 },
-  { key: 'maxHumidity', label: 'Độ ẩm tối đa (%)', min: 0, max: 100 },
 ] as const
 export type ThresholdKey = (typeof THRESHOLDS)[number]['key']
 
 export type MachineValues = { code: string; name: string; location: string } & Record<ThresholdKey, string>
 /** Starting values of the registration form: the usual cold-chain range for cut fruit, editable before saving. */
-export const NEW_MACHINE: MachineValues = { code: '', name: '', location: '', minTemperature: '2', maxTemperature: '8', minHumidity: '40', maxHumidity: '80' }
+export const NEW_MACHINE: MachineValues = { code: '', name: '', location: '', minTemperature: '2', maxTemperature: '8' }
 
 export type ThresholdResult = { ok: true; value: number } | { ok: false; message: string }
 
@@ -118,7 +116,6 @@ export function machineValues(machine: Pick<S['MachineResponse'], 'code' | 'name
   return {
     code: machine.code, name: machine.name, location: machine.location ?? '',
     minTemperature: text(machine.minTemperature), maxTemperature: text(machine.maxTemperature),
-    minHumidity: text(machine.minHumidity), maxHumidity: text(machine.maxHumidity),
   }
 }
 
@@ -141,9 +138,6 @@ export function validateMachine(values: MachineValues, mode: 'create' | 'edit' =
   }
   if (numbers.minTemperature !== undefined && numbers.maxTemperature !== undefined && numbers.minTemperature >= numbers.maxTemperature) {
     errors.minTemperature = 'Phải nhỏ hơn nhiệt độ tối đa.'
-  }
-  if (numbers.minHumidity !== undefined && numbers.maxHumidity !== undefined && numbers.minHumidity >= numbers.maxHumidity) {
-    errors.minHumidity = 'Phải nhỏ hơn độ ẩm tối đa.'
   }
   return errors
 }
@@ -170,17 +164,16 @@ function configuration(values: MachineValues): UpdateMachineBody {
   return {
     name: values.name.trim(), location: values.location.trim(),
     minTemperature: number('minTemperature'), maxTemperature: number('maxTemperature'),
-    minHumidity: number('minHumidity'), maxHumidity: number('maxHumidity'),
   }
 }
 
 export const CODE_TAKEN = 'Mã máy này đã được dùng cho một máy khác (không phân biệt hoa thường). Hãy nhập mã khác.'
-export const THRESHOLD_ORDER = 'Ngưỡng tối thiểu phải nhỏ hơn ngưỡng tối đa (cả nhiệt độ và độ ẩm).'
+export const THRESHOLD_ORDER = 'Nhiệt độ tối thiểu phải nhỏ hơn nhiệt độ tối đa.'
 export const UNKNOWN_FIELD = 'Máy chủ từ chối dữ liệu gửi lên. Hãy tải lại trang rồi thử lại.'
 /** Any 409 of PUT /machines/{id} (no unique field is sent; the backend's generic message is English). */
 export const MACHINE_CONFLICT = 'Máy chủ từ chối vì máy vừa được thay đổi ở nơi khác. Hãy tải lại trang rồi thử lại.'
 export const MACHINE_NOT_FOUND = 'Không tìm thấy máy này nữa. Hãy quay lại danh sách máy.'
-const FORM_FIELDS = ['code', 'name', 'location', 'minTemperature', 'maxTemperature', 'minHumidity', 'maxHumidity'] as const
+const FORM_FIELDS = ['code', 'name', 'location', 'minTemperature', 'maxTemperature'] as const
 
 /** Bean-validation messages of the backend (English) in Vietnamese; an unknown message is kept as is. */
 export function translateFieldError(message: string): string {
@@ -202,7 +195,7 @@ export function translateFieldError(message: string): string {
  *   data") mean a taken code: shown once, in Vietnamese, under the code field.
  * - 400 with field errors: under the matching fields in Vietnamese; a field the form does not have is named in the
  *   form-level message instead.
- * - 400 "Minimum … strictly below maximum …" (no field errors): a Vietnamese form-level message.
+ * - 400 "minTemperature must be strictly below maxTemperature" (no field errors): a Vietnamese form-level message.
  * - 400 "Unknown request field" (no field errors; the request DTO rejects any extra field): a Vietnamese form-level
  *   message asking to reload, since the page is out of date with the server.
  * - Editing (PUT, code not sent): 409 is a Vietnamese form-level message, 404 says the machine is gone.

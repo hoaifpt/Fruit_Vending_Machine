@@ -72,20 +72,20 @@ test('threshold input: plain or comma decimals, ≤ 2 decimals, within bounds, n
 
 test('validation: required fields, limits, and each minimum strictly below its maximum', () => {
   assert.deepEqual(validateMachine(values()), {})
-  const errors = validateMachine(values({ code: ' ', name: '', location: '  ', maxHumidity: 'x' }))
-  assert.deepEqual(Object.keys(errors).sort(), ['code', 'location', 'maxHumidity', 'name'])
+  const errors = validateMachine(values({ code: ' ', name: '', location: '  ', maxTemperature: 'x' }))
+  assert.deepEqual(Object.keys(errors).sort(), ['code', 'location', 'maxTemperature', 'name'])
   assert.ok(validateMachine(values({ code: 'x'.repeat(65) })).code)
   assert.ok(validateMachine(values({ name: 'x'.repeat(201) })).name)
   assert.ok(validateMachine(values({ location: 'x'.repeat(501) })).location)
   assert.deepEqual(validateMachine(values({ location: 'x'.repeat(500) })), {})
-  assert.deepEqual(validateMachine(values({ minTemperature: '8', maxTemperature: '8', minHumidity: '90', maxHumidity: '80' })),
-    { minTemperature: 'Phải nhỏ hơn nhiệt độ tối đa.', minHumidity: 'Phải nhỏ hơn độ ẩm tối đa.' })
+  assert.deepEqual(validateMachine(values({ minTemperature: '8', maxTemperature: '8' })),
+    { minTemperature: 'Phải nhỏ hơn nhiệt độ tối đa.' })
   assert.match(validateMachine(values({ minTemperature: '-101' })).minTemperature, /-100 đến 100/)
 })
 
 test('create body: exactly the seven contract fields, code trimmed and uppercased, no status', () => {
-  const body = createMachineBody(values({ minTemperature: '1,5', maxHumidity: '85.25' }))
-  assert.deepEqual(body, { code: 'FV-HCM-001', name: 'Máy sảnh A', location: 'Tòa A, tầng trệt', minTemperature: 1.5, maxTemperature: 8, minHumidity: 40, maxHumidity: 85.25 })
+  const body = createMachineBody(values({ minTemperature: '1,5', maxTemperature: '8.25' }))
+  assert.deepEqual(body, { code: 'FV-HCM-001', name: 'Máy sảnh A', location: 'Tòa A, tầng trệt', minTemperature: 1.5, maxTemperature: 8.25 })
   assert.equal('status' in body, false)
   assert.throws(() => createMachineBody(values({ minTemperature: '9' })), ValidationError)
 })
@@ -99,8 +99,8 @@ test('save errors: every 409 of POST /machines is the taken code, in Vietnamese,
   const server = new ApiError(500, 'boom')
   assert.equal(describeSaveError(server), server)
 
-  const invalid = describeSaveError(new ApiError(400, 'Validation Failed', { name: 'must not be blank', location: 'size must be between 1 and 500', minHumidity: 'must be greater than or equal to 0', maxTemperature: 'must be less than or equal to 100' }))
-  assert.deepEqual(invalid.fieldErrors, { name: 'Không được để trống.', location: 'Tối đa 500 ký tự.', minHumidity: 'Phải lớn hơn hoặc bằng 0.', maxTemperature: 'Phải nhỏ hơn hoặc bằng 100.' })
+  const invalid = describeSaveError(new ApiError(400, 'Validation Failed', { name: 'must not be blank', location: 'size must be between 1 and 500', minTemperature: 'must be greater than or equal to -100', maxTemperature: 'must be less than or equal to 100' }))
+  assert.deepEqual(invalid.fieldErrors, { name: 'Không được để trống.', location: 'Tối đa 500 ký tự.', minTemperature: 'Phải lớn hơn hoặc bằng -100.', maxTemperature: 'Phải nhỏ hơn hoặc bằng 100.' })
   assert.equal(translateFieldError('numeric value out of bounds (<3 digits>.<2 digits> expected)'), 'Tối đa 2 chữ số thập phân.')
 
   const order = describeSaveError(new ApiError(400, 'Minimum environmental thresholds must be strictly below maximum thresholds'))
@@ -120,16 +120,16 @@ test('save errors: every 409 of POST /machines is the taken code, in Vietnamese,
   assert.equal(describeFormFailure(unknown).fieldErrors, undefined)
 })
 
-test('edit: form starts from the machine (Vietnamese decimals), code not checked, PUT body has only the six contract fields', () => {
-  const machine = { code: 'FV-HCM-001', name: 'Máy A', location: null, minTemperature: 2.5, maxTemperature: 8, minHumidity: 40, maxHumidity: 80.25 }
+test('edit: form starts from the machine (Vietnamese decimals), code not checked, PUT body has only the four contract fields', () => {
+  const machine = { code: 'FV-HCM-001', name: 'Máy A', location: null, minTemperature: 2.5, maxTemperature: 8.25 }
   const start = machineValues(machine)
-  assert.deepEqual(start, { code: 'FV-HCM-001', name: 'Máy A', location: '', minTemperature: '2,5', maxTemperature: '8', minHumidity: '40', maxHumidity: '80,25' })
+  assert.deepEqual(start, { code: 'FV-HCM-001', name: 'Máy A', location: '', minTemperature: '2,5', maxTemperature: '8,25' })
   assert.deepEqual(validateMachine({ ...start, code: '', location: 'Tòa A' }, 'edit'), {}, 'the fixed code is never validated when editing')
   assert.ok(validateMachine({ ...start, code: '' }).code, 'registering still requires it')
   const body = updateMachineBody({ ...start, location: ' Tòa A ', name: ' Máy A2 ' })
-  assert.deepEqual(body, { name: 'Máy A2', location: 'Tòa A', minTemperature: 2.5, maxTemperature: 8, minHumidity: 40, maxHumidity: 80.25 })
+  assert.deepEqual(body, { name: 'Máy A2', location: 'Tòa A', minTemperature: 2.5, maxTemperature: 8.25 })
   assert.equal('code' in body || 'status' in body || 'lastSeenAt' in body, false)
-  assert.throws(() => updateMachineBody({ ...start, location: 'Tòa A', minTemperature: '8' }), ValidationError)
+  assert.throws(() => updateMachineBody({ ...start, location: 'Tòa A', minTemperature: '9' }), ValidationError)
 })
 
 test('edit errors: 400 min ≥ max without field errors is a Vietnamese form message; 409/404 are Vietnamese, never under the code', () => {
@@ -141,8 +141,8 @@ test('edit errors: 400 min ≥ max without field errors is a Vietnamese form mes
   assert.equal(describeFormFailure(conflict).message, MACHINE_CONFLICT)
   assert.equal(describeFormFailure(conflict).fieldErrors, undefined)
   assert.equal(describeSaveError(new ApiError(404, 'Không tìm thấy dữ liệu yêu cầu.'), 'edit').message, MACHINE_NOT_FOUND)
-  const fields = describeSaveError(new ApiError(400, 'Validation Failed', { maxHumidity: 'must be less than or equal to 100' }), 'edit')
-  assert.deepEqual(fields.fieldErrors, { maxHumidity: 'Phải nhỏ hơn hoặc bằng 100.' })
+  const fields = describeSaveError(new ApiError(400, 'Validation Failed', { maxTemperature: 'must be less than or equal to 100' }), 'edit')
+  assert.deepEqual(fields.fieldErrors, { maxTemperature: 'Phải nhỏ hơn hoặc bằng 100.' })
 })
 
 test('mock /machines follows the contract: filters, sort, registration INACTIVE, 409 duplicate code, staff read-only', async () => {
@@ -165,7 +165,7 @@ test('mock /machines follows the contract: filters, sort, registration INACTIVE,
   await assert.rejects(machinesApi.create({ ...createMachineBody(values({ code: 'NEW-1' })), location: 'x'.repeat(501) }), error => error.status === 400 && !!error.fieldErrors.location)
   await assert.rejects(machinesApi.create({ ...createMachineBody(values({ code: 'NEW-1' })), status: 'ACTIVE' }), error => error.status === 400)
   // min ≥ max passes bean validation and is refused by the service: a plain 400 without field errors, as the backend does.
-  await assert.rejects(machinesApi.create({ ...createMachineBody(values({ code: 'NEW-2' })), minHumidity: 80, maxHumidity: 80 }), error => {
+  await assert.rejects(machinesApi.create({ ...createMachineBody(values({ code: 'NEW-2' })), minTemperature: 8, maxTemperature: 8 }), error => {
     const described = describeSaveError(error)
     return error.status === 400 && Object.keys(error.fieldErrors).length === 0 && described instanceof ApiError && described.message === THRESHOLD_ORDER
   })

@@ -20,7 +20,7 @@ type CredentialLike = Pick<S['KioskCredentialResponse'], 'status'>
 // ---- tabs
 
 /**
- * `sensors` (FE 6.4): heartbeat, Wi-Fi, firmware, temperature/humidity and machine events with FAULT codes.
+ * `sensors` (FE 6.4): heartbeat, Wi-Fi, firmware, temperature and machine events with FAULT codes.
  * `maintenance` (FE 7.4): maintenance commands (open/close refill, take bowls out, reset) and their history; the
  * history needs MACHINE_READ like the page, sending needs MAINTENANCE_COMMAND_EXECUTE (the tab says so when it is missing).
  */

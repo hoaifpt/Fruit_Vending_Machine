@@ -11,14 +11,13 @@ import { oneOf, uuidParam } from '../lib/table-query.ts'
 export const ALERT_STATUSES = ['OPEN', 'ACKNOWLEDGED', 'RESOLVED'] as const
 export const ALERT_SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const
 /** Same order as the Java enum AlertType. */
-export const ALERT_TYPES = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'HIGH_HUMIDITY', 'MACHINE_OFFLINE', 'PRODUCT_EXPIRED', 'PRODUCT_EXPIRING', 'DISPENSE_FAILED', 'LOW_STOCK', 'HARDWARE_FAULT'] as const
+export const ALERT_TYPES = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'MACHINE_OFFLINE', 'PRODUCT_EXPIRED', 'PRODUCT_EXPIRING', 'DISPENSE_FAILED', 'LOW_STOCK', 'HARDWARE_FAULT'] as const
 export type AlertType = typeof ALERT_TYPES[number]
 
 /** What happened, in the operator's words (the title comes from the backend as is). */
 export const ALERT_TYPE_LABELS: Readonly<Record<AlertType, string>> = {
   HIGH_TEMPERATURE: 'Nhiệt độ cao',
   LOW_TEMPERATURE: 'Nhiệt độ thấp',
-  HIGH_HUMIDITY: 'Độ ẩm cao',
   MACHINE_OFFLINE: 'Máy mất kết nối',
   PRODUCT_EXPIRED: 'Hộp hết hạn',
   PRODUCT_EXPIRING: 'Hộp sắp hết hạn',
@@ -30,7 +29,6 @@ export const ALERT_TYPE_LABELS: Readonly<Record<AlertType, string>> = {
 export const ALERT_TYPE_HINTS: Readonly<Record<AlertType, string>> = {
   HIGH_TEMPERATURE: 'Kiểm tra cửa máy và hệ thống làm lạnh. Hộp nằm ngoài ngưỡng nhiệt lâu có thể phải rút khỏi ngăn.',
   LOW_TEMPERATURE: 'Kiểm tra cài đặt làm lạnh của máy; trái cây có thể bị đông lạnh.',
-  HIGH_HUMIDITY: 'Kiểm tra gioăng cửa và khay nước ngưng của máy.',
   MACHINE_OFFLINE: 'Kiểm tra nguồn điện và mạng của máy. Máy mất kết nối không nhận được lệnh nhả hàng.',
   PRODUCT_EXPIRED: 'Rút hộp hết hạn khỏi ngăn trên màn Tồn kho; hộp hết hạn ở đáy ngăn chặn cả ngăn.',
   PRODUCT_EXPIRING: 'Ưu tiên bán hoặc lên kế hoạch rút hộp trước khi hết hạn.',

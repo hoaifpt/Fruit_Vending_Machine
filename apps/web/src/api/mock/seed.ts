@@ -194,7 +194,7 @@ export function createStore(nowMs: number): MockStore {
   const staffId = users[1].id
 
   const machine = (n: number, code: string, name: string, status: S['MachineResponse']['status'], lastSeenAt: string | null): S['MachineResponse'] =>
-    ({ id: uuid('20000000', n), code, name, location: 'Local development', status, minTemperature: 2, maxTemperature: 8, minHumidity: 0, maxHumidity: 100, lastSeenAt, connectivity: lastSeenAt ? 'ONLINE' : 'NEVER_SEEN', ...stamp })
+    ({ id: uuid('20000000', n), code, name, location: 'Local development', status, minTemperature: 2, maxTemperature: 8, lastSeenAt, connectivity: lastSeenAt ? 'ONLINE' : 'NEVER_SEEN', ...stamp })
   const machines = [
     machine(1, 'DEV-MACHINE-01', 'Development fruit machine', 'ACTIVE', iso(0)),
     // Unlike backend/db/dev/seed.sql (last_seen_at NULL), the mock has it silent for 35 minutes (FE 6.4): OFFLINE with a
@@ -458,7 +458,7 @@ function seedAlerts(nowMs: number, { machines, slots, orders, admin, staff }: { 
     alert(4, failedMachine, { type: 'DISPENSE_FAILED', severity: 'CRITICAL', title: 'Nhả hàng thất bại', message: 'Máy không báo kết quả trong 60 giây.', errorCode: 'RESULT_TIMEOUT', status: 'RESOLVED', ...slot(failedMachine, failedSlot), ...ack(admin, -110 * 60_000), ...done(admin.email, -HOUR, 'Đã kiểm tra ngăn tại máy và hoàn tiền thủ công cho khách.') }, -2 * HOUR + 70_000),
     alert(5, m1, { type: 'LOW_STOCK', severity: 'INFO', title: 'Ngăn A2 sắp hết hàng', message: 'Ngăn A2 còn 1 hộp.', status: 'OPEN', ...slot(m1, 'A2') }, -50 * 60_000),
     alert(6, m1, { type: 'PRODUCT_EXPIRING', severity: 'INFO', title: 'Hộp sắp hết hạn ở ngăn A1', message: 'Hộp ở ngăn A1 hết hạn trong 2 ngày.', status: 'RESOLVED', ...slot(m1, 'A1'), ...ack(staff, -23 * HOUR), ...done(staff.email, -20 * HOUR) }, -DAY),
-    alert(7, m2, { type: 'HIGH_HUMIDITY', severity: 'WARNING', title: 'Độ ẩm cao', message: 'Độ ẩm ở mức tối đa cấu hình trong 15 phút.', status: 'RESOLVED', ...done('system', -3 * DAY + 2 * HOUR, 'Condition cleared') }, -3 * DAY),
+    alert(7, m2, { type: 'LOW_TEMPERATURE', severity: 'WARNING', title: 'Nhiệt độ thấp', message: 'Nhiệt độ dưới ngưỡng tối thiểu cấu hình trong 15 phút.', status: 'RESOLVED', ...done('system', -3 * DAY + 2 * HOUR, 'Condition cleared') }, -3 * DAY),
     alert(8, m2, { type: 'HARDWARE_FAULT', severity: 'CRITICAL', title: 'Lỗi phần cứng: CONTROLLER_FAULT', message: 'Bộ điều khiển chuyển sang FAULT; máy đã chuyển sang bảo trì.', errorCode: 'CONTROLLER_FAULT', status: 'ACKNOWLEDGED', ...ack(admin, -45 * 60_000) }, -50 * 60_000),
   ]
 }
@@ -484,8 +484,8 @@ function seedTelemetry(nowMs: number, machines: S['MachineResponse'][]): { heart
 
   const readings: MockReading[] = []
   let readingId = 0
-  for (let h = 23; h >= 0; h--) readings.push({ id: ++readingId, machineId: m1.id, temperature: h === 2 ? 9.5 : 4 + (h % 4) * 0.5, humidity: 60 + (h % 5), recordedAt: iso(-h * HOUR) })
-  for (let h = 12; h >= 1; h--) readings.push({ id: ++readingId, machineId: m2.id, temperature: 5 + (h % 3) * 0.25, humidity: h === 1 ? null : 70 + (h % 4), recordedAt: iso(-h * HOUR) })
+  for (let h = 23; h >= 0; h--) readings.push({ id: ++readingId, machineId: m1.id, temperature: h === 2 ? 9.5 : 4 + (h % 4) * 0.5, recordedAt: iso(-h * HOUR) })
+  for (let h = 12; h >= 1; h--) readings.push({ id: ++readingId, machineId: m2.id, temperature: 5 + (h % 3) * 0.25, recordedAt: iso(-h * HOUR) })
 
   // MACHINE events keep the envelope payload { eventType, details } (mqtt-contract §4) and a messageId; BACKEND events
   // carry ids and a reason only (docs/machine-event-logging.md).

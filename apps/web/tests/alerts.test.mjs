@@ -366,7 +366,7 @@ test('mock: alerts are their own group; no status = not closed yet; CRITICAL fir
   assert.equal(failed.errorCode, 'RESULT_TIMEOUT')
   const fault = (await alertsApi.list({ type: 'HARDWARE_FAULT', errorCode: 'CONTROLLER_FAULT' })).content[0]
   assert.equal(fault.status, 'ACKNOWLEDGED')
-  assert.equal((await alertsApi.list({ type: 'HIGH_HUMIDITY', status: 'RESOLVED' })).content[0].resolvedBy, 'system')
+  assert.equal((await alertsApi.list({ type: 'LOW_TEMPERATURE', status: 'RESOLVED' })).content[0].resolvedBy, 'system')
   assert.equal((await alertsApi.list({ machineId: MACHINE_1, status: 'OPEN' })).totalElements, 2)
   // Linked unfinished work tickets show as workOrderId / workOrderCode.
   const offline = await alertsApi.get(alertId(2))
