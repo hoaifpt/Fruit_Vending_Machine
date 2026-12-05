@@ -164,7 +164,7 @@ test.describe('Thẻ Cảm biến & Sự kiện (Quản trị viên)', () => {
     await expect(beat).toContainText('178,1 KB')
     const latest = page.getByRole('region', { name: 'Nhiệt độ gần nhất' })
     await expect(latest).toContainText('4 °C')
-    await expect(latest).toContainText('60 %')
+    await expect(latest).not.toContainText('Độ ẩm')
     await expect(latest).toContainText('Cho phép 2 °C – 8 °C')
     await expect(latest).toContainText('Trong ngưỡng cho phép của máy.')
     await expect(readingsTable(page).locator('tbody tr')).toHaveCount(20)

@@ -117,7 +117,7 @@ export function gateText(open: boolean | undefined): string {
 
 // ---- when the buttons are locked, and why
 
-export type LockCode = 'missing' | 'permission' | 'status' | 'offline' | 'running'
+export type LockCode = 'missing' | 'permission' | 'status' | 'offline' | 'running' | 'gate' | 'reserved'
 export interface Lock { code: LockCode; reason: string; next: string }
 export interface LockInput {
   /** The account holds MAINTENANCE_COMMAND_EXECUTE. */
@@ -346,3 +346,74 @@ export const needsReconciliation = (command: Pick<MaintenanceCommand, 'status' |
 export const MAINTENANCE_POLL_MS = 2_000
 export const MAINTENANCE_IDLE_POLL_MS = 30_000
 export const MAINTENANCE_PAGE_SIZE = 10
+
+// ---- "Rút hộp" of a dispense-failed head on the stock map (REMOVE_ITEM, reason DISPENSE_FAILED)
+
+/**
+ * Why the stock map's "Rút hộp" of a column head is locked, or null when REMOVE_ITEM can be sent. The machine rules of
+ * machineLock first (API, permission, MAINTENANCE, online, no running command), then the column: refill gate closed,
+ * no box held for an order. The backend checks all of it again (409 with the code).
+ */
+export interface HeadRemoveInput extends LockInput { refillGateOpen?: boolean; reservedInSlot?: number }
+export function headRemoveLock(input: HeadRemoveInput): Lock | null {
+  const machine = machineLock(input)
+  if (machine) return machine
+  if (input.refillGateOpen) return { code: 'gate', reason: 'Cổng nạp của ngăn đang mở nên máy không rút hộp.', next: 'Gửi “Đóng cổng nạp” ở thẻ Bảo trì của máy rồi rút hộp.' }
+  if ((input.reservedInSlot ?? 0) > 0) return { code: 'reserved', reason: 'Có hộp trong ngăn đang được giữ cho một đơn chưa xong.', next: 'Chờ đơn kết thúc (hoặc hết giờ giữ) rồi rút hộp.' }
+  return null
+}
+
+/** Confirmation text of REMOVE_ITEM on a column (guide B4). */
+export const headRemoveWarning = (slotCode: string | undefined) =>
+  `Cửa dưới của ngăn ${slotCode ?? ''} sẽ mở để lấy hộp ra, sau đó hộp kế tiếp rơi xuống vị trí. Đứng tránh cửa.`
+
+/** What the screen says while it follows a command it sent (PENDING/SENT → sending, ACCEPTED → the machine is moving). */
+export function progressText(status: MaintenanceCommandStatus | undefined): string {
+  if (status === 'ACCEPTED') return 'Máy đang rút hộp…'
+  return 'Đang gửi lệnh tới máy…'
+}
+
+/** Follow a command every 1.5 s until it ends; stop after 60 s (the machine did not answer). */
+export const WATCH_INTERVAL_MS = 1_500
+export const WATCH_LIMIT_MS = 60_000
+export const WATCH_TIMEOUT = 'Máy chưa phản hồi sau 60 giây. Lệnh vẫn được theo dõi ở thẻ Bảo trì của máy; tải lại sơ đồ sau ít phút.'
+
+export interface WatchOptions {
+  get?: (commandId: string, signal?: AbortSignal) => Promise<MaintenanceCommand>
+  signal?: AbortSignal
+  onUpdate?: (command: MaintenanceCommand) => void
+  intervalMs?: number
+  limitMs?: number
+  now?: () => number
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>
+}
+
+const wait = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, reject) => {
+  if (signal?.aborted) { reject(signal.reason); return }
+  const timer = setTimeout(resolve, ms)
+  signal?.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+})
+
+/**
+ * GET /maintenance-commands/{id} until the status is no longer PENDING/SENT/ACCEPTED (returns that command), or null
+ * once `limitMs` passed. A failed read (network) is tried again at the next tick; 401/403/404 end the watch with the error.
+ */
+export async function watchCommand(command: MaintenanceCommand, options: WatchOptions = {}): Promise<MaintenanceCommand | null> {
+  const { get = maintenanceCommandsApi.get, signal, onUpdate, intervalMs = WATCH_INTERVAL_MS, limitMs = WATCH_LIMIT_MS, now = Date.now, sleep = wait } = options
+  if (!isUnfinished(command)) return command
+  const until = now() + limitMs
+  while (now() < until) {
+    await sleep(intervalMs, signal)
+    let next: MaintenanceCommand
+    try {
+      next = await get(command.id!, signal)
+    } catch (error) {
+      if (signal?.aborted) throw error
+      if (error instanceof ApiError && [401, 403, 404].includes(error.status)) throw error
+      continue
+    }
+    onUpdate?.(next)
+    if (!isUnfinished(next)) return next
+  }
+  return null
+}

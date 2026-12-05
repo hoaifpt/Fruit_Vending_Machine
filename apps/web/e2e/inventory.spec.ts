@@ -93,11 +93,11 @@ test.describe('Sơ đồ tồn kho (Quản trị viên)', () => {
     await expect(a1).toContainText('Đang chặn ngăn')
     await expect(a1).toContainText('Không bán: hộp đáy nhả hàng thất bại nên chặn cả ngăn.')
     await expect(head(page, 'A1')).toContainText('Nhả hàng thất bại. Máy không nhả được hộp này. 3 hộp phía trên phải chờ hộp này được xử lý xong.')
-    // The button is there but locked, with why and the next step (an administrator is not told to call one).
+    // The machine takes it out (REMOVE_ITEM); the seeded machine is OFFLINE, so the button is locked with why and what to do.
     const locked = page.getByRole('button', { name: 'Rút hộp đáy ngăn A1' })
     await expect(locked).toHaveAttribute('aria-disabled', 'true')
-    await expect(locked).toHaveAccessibleDescription(/Hộp nhả hàng thất bại cần đối soát; hệ thống chưa cho rút trực tiếp\./)
-    await expect(head(page, 'A1')).not.toContainText('báo quản trị viên')
+    await expect(locked).toHaveAccessibleDescription(/mất kết nối \(OFFLINE\) nên lệnh không tới được máy/)
+    await expect(head(page, 'A1')).not.toContainText('chưa cho rút trực tiếp')
     // Still reachable by keyboard (so its description is read), but pressing it opens nothing.
     await locked.focus()
     await page.keyboard.press('Enter')
@@ -166,8 +166,8 @@ test.describe('Sơ đồ tồn kho (Quản trị viên)', () => {
     await page.goto(`/admin/inventory?view=list&machineId=${MACHINE_2}&status=DISPENSE_FAILED`)
     const locked = table.getByRole('button', { name: 'Rút hộp' })
     await expect(locked).toHaveAttribute('aria-disabled', 'true')
-    await expect(locked).toHaveAccessibleDescription(/cần đối soát/)
-    await expect(table).toContainText('hệ thống chưa cho rút trực tiếp')
+    await expect(locked).toHaveAccessibleDescription(/rút bằng lệnh cho máy/)
+    await expect(table).toContainText('nút Rút hộp ở sơ đồ ngăn')
 
     // Nothing at all (no filter): what to do next.
     await page.goto('/admin/inventory?view=list&scenario=empty')
