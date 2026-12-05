@@ -13,7 +13,7 @@ backend: [docs/media-storage.md](../../docs/media-storage.md).
 | Container `private` | không public; chỉ đọc qua URL ký (SAS) 5 phút do backend cấp sau khi kiểm tra quyền |
 | Soft delete blob | 7 ngày |
 | Lifecycle | `private/work-orders/*` cũ hơn 180 ngày → tier Cool |
-| CORS | không (upload đi qua backend; thẻ `<img>` không cần CORS) |
+| CORS | không (upload đi qua backend; mọi ảnh, kể cả ảnh private, được web dùng qua URL trong JSON với thẻ `<img>`, không cần CORS; endpoint 302 ảnh phản ánh không dùng được bằng `fetch` từ trình duyệt) |
 
 ## Tạo / cập nhật (một lần, chạy lại an toàn)
 

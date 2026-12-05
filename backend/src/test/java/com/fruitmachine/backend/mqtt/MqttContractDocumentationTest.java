@@ -219,7 +219,7 @@ class MqttContractDocumentationTest {
                 "backend-maintenance-clear-column.md", "backend-hardware-integration-tasks.md")) {
             assertThat(Files.readString(Path.of("../docs", doc))).as(doc).contains("api-contract/mqtt-contract.md");
         }
-        for (String doc : List.of(".ai/ARCHITECTURE.md", ".ai/PROJECT.md", "../firmware/fruit/README.md"))
+        for (String doc : List.of(".ai/ARCHITECTURE.md", ".ai/PROJECT.md", "../firmware/README.md"))
             assertThat(Files.readString(Path.of(doc))).as(doc).contains("api-contract/mqtt-contract.md");
     }
 

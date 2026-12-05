@@ -16,15 +16,13 @@ Giá trị staging hiện tại:
 
 ### A1. Firmware
 
-Firmware trên nhánh `dev` (tháng 12/2026) **chưa đủ** cho staging. Trước khi lắp máy đầu tiên, người làm firmware cần:
+Firmware trên nhánh `dev` đã có `columnCode`, heartbeat 30 s, telemetry nhiệt độ (DS18B20), lệnh `MAINTENANCE_*` / `RESET`, sự kiện
+`FAULT` / `BOOT` và trang cấu hình `FreshVend-Setup`. Từ nhánh `feature/firmware-mqtt-tls`: MQTT qua **TLS** (`WiFiClientSecure` + ISRG
+Root X1, kiểm tên miền, đồng bộ giờ NTP trước khi kết nối; contract §8.1), chọn TLS / không mã hóa trong trang cấu hình. Trước khi lắp máy
+đầu tiên:
 
-- [ ] **TLS**: `WiFiClientSecure` + `setCACert(ISRG Root X1)`, kết nối bằng **tên** `mqtt.<domain>` cổng 8883 (không dùng IP, không
-      `setInsecure()`), đồng bộ giờ NTP trước khi kết nối ([contract](../api-contract/mqtt-contract.md) §8.1). Hiện firmware dùng
-      `WiFiClient` (1883, không mã hóa) → không kết nối được staging.
-- [ ] **`columnCode`**: đọc `payload.columnCode` (`"A"` / `"B"`) của lệnh `DISPENSE` (contract §3.1). Hiện firmware đọc `column` /
-      `slot` và mặc định cột A → đơn của khay B sẽ nhả nhầm cột A.
-- [ ] **Merge nhánh bảo trì** (`feature/firmware-staff-refill-and-maintenance`): heartbeat 30 s, telemetry, lệnh `MAINTENANCE_*`,
-      `RESET`, sự kiện `FAULT` / `FAULT_CLEARED` / `BOOT`, `reason` và `bowlCount` (contract §4, §5, §6).
+- [ ] Nhánh TLS đã được merge vào `dev` và firmware nạp vào board là bản đó (log khởi động có `Clock synced over NTP` trước
+      `MQTT connected`).
 - [ ] **Đối chiếu**: tin firmware gửi phải giống tin máy ảo gửi (log console của `scripts/virtual_machine.py`) và các mẫu trong
       `api-contract/mqtt/examples/`.
 
@@ -67,16 +65,18 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 
 ### B3. Nạp firmware
 
-1. `firmware/fruit/include/secrets.h.example` → `secrets.h` (Git bỏ qua file này), điền:
+1. Cấu hình bằng trang cấu hình (không cần sửa code; giá trị lưu trong NVS của ESP32): bật board lần đầu (hoặc khi không vào được
+   Wi-Fi sau 15 giây) → điện thoại kết nối Wi-Fi `FreshVend-Setup` → mở `http://192.168.4.1` và nhập:
 
-   ```c
-   #define APP_WIFI_SSID "<Wi-Fi 2.4 GHz tại nơi đặt máy>"
-   #define APP_WIFI_PASSWORD "<mật khẩu Wi-Fi>"
-   #define APP_MQTT_HOST "mqtt.104-214-184-23.sslip.io"
-   #define APP_MQTT_PORT 8883
-   #define APP_MACHINE_CODE "FV-01"
-   #define APP_MQTT_PASSWORD "<mật khẩu broker của FV-01>"
-   ```
+   | Ô | Giá trị |
+   | --- | --- |
+   | Tên / mật khẩu Wi-Fi | Wi-Fi **2.4 GHz** tại nơi đặt máy |
+   | Địa chỉ MQTT Broker | `mqtt.104-214-184-23.sslip.io` (**tên miền**, không dùng IP) |
+   | Cổng / Kết nối | `8883` / **TLS** |
+   | Mã định danh máy | `FV-01` (đúng mã trên backend) |
+   | Mật khẩu MQTT | mật khẩu broker của FV-01 (B2) |
+
+   `firmware/include/secrets.h` (Git bỏ qua) chỉ là giá trị mặc định cho lần khởi động đầu, không bắt buộc.
 
 2. Nạp và xem log (cần driver USB của board, ví dụ CP210x):
 
@@ -88,7 +88,8 @@ sudo ./infra/mosquitto/add-user.sh FV-01
    pio device monitor -b 115200
    ```
 
-   Phải thấy `MQTT connected as FV-01, listening on vending/FV-01/commands`.
+   Phải thấy `Clock synced over NTP` rồi `MQTT connected as FV-01, listening on vending/FV-01/commands`. Lỗi `MQTT TLS error: …`:
+   sai tên miền / dùng IP, chọn TLS với cổng 1883, hoặc chưa có giờ NTP (mạng chặn cổng UDP 123).
 
 ### B4. Kiểm tra kết nối trên web
 
@@ -129,7 +130,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 | Tình huống | Làm gì |
 | --- | --- |
 | Thay bo mạch ESP32 | nạp firmware với cùng mã máy và mật khẩu (hoặc đổi mật khẩu bằng `add-user.sh`); không cần sửa backend |
-| Đổi Wi-Fi | sửa `secrets.h`, nạp lại |
+| Đổi Wi-Fi | khi không vào được Wi-Fi cũ, máy tự mở `FreshVend-Setup` sau 15 giây: nhập Wi-Fi mới, không cần nạp lại |
 | Thay / reset tablet | Admin tạo mã ghép mới, ghép lại (key cũ bị thu hồi) |
 | Lộ mật khẩu broker | `sudo ./infra/mosquitto/add-user.sh <mã>` đặt mật khẩu mới, nạp lại firmware |
 | Gỡ máy | chuyển máy sang **INACTIVE**, thu hồi kiosk key; xóa tài khoản broker bằng `mosquitto_passwd -D` (trong container, như `add-user.sh`) rồi khởi động lại broker |
@@ -139,7 +140,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 | Hiện tượng | Nguyên nhân / cách xử lý |
 | --- | --- |
 | Log firmware / máy ảo: `not authorized` | sai mật khẩu hoặc chưa có tài khoản: đặt lại bằng `add-user.sh`, thử bằng `mosquitto_pub` trong container (B2) |
-| Lỗi TLS / chứng chỉ | dùng **tên** `mqtt.<domain>` (không dùng IP); firmware phải tin ISRG Root X1; đồng hồ ESP32 phải đúng (NTP) |
+| Lỗi TLS / chứng chỉ (`MQTT TLS error`) | dùng **tên** `mqtt.<domain>` (không dùng IP), cổng 8883 + kiểu TLS trong trang cấu hình; đồng hồ ESP32 phải đúng (NTP, cần UDP 123 ra internet) |
 | Không kết nối được, không lỗi rõ ràng | cổng 8883 chưa mở trong NSG; Wi-Fi 5 GHz (ESP32 chỉ hỗ trợ 2.4 GHz) |
 | Máy ONLINE nhưng không nhận lệnh nhả | máy hoặc khay không ACTIVE; backend chưa kết nối broker (A2); mã máy trên firmware khác mã trên backend |
 | Nhả nhầm cột | firmware chưa đọc `columnCode` (A1) |

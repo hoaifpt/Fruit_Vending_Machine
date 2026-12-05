@@ -2,3 +2,8 @@
 app:
   mqtt:
     require-tls: true
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
