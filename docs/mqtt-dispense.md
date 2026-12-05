@@ -66,8 +66,9 @@ Mỗi tin hợp lệ từ máy cập nhật `machines.last_seen_at` ("Lần cu�
    chỉ cho mỗi máy đọc lệnh và ghi `events`, `status`, `heartbeat`, `telemetry` của chính nó (contract §8).
 2. Backend: trong `.env` ở gốc repo đặt `MQTT_ENABLED=true`, `MQTT_USERNAME=backend`, `MQTT_PASSWORD=<mật khẩu backend>`.
    Khi `MQTT_ENABLED=false` (mặc định), lệnh vẫn được tạo nhưng không gửi đi và sẽ hết giờ.
-3. Firmware: chép `firmware/fruit/include/secrets.h.example` thành `secrets.h`, điền Wi-Fi 2.4 GHz, IP LAN của máy chạy broker,
-   mã máy và mật khẩu broker của máy, rồi nạp: `pio run -t upload` (cần driver USB của board, ví dụ CP210x).
+3. Firmware: nạp `pio run -t upload` (cần driver USB của board, ví dụ CP210x), rồi cấu hình qua trang `FreshVend-Setup`
+   (`http://192.168.4.1`): Wi-Fi 2.4 GHz, IP LAN của máy chạy broker, cổng 1883, kết nối "Không mã hóa", mã máy và mật khẩu broker
+   (`firmware/README.md`). Staging: tên miền broker, cổng 8883, kết nối TLS (contract §8.1, [machine-onboarding.md](machine-onboarding.md)).
 4. Kiểm tra: `pio device monitor -b 115200` phải in `# MQTT connected as <mãMáy>, listening on vending/<mãMáy>/commands`.
 
 Cấu hình backend: `MQTT_ENABLED`, `MQTT_BROKER_URL` (`tcp://` local, `ssl://` staging), `MQTT_REQUIRE_TLS`, `MQTT_TRUSTSTORE_PATH`,
