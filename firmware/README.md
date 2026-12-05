@@ -59,6 +59,8 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | `RESET` | `RESET OK` / `ERR NOT_IN_FAULT` | after a FAULT, once an operator has checked both gates are closed |
 | `GATE <LOWER\|UPPER> <OPEN\|CLOSE>` | `OK GATE` | moves one gate with the configured pulse and time (open and close use their own times; also allowed in FAULT, to bring a gate back) |
 | `SERVO <1-4> <pulseUs> <ms>` | `OK SERVO` | calibration: one servo, pulse 1000–2000 µs, 1–15000 ms, then it stops |
+| `INPUTS` | `INPUT LIMIT1_TOP=1 LIMIT1_BOT=1 LIMIT2_TOP=1 LIMIT2_BOT=1` | limit switches: `1` open, `0` pressed, `-` not fitted |
+| `TEMP` | `TEMP DS18B20 C=28.50` / `TEMP NONE` | last DS18B20 reading (temperature only) |
 
 `commandId`: 1–39 characters `[A-Za-z0-9_-]`, unique per dispense (the kiosk should use the backend dispense command id later).
 
@@ -124,6 +126,30 @@ share the `.bin`.
 
 At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (fix `.env`
 and reflash). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
+
+## FV-CTRL Rev-S3 (ESP32-S3) wiring and limit switches
+
+| Part | Connector | GPIO |
+| --- | --- | --- |
+| Servo column 1 top / bottom gate | J5 / J6 | 16 / 17 |
+| Servo column 2 top / bottom gate | J7 / J8 | 18 / 14 |
+| Limit switch column 1 top / bottom | J10 LIMIT1_TOP / LIMIT1_BOT | 6 / 7 |
+| Limit switch column 2 top / bottom | J10 LIMIT2_TOP / LIMIT2_BOT | 8 / 9 |
+| DS18B20 DATA (4.7 kOhm to 3V3) | J9 pin 2 | 1 |
+| Drop sensors (not supported yet) | J11 / J12 SENSE, TRIG | 4 / 5, 21 |
+
+Limit switches are wired to GND with the internal pull-up (`1` open, `0` pressed). The **bottom** switch of a column
+(LIMIT1_BOT / LIMIT2_BOT) is pressed by the falling bowl and confirms the dispense:
+
+1. the lower gate opens and stays open until the switch is pressed (at least `DISPENSE_HOLD_MS`, at most `DROP_TIMEOUT_MS` = 3 s
+   from the start of the opening), then closes;
+2. pressed: the upper gate drops the next bowl into position, `DISPENSE_COMPLETED`;
+3. not pressed in time (bowl stuck, gate not opened): the upper gate is **not** opened, `DISPENSE_ABORTED` with reason
+   `NO_BOWL_DETECTED` (contract §6.1). The controller stays IDLE, so staff can clear the column with `MAINTENANCE_REMOVE_ITEM` /
+   `MAINTENANCE_EMPTY_COLUMN`; the backend marks the bowl DISPENSE_FAILED and puts the machine in MAINTENANCE.
+
+A column whose bottom switch pin is UNSET is not checked (completed on time, as before). The top switches are only reported by
+`INPUTS` for now. Maintenance commands do not wait for a switch.
 
 ## Maintenance operations
 

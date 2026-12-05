@@ -62,6 +62,7 @@ void ServoDriver::writeMask(uint8_t servoMask, int pulseUs)
         if ((servoMask & (1u << i)) && initialized && attached[i])
         {
             ledcWrite(pins[i], dutyFor(pulseUs));
+            moving = pulseUs == AppConfig::SERVO_STOP_US ? (moving & ~(1u << i)) : (moving | (1u << i));
         }
     }
 }
@@ -96,4 +97,5 @@ void ServoDriver::stopAll()
             ledcWrite(pins[i], dutyFor(AppConfig::SERVO_STOP_US));
         }
     }
+    moving = 0;
 }

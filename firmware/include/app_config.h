@@ -75,7 +75,10 @@ namespace AppConfig
     // 1. Lock upper -> 2. Lower opens -> 3. Bowl falls -> 4. Lower closes ->
     // 5. PAUSE ~5s between mechanisms ->
     // 6. Upper opens -> 7. Next bowl falls into position -> 8. Upper closes.
-    constexpr unsigned long DISPENSE_HOLD_MS = 700;           // lower gate kept open while the bowl falls out
+    constexpr unsigned long DISPENSE_HOLD_MS = 700;           // lower gate kept open while the bowl falls out (minimum)
+    // Bottom limit switch of the column (pressed by the falling bowl): the lower gate stays open until it is pressed, at most this
+    // long from the moment the gate starts opening. Not pressed by then: NO_BOWL_DETECTED, the upper gate is not opened.
+    constexpr unsigned long DROP_TIMEOUT_MS = 3000;
     constexpr unsigned long GATE_TRANSITION_PAUSE_MS = 3000;  // 3 seconds delay between the 2 mechanisms
     constexpr unsigned long REFILL_HOLD_MS = 700;             // upper gate kept open while next bowl falls into position
     constexpr unsigned long MAINTENANCE_REMOVE_ITEM_HOLD_MS = 1200;

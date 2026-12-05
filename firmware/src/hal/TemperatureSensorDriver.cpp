@@ -52,10 +52,13 @@ bool TemperatureSensorDriver::update(float &temperatureC)
         if (value == DEVICE_DISCONNECTED_C)
         {
             Logger::warn("DS18B20 is disconnected on GPIO %u", dataPin);
+            readingValid = false;
         }
         else
         {
             temperatureC = value;
+            lastValue = value;
+            readingValid = true;
             return true;
         }
     }
