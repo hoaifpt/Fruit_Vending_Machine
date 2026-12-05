@@ -210,7 +210,8 @@ public class CustomerReportAdminService {
             batch = new ReportBatchResponse(report.getBatchId(), (String) row[0], (String) row[1], (Instant) row[2]);
         }
         var photoList = photos.findInfoByReportId(report.getId()).stream()
-                .map(p -> new ReportPhotoResponse(p.getId(), p.getContentType(), p.getSizeBytes(), media.signedUrl(p.getThumbnailBlobName()))).toList();
+                .map(p -> new ReportPhotoResponse(p.getId(), p.getContentType(), p.getSizeBytes(), media.signedUrl(p.getThumbnailBlobName()),
+                        media.signedUrl(p.getBlobName()))).toList();
         var by = report.getResolvedBy();
         var machine = report.getMachine();
         return new CustomerReportDetailResponse(report.getId(), report.getCode(), report.getType(), report.getStatus(), report.getVerdict(),

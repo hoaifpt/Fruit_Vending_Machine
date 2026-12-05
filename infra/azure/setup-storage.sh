@@ -69,7 +69,8 @@ fi
 echo "5/6 Blob soft delete ($SOFT_DELETE_DAYS days), no CORS (uploads go through the backend)"
 az storage account blob-service-properties update --resource-group "$RESOURCE_GROUP" --account-name "$STORAGE_ACCOUNT" \
   --enable-delete-retention true --delete-retention-days "$SOFT_DELETE_DAYS" --output none
-# CORS rules are left empty on purpose: <img> tags need none, and no browser uploads directly.
+# CORS rules are left empty on purpose: no browser uploads directly, and the web shows every image (private ones too) through the
+# signed URLs in the API JSON with <img src>, which needs no CORS. A browser fetch() that follows a 302 to blob storage would.
 
 echo "6/6 Lifecycle rule: $PRIVATE_CONTAINER/work-orders/* older than $COOL_AFTER_DAYS days -> Cool"
 policy_file="$(mktemp)"

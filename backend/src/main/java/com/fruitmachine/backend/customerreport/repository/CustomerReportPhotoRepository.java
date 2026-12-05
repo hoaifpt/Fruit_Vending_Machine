@@ -18,11 +18,14 @@ public interface CustomerReportPhotoRepository extends JpaRepository<CustomerRep
 
         /** Issue #80: private thumbnail blob; null for rows still stored in the database. */
         String getThumbnailBlobName();
+
+        /** Private blob of the full photo; null for rows still stored in the database. */
+        String getBlobName();
     }
 
     /** Metadata only: the image bytes are loaded by the photo endpoint alone. */
-    @Query("select p.id as id, p.contentType as contentType, p.sizeBytes as sizeBytes, m.thumbnailBlobName as thumbnailBlobName"
-            + " from CustomerReportPhoto p left join MediaFile m on m.id = p.mediaId"
+    @Query("select p.id as id, p.contentType as contentType, p.sizeBytes as sizeBytes, m.thumbnailBlobName as thumbnailBlobName,"
+            + " m.blobName as blobName from CustomerReportPhoto p left join MediaFile m on m.id = p.mediaId"
             + " where p.reportId = :reportId order by p.createdAt, p.id")
     List<PhotoInfo> findInfoByReportId(@Param("reportId") UUID reportId);
 

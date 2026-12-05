@@ -566,6 +566,11 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
                 String.class, photoId);
         assertThat(detail.path("photos").get(0).path("thumbnailUrl").asText()).startsWith("https://media.test.invalid/private/customer-reports/" + id + "/")
                 .contains("-thumb.png?").contains("sig=");
+        // The full photo's signed URL is in the detail too: the web uses it in <img src>, no cross-origin fetch of the 302 (BE-80-CORS).
+        assertThat(detail.path("photos").get(0).path("url").asText()).startsWith("https://media.test.invalid/private/" + blobName + "?")
+                .contains("sig=").contains("sp=r");
+        // A Staff without a linked work order does not see the report, so no URL leaks.
+        fixtures.response("GET", "/api/v1/customer-reports/" + id, null, staff.token(), 404);
         var redirect = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse();
         assertThat(redirect.getStatus()).isEqualTo(302);
@@ -578,7 +583,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         // Rows of issue #74 not moved yet are still streamed from the database.
         UUID legacy = jdbc.queryForObject("INSERT INTO customer_report_photos (report_id, content_type, size_bytes, data) VALUES (?, 'image/png', ?, ?) RETURNING id",
                 UUID.class, id, png.length, png);
-        assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200).path("photos").get(1).path("thumbnailUrl").isNull()).isTrue();
+        JsonNode legacyPhoto = fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200).path("photos").get(1);
+        assertThat(legacyPhoto.path("thumbnailUrl").isNull()).isTrue();
+        assertThat(legacyPhoto.path("url").isNull()).isTrue();
         var response = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + legacy).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(200);

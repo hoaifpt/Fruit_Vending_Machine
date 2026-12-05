@@ -135,7 +135,7 @@ Thông tin liên hệ không bao giờ có trong tiêu đề / mô tả work ord
   `a***@example.com`). Chi tiết: liên hệ đầy đủ chỉ cho người có `CUSTOMER_REPORT_MANAGE`; kèm đơn, lô, ảnh (id, loại, dung lượng),
   work order, kết quả xử lý.
 - Không có `CUSTOMER_REPORT_MANAGE` (STAFF): chỉ thấy phản ánh gắn với work order được giao cho mình, liên hệ bị che; còn lại 404.
-- Ảnh (issue #80): **302** tới URL ký chỉ-đọc của blob (5 phút, `Cache-Control: private, no-store`); chi tiết phản ánh có `thumbnailUrl` ký sẵn cho từng ảnh. Ảnh cũ còn trong database: trả đúng Content-Type đã lưu, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
+- Ảnh (issue #80): **302** tới URL ký chỉ-đọc của blob (5 phút, `Cache-Control: private, no-store`); chi tiết phản ánh có `url` (ảnh gốc) và `thumbnailUrl` ký sẵn cho từng ảnh: web hiển thị bằng `<img src>` (trình duyệt không `fetch` được 302 sang Azure vì storage không bật CORS). Ảnh cũ còn trong database: trả đúng Content-Type đã lưu, `Content-Disposition: inline`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`.
 - RESOLVED / REJECTED là cuối → 409 `REPORT_ALREADY_CLOSED`; review khi không NEW → 409 `REPORT_NOT_NEW`; resolution sai nhóm → 400.
   Mỗi lần đổi trạng thái ghi `audit_logs` (`CUSTOMER_REPORT_REVIEWED` / `_RESOLVED` / `_REJECTED`).
 - Work order (#66) có `linkedReports [{id, code, type, verdict, status}]` (không có dữ liệu liên hệ).
