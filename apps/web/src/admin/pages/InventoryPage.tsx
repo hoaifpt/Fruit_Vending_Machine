@@ -46,6 +46,9 @@ import { useLiveLastSeen } from '../useConnection.ts'
 import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
+import { HeadRemoveCommand } from '../head-remove-parts.tsx'
+import { useHeadCommandEnv } from '../head-remove.ts'
+import type { HeadCommandEnv } from '../head-remove.ts'
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
 const VIEW_LABELS: Record<InventoryView, string> = { map: 'Sơ đồ ngăn', list: 'Danh sách hộp' }
@@ -139,6 +142,10 @@ function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
   // While another machine loads, the previous one's map (and its slots in the Ngăn filter) is not shown.
   const data = machineId && state.data?.machine.id === machineId ? state.data : undefined
   const [target, setTarget] = useState<RemoveTarget | null>(null)
+  // A dispense-failed head is taken out by the machine (REMOVE_ITEM), so the map follows the machine and its commands.
+  const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
+  const failedHead = !!data && mapColumns(data).some(column => column.state.kind === 'blocked' && column.state.reason === 'dispenseFailed')
+  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && failedHead, state.reload, data?.asOf)
   // After a load or a removal the button used may disappear with the new data: focus goes to the slot, not <body>.
   useEffect(() => {
     if (state.loading) return
@@ -156,7 +163,7 @@ function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
     </FilterBar>}
     {!machineId
       ? <MachinePicker choose={id => update({ machineId: id })} />
-      : <MapBody state={state} data={data} slotId={slotId} canWrite={canWrite} remove={setTarget} load={load} showAll={() => update({ slotId: undefined })} />}
+      : <MapBody state={state} data={data} slotId={slotId} canWrite={canWrite} headCommand={headCommand} remove={setTarget} load={load} showAll={() => update({ slotId: undefined })} />}
     {target && <RemoveSheet target={target} close={() => setTarget(null)} stale={state.reload} done={() => {
       const slot = target.item.slotId ?? ''
       focusAfter.set([`head-remove-${slot}`, `slot-${slot}`])
@@ -193,9 +200,9 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
   </section>
 }
 
-function MapBody({ state, data, slotId, canWrite, remove, load, showAll }: {
+function MapBody({ state, data, slotId, canWrite, headCommand, remove, load, showAll }: {
   state: { loading: boolean; refreshing: boolean; error?: unknown; updatedAt?: number; reload: () => void }
-  data?: MachineMap; slotId: string; canWrite: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void; showAll: () => void
+  data?: MachineMap; slotId: string; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void; showAll: () => void
 }) {
   if (state.error && !data) {
     const status = state.error instanceof ApiError ? state.error.status : undefined
@@ -239,7 +246,7 @@ function MapBody({ state, data, slotId, canWrite, remove, load, showAll }: {
         </div>
         // Columns of a row stretch to the same height and stack from the bottom, so the heads share one floor line.
         : <ul aria-label="Các ngăn của máy" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-stretch gap-3">
-          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canWrite={canWrite} remove={remove} load={load} /></li>)}
+          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canWrite={canWrite} headCommand={headCommand} remove={remove} load={load} /></li>)}
         </ul>}
   </section>
 }
@@ -284,7 +291,7 @@ const SALE_TONE: Record<SlotColumn['state']['kind'], string> = {
  * load Sheet for this slot when it can take boxes (slot ACTIVE, machine not INACTIVE, free places), with the batch of
  * the newest box suggested when it can still be loaded.
  */
-function Column({ column, canWrite, remove, load }: { column: SlotColumn; canWrite: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void }) {
+function Column({ column, canWrite, headCommand, remove, load }: { column: SlotColumn; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void }) {
   const titleId = useId()
   const { slot, summary } = column
   const inactive = slot.status !== 'ACTIVE'
@@ -315,7 +322,7 @@ function Column({ column, canWrite, remove, load }: { column: SlotColumn; canWri
       {column.outOfSync && <p className="text-xs text-muted-foreground">Ngăn vừa thay đổi trong lúc tải. Bấm Tải lại để xem bản mới nhất.</p>}
     </header>
     <ol aria-label={`${columnLabel(column)} Các hộp, từ đáy lên`} className="mt-auto flex flex-col-reverse gap-1.5">
-      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canWrite={canWrite} remove={remove} />)}
+      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canWrite={canWrite} headCommand={headCommand} remove={remove} />)}
       {column.hiddenBoxes > 0 && <li className="rounded-md border border-dashed px-2 py-1.5 text-center text-xs text-muted-foreground">+{column.hiddenBoxes} hộp phía trên</li>}
       {Array.from({ length: column.emptyCells }, (_, index) => <li key={`empty-${index}`} aria-hidden="true" className="h-7 rounded-md border border-dashed border-muted-foreground/40" />)}
       {column.free > 0 && <li className={cn('text-center text-xs text-muted-foreground', column.hiddenFree ? '' : 'sr-only')}>
@@ -333,7 +340,7 @@ function Column({ column, canWrite, remove, load }: { column: SlotColumn; canWri
  * "Rút hộp" when the API allows it. A box whose batch expires today says "Giảm giá hôm nay" (discountEligibleToday of
  * backend #61: the server decides; the price itself is only known on the kiosk and the order).
  */
-function Box({ item, position, column, canWrite, remove }: { item: InventoryItem; position: number; column: SlotColumn; canWrite: boolean; remove: (target: RemoveTarget) => void }) {
+function Box({ item, position, column, canWrite, headCommand, remove }: { item: InventoryItem; position: number; column: SlotColumn; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void }) {
   const head = position === 1
   const state = column.state
   const blocking = head && state.kind === 'blocked'
@@ -374,8 +381,12 @@ function Box({ item, position, column, canWrite, remove }: { item: InventoryItem
             aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={describedBy}
             onClick={() => remove({ item, slotCode: column.slot.slotCode, head: true })}><PackageMinus aria-hidden="true" />Rút hộp</Button>
           : <p className="text-xs text-muted-foreground">Người có quyền nạp/rút hộp cần rút hộp này để ngăn bán lại.</p>
-        : <>
-          {/* The API refuses this removal today (see REMOVABLE_STATUSES): the button is shown locked, with why and what to do. */}
+        : state.reason === 'dispenseFailed' && headCommand
+          // The machine drops the box itself: maintenance command REMOVE_ITEM, followed until it ends (../head-remove-parts.tsx).
+          ? <HeadRemoveCommand env={headCommand} slot={column.slot} item={item} describedBy={describedBy}
+            reservedInSlot={column.summary?.reservedCount ?? column.boxes.filter(box => box.status === 'RESERVED').length} />
+          : <>
+          {/* Without MAINTENANCE_COMMAND_EXECUTE the button is shown locked, with why and what to do. */}
           {canWrite && <Button type="button" size="sm" variant="outline" className="cursor-not-allowed justify-self-start opacity-60 hover:bg-card"
             aria-disabled="true" aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={`${describedBy} ${lockedId}`}
             onClick={event => event.preventDefault()}><PackageMinus aria-hidden="true" />Rút hộp</Button>}

@@ -33,7 +33,7 @@ export const STATUS_CATALOG = {
     SOLD: { label: 'Đã bán', tone: 'neutral', icon: 'active', description: 'Hộp đã bán và nhả cho khách.' },
     EXPIRED: { label: 'Hết hạn', tone: 'danger', icon: 'expired', description: 'Hộp đã quá hạn sử dụng và không được bán. Cần rút khỏi ngăn.' },
     REMOVED: { label: 'Đã rút', tone: 'neutral', icon: 'ban', description: 'Hộp đã được rút khỏi ngăn.' },
-    DISPENSE_FAILED: { label: 'Nhả hàng thất bại', tone: 'danger', icon: 'boxBad', description: 'Máy không nhả được hộp này nên hộp cần đối soát; hệ thống chưa cho rút trực tiếp. Kiểm tra ngăn tại máy và xem đơn liên quan.' },
+    DISPENSE_FAILED: { label: 'Nhả hàng thất bại', tone: 'danger', icon: 'boxBad', description: 'Máy không nhả được hộp này nên hộp chặn ngăn. Chuyển máy sang Bảo trì rồi bấm Rút hộp ở sơ đồ ngăn để máy đẩy hộp ra; xem đơn liên quan để hoàn tiền.' },
   },
   order: {
     PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warning', icon: 'pending', description: 'Đơn đang chờ khách quét mã QR và thanh toán.' },

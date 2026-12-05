@@ -305,13 +305,16 @@ export function blockedText(state: HeadState, behind: number): string {
   return `Máy không nhả được hộp này.${rest}`
 }
 
-/** Why "Rút hộp" is locked for a blocking head the API refuses to remove (today: DISPENSE_FAILED). */
-export const REMOVE_LOCKED = 'Hộp nhả hàng thất bại cần đối soát; hệ thống chưa cho rút trực tiếp.'
-/** Next step for that head; an administrator is not told to call an administrator. */
+/**
+ * Why the plain "Rút hộp" (record a box taken out by hand) does not apply to a DISPENSE_FAILED box: the API refuses it
+ * (409), the machine has to drop the box with the maintenance command REMOVE_ITEM ("Rút hộp" on the map's head).
+ */
+export const REMOVE_LOCKED = 'Hộp nhả hàng thất bại được rút bằng lệnh cho máy (nút Rút hộp ở sơ đồ ngăn, khi máy ở Bảo trì và đang kết nối).'
+/** Next step for an account without MAINTENANCE_COMMAND_EXECUTE; an administrator is not told to call an administrator. */
 export function lockedNextStep(isAdmin: boolean): string {
   return isAdmin
-    ? 'Kiểm tra ngăn tại máy và xem đơn liên quan để xử lý hoàn tiền; nút rút hộp sẽ mở khi có quy trình đối soát.'
-    : 'Kiểm tra ngăn tại máy, xem đơn liên quan và báo quản trị viên.'
+    ? 'Tài khoản của bạn chưa có quyền gửi lệnh bảo trì; cấp quyền rồi đăng nhập lại. Xem đơn liên quan để xử lý hoàn tiền.'
+    : 'Tài khoản của bạn chưa có quyền gửi lệnh bảo trì: báo Quản trị viên hoặc Nhân viên vận hành rút hộp này.'
 }
 
 /** Short status word of a box, or '' for a plain sellable box (its look and the head marker already say enough). */

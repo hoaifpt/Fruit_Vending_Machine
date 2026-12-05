@@ -15,7 +15,7 @@ import {
   COLUMN_OPERATIONS, COMMAND_INFO, MAINTENANCE_MISSING, MAINTENANCE_OPERATIONS, MAINTENANCE_TARGET_GONE, NOT_MAINTENANCE_NEXT_ADMIN, NOT_MAINTENANCE_NEXT_STAFF,
   REASONS, commandDetail, createAttempts, describeMaintenanceError, failureText, isMaintenanceMissing, machineLock, maintenanceAvailability,
   maintenanceCommandBody, needsReconciliation, needsRefresh, reconcileBody, retryable, runningCommand, sendMaintenanceCommand, sendReset, slotPlan,
-  validateCommand,
+  validateCommand, headRemoveLock, headRemoveWarning, progressText, watchCommand, WATCH_INTERVAL_MS, WATCH_LIMIT_MS,
 } from '../src/admin/maintenance-commands.ts'
 
 const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
@@ -242,4 +242,63 @@ test('mock: RESET needs MACHINE_RESET; offline machine 409; seed has a command w
   await rejects(maintenanceCommandsApi.create(MACHINE_2, M2_A1, { operation: 'OPEN_REFILL' }, key()), 409, error => error.message.startsWith('MACHINE_OFFLINE'))
   await rejects(maintenanceCommandsApi.create(MACHINE_1, M2_A1, { operation: 'OPEN_REFILL' }, key()), 404)
   await rejects(maintenanceCommandsApi.create(MACHINE_1, M1_A1, { operation: 'RESET' }, key()), 400, error => !!error.fieldErrors.operation)
+})
+
+// ---- "Rút hộp" of a dispense-failed head on the stock map (guide part B)
+
+test('head "Rút hộp": locked with why by machine rules first, then refill gate open and a held box; open otherwise', () => {
+  const base = { canMaintain: true, canChangeStatus: true, machineStatus: 'MAINTENANCE', connection: 'ONLINE' }
+  assert.equal(headRemoveLock(base), null)
+  assert.equal(headRemoveLock({ ...base, machineStatus: 'ACTIVE' }).code, 'status', 'Chuyển máy sang Bảo trì trước')
+  assert.equal(headRemoveLock({ ...base, connection: 'OFFLINE' }).code, 'offline')
+  assert.equal(headRemoveLock({ ...base, running: { operation: 'OPEN_REFILL', status: 'ACCEPTED', createdAt: '2026-12-05T08:00:00Z' } }).code, 'running')
+  assert.equal(headRemoveLock({ ...base, canMaintain: false }).code, 'permission')
+  assert.equal(headRemoveLock({ ...base, refillGateOpen: true }).code, 'gate')
+  assert.match(headRemoveLock({ ...base, refillGateOpen: true }).next, /Đóng cổng nạp/)
+  assert.equal(headRemoveLock({ ...base, reservedInSlot: 1 }).code, 'reserved')
+  assert.equal(headRemoveLock({ ...base, machineStatus: 'ACTIVE', refillGateOpen: true }).code, 'status', 'machine rules come first')
+  assert.match(headRemoveWarning('A1'), /Cửa dưới của ngăn A1 sẽ mở .* Đứng tránh cửa\./)
+  assert.equal(progressText('PENDING'), 'Đang gửi lệnh tới máy…')
+  assert.equal(progressText('SENT'), 'Đang gửi lệnh tới máy…')
+  assert.equal(progressText('ACCEPTED'), 'Máy đang rút hộp…')
+  const body = maintenanceCommandBody('REMOVE_ITEM', { reason: 'DISPENSE_FAILED', inventoryItemId: 'item-1', note: '  ' })
+  assert.deepEqual(body, { operation: 'REMOVE_ITEM', reason: 'DISPENSE_FAILED', inventoryItemId: 'item-1' })
+})
+
+test('watchCommand: polls until the command ends, retries a network failure, stops after the limit, ends on 404', async () => {
+  let clock = 0
+  const sleep = async ms => { clock += ms }
+  const now = () => clock
+  const seen = []
+  const statuses = ['SENT', 'ACCEPTED', 'COMPLETED']
+  let calls = 0
+  const get = async () => {
+    calls++
+    if (calls === 2) throw new ApiError(0, 'network')
+    return { id: 'c1', status: statuses.shift() }
+  }
+  const end = await watchCommand({ id: 'c1', status: 'PENDING' }, { get, sleep, now, onUpdate: command => seen.push(command.status) })
+  assert.equal(end.status, 'COMPLETED')
+  assert.deepEqual(seen, ['SENT', 'ACCEPTED', 'COMPLETED'])
+  assert.equal(clock, 4 * WATCH_INTERVAL_MS, 'every 1.5 s, the failed read included')
+  clock = 0
+  assert.equal(await watchCommand({ id: 'c2', status: 'PENDING' }, { get: async () => ({ id: 'c2', status: 'ACCEPTED' }), sleep, now }), null)
+  assert.ok(clock >= WATCH_LIMIT_MS && clock < WATCH_LIMIT_MS + WATCH_INTERVAL_MS, 'gives up after about 60 s')
+  await assert.rejects(watchCommand({ id: 'c3', status: 'SENT' }, { get: async () => { throw new ApiError(404, 'gone') }, sleep, now }), error => error.status === 404)
+  const failed = { id: 'c4', status: 'FAILED', failureReason: 'CONTROLLER_FAULT' }
+  assert.equal(await watchCommand(failed, { get: async () => assert.fail('no read for an ended command'), sleep, now }), failed)
+})
+
+test('mock: REMOVE_ITEM followed by watchCommand ends COMPLETED with the head REMOVED; a new click after it uses a new key', async () => {
+  const { state } = setup()
+  await toMaintenance(state)
+  await signIn(state, 'staff')
+  const attempts = createAttempts()
+  const head = (await inventoryApi.list({ slotId: M1_A1, status: 'AVAILABLE', sort: 'loadedAt,asc', page: 0, size: 1 })).content[0]
+  const sent = await sendMaintenanceCommand(attempts, MACHINE_1, M1_A1, 'REMOVE_ITEM', { reason: 'DISPENSE_FAILED', inventoryItemId: head.id })
+  assert.equal(sent.status, 'PENDING')
+  assert.equal(attempts.has(JSON.stringify([MACHINE_1, M1_A1, { operation: 'REMOVE_ITEM', reason: 'DISPENSE_FAILED', inventoryItemId: head.id }])), false, 'key forgotten after the success')
+  const end = await watchCommand(sent, { sleep: async ms => { state.clock += ms }, now: () => state.clock })
+  assert.deepEqual([end.status, end.removedCount], ['COMPLETED', 1])
+  assert.equal((await inventoryApi.list({ slotId: M1_A1, status: 'REMOVED', page: 0, size: 5 })).content.some(item => item.id === head.id), true)
 })
