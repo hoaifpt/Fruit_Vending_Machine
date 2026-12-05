@@ -38,12 +38,16 @@ bool ServoDriver::begin(
     for (uint8_t i = 0; i < SERVO_COUNT; i++)
     {
         pins[i] = wanted[i];
-        // Servo n always uses LEDC channel n-1, so no two servos ever share an output.
-        attached[i] = ledcAttachChannel(pins[i], PWM_FREQUENCY_HZ, PWM_BITS, i);
-        if (!attached[i])
+        // Servo n always uses LEDC channel n-1, so no two servos ever share an output.  The pinned Arduino-ESP32 2.x
+        // framework exposes the classic setup/attach API (Arduino 3.x renamed it to ledcAttachChannel).
+        const double configuredFrequency = ledcSetup(i, PWM_FREQUENCY_HZ, PWM_BITS);
+        ledcAttachPin(pins[i], i);
+        if (configuredFrequency == 0)
         {
             Logger::warn("Servo %u: PWM on GPIO %u failed", static_cast<unsigned>(i + 1), static_cast<unsigned>(pins[i]));
+            attached[i] = false;
         }
+        else attached[i] = true;
         initialized = initialized && attached[i];
     }
 
@@ -61,7 +65,7 @@ void ServoDriver::writeMask(uint8_t servoMask, int pulseUs)
     {
         if ((servoMask & (1u << i)) && initialized && attached[i])
         {
-            ledcWrite(pins[i], dutyFor(pulseUs));
+            ledcWrite(i, dutyFor(pulseUs));
         }
     }
 }
@@ -93,7 +97,7 @@ void ServoDriver::stopAll()
     {
         if (attached[i])
         {
-            ledcWrite(pins[i], dutyFor(AppConfig::SERVO_STOP_US));
+            ledcWrite(i, dutyFor(AppConfig::SERVO_STOP_US));
         }
     }
 }

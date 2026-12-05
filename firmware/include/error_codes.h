@@ -15,4 +15,7 @@ namespace ErrorCode
     constexpr char ERR_MQTT_DISCONNECTED[] = "ERR_MQTT_DISCONNECTED"; // Mất kết nối MQTT broker
     constexpr char ERR_LINE_TOO_LONG[] = "ERR_LINE_TOO_LONG";         // Buffer dòng lệnh Serial tràn
     constexpr char ERR_UNKNOWN_COMMAND[] = "ERR_UNKNOWN_COMMAND";     // Lệnh Serial không nhận diện
+    constexpr char ERR_NO_BOWL_DETECTED[] = "ERR_NO_BOWL_DETECTED";
+    constexpr char ERR_MULTIPLE_BOWLS[] = "ERR_MULTIPLE_BOWLS";
+    constexpr char ERR_TEMP_SENSOR[] = "ERR_TEMP_SENSOR";
 }

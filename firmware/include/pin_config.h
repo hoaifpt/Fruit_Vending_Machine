@@ -18,17 +18,29 @@ namespace PinConfig
     constexpr uint8_t SERVO_2 = 16; // J5 S1_TOP: column A (1) upper gate
     constexpr uint8_t SERVO_3 = 14; // J8 S2_BOT: column B (2) lower gate
     constexpr uint8_t SERVO_4 = 18; // J7 S2_TOP: column B (2) upper gate
-    // Not supported yet on this PCB: drop sensors J11 / J12 (SENSE GPIO 4 / 5, shared TRIG GPIO 21), limit switches J10 (GPIO 6..9),
-    // SHT4x on I2C (SDA 1, SCL 2, 0x44). The single active-LOW bowl sensor and the DS18B20 of the DevKit wiring do not exist here.
-    constexpr uint8_t SENSOR = UNSET;
-    constexpr uint8_t TEMPERATURE_SENSOR = UNSET;
+    // J11/J12 DROP inputs. They are active LOW. GPIO21 is their shared ultrasonic TRIG and is deliberately not used by the
+    // production firmware: it cannot identify which column received an echo.
+    constexpr uint8_t DROP_SENSOR_A = 4;
+    constexpr uint8_t DROP_SENSOR_B = 5;
+    // J10 limit inputs, active LOW when the normally-open contact closes to GND.
+    constexpr uint8_t LIMIT_A_TOP = 6;
+    constexpr uint8_t LIMIT_A_BOTTOM = 7;
+    constexpr uint8_t LIMIT_B_TOP = 8;
+    constexpr uint8_t LIMIT_B_BOTTOM = 9;
+    // J9 SDA has the fitted 4.7k pull-up and is used as a 1-Wire bus for exactly one DS18B20. Do not use J9 I2C simultaneously.
+    constexpr uint8_t TEMPERATURE_SENSOR = 1;
 #else
     // ESP32 DevKit wiring (firmware/README.md "Wiring").
     constexpr uint8_t SERVO_1 = 18;
     constexpr uint8_t SERVO_2 = 19;
     constexpr uint8_t SERVO_3 = 21;
     constexpr uint8_t SERVO_4 = 22;
-    constexpr uint8_t SENSOR = 23;
+    constexpr uint8_t DROP_SENSOR_A = 23;
+    constexpr uint8_t DROP_SENSOR_B = UNSET;
+    constexpr uint8_t LIMIT_A_TOP = UNSET;
+    constexpr uint8_t LIMIT_A_BOTTOM = UNSET;
+    constexpr uint8_t LIMIT_B_TOP = UNSET;
+    constexpr uint8_t LIMIT_B_BOTTOM = UNSET;
     constexpr uint8_t TEMPERATURE_SENSOR = 4;
 #endif
 }

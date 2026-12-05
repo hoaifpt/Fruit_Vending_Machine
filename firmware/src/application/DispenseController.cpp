@@ -310,6 +310,12 @@ void DispenseController::abort()
     }
 }
 
+void DispenseController::forceFault()
+{
+    servoDriver.stopAll();
+    current = DispenseState::FAULT;
+}
+
 bool DispenseController::reset()
 {
     if (current != DispenseState::FAULT)

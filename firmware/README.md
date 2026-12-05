@@ -17,6 +17,23 @@ Without Wi-Fi/MQTT settings the firmware runs Serial-only, which is enough to te
 
 ## Wiring
 
+### FV-CTRL Rev-S3 (production target)
+
+| Part | PCB connector / ESP32-S3 pin | Behaviour |
+| --- | --- | --- |
+| Column A lower / upper MG996R | J6 GPIO17 / J5 GPIO16 | FIFO dispense gate A |
+| Column B lower / upper MG996R | J8 GPIO14 / J7 GPIO18 | FIFO dispense gate B |
+| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | active LOW; exactly one pulse on the ordered column confirms one bowl |
+| Limit A top/bottom | J10 GPIO6 / GPIO7 | active LOW; reported to backend for diagnostics |
+| Limit B top/bottom | J10 GPIO8 / GPIO9 | active LOW; reported to backend for diagnostics |
+| DS18B20 | J9 SDA GPIO1 | 1-Wire temperature bus; J9's fitted 4.7k pull-up is used |
+
+J9 must be used either for this single DS18B20 or for I2C, never both. The firmware leaves shared ultrasonic TRIG GPIO21 unused because it cannot safely associate an echo with a column.
+
+For every paid dispense, the board counts DROP pulses only while that command is active. One pulse produces `DISPENSE_COMPLETED` with `bowlCount:1`; zero pulses publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED`; more than one publishes `DISPENSE_COMPLETED` plus `FAULT MULTIPLE_BOWLS_DETECTED`. Both abnormal cases put the controller in `FAULT`, stop the servos and require the backend ADMIN `RESET` command after physical inspection.
+
+### Classic ESP32 DevKit (test wiring)
+
 | Part | ESP32 pin |
 | --- | --- |
 | Lower gate servo (holds the bowl in dispensing position) | GPIO 18 (servo 1) |
@@ -29,7 +46,7 @@ Power the servos from a separate 5–6 V supply (not the ESP32 3.3 V pin, not th
 Servos are continuous-rotation: 1500 µs stops, 2000 µs turns the "open" way, 1000 µs the "close" way (`include/app_config.h`).
 Which servos form each gate is set by `LOWER_GATE_SERVOS` / `UPPER_GATE_SERVOS` (bit masks) in `include/app_config.h`.
 
-The waterproof probe is a DS18B20 temperature sensor. Connect red to 3.3 V,
+The waterproof probe is a DS18B20 temperature sensor. On the classic DevKit, connect red to 3.3 V,
 black to GND, yellow to GPIO 4, and add a 4.7 kOhm pull-up resistor between
 DATA and 3.3 V. DS18B20 measures temperature only; it cannot measure
 humidity. Each valid reading is logged as `Temperature: xx.xx C`.
@@ -73,7 +90,7 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 5. Busy: `DISPENSE test-002` and immediately `DISPENSE test-003` → `BUSY test-003 ...`.
 6. Emergency stop: `DISPENSE test-004`, then `STOP` → `STOPPED`, `DONE test-004 ABORTED`, `STATUS` → `STATE FAULT`;
    `DISPENSE test-005` → `BUSY`; check the gates, `RESET` → `RESET OK`.
-7. Sensor: trigger GPIO 23 → log `# Bowl sensor triggered`, no servo moves.
+7. Rev-S3: trigger the matching J11/J12 DROP input during an active dispense. A successful dispense needs exactly one active-LOW pulse; test each J10 limit and verify its `LIMIT_SWITCH_TRIGGERED` event.
 
 ## MQTT test (optional)
 

@@ -26,6 +26,17 @@ MqttService mqttService;
 DeviceConfig deviceConfig;
 
 static bool bootErrorPublished = false;
+static char measuredCommandId[DispenseController::COMMAND_ID_SIZE] = {};
+static char measuredColumnCode = '\0';
+static uint8_t droppedBowlCount = 0;
+
+static void beginBowlVerification(const char *commandId, char columnCode)
+{
+    strncpy(measuredCommandId, commandId, sizeof(measuredCommandId) - 1);
+    measuredCommandId[sizeof(measuredCommandId) - 1] = '\0';
+    measuredColumnCode = columnCode;
+    droppedBowlCount = 0;
+}
 
 // Backend command over MQTT: answer with an event so the backend knows the command arrived (or why it did not start).
 void onMqttDispense(const char *commandId, char columnCode)
@@ -35,6 +46,9 @@ void onMqttDispense(const char *commandId, char columnCode)
     switch (serialCommands.requestDispense(commandId, columnCode))
     {
     case SerialCommandService::DispenseReply::STARTED:
+        beginBowlVerification(commandId, columnCode);
+        mqttService.publishEvent("DISPENSE_ACCEPTED", details);
+        break;
     case SerialCommandService::DispenseReply::IN_PROGRESS:
         mqttService.publishEvent("DISPENSE_ACCEPTED", details);
         break;
@@ -210,7 +224,9 @@ void setup()
         Logger::error(ErrorCode::ERR_SERVO_INIT, "Servo initialization failed; check pins in include/pin_config.h");
         mqttService.setLastError(ErrorCode::ERR_SERVO_INIT);
     }
-    sensorDriver.begin(PinConfig::SENSOR);
+    sensorDriver.begin(PinConfig::DROP_SENSOR_A, PinConfig::DROP_SENSOR_B,
+                       PinConfig::LIMIT_A_TOP, PinConfig::LIMIT_A_BOTTOM,
+                       PinConfig::LIMIT_B_TOP, PinConfig::LIMIT_B_BOTTOM);
     temperatureSensor.begin(PinConfig::TEMPERATURE_SENSOR);
     dispenser.begin();
     deviceConfig.begin();
@@ -226,6 +242,14 @@ void loop()
 {
     serialCommands.loop();
     dispenser.update();
+
+    // Serial test commands and MQTT commands use the same controller. Start a measurement window as soon as any new
+    // dispense becomes active; the MQTT handler has already done this, while USB Serial reaches it here.
+    if (dispenser.cycleActive() && dispenser.dispenseColumnCode() != '\0' &&
+        strcmp(dispenser.activeCommandId(), measuredCommandId) != 0)
+    {
+        beginBowlVerification(dispenser.activeCommandId(), dispenser.dispenseColumnCode());
+    }
 
     // Check if initial boot error needs to be reported to backend once MQTT connects
     if (!bootErrorPublished && mqttService.connected())
@@ -263,30 +287,75 @@ void loop()
         }
         else
         {
-            const char *eventType = result.outcome == DispenseOutcome::OK ? "DISPENSE_COMPLETED" : "DISPENSE_ABORTED";
-            if (result.outcome == DispenseOutcome::OK)
+            const bool measured = strcmp(result.commandId, measuredCommandId) == 0 &&
+                                  result.columnCode == measuredColumnCode;
+            const uint8_t bowlCount = measured ? droppedBowlCount : 0;
+            if (result.outcome == DispenseOutcome::OK && bowlCount == 1)
             {
                 snprintf(details, sizeof(details),
-                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\"}",
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":1}",
                          result.commandId, result.columnCode);
+                mqttService.publishEvent("DISPENSE_COMPLETED", details);
+            }
+            else if (result.outcome == DispenseOutcome::OK && bowlCount == 0)
+            {
+                snprintf(details, sizeof(details),
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":0,\"reason\":\"NO_BOWL_DETECTED\"}",
+                         result.commandId, result.columnCode);
+                mqttService.setLastError(ErrorCode::ERR_NO_BOWL_DETECTED);
+                mqttService.publishEvent("DISPENSE_ABORTED", details);
+                mqttService.publishEvent("FAULT", "{\"code\":\"NO_BOWL_DETECTED\"}");
+                dispenser.forceFault();
+            }
+            else if (result.outcome == DispenseOutcome::OK)
+            {
+                snprintf(details, sizeof(details),
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%u}",
+                         result.commandId, result.columnCode, bowlCount);
+                mqttService.setLastError(ErrorCode::ERR_MULTIPLE_BOWLS);
+                mqttService.publishEvent("DISPENSE_COMPLETED", details);
+                mqttService.publishEvent("FAULT", "{\"code\":\"MULTIPLE_BOWLS_DETECTED\"}");
+                dispenser.forceFault();
             }
             else
             {
                 snprintf(details, sizeof(details),
                          "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"MANUAL_STOP\"}",
                          result.commandId, result.columnCode);
+                mqttService.publishEvent("DISPENSE_ABORTED", details);
             }
-            mqttService.publishEvent(eventType, details);
+            measuredCommandId[0] = '\0';
+            measuredColumnCode = '\0';
+            droppedBowlCount = 0;
         }
     }
 
-    // The sensor only reports; it never moves a servo (only a DISPENSE command can).
-    if (sensorDriver.update())
+    HardwareInputEvent inputEvent;
+    if (sensorDriver.update(inputEvent) && inputEvent.active)
     {
-        Logger::info("Bowl sensor triggered (state %s)", dispenser.stateName());
-        char details[64];
-        snprintf(details, sizeof(details), "{\"dispenseState\":\"%s\"}", dispenser.stateName());
-        mqttService.publishEvent("BOWL_SENSOR_TRIGGERED", details);
+        const bool dropA = inputEvent.type == HardwareInputType::DROP_A;
+        const bool dropB = inputEvent.type == HardwareInputType::DROP_B;
+        if (dropA || dropB)
+        {
+            const char columnCode = dropA ? 'A' : 'B';
+            if (dispenser.cycleActive() && dispenser.dispenseColumnCode() == columnCode &&
+                strcmp(dispenser.activeCommandId(), measuredCommandId) == 0 && droppedBowlCount < 255)
+            {
+                ++droppedBowlCount;
+            }
+            char details[112];
+            snprintf(details, sizeof(details), "{\"columnCode\":\"%c\",\"dispenseState\":\"%s\"}", columnCode, dispenser.stateName());
+            mqttService.publishEvent("BOWL_SENSOR_TRIGGERED", details);
+        }
+        else
+        {
+            const char *name = inputEvent.type == HardwareInputType::LIMIT_A_TOP ? "A_TOP" :
+                               inputEvent.type == HardwareInputType::LIMIT_A_BOTTOM ? "A_BOTTOM" :
+                               inputEvent.type == HardwareInputType::LIMIT_B_TOP ? "B_TOP" : "B_BOTTOM";
+            char details[112];
+            snprintf(details, sizeof(details), "{\"limit\":\"%s\",\"dispenseState\":\"%s\"}", name, dispenser.stateName());
+            mqttService.publishEvent("LIMIT_SWITCH_TRIGGERED", details);
+        }
     }
 
     float temperatureC = 0.0F;

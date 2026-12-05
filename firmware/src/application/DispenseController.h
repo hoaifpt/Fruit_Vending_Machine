@@ -35,6 +35,8 @@ public:
     bool startMaintenanceCloseRefill(const char *commandId, char columnCode);
     // Stops every servo. A cycle in progress ends ABORTED and the controller enters FAULT.
     void abort();
+    // Enters a safe FAULT after a physical validation failure (for example zero or multiple dropped bowls).
+    void forceFault();
     // Operator confirmed the gates are closed after a FAULT.
     bool reset();
     // Turns one servo with a raw pulse for durationMs (calibration); when IDLE or FAULT.
