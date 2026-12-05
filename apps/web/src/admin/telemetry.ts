@@ -38,10 +38,6 @@ const isNumber = (value: unknown): value is number => typeof value === 'number' 
 export function formatTemperature(value: number | null | undefined): string {
   return isNumber(value) ? `${decimal.format(value)} °C` : '—'
 }
-/** `62 %`; '—' when the reading has no humidity. */
-export function formatHumidity(value: number | null | undefined): string {
-  return isNumber(value) ? `${decimal.format(value)} %` : '—'
-}
 /** Free heap of the controller: `17,8 KB`; the reason when the machine did not report it. */
 export function formatHeap(bytes: number | null | undefined): string {
   if (!isNumber(bytes) || bytes < 0) return 'Chưa có số đo (máy chưa gửi)'
@@ -105,41 +101,36 @@ export function dispenseStateLabel(state: string | null | undefined): string {
 
 // ---- readings
 
-export interface ReadingLimits { minTemperature: number; maxTemperature: number; minHumidity: number; maxHumidity: number }
+export interface ReadingLimits { minTemperature: number; maxTemperature: number }
 
 /** What is out of the machine's configured range in one reading, in words (empty when all is within range). */
-export function readingProblems(reading: Pick<TelemetryReading, 'temperature' | 'humidity'>, limits: ReadingLimits): string[] {
+export function readingProblems(reading: Pick<TelemetryReading, 'temperature'>, limits: ReadingLimits): string[] {
   const problems: string[] = []
-  const { temperature, humidity } = reading
+  const { temperature } = reading
   if (isNumber(temperature) && temperature > limits.maxTemperature) problems.push(`Nhiệt độ cao hơn ngưỡng ${formatTemperature(limits.maxTemperature)}`)
   if (isNumber(temperature) && temperature < limits.minTemperature) problems.push(`Nhiệt độ thấp hơn ngưỡng ${formatTemperature(limits.minTemperature)}`)
-  if (isNumber(humidity) && humidity > limits.maxHumidity) problems.push(`Độ ẩm cao hơn ngưỡng ${formatHumidity(limits.maxHumidity)}`)
-  if (isNumber(humidity) && humidity < limits.minHumidity) problems.push(`Độ ẩm thấp hơn ngưỡng ${formatHumidity(limits.minHumidity)}`)
   return problems
 }
 
 type Level = TelemetryLatest['temperatureStatus']
-/** What the backend says about the latest reading (temperatureStatus / humidityStatus), in words; empty when NORMAL. */
-export function latestProblems(latest: Pick<TelemetryLatest, 'temperatureStatus' | 'humidityStatus'>, limits: ReadingLimits): string[] {
+/** What the backend says about the latest reading (temperatureStatus), in words; empty when NORMAL. */
+export function latestProblems(latest: Pick<TelemetryLatest, 'temperatureStatus'>, limits: ReadingLimits): string[] {
   const problems: string[] = []
   const word = (status: Level, what: string, low: string, high: string) => {
     if (status === 'HIGH') problems.push(`${what} cao hơn ngưỡng ${high}`)
     if (status === 'LOW') problems.push(`${what} thấp hơn ngưỡng ${low}`)
   }
   word(latest.temperatureStatus, 'Nhiệt độ', formatTemperature(limits.minTemperature), formatTemperature(limits.maxTemperature))
-  word(latest.humidityStatus, 'Độ ẩm', formatHumidity(limits.minHumidity), formatHumidity(limits.maxHumidity))
   return problems
 }
 
-export interface ReadingStats { count: number; minTemperature?: number; maxTemperature?: number; minHumidity?: number; maxHumidity?: number }
+export interface ReadingStats { count: number; minTemperature?: number; maxTemperature?: number }
 /** Lowest and highest values among the readings shown (one page, not the whole range). */
-export function readingStats(readings: readonly Pick<TelemetryReading, 'temperature' | 'humidity'>[]): ReadingStats {
+export function readingStats(readings: readonly Pick<TelemetryReading, 'temperature'>[]): ReadingStats {
   const temperatures = readings.map(reading => reading.temperature).filter(isNumber)
-  const humidities = readings.map(reading => reading.humidity).filter(isNumber)
   return {
     count: readings.length,
     ...(temperatures.length ? { minTemperature: Math.min(...temperatures), maxTemperature: Math.max(...temperatures) } : {}),
-    ...(humidities.length ? { minHumidity: Math.min(...humidities), maxHumidity: Math.max(...humidities) } : {}),
   }
 }
 
@@ -269,7 +260,7 @@ export const FAULT_CODES: Readonly<Record<string, { title: string; action: strin
     action: 'Kiểm tra khay nhận hộp và đối soát số hộp trong ngăn.',
   },
   TEMP_SENSOR_ERROR: {
-    title: 'Không đọc được cảm biến nhiệt độ/độ ẩm.',
+    title: 'Không đọc được cảm biến nhiệt độ.',
     action: 'Kiểm tra dây cảm biến; trong lúc chờ, theo dõi nhiệt độ ngăn bằng nhiệt kế.',
   },
 }

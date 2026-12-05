@@ -162,7 +162,7 @@ test.describe('Thẻ Cảm biến & Sự kiện (Quản trị viên)', () => {
     await expect(beat).toContainText('0.3.0')
     await expect(beat).toContainText('2 ngày 3 giờ')
     await expect(beat).toContainText('178,1 KB')
-    const latest = page.getByRole('region', { name: 'Nhiệt độ và độ ẩm gần nhất' })
+    const latest = page.getByRole('region', { name: 'Nhiệt độ gần nhất' })
     await expect(latest).toContainText('4 °C')
     await expect(latest).toContainText('60 %')
     await expect(latest).toContainText('Cho phép 2 °C – 8 °C')
@@ -185,7 +185,7 @@ test.describe('Thẻ Cảm biến & Sự kiện (Quản trị viên)', () => {
     await page.goto(`${DEV_01}?tab=sensors&eventPage=7&readingPage=9&range=7d&eventType=FAULT`)
     const events = page.getByRole('region', { name: 'Sự kiện của máy' })
     await expect(events).toContainText('Trang này không còn dòng nào')
-    await expect(page.getByRole('region', { name: 'Lịch sử nhiệt độ và độ ẩm' })).toContainText('Trang này không còn dòng nào')
+    await expect(page.getByRole('region', { name: 'Lịch sử nhiệt độ' })).toContainText('Trang này không còn dòng nào')
     await expect(page.getByRole('button', { name: 'Xóa bộ lọc (1) – sự kiện' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Xóa bộ lọc (1) – số đo' })).toBeVisible()
     await events.getByRole('button', { name: 'Về trang đầu' }).click()
@@ -226,7 +226,7 @@ test.describe('Thẻ Cảm biến & Sự kiện (Quản trị viên)', () => {
     await expect(page.getByRole('table')).toHaveCount(0)
 
     await page.goto(`${DEV_01}?tab=sensors&scenario=error500:telemetry`)
-    await expect(page.getByRole('region', { name: 'Nhiệt độ và độ ẩm gần nhất' }).getByRole('button', { name: 'Thử lại' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Nhiệt độ gần nhất' }).getByRole('button', { name: 'Thử lại' })).toBeVisible()
     // Connectivity and the last heartbeat come with the machine, not from /telemetry: still shown.
     await expect(heartbeatPanel(page)).toContainText('-58 dBm')
     await page.goto(`${DEV_01}?tab=sensors&scenario=none`)

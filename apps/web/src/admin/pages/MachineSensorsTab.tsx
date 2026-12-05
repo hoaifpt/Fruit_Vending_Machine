@@ -1,9 +1,9 @@
 // C3 tab "Cảm biến & Sự kiện" (`?tab=sensors`, FE 6.4). One tab rather than two: everything here is what the machine
-// itself reports (connectivity, last heartbeat, temperature/humidity, events), read only, and the active FAULT shown at
+// itself reports (connectivity, last heartbeat, temperature, events), read only, and the active FAULT shown at
 // the top comes from the events.
 // - Kết nối và bộ điều khiển: connectivity of MachineResponse (../connection.ts) and its last heartbeat: RSSI with its
 //   level in words, firmware, uptime, free heap. The machine is the page's (reloaded every 30 s), no extra request.
-// - Nhiệt độ và độ ẩm: GET /telemetry/latest (LOW/NORMAL/HIGH from the server), then the history GET /telemetry with
+// - Nhiệt độ: GET /telemetry/latest (LOW/NORMAL/HIGH from the server), then the history GET /telemetry with
 //   from/to (range and page in the URL).
 // - Sự kiện của máy: GET /events, newest first, filter by type and source in the URL; FAULT stands out with its code,
 //   meaning and next step. A FAULT newer than the last FAULT_CLEARED is shown as the active fault at the top.
@@ -12,7 +12,7 @@
 // and visible. Nothing is ever changed or deleted from here.
 import { useId } from 'react'
 import type { ReactNode } from 'react'
-import { Droplets, OctagonAlert, Signal, SignalHigh, SignalLow, SignalMedium, SignalZero, Thermometer, TriangleAlert } from 'lucide-react'
+import { OctagonAlert, Signal, SignalHigh, SignalLow, SignalMedium, SignalZero, Thermometer, TriangleAlert } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { telemetryApi } from '../../api/resources.ts'
 import type { Machine, MachineEvent, Page, TelemetryLatest, TelemetryReading } from '../../api/resources.ts'
@@ -28,7 +28,7 @@ import { DataTable, ErrorState, Loading, PAGE_SIZE, Pagination, SelectFilter } f
 import type { Column } from '../kit.tsx'
 import {
   EVENT_LABELS, EVENT_SOURCES, EVENT_SOURCE_LABELS, EVENT_TYPES, LATEST_CLEARED_QUERY, LATEST_FAULT_QUERY, READING_RANGES, READING_RANGE_LABELS,
-  TELEMETRY_MISSING, TELEMETRY_POLL_MS, activeFault, describeFault, eventQuery, eventView, formatHeap, formatHumidity, formatRssi, formatTemperature,
+  TELEMETRY_MISSING, TELEMETRY_POLL_MS, activeFault, describeFault, eventQuery, eventView, formatHeap, formatRssi, formatTemperature,
   formatUptime, isTelemetryMissing, latestProblems, readSensorParams, readingProblems, readingQuery, readingStats, signalLevel,
 } from '../telemetry.ts'
 import type { EventSource } from '../telemetry.ts'
@@ -76,7 +76,7 @@ export default function MachineSensorsTab({ machine, connection }: { machine: Ma
   return <section aria-labelledby="sensors-title" className="grid gap-5">
     <div>
       <h2 id="sensors-title" className="text-base font-semibold">Cảm biến & Sự kiện</h2>
-      <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Những gì máy tự gửi về: tín hiệu kết nối, nhiệt độ, độ ẩm và sự kiện của bộ nhả hàng. Chỉ xem; tự làm mới mỗi 30 giây khi thẻ đang mở.</p>
+      <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Những gì máy tự gửi về: tín hiệu kết nối, nhiệt độ và sự kiện của bộ nhả hàng. Chỉ xem; tự làm mới mỗi 30 giây khi thẻ đang mở.</p>
     </div>
     {forbidden ? <ErrorState error={forbidden} />
       : missing ? <div role="status" className="rounded-xl border border-dashed px-4 py-5 text-muted-foreground">
@@ -162,15 +162,13 @@ function LatestReadingPanel({ machine, state }: { machine: Machine; state: ApiSt
   // Age at the time the reading was received (render stays pure); the panel reloads every 30 s.
   const age = recordedAt && state.updatedAt ? state.updatedAt - Date.parse(recordedAt) : 0
   return <section aria-labelledby={titleId} className={PANEL}>
-    <h3 id={titleId} className="mb-3 text-sm font-semibold">Nhiệt độ và độ ẩm gần nhất</h3>
+    <h3 id={titleId} className="mb-3 text-sm font-semibold">Nhiệt độ gần nhất</h3>
     {panelState(state, 'Đang tải số đo…') ?? (!latest || !recordedAt
       ? <p className="text-[13px] text-muted-foreground">Máy chưa gửi số đo nào. Số đo xuất hiện ở đây khi cảm biến của máy bắt đầu gửi.</p>
       : <>
         <div className="flex flex-wrap gap-x-8 gap-y-3">
           <Measure icon={<Thermometer aria-hidden="true" className="size-5" />} label="Nhiệt độ" value={formatTemperature(latest.temperature)}
             range={`Cho phép ${formatTemperature(machine.minTemperature)} – ${formatTemperature(machine.maxTemperature)}`} />
-          <Measure icon={<Droplets aria-hidden="true" className="size-5" />} label="Độ ẩm" value={formatHumidity(latest.humidity)}
-            range={`Cho phép ${formatHumidity(machine.minHumidity)} – ${formatHumidity(machine.maxHumidity)}`} />
         </div>
         <p className="mt-3! text-[13px] text-muted-foreground">Đo lúc {formatDateTime(recordedAt)}{age > STALE_READING_MS ? ` · đã cũ hơn ${formatAge(age)}, máy có thể đã ngừng gửi số đo` : ''}.</p>
         {problems.length
@@ -199,7 +197,6 @@ function ReadingsPanel({ machine, state, range, onRange, onPage }: {
   const columns: Column<TelemetryReading>[] = [
     { head: 'Thời điểm', nowrap: true, cell: reading => formatDateTime(reading.recordedAt) },
     { head: 'Nhiệt độ', nowrap: true, cell: reading => <span className="tabular-nums">{formatTemperature(reading.temperature)}</span> },
-    { head: 'Độ ẩm', nowrap: true, cell: reading => <span className="tabular-nums">{formatHumidity(reading.humidity)}</span> },
     { head: 'Đánh giá', cell: reading => {
       const problems = readingProblems(reading, machine)
       return problems.length
@@ -208,14 +205,14 @@ function ReadingsPanel({ machine, state, range, onRange, onPage }: {
     } },
   ]
   return <section aria-labelledby={titleId} className={PANEL}>
-    <h3 id={titleId} className="mb-1 text-sm font-semibold">Lịch sử nhiệt độ và độ ẩm</h3>
+    <h3 id={titleId} className="mb-1 text-sm font-semibold">Lịch sử nhiệt độ</h3>
     <p className="mb-3! text-[13px] text-muted-foreground">Mới nhất trước. Ngưỡng cho phép theo cấu hình của máy.</p>
     {missingIn(state) ? panelState(state, '') : <>
       <FilterBar activeCount={range === '24h' ? 0 : 1} onClear={() => onRange('')} clearContext="số đo">
         <SelectFilter label="Khoảng thời gian" value={range === '24h' ? '' : range} empty={READING_RANGE_LABELS['24h']} onChange={onRange} options={RANGE_OPTIONS} />
       </FilterBar>
       {data && stats.count > 0 && <p className="mb-3! text-[13px] text-muted-foreground">
-        Trang này: nhiệt độ {stats.minTemperature !== undefined ? `${formatTemperature(stats.minTemperature)} – ${formatTemperature(stats.maxTemperature)}` : '—'}, độ ẩm {stats.minHumidity !== undefined ? `${formatHumidity(stats.minHumidity)} – ${formatHumidity(stats.maxHumidity)}` : '—'}.
+        Trang này: nhiệt độ {stats.minTemperature !== undefined ? `${formatTemperature(stats.minTemperature)} – ${formatTemperature(stats.maxTemperature)}` : '—'}.
       </p>}
       <DataTable state={tableState(state)} rows={data?.content} rowKey={reading => reading.recordedAt} columns={columns} caption="Lịch sử số đo"
         empty={pastEnd(data) ? <PastEnd onFirst={() => onPage(0)} /> : range === '30d' ? 'Không có số đo nào trong 30 ngày qua.' : <>Không có số đo trong {READING_RANGE_LABELS[range].toLowerCase()}. <Button type="button" variant="link" className="h-auto p-0" onClick={() => onRange('30d')}>Xem 30 ngày qua</Button></>} />

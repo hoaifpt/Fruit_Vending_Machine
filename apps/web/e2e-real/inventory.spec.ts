@@ -77,7 +77,7 @@ let fx: Fixture
 let admin: APIRequestContext, staff: APIRequestContext, anon: APIRequestContext
 
 async function createMachine(code: string, name: string) {
-  const machine = await dataOf(await admin.post(`${API}/machines`, { data: { code, name, location: 'E2E lab', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 } }), 201)
+  const machine = await dataOf(await admin.post(`${API}/machines`, { data: { code, name, location: 'E2E lab', minTemperature: 2, maxTemperature: 8 } }), 201)
   const a = await dataOf(await admin.post(`${API}/machines/${machine.id}/slots`, { data: { slotCode: 'A', capacity: 4 } }), 201)
   const b = await dataOf(await admin.post(`${API}/machines/${machine.id}/slots`, { data: { slotCode: 'B', capacity: 5 } }), 201)
   await dataOf(await admin.patch(`${API}/machines/${machine.id}/status`, { data: { status: 'ACTIVE' } }))

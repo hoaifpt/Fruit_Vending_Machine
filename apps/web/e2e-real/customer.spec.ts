@@ -140,7 +140,7 @@ test.describe('Customer flows on the real backend', () => {
     S.pub = await apiAs('PUBLIC')
     const tag = uniq()
     S.machineCode = `E2E-CUS-${tag}`
-    const machine = await dataOf(await S.admin.post(`${API}/machines`, { data: { code: S.machineCode, name: `E2E Khách ${tag}`, location: 'E2E lab', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 } }), 201)
+    const machine = await dataOf(await S.admin.post(`${API}/machines`, { data: { code: S.machineCode, name: `E2E Khách ${tag}`, location: 'E2E lab', minTemperature: 2, maxTemperature: 8 } }), 201)
     S.machineId = machine.id
     await dataOf(await S.admin.patch(`${API}/machines/${S.machineId}/status`, { data: { status: 'ACTIVE' } }))
     const slot = await dataOf(await S.admin.post(`${API}/machines/${S.machineId}/slots`, { data: { slotCode: 'A', capacity: 5 } }), 201)

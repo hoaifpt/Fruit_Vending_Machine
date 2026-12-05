@@ -16,7 +16,7 @@ import {
 } from '../src/admin/connection.ts'
 import {
   EVENT_LABELS, EVENT_TYPES, FAULT_CODES, LATEST_CLEARED_QUERY, LATEST_FAULT_QUERY, TELEMETRY_POLL_MS, activeFault, describeFault, dispenseStateLabel, eventQuery,
-  eventView, faultCode, formatHeap, formatHumidity, formatRssi, formatTemperature, formatUptime, latestProblems, payloadField, payloadText, readSensorParams,
+  eventView, faultCode, formatHeap, formatRssi, formatTemperature, formatUptime, latestProblems, payloadField, payloadText, readSensorParams,
   readingProblems, readingQuery, readingStats, signalLevel, telemetryAvailability,
 } from '../src/admin/telemetry.ts'
 import { STATUS_CATALOG } from '../src/lib/status.ts'
@@ -157,8 +157,6 @@ test('uptime, units and the dispense controller state in Vietnamese', () => {
   assert.equal(formatUptime(null), '—')
   assert.equal(formatTemperature(9.5), '9,5 °C')
   assert.equal(formatTemperature(4), '4 °C')
-  assert.equal(formatHumidity(62), '62 %')
-  assert.equal(formatHumidity(null), '—')
   assert.equal(dispenseStateLabel('IDLE'), 'Sẵn sàng')
   assert.match(dispenseStateLabel('FAULT'), /FAULT.*RESET/)
   assert.equal(dispenseStateLabel('HOLD_LOWER'), 'Đang nhả hàng')
@@ -258,14 +256,14 @@ test('active fault: the newest FAULT unless a FAULT_CLEARED came after it', () =
 // ---- readings and URL state
 
 test('readings against the machine thresholds; the latest reading by the server statuses; lowest/highest of the page', () => {
-  const limits = { minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 }
-  assert.deepEqual(readingProblems({ temperature: 9.5, humidity: 60 }, limits), ['Nhiệt độ cao hơn ngưỡng 8 °C'])
-  assert.deepEqual(readingProblems({ temperature: 1, humidity: 85 }, limits), ['Nhiệt độ thấp hơn ngưỡng 2 °C', 'Độ ẩm cao hơn ngưỡng 80 %'])
-  assert.deepEqual(readingProblems({ temperature: 8, humidity: null }, limits), [], 'the limits themselves are allowed')
-  assert.deepEqual(latestProblems({ temperatureStatus: 'HIGH', humidityStatus: 'NORMAL' }, limits), ['Nhiệt độ cao hơn ngưỡng 8 °C'])
-  assert.deepEqual(latestProblems({ temperatureStatus: 'LOW', humidityStatus: 'HIGH' }, limits), ['Nhiệt độ thấp hơn ngưỡng 2 °C', 'Độ ẩm cao hơn ngưỡng 80 %'])
-  assert.deepEqual(latestProblems({ temperatureStatus: null, humidityStatus: null }, limits), [])
-  assert.deepEqual(readingStats([{ temperature: 4, humidity: 60 }, { temperature: 9.5, humidity: null }]), { count: 2, minTemperature: 4, maxTemperature: 9.5, minHumidity: 60, maxHumidity: 60 })
+  const limits = { minTemperature: 2, maxTemperature: 8 }
+  assert.deepEqual(readingProblems({ temperature: 9.5 }, limits), ['Nhiệt độ cao hơn ngưỡng 8 °C'])
+  assert.deepEqual(readingProblems({ temperature: 1 }, limits), ['Nhiệt độ thấp hơn ngưỡng 2 °C'])
+  assert.deepEqual(readingProblems({ temperature: 8 }, limits), [], 'the limits themselves are allowed')
+  assert.deepEqual(latestProblems({ temperatureStatus: 'HIGH' }, limits), ['Nhiệt độ cao hơn ngưỡng 8 °C'])
+  assert.deepEqual(latestProblems({ temperatureStatus: 'LOW' }, limits), ['Nhiệt độ thấp hơn ngưỡng 2 °C'])
+  assert.deepEqual(latestProblems({ temperatureStatus: null }, limits), [])
+  assert.deepEqual(readingStats([{ temperature: 4 }, { temperature: 9.5 }]), { count: 2, minTemperature: 4, maxTemperature: 9.5 })
   assert.deepEqual(readingStats([]), { count: 0 })
 })
 
@@ -345,10 +343,9 @@ test('mock: latest reading with LOW/NORMAL/HIGH and connectivity; null fields wh
   const { state } = setup()
   await signIn(state, 'staff')
   const latest = await telemetryApi.latest(MACHINE_1)
-  assert.deepEqual(latest, { machineId: MACHINE_1, recordedAt: new Date(state.clock).toISOString(), temperature: 4, humidity: 60, temperatureStatus: 'NORMAL', humidityStatus: 'NORMAL', connectivity: 'ONLINE' })
+  assert.deepEqual(latest, { machineId: MACHINE_1, recordedAt: new Date(state.clock).toISOString(), temperature: 4, temperatureStatus: 'NORMAL', connectivity: 'ONLINE' })
   const none = await telemetryApi.latest(MACHINE_3)
-  assert.deepEqual(none, { machineId: MACHINE_3, recordedAt: null, temperature: null, humidity: null, temperatureStatus: null, humidityStatus: null, connectivity: 'NEVER_SEEN' })
-  assert.equal((await telemetryApi.latest(MACHINE_2)).humidityStatus, null, 'last reading of DEV-MACHINE-02 has no humidity')
+  assert.deepEqual(none, { machineId: MACHINE_3, recordedAt: null, temperature: null, temperatureStatus: null, connectivity: 'NEVER_SEEN' })
 })
 
 test('mock: readings follow backend/db/dev/seed.sql (24 hourly, 9.50 °C two hours ago), newest first, from/to required', async () => {
@@ -356,7 +353,7 @@ test('mock: readings follow backend/db/dev/seed.sql (24 hourly, 9.50 °C two hou
   await signIn(state, 'admin')
   const day = await telemetryApi.readings(MACHINE_1, readingQuery('24h', 0, 100, state.clock))
   assert.equal(day.totalElements, 24)
-  assert.deepEqual(Object.keys(day.content[0]).sort(), ['humidity', 'recordedAt', 'temperature'], 'only TelemetryReadingResponse fields')
+  assert.deepEqual(Object.keys(day.content[0]).sort(), ['recordedAt', 'temperature'], 'only TelemetryReadingResponse fields')
   assert.equal(day.content[0].recordedAt, new Date(state.clock).toISOString())
   assert.equal(day.content[2].temperature, 9.5)
   const lastHours = await telemetryApi.readings(MACHINE_1, { page: 0, size: 100, from: new Date(state.clock - 3 * 3_600_000).toISOString(), to: new Date(state.clock + 1).toISOString() })

@@ -260,19 +260,18 @@ function machineForm(body: unknown, allowed: readonly string[]) {
   // Contract limits: name 1–200, location 1–500.
   const name = form.text('name', 200), location = form.text('location', 500)
   const minTemperature = form.decimal('minTemperature', -100, 100), maxTemperature = form.decimal('maxTemperature', -100, 100)
-  const minHumidity = form.decimal('minHumidity', 0, 100), maxHumidity = form.decimal('maxHumidity', 0, 100)
-  return { form, values: { name, location, minTemperature, maxTemperature, minHumidity, maxHumidity } }
+  return { form, values: { name, location, minTemperature, maxTemperature } }
 }
 /**
  * After bean validation passed, the backend service checks min < max and answers a plain 400 without field errors
  * (MachineService), so the mock does the same.
  */
-function checkThresholdOrder(values: { minTemperature: number; maxTemperature: number; minHumidity: number; maxHumidity: number }) {
-  if (values.minTemperature >= values.maxTemperature || values.minHumidity >= values.maxHumidity) {
-    throw new MockHttpError(400, 'Minimum environmental thresholds must be strictly below maximum thresholds')
+function checkThresholdOrder(values: { minTemperature: number; maxTemperature: number }) {
+  if (values.minTemperature >= values.maxTemperature) {
+    throw new MockHttpError(400, 'minTemperature must be strictly below maxTemperature')
   }
 }
-const MACHINE_FIELDS = ['name', 'location', 'minTemperature', 'maxTemperature', 'minHumidity', 'maxHumidity'] as const
+const MACHINE_FIELDS = ['name', 'location', 'minTemperature', 'maxTemperature'] as const
 
 function productForm(body: unknown, allowed: readonly string[]) {
   const form = new Form(body, allowed)
@@ -520,9 +519,8 @@ export const routes: Route[] = [
     const reading = ctx.store.readings.filter(row => row.machineId === machine.id).sort(newestReading)[0]
     const level = (value: number | null | undefined, min: number, max: number) => (typeof value !== 'number' ? null : value < min ? 'LOW' : value > max ? 'HIGH' : 'NORMAL')
     return ok({
-      machineId: machine.id, recordedAt: reading?.recordedAt ?? null, temperature: reading?.temperature ?? null, humidity: reading?.humidity ?? null,
+      machineId: machine.id, recordedAt: reading?.recordedAt ?? null, temperature: reading?.temperature ?? null,
       temperatureStatus: level(reading?.temperature, machine.minTemperature, machine.maxTemperature),
-      humidityStatus: level(reading?.humidity, machine.minHumidity, machine.maxHumidity),
       connectivity: machineView(ctx.store, machine, ctx.now).connectivity,
     })
   }),
@@ -530,7 +528,7 @@ export const routes: Route[] = [
     const { from, to } = instantRange(ctx.query, true, 31 * 86_400_000)
     const machine = findMachine(ctx)
     const rows = ctx.store.readings.filter(row => row.machineId === machine.id && Date.parse(row.recordedAt) >= from! && Date.parse(row.recordedAt) < to!)
-      .sort(newestReading).map(({ recordedAt, temperature, humidity }) => ({ recordedAt, temperature, humidity }))
+      .sort(newestReading).map(({ recordedAt, temperature }) => ({ recordedAt, temperature }))
     return ok(fixedPage(rows, ctx.query, { defaultSize: 100, maxSize: 500 }))
   }),
   route('GET', '/machines/:machineId/events', { permission: 'MACHINE_READ' }, ctx => {
@@ -908,7 +906,7 @@ export function setHeartbeat(store: MockStore, now: number, machine: string, liv
 
 const ALERT_STATUSES = ['OPEN', 'ACKNOWLEDGED', 'RESOLVED'] as const
 const ALERT_SEVERITIES = ['INFO', 'WARNING', 'CRITICAL'] as const
-const ALERT_TYPES = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'HIGH_HUMIDITY', 'MACHINE_OFFLINE', 'PRODUCT_EXPIRED', 'PRODUCT_EXPIRING', 'DISPENSE_FAILED', 'LOW_STOCK', 'HARDWARE_FAULT'] as const
+const ALERT_TYPES = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'MACHINE_OFFLINE', 'PRODUCT_EXPIRED', 'PRODUCT_EXPIRING', 'DISPENSE_FAILED', 'LOW_STOCK', 'HARDWARE_FAULT'] as const
 const SEVERITY_RANK: Record<MockAlert['severity'], number> = { CRITICAL: 0, WARNING: 1, INFO: 2 }
 
 /** AlertResponse: the stored alert plus the unfinished work order handling it (issue #66). */

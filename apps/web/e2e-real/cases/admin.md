@@ -31,7 +31,7 @@
 | ADM-20 | Đổi trạng thái SP | SP E2E | Ngừng bán → Mở bán lại | Hộp xác nhận, nút đổi tên | GET thấy INACTIVE rồi ACTIVE; `DELETED` → 400; STAFF → 403 | Đúng | Đạt | |
 | ADM-21 | Đăng ký máy | Mã chữ thường, ngưỡng tối thiểu `2,5` | Sheet "Đăng ký máy" | Toast "Đã đăng ký máy" | 201, mã in hoa, INACTIVE, minTemperature=2.5 | Đúng | Đạt | |
 | ADM-22 | Mã máy trùng | Mã ADM-21 | Gửi form | Ô Mã máy báo "Mã máy này đã được dùng…", aria-invalid | 409 "Machine code is already in use" | Đúng | Đạt | |
-| ADM-23 | Ngưỡng min ≥ max | Nhiệt 10/2, ẩm 80/80; API: -101 / 101 | Gửi form | "Phải nhỏ hơn nhiệt độ tối đa." / "…độ ẩm tối đa.", 0 request | 400 "…strictly below…" (không có fieldErrors); ngoài khoảng: 400 fieldErrors minTemperature, maxHumidity | Đúng | Đạt | Lỗi min>max không có fieldErrors; FE tự đổi thành câu tiếng Việt |
+| ADM-23 | Ngưỡng min ≥ max | Nhiệt 10/2; API: -101 / 101; gửi trường độ ẩm | Gửi form | "Phải nhỏ hơn nhiệt độ tối đa.", 0 request | 400 "minTemperature must be strictly below maxTemperature" (không có fieldErrors); trường độ ẩm: 400; ngoài khoảng: 400 fieldErrors minTemperature, maxTemperature | Đúng | Đạt | Lỗi min>max không có fieldErrors; FE tự đổi thành câu tiếng Việt |
 | ADM-24 | Đổi trạng thái máy | Máy E2E | Chuyển sang Bảo trì → Ngừng hoạt động | Nhóm "Trạng thái máy" hiện Bảo trì | GET: MAINTENANCE rồi INACTIVE; `BROKEN` → 400; STAFF → 403 | Đúng | Đạt | |
 | ADM-25 | Thêm ngăn | `a`, sức chứa 6 | Tab Ngăn → Thêm ngăn | Toast "Đã thêm ngăn"; body `{slotCode:"A",capacity:6}` | 201, slot A | Đúng | Đạt | |
 | ADM-26 | Mã ngăn khác A/B | `C`, `1`, `A1`; API: C, A1, "" | Gửi form | "Mã ngăn chỉ là A hoặc B", 0 request; ô chỉ nhận 1 ký tự | 400 fieldErrors.slotCode | Đúng | Đạt | |

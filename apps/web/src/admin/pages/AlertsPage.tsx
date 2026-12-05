@@ -73,7 +73,7 @@ function AlertsPage() {
     } }] : []),
   ]
 
-  const subtitle = 'Cảnh báo của máy: nhiệt độ, độ ẩm, mất kết nối, hộp hết hạn, nhả hàng lỗi, sắp hết hàng, lỗi phần cứng. Nghiêm trọng xếp trước, rồi mới nhất trước. Xác nhận khi bắt đầu xử lý, đóng khi đã xử lý xong; hệ thống ghi người và thời điểm. Cảnh báo không xóa được.'
+  const subtitle = 'Cảnh báo của máy: nhiệt độ, mất kết nối, hộp hết hạn, nhả hàng lỗi, sắp hết hàng, lỗi phần cứng. Nghiêm trọng xếp trước, rồi mới nhất trước. Xác nhận khi bắt đầu xử lý, đóng khi đã xử lý xong; hệ thống ghi người và thời điểm. Cảnh báo không xóa được.'
   const rangeInvalid = alertRangeInvalid(filters)
   if (missing) return <>
     <PageHead title="Cảnh báo" subtitle={subtitle} />
@@ -108,7 +108,7 @@ function AlertsPage() {
     <DataTable state={state} rows={rows} rowKey={alert => alert.id} caption="Danh sách cảnh báo"
       empty={activeFilterCount(ALERT_FILTER_KEYS.map(key => filters[key]))
         ? 'Không có cảnh báo khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.'
-        : 'Không có cảnh báo nào chưa đóng. Hệ thống tạo cảnh báo khi nhiệt độ, độ ẩm, kết nối, phần cứng hoặc hàng trong ngăn bất thường.'}
+        : 'Không có cảnh báo nào chưa đóng. Hệ thống tạo cảnh báo khi nhiệt độ, kết nối, phần cứng hoặc hàng trong ngăn bất thường.'}
       columns={columns} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
     {action.value?.kind === 'acknowledge' && <AcknowledgeDialog alert={action.value.alert} close={action.close} changed={state.reload} />}

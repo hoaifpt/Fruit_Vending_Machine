@@ -3,7 +3,7 @@
 // the machine is read again every 30 s and turns OFFLINE on screen the moment its 180 s are up.
 // - Tổng quan: whether the kiosk sells and why, what it still needs (active slots, a kiosk key) before switching the
 //   machine to ACTIVE, status changes with a confirmation, configuration (edited in a Sheet).
-// - Cảm biến & Sự kiện (FE 6.4, ./MachineSensorsTab.tsx): heartbeat, Wi-Fi, firmware, temperature/humidity, events
+// - Cảm biến & Sự kiện (FE 6.4, ./MachineSensorsTab.tsx): heartbeat, Wi-Fi, firmware, temperature, events
 //   with FAULT codes; draft API waiting for BE 3.4/3.5.
 // - Bảo trì (FE 7.4, ./MachineMaintenanceTab.tsx): maintenance commands (refill door, take bowls out, reset) with their
 //   history; locked with the reason while the machine is not in MAINTENANCE or OFFLINE; draft API waiting for BE 4.2.
@@ -221,7 +221,6 @@ function Overview({ machine, canWrite, canKeys, canInventory, reload, jumpTo }: 
         <dt>Mã máy</dt><dd className="font-mono">{machine.code}</dd>
         <dt>Vị trí</dt><dd>{machine.location || 'Chưa có vị trí'}</dd>
         <dt>Nhiệt độ cho phép</dt><dd>{range(machine.minTemperature, machine.maxTemperature, '°C')}</dd>
-        <dt>Độ ẩm cho phép</dt><dd>{range(machine.minHumidity, machine.maxHumidity, '%')}</dd>
         <dt>Liên lạc gần nhất</dt><dd>{lastContact(machine)} <span className="text-[13px] text-muted-foreground">(kết nối xem ở đầu trang; không đổi trạng thái quản trị)</span></dd>
         <dt>Đăng ký lúc</dt><dd>{formatDateTime(machine.createdAt)}</dd>
         <dt>Cập nhật lúc</dt><dd>{formatDateTime(machine.updatedAt)}</dd>

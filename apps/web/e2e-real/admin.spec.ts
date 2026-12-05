@@ -101,7 +101,7 @@ async function ensureProduct() {
 async function ensureMachine() {
   if (fx.machineId) return fx.machineId
   const created = await dataOf(await admin.post(`${API}/machines`, { data: {
-    code: fx.machineCode, name: fx.machineName, location: 'E2E lab', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80,
+    code: fx.machineCode, name: fx.machineName, location: 'E2E lab', minTemperature: 2, maxTemperature: 8,
   } }), 201)
   fx.machineId = created.id
   return fx.machineId
@@ -173,7 +173,7 @@ test.describe('Quyền truy cập', () => {
   const ADMIN_ONLY: [string, string, unknown?][] = [
     ['GET', '/users'], ['POST', '/users', { email: 'e2e-x@freshvend.test', password: 'E2E-Passw0rd-long', fullName: 'E2E-x' }],
     ['GET', '/roles'], ['GET', '/permissions'], ['PUT', `/roles/${NIL}/permissions`, { permissions: [] }],
-    ['POST', '/products', { sku: 'E2E-STAFF', name: 'E2E', price: 1000 }], ['POST', '/machines', { code: 'E2E-STAFF', name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 }],
+    ['POST', '/products', { sku: 'E2E-STAFF', name: 'E2E', price: 1000 }], ['POST', '/machines', { code: 'E2E-STAFF', name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8 }],
     ['GET', `/machines/${MACHINE_ID}/kiosk-credentials`], ['POST', `/machines/${NIL}/kiosk-credentials`],
     ['GET', '/reports/sales/summary?from=2026-11-01&to=2026-11-17'], ['GET', '/reports/sales/export?format=CSV&from=2026-11-01&to=2026-11-17'],
     ['GET', '/refunds'], ['POST', '/maintenance-plans', { machineId: NIL, title: 'E2E-staff', intervalDays: 7 }],
@@ -554,12 +554,12 @@ test.describe('Máy bán hàng', () => {
     await sheet.getByRole('button', { name: 'Đăng ký máy' }).click()
     await expect(sheet.getByText('Mã máy này đã được dùng')).toBeVisible()
     await expect(sheet.getByLabel('Mã máy')).toHaveAttribute('aria-invalid', 'true')
-    const body = await rejected(await admin.post(`${API}/machines`, { data: { code: fx.machineCode.toLowerCase(), name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 } }), 409)
+    const body = await rejected(await admin.post(`${API}/machines`, { data: { code: fx.machineCode.toLowerCase(), name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8 } }), 409)
     expect(body.message).toBe('Machine code is already in use')
     w.check()
   })
 
-  test('ADM-23 ngưỡng min ≥ max (nhiệt độ, độ ẩm) và ngoài khoảng: FE chặn, BE 400', async ({ page }) => {
+  test('ADM-23 ngưỡng nhiệt độ min ≥ max và ngoài khoảng: FE chặn, BE 400', async ({ page }) => {
     const w = watch(page)
     await loginAs(page, 'ADMIN')
     await page.goto('/admin/machines')
@@ -571,19 +571,17 @@ test.describe('Máy bán hàng', () => {
     await sheet.getByLabel('Vị trí đặt máy').fill('E2E lab')
     await sheet.getByLabel('Nhiệt độ tối thiểu (°C)').fill('10')
     await sheet.getByLabel('Nhiệt độ tối đa (°C)').fill('2')
-    await sheet.getByLabel('Độ ẩm tối thiểu (%)').fill('80')
-    await sheet.getByLabel('Độ ẩm tối đa (%)').fill('80')
     await sheet.getByRole('button', { name: 'Đăng ký máy' }).click()
     await expect(sheet.getByText('Phải nhỏ hơn nhiệt độ tối đa.')).toBeVisible()
-    await expect(sheet.getByText('Phải nhỏ hơn độ ẩm tối đa.')).toBeVisible()
     await expect(sheet.getByLabel('Nhiệt độ tối thiểu (°C)')).toHaveAttribute('aria-invalid', 'true')
     expect(sent).toHaveLength(0)
-    const base = { code: `E2E-NG-${run}`, name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8, minHumidity: 40, maxHumidity: 80 }
+    const base = { code: `E2E-NG-${run}`, name: 'E2E', location: 'x', minTemperature: 2, maxTemperature: 8 }
     const order = await rejected(await admin.post(`${API}/machines`, { data: { ...base, minTemperature: 10, maxTemperature: 2 } }), 400)
-    expect(order.message).toMatch(/strictly below/)
-    await rejected(await admin.post(`${API}/machines`, { data: { ...base, minHumidity: 80, maxHumidity: 80 } }), 400)
-    const range = await rejected(await admin.post(`${API}/machines`, { data: { ...base, minTemperature: -101, maxHumidity: 101 } }), 400)
-    expect(Object.keys(range.fieldErrors ?? {}).sort()).toEqual(['maxHumidity', 'minTemperature'])
+    expect(order.message).toMatch(/minTemperature must be strictly below maxTemperature/)
+    // #87: humidity fields are unknown now, so sending them is a 400.
+    await rejected(await admin.post(`${API}/machines`, { data: { ...base, minHumidity: 40, maxHumidity: 80 } }), 400)
+    const range = await rejected(await admin.post(`${API}/machines`, { data: { ...base, minTemperature: -101, maxTemperature: 101 } }), 400)
+    expect(Object.keys(range.fieldErrors ?? {}).sort()).toEqual(['maxTemperature', 'minTemperature'])
     w.check()
   })
 

@@ -276,7 +276,7 @@ test('Danh sách rỗng ở 390px: không còn bảng thiếu hàng (axe), có c
     if (theme === THEMES[0]) await loginAs(page, 'STAFF')
     await page.goto('/admin/alerts?scenario=empty')
     await auditScreen(page, testInfo, 'alerts-empty', theme, async () => {
-      await expect(page.getByText('Không có cảnh báo nào chưa đóng. Hệ thống tạo cảnh báo khi nhiệt độ, độ ẩm, kết nối, phần cứng hoặc hàng trong ngăn bất thường.')).toBeVisible()
+      await expect(page.getByText('Không có cảnh báo nào chưa đóng. Hệ thống tạo cảnh báo khi nhiệt độ, kết nối, phần cứng hoặc hàng trong ngăn bất thường.')).toBeVisible()
       await expect(page.getByRole('table')).toHaveCount(0)
     }, phone)
   }

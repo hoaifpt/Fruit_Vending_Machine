@@ -12,7 +12,7 @@ const MACHINE_1 = id('20000000', 1)
 const PLAN_TICKET = id('61000000', 5)
 const TITLES = {
   1: 'Vệ sinh khay nhả hàng',
-  2: 'Kiểm tra cảm biến nhiệt độ và độ ẩm',
+  2: 'Kiểm tra cảm biến nhiệt độ',
   3: 'Kiểm tra gioăng cửa và khay nước ngưng',
   4: 'Vệ sinh tổng thể khoang lạnh',
 } as const

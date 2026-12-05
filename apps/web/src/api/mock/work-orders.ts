@@ -1175,7 +1175,7 @@ export function seedPlans(nowMs: number, store: Pick<MockStore, 'machines' | 'us
   })
   return [
     plan(1, m1, { title: 'Vệ sinh khay nhả hàng', intervalDays: 7, nextDueDate: addDays(vietnamDate(Date.parse(doneAt)), 7), lastCompletedAt: doneAt, defaultAssigneeId: staff.id, instructions: 'Lau khay, kiểm tra cảm biến rơi hộp, thử nhả 2 hộp.', version: 2 }, -30 * DAY),
-    plan(2, m1, { title: 'Kiểm tra cảm biến nhiệt độ và độ ẩm', intervalDays: 14, nextDueDate: addDays(today, 2), instructions: 'So nhiệt kế cầm tay với số đo của máy; lệch quá 1 °C thì báo quản trị viên.' }, -12 * DAY),
+    plan(2, m1, { title: 'Kiểm tra cảm biến nhiệt độ', intervalDays: 14, nextDueDate: addDays(today, 2), instructions: 'So nhiệt kế cầm tay với số đo của máy; lệch quá 1 °C thì báo quản trị viên.' }, -12 * DAY),
     plan(3, m2, { title: 'Kiểm tra gioăng cửa và khay nước ngưng', intervalDays: 30, leadDays: 0, priority: 'HIGH', nextDueDate: addDays(today, -3), defaultAssigneeId: restocker.id }, -60 * DAY),
     plan(4, m3, { title: 'Vệ sinh tổng thể khoang lạnh', intervalDays: 90, leadDays: 3, nextDueDate: addDays(today, 70), active: false, version: 1, updatedAt: at(-DAY) }, -20 * DAY),
   ]
