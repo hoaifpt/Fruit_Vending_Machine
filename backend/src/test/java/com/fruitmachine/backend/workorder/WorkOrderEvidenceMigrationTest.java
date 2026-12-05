@@ -50,7 +50,7 @@ class WorkOrderEvidenceMigrationTest {
                 + "FROM work_orders";
         String before = jdbc.queryForObject(snapshot, String.class);
 
-        var flyway = Flyway.configure().dataSource(datasource).schemas("v27wo").load();
+        var flyway = Flyway.configure().dataSource(datasource).schemas("v27wo").target("28").load();
         assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
         assertThat(jdbc.queryForObject(snapshot, String.class)).isEqualTo(before);

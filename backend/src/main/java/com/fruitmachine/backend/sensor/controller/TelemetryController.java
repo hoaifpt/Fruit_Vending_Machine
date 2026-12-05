@@ -38,7 +38,7 @@ import org.springframework.web.bind.annotation.RestController;
 })
 public class TelemetryController {
     public static final String TAG = "Machine Health";
-    public static final String TAG_DESCRIPTION = "Temperature/humidity readings sent by the machines over MQTT (telemetry channel), for ADMIN/STAFF "
+    public static final String TAG_DESCRIPTION = "Temperature readings sent by the machines over MQTT (telemetry channel), for ADMIN/STAFF "
             + "with MACHINE_READ. Machine connectivity and controller diagnostics are part of the Machines responses. Display only: no alerts.";
 
     private final TelemetryQueryService telemetry;

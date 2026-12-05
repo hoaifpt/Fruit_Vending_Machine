@@ -11,8 +11,6 @@ import java.util.UUID;
 public record TelemetryLatestResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Machine UUID.") UUID machineId,
         @Schema(description = "Backend receive instant of the reading, UTC; null when there is no reading.", types = {"string", "null"}, format = "date-time") Instant recordedAt,
-        @Schema(description = "Temperature in Celsius, 2 decimals; null when not reported.", types = {"number", "null"}, example = "4.70") BigDecimal temperature,
-        @Schema(description = "Relative humidity in percent, 2 decimals; null when not reported.", types = {"number", "null"}, example = "68.20") BigDecimal humidity,
-        @Schema(description = "Temperature against minTemperature/maxTemperature of the machine; null when there is no temperature.", types = {"string", "null"}, allowableValues = {"LOW", "NORMAL", "HIGH"}) ReadingStatus temperatureStatus,
-        @Schema(description = "Humidity against minHumidity/maxHumidity of the machine; null when there is no humidity.", types = {"string", "null"}, allowableValues = {"LOW", "NORMAL", "HIGH"}) ReadingStatus humidityStatus,
+        @Schema(description = "Temperature in Celsius, 2 decimals; null when there is no reading.", types = {"number", "null"}, example = "4.70") BigDecimal temperature,
+        @Schema(description = "Temperature against minTemperature/maxTemperature of the machine; null when there is no reading.", types = {"string", "null"}, allowableValues = {"LOW", "NORMAL", "HIGH"}) ReadingStatus temperatureStatus,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Derived connectivity of the machine now.") MachineConnectivity connectivity) { }

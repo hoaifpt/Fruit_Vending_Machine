@@ -55,12 +55,6 @@ public class Machine extends UpdatedEntity {
     @Column(name = "temperature_max", precision = 5, scale = 2, nullable = false)
     private BigDecimal temperatureMax = new BigDecimal("8");
 
-    @Column(name = "humidity_min", precision = 5, scale = 2, nullable = false)
-    private BigDecimal humidityMin = BigDecimal.ZERO;
-
-    @Column(name = "humidity_max", precision = 5, scale = 2, nullable = false)
-    private BigDecimal humidityMax = new BigDecimal("100");
-
     // Presence and diagnostics (V2 last_seen_at, V15 the rest) are written only by MachinePresenceService with conditional SQL
     // updates. They are not insertable/updatable here, so a configuration change never writes back a stale value.
     @Column(name = "last_seen_at", columnDefinition = "timestamptz", insertable = false, updatable = false)

@@ -68,8 +68,8 @@ FROM seed_stock
 ON CONFLICT DO NOTHING;
 
 -- 24 hourly readings with one spike above temperature_max (8.00) two hours ago.
-INSERT INTO sensor_readings (machine_id, temperature, humidity, recorded_at)
-SELECT m.id, CASE WHEN h = 2 THEN 9.50 ELSE 4.00 + (h % 4) * 0.50 END, 60 + (h % 5), CURRENT_TIMESTAMP - h * INTERVAL '1 hour'
+INSERT INTO sensor_readings (machine_id, temperature, recorded_at)
+SELECT m.id, CASE WHEN h = 2 THEN 9.50 ELSE 4.00 + (h % 4) * 0.50 END, CURRENT_TIMESTAMP - h * INTERVAL '1 hour'
 FROM machines m
 CROSS JOIN generate_series(0, 23) AS h
 WHERE m.code = 'DEV-MACHINE-01'

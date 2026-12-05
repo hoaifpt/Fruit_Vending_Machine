@@ -109,7 +109,7 @@ def seed(args):
     suffix = short()
     machine = data_of(call(base, "POST", "/api/v1/machines", {
         "code": f"TEST-{suffix}", "name": f"Payment test machine {suffix}", "location": "Manual test bench",
-        "minTemperature": 2, "maxTemperature": 8, "minHumidity": 40, "maxHumidity": 80}, token))
+        "minTemperature": 2, "maxTemperature": 8}, token))
     # Machines are registered INACTIVE; the kiosk can only sell from an ACTIVE machine.
     call(base, "PATCH", f"/api/v1/machines/{machine['id']}/status", {"status": "ACTIVE"}, token)
     products = []

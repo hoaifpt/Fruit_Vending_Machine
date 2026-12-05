@@ -122,7 +122,8 @@ class MqttHealthEndToEndTest extends AbstractCoreIntegrationTest {
                 () -> jdbc.queryForObject("SELECT count(*) FROM sensor_readings WHERE machine_id = ?", Long.class, machine) > 0);
         var latest = fixtures.api("GET", "/api/v1/machines/" + machine + "/telemetry/latest", null, staff.token(), 200);
         assertThat(latest.path("temperature").decimalValue()).isEqualByComparingTo("4.70");
-        assertThat(latest.path("humidity").decimalValue()).isEqualByComparingTo("68.20");
+        // Issue #87: temperature only.
+        assertThat(latest.fieldNames()).toIterable().containsExactlyInAnyOrder("machineId", "recordedAt", "temperature", "temperatureStatus", "connectivity");
         assertThat(latest.path("temperatureStatus").asText()).isEqualTo("NORMAL");
         // The telemetry message counts as a sign of life after the Last Will.
         assertThat(latest.path("connectivity").asText()).isEqualTo("ONLINE");

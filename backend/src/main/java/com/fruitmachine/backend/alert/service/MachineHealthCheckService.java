@@ -64,20 +64,12 @@ public class MachineHealthCheckService {
      * An open TEMP_SENSOR_ERROR fault skips the temperature evaluation.
      */
     private void environment(Machine machine, Instant now) {
-        var env = queries.environment(machine.getId(), machine.getTemperatureMin(), machine.getTemperatureMax(), machine.getHumidityMax());
+        var env = queries.environment(machine.getId(), machine.getTemperatureMin(), machine.getTemperatureMax());
         Instant fresh = now.minus(health.offlineAfter()), breachedBy = now.minus(properties.environmentGrace());
         boolean sensorFault = writer.isUnresolved(AlertSpec.hardwareKey(machine.getId(), MachineErrorCode.Fault.TEMP_SENSOR_ERROR.name()));
         if (env.temperatureAt() != null && !env.temperatureAt().isBefore(fresh) && !sensorFault) {
             temperature(machine, AlertType.HIGH_TEMPERATURE, env.highSince(), breachedBy, env, now);
             temperature(machine, AlertType.LOW_TEMPERATURE, env.lowSince(), breachedBy, env, now);
-        }
-        if (env.humidityAt() != null && !env.humidityAt().isBefore(fresh)) {
-            String key = AlertSpec.machineKey(AlertType.HIGH_HUMIDITY, machine.getId());
-            if (env.humidHighSince() == null) alerts.autoResolve(key, now);
-            else if (!env.humidHighSince().isAfter(breachedBy)) {
-                alerts.raise(new AlertSpec(AlertType.HIGH_HUMIDITY, AlertSeverity.WARNING, machine.getId(), null, null, key,
-                        AlertTemplates.title(AlertType.HIGH_HUMIDITY, null), AlertTemplates.humidity(machine.getCode(), env.humidity(), machine.getHumidityMax())), now);
-            }
         }
     }
 

@@ -28,7 +28,6 @@ Each vending machine may contain:
 - Touchscreen
 - Refrigerated compartment
 - Temperature sensor
-- Humidity sensor
 - Product slots
 - Motor/servo dispensing mechanism
 - Sensors required to detect machine/dispensing state
@@ -65,7 +64,7 @@ Responsible for operational activities such as:
 - refilling products
 - managing product batches
 - monitoring expiration
-- monitoring temperature/humidity
+- monitoring temperature
 - handling operational alerts
 
 Issue #10 establishes ADMIN/STAFF method authorization infrastructure with independent
@@ -170,10 +169,7 @@ Expiration monitoring and alert generation will be implemented in dedicated issu
 
 ## 7. Environmental Monitoring
 
-ESP32 reports:
-
-- temperature
-- humidity
+ESP32 reports the temperature only (issue #87):
 
 Example telemetry:
 
@@ -181,7 +177,6 @@ Example telemetry:
 {
   "machineCode": "VM001",
   "temperature": 4.7,
-  "humidity": 68.2,
   "timestamp": "..."
 }
 ```
@@ -192,7 +187,6 @@ The backend will later detect conditions such as:
 
 - high temperature
 - low temperature
-- high humidity
 - machine offline
 
 Environmental alert rules belong to dedicated monitoring/alert features.
