@@ -24,6 +24,7 @@ import {
   reportNextStep, resolutionLabel, sizeText, validateDecision, verdictHelp, verdictLabel,
 } from '../src/admin/customer-reports.ts'
 import { describeFormFailure } from '../src/admin/form-error.ts'
+import { safeMediaUrl } from '../src/lib/media-url.ts'
 
 const id = (prefix, n) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
 const MACHINE_1 = id('20000000', 1)
@@ -217,6 +218,11 @@ test('mock: a second report of the same order joins its work order (IN_REVIEW); 
   // The photo, read with the token: the stored image with its content type.
   const detail = await customerReportsApi.get(quality.id)
   assert.deepEqual(detail.photos.map(photo => [photo.contentType, photo.sizeBytes]), [['image/png', 40]])
+  // Backend PR #86: the detail carries the full photo URL (signed on the server, data:image in the mock) so the screen
+  // shows it with a plain image tag; GET .../photos/{photoId} stays for photos without one.
+  assert.match(detail.photos[0].url, /^data:image\/png;base64,/)
+  assert.equal(detail.photos[0].thumbnailUrl, detail.photos[0].url)
+  assert.equal(safeMediaUrl(detail.photos[0].url), detail.photos[0].url)
   const blob = await customerReportsApi.photo(quality.id, detail.photos[0].id)
   assert.equal(blob.type, 'image/png')
   assert.equal(blob.size, 40)

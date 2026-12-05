@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react'
 import { ImageOff } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { customerReportsApi } from '../../api/resources.ts'
+import { safeMediaUrl } from '../../lib/media-url.ts'
 import type { CustomerReportDetail, ReportResolution } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
@@ -92,7 +93,7 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
         </dl>
       </section>
     </div>
-    <Photos report={data} />
+    <Photos report={data} reload={report.reload} />
     {dialog.value === 'review' && <ConfirmDialog title={`Nhận xử lý phản ánh ${data.code ?? ''}?`} confirmLabel="Nhận xử lý" close={dialog.close}
       successDescription="Phản ánh chuyển sang Đang xử lý."
       message="Phản ánh chuyển sang “Đang xử lý” để các quản trị viên khác biết đã có người kiểm tra. Sau đó giải quyết hoặc từ chối khi có kết quả."
@@ -138,18 +139,50 @@ function DecisionDialog({ kind, report, close, done }: { kind: 'resolve' | 'reje
   </FormDialog>
 }
 
-// ---- photos (read with the session token, shown through object URLs)
+// ---- photos: blob photos come with short-lived signed URLs (backend #80, BE-80-CORS) shown straight in <img>; rows not
+// moved to blob storage yet have none and are read with the session token through the photo endpoint (same origin).
 
-function Photos({ report }: { report: CustomerReportDetail }) {
+function Photos({ report, reload }: { report: CustomerReportDetail; reload: () => void }) {
   const photos = report.photos ?? []
   return <section className={PANEL} aria-labelledby="report-photos">
     <h2 id="report-photos" className={HEADING}>Ảnh khách gửi</h2>
     {photos.length
-      ? <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{photos.map((photo, index) => <li key={photo.id ?? index}>
-        <ReportPhoto reportId={report.id ?? ''} photoId={photo.id ?? ''} label={`Ảnh ${index + 1} của phản ánh ${report.code ?? ''}`} size={sizeText(photo.sizeBytes)} />
-      </li>)}</ul>
+      ? <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{photos.map((photo, index) => {
+        const label = `Ảnh ${index + 1} của phản ánh ${report.code ?? ''}`
+        const size = sizeText(photo.sizeBytes)
+        const full = safeMediaUrl(photo.url)
+        return <li key={photo.id ?? index}>
+          {full
+            ? <SignedPhoto full={full} preview={safeMediaUrl(photo.thumbnailUrl) ?? full} label={label} size={size} reload={reload} />
+            : <ReportPhoto reportId={report.id ?? ''} photoId={photo.id ?? ''} label={label} size={size} />}
+        </li>
+      })}</ul>
       : <p className="text-[14px] text-muted-foreground">Khách không gửi ảnh.</p>}
   </section>
+}
+
+function PhotoFigure({ href, src, label, size, onError }: { href: string; src: string; label: string; size: string; onError?: () => void }) {
+  return <figure className="grid gap-1.5">
+    <a href={href} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={`${label}, mở ảnh cỡ lớn`}>
+      <img src={src} alt={label} loading="lazy" onError={onError} className="aspect-4/3 w-full object-cover" />
+    </a>
+    <figcaption className="text-xs text-muted-foreground">{label} · {size}</figcaption>
+  </figure>
+}
+
+function PhotoError({ label, retry }: { label: string; retry: () => void }) {
+  return <div role="alert" className="grid aspect-4/3 place-items-center gap-2 rounded-lg border bg-muted/40 p-3 text-center text-[13px] text-muted-foreground">
+    <ImageOff className="size-6" aria-hidden="true" />
+    <span>Không tải được {label.toLowerCase()}.</span>
+    <Button type="button" size="sm" variant="outline" onClick={retry}>Thử lại</Button>
+  </div>
+}
+
+/** Signed URLs expire after a few minutes: a failed load offers "Thử lại", which reloads the report for fresh URLs. */
+function SignedPhoto({ full, preview, label, size, reload }: { full: string; preview: string; label: string; size: string; reload: () => void }) {
+  const [failed, setFailed] = useState<string | null>(null)
+  if (failed === preview) return <PhotoError label={label} retry={reload} />
+  return <PhotoFigure href={full} src={preview} label={label} size={size} onError={() => setFailed(preview)} />
 }
 
 function ReportPhoto({ reportId, photoId, label, size }: { reportId: string; photoId: string; label: string; size: string }) {
@@ -164,17 +197,8 @@ function ReportPhoto({ reportId, photoId, label, size }: { reportId: string; pho
     )
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url) }
   }, [reportId, photoId, attempt])
-  if (state.url) return <figure className="grid gap-1.5">
-    <a href={state.url} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-lg border focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" aria-label={`${label}, mở ảnh cỡ lớn`}>
-      <img src={state.url} alt={label} className="aspect-4/3 w-full object-cover" />
-    </a>
-    <figcaption className="text-xs text-muted-foreground">{label} · {size}</figcaption>
-  </figure>
-  if (state.error) return <div role="alert" className="grid aspect-4/3 place-items-center gap-2 rounded-lg border bg-muted/40 p-3 text-center text-[13px] text-muted-foreground">
-    <ImageOff className="size-6" aria-hidden="true" />
-    <span>Không tải được {label.toLowerCase()}.</span>
-    <Button type="button" size="sm" variant="outline" onClick={() => { setState({}); setAttempt(value => value + 1) }}>Thử lại</Button>
-  </div>
+  if (state.url) return <PhotoFigure href={state.url} src={state.url} label={label} size={size} />
+  if (state.error) return <PhotoError label={label} retry={() => { setState({}); setAttempt(value => value + 1) }} />
   return <div role="status" aria-label={`Đang tải ${label.toLowerCase()}`} className="aspect-4/3 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
 }
 

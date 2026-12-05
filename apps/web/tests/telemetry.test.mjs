@@ -163,10 +163,12 @@ test('uptime, units and the dispense controller state in Vietnamese', () => {
   assert.match(dispenseStateLabel('FAULT'), /FAULT.*RESET/)
   assert.equal(dispenseStateLabel('HOLD_LOWER'), 'Đang nhả hàng')
   assert.equal(dispenseStateLabel('NEW_STATE'), 'NEW_STATE')
+  assert.equal(dispenseStateLabel('CLEARING_COLUMN'), 'Đang chạy lệnh bảo trì')
+  assert.equal(dispenseStateLabel('OPENING_REFILL_UPPER'), 'Đang chạy lệnh bảo trì')
 })
 
-test('firmware DispenseState names are the ones the web knows', needsMonorepo('firmware/fruit/src/application/DispenseState.h'), () => {
-  const header = readMonorepoFile('firmware/fruit/src/application/DispenseState.h')
+test('firmware DispenseState names are the ones the web knows', needsMonorepo('firmware/src/application/DispenseState.h'), () => {
+  const header = readMonorepoFile('firmware/src/application/DispenseState.h')
   const states = header.match(/enum class DispenseState\s*\{([^}]*)\}/)[1].split('\n').map(line => line.replace(/\/\/.*/, '').trim().replace(/,$/, '')).filter(Boolean)
   for (const state of states) assert.notEqual(dispenseStateLabel(state), state, state)
 })
@@ -217,6 +219,13 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   assert.equal(failed.tone, 'fault')
   assert.match(failed.summary, /ngăn A.*RESULT_TIMEOUT.*lệnh D-1/)
   assert.match(eventView({ eventType: 'BACKEND_DISPENSE_MULTIPLE_BOWLS', payload: { bowlCount: 2 } }).summary, /nhả 2 hộp/)
+  // Firmware after the firmware/ move: RESET answers, a maintenance command it cannot parse and its ERROR event.
+  assert.equal(eventView({ eventType: 'RESET_ACCEPTED', payload: { details: { commandId: 'R-1' } } }).label, 'Máy nhận lệnh RESET')
+  const resetRefused = eventView({ eventType: 'RESET_REJECTED', payload: { details: { commandId: 'R-1', state: 'HOLD_LOWER', reason: 'BUSY' } } })
+  assert.equal(resetRefused.tone, 'warning')
+  assert.match(resetRefused.summary, /HOLD_LOWER.*BUSY.*lệnh R-1/)
+  assert.match(eventView({ eventType: 'MAINTENANCE_REJECTED', payload: { details: { commandId: 'MC-1', operation: 'FLY', errorCode: 'ERR_INVALID_OPERATION' } } }).summary, /FLY.*lệnh MC-1/)
+  assert.equal(eventView({ eventType: 'ERROR', payload: { details: { errorCode: 'ERR_MQTT', message: 'lost' } } }).summary, 'ERR_MQTT: lost')
   const odd = eventView({ eventType: 'VENDOR_THING', payload: {} })
   assert.deepEqual([odd.label, odd.tone, odd.details], ['VENDOR_THING', 'normal', ''])
   for (const type of EVENT_TYPES) assert.ok(EVENT_LABELS[type], type)
@@ -225,8 +234,8 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   assert.equal(payloadText({}), '')
 })
 
-test('event vocabulary: firmware events, status messages and the backend decisions of docs/machine-event-logging.md', needsMonorepo('firmware/fruit/src/main.cpp', 'docs/machine-event-logging.md'), () => {
-  const main = readMonorepoFile('firmware/fruit/src/main.cpp')
+test('event vocabulary: firmware events, status messages and the backend decisions of docs/machine-event-logging.md', needsMonorepo('firmware/src/main.cpp', 'docs/machine-event-logging.md'), () => {
+  const main = readMonorepoFile('firmware/src/main.cpp')
   const published = [...main.matchAll(/publishEvent\("([A-Z_]+)"/g)].map(match => match[1])
   assert.ok(published.length >= 4)
   for (const type of published) assert.ok(EVENT_TYPES.includes(type), type)
