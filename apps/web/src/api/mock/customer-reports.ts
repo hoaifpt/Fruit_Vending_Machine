@@ -22,7 +22,8 @@ export type ReportResolution = NonNullable<S['CustomerReportSummaryResponse']['r
 
 /** A file part of a multipart body, as fetcher.ts passes it to handlers. */
 export interface MockUploadedFile { name: string; type: string; size: number; bytes?: Uint8Array }
-export interface MockReportPhoto { id: string; contentType: 'image/jpeg' | 'image/png'; sizeBytes: number; bytes: Uint8Array }
+/** `legacy`: a row not moved to blob storage (no signed URLs, read through the photo endpoint), as before backend #80. */
+export interface MockReportPhoto { id: string; contentType: 'image/jpeg' | 'image/png'; sizeBytes: number; bytes: Uint8Array; legacy?: boolean }
 export interface MockCustomerReport {
   id: string; code: string; machineId: string; type: ReportType; status: ReportStatus; verdict: ReportVerdict
   description: string | null; orderCodeInput: string | null; orderId: string | null; batchCode: string | null
@@ -111,6 +112,13 @@ function contactView(report: MockCustomerReport, full: boolean): S['ReportContac
   return full
     ? { name: report.contactName ?? undefined, phone: report.contactPhone ?? undefined, email: report.contactEmail ?? undefined, masked: false }
     : { name: maskName(report.contactName) ?? undefined, phone: maskPhone(report.contactPhone) ?? undefined, email: maskEmail(report.contactEmail) ?? undefined, masked: true }
+}
+
+/** data:image URL of a photo's bytes (chunked so a large photo does not overflow the argument list). */
+function photoDataUrl(photo: MockReportPhoto): string {
+  let binary = ''
+  for (let index = 0; index < photo.bytes.length; index += 0x8000) binary += String.fromCharCode(...photo.bytes.subarray(index, index + 0x8000))
+  return `data:${photo.contentType};base64,${btoa(binary)}`
 }
 
 // ---- photos: magic bytes and dimensions, as the backend checks them before decoding
@@ -381,7 +389,11 @@ export function detailView(ctx: HandlerContext, report: MockCustomerReport): S['
     order: order ? { id: order.id, orderCode: order.orderCode, status: order.status } : undefined,
     batch: batch ? { id: batch.id, batchCode: batch.batchCode, productName: batch.productName, expiresAt: batch.expiresAt } : undefined,
     contact: contactView(report, has(ctx, 'CUSTOMER_REPORT_MANAGE')),
-    photos: report.photos.map(photo => ({ id: photo.id, contentType: photo.contentType, sizeBytes: photo.sizeBytes })),
+    // BE-80-CORS: blob photos carry signed URLs (the mock has no blob storage: a data:image URL of the bytes stands in).
+    photos: report.photos.map(photo => {
+      const url = photo.legacy ? null : photoDataUrl(photo)
+      return { id: photo.id, contentType: photo.contentType, sizeBytes: photo.sizeBytes, thumbnailUrl: url, url }
+    }),
     workOrder: workOrderRef(store, report), resolution: report.resolution ?? undefined, resolutionNote: report.resolutionNote ?? undefined,
     resolvedBy: report.resolvedById ? { id: report.resolvedById, fullName: resolver?.fullName ?? '' } : undefined, resolvedAt: report.resolvedAt ?? undefined,
     createdAt: report.createdAt, updatedAt: report.updatedAt,

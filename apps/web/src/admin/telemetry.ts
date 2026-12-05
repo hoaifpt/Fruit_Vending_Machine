@@ -86,6 +86,11 @@ export function formatUptime(seconds: number | null | undefined): string {
 // ---- dispense controller state (firmware DispenseState, sent in DISPENSE_REJECTED and BOWL_SENSOR_TRIGGERED)
 
 const MOVING_STATES = ['LOCK_UPPER', 'OPENING_LOWER', 'HOLD_LOWER', 'CLOSING_LOWER', 'PAUSE_BETWEEN_GATES', 'OPENING_UPPER', 'HOLD_UPPER', 'CLOSING_UPPER']
+/** Firmware states of a maintenance command (EMPTY_COLUMN, REMOVE_ITEM, OPEN_REFILL, CLOSE_REFILL). */
+const MAINTENANCE_STATES = [
+  'CLEARING_COLUMN', 'HOLDING_COLUMN', 'CLOSING_COLUMN', 'OPENING_COLUMN_UPPER', 'HOLDING_COLUMN_UPPER', 'CLOSING_COLUMN_UPPER',
+  'OPENING_REFILL_UPPER', 'CLOSING_REFILL_UPPER',
+]
 
 /** The controller state in Vietnamese (the raw name follows in the UI); an unknown name is shown as is. */
 export function dispenseStateLabel(state: string | null | undefined): string {
@@ -94,6 +99,7 @@ export function dispenseStateLabel(state: string | null | undefined): string {
   if (state === 'FAULT') return 'Đang lỗi (FAULT): không nhả hàng cho tới khi được RESET'
   if (state === 'MANUAL_MOVE') return 'Đang chỉnh cửa bằng tay'
   if (MOVING_STATES.includes(state)) return 'Đang nhả hàng'
+  if (MAINTENANCE_STATES.includes(state)) return 'Đang chạy lệnh bảo trì'
   return state
 }
 
@@ -154,6 +160,7 @@ const TO_MARGIN_MS = 60_000
  */
 export const EVENT_TYPES = [
   'FAULT', 'FAULT_CLEARED', 'BOOT', 'DISPENSE_ACCEPTED', 'DISPENSE_REJECTED', 'DISPENSE_COMPLETED', 'DISPENSE_ABORTED', 'BOWL_SENSOR_TRIGGERED',
+  'RESET_ACCEPTED', 'RESET_REJECTED', 'MAINTENANCE_REJECTED', 'ERROR',
   'STATUS_ONLINE', 'STATUS_OFFLINE',
   'BACKEND_DISPENSE_FAILED', 'BACKEND_DISPENSE_LATE_SUCCESS', 'BACKEND_DISPENSE_MULTIPLE_BOWLS', 'BACKEND_MAINTENANCE_ENTERED', 'BACKEND_REBOOT_DETECTED',
 ] as const
@@ -166,6 +173,10 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   DISPENSE_COMPLETED: 'Nhả hàng xong',
   DISPENSE_ABORTED: 'Nhả hàng bị dừng giữa chừng',
   BOWL_SENSOR_TRIGGERED: 'Cảm biến hộp phát hiện hộp',
+  RESET_ACCEPTED: 'Máy nhận lệnh RESET',
+  RESET_REJECTED: 'Máy từ chối lệnh RESET',
+  MAINTENANCE_REJECTED: 'Máy từ chối lệnh bảo trì không hợp lệ',
+  ERROR: 'Máy báo lỗi',
   STATUS_ONLINE: 'Máy kết nối',
   STATUS_OFFLINE: 'Máy báo ngắt kết nối',
   BACKEND_DISPENSE_FAILED: 'Hệ thống ghi nhả hàng thất bại',
@@ -310,6 +321,19 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
       return view('warning', `Máy đang bận${state ? ` (${state})` : ''}${reason ? `, lý do ${reason}` : ''}; lệnh được gửi lại cho tới khi hết giờ${of}.`)
     }
     case 'DISPENSE_ABORTED': return view('warning', `Hộp chưa được nhả${reason ? ` (lý do ${reason})` : ''}${of}; hộp bị đánh dấu nhả lỗi và máy chuyển sang bảo trì.`)
+    case 'RESET_REJECTED': {
+      const state = payloadField(payload, 'state')
+      return view('warning', `Máy chưa RESET được${state ? ` vì đang ${state}` : ''}${reason ? `, lý do ${reason}` : ''}${of}.`)
+    }
+    case 'MAINTENANCE_REJECTED': {
+      const operation = payloadField(payload, 'operation')
+      return view('warning', `Máy không hiểu thao tác bảo trì${operation ? ` ${operation}` : ''}${of}.`)
+    }
+    case 'ERROR': {
+      const code = payloadField(payload, 'errorCode')
+      const message = payloadField(payload, 'message')
+      return view('warning', [code, message].filter(Boolean).join(': '))
+    }
     case 'STATUS_OFFLINE': return view('warning', 'Máy mất kết nối với máy chủ MQTT (tin nhắn Last Will).')
     case 'BOOT': {
       const resetReason = payloadField(payload, 'resetReason')

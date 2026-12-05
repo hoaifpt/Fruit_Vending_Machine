@@ -5588,8 +5588,10 @@ export interface components {
             contentType?: string;
             /** Format: int32 */
             sizeBytes?: number;
-            /** @description Issue #80: signed read-only URL of the 400 px thumbnail, valid for a few minutes (fetch the report again for a new one); null for photos not yet moved to blob storage. The full photo: GET .../photos/{photoId}. */
+            /** @description Issue #80: signed read-only URL of the 400 px thumbnail, valid for a few minutes (fetch the report again for a new one); null for photos not yet moved to blob storage. */
             thumbnailUrl?: string | null;
+            /** @description Signed read-only URL of the full photo, valid for a few minutes (fetch the report again for a new one); use it directly in <img src> (no CORS needed). null for photos not yet moved to blob storage: then GET .../photos/{photoId} (streamed by the backend). */
+            url?: string | null;
         };
         ReportActorResponse: {
             /** Format: uuid */
