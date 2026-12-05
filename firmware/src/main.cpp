@@ -9,7 +9,7 @@
 #include "hal/TemperatureSensorDriver.h"
 #include "hal/ServoDriver.h"
 #include "services/MqttService.h"
-#include "services/ConfigPortalService.h"
+#include "services/DeviceConfig.h"
 #include "services/SerialCommandService.h"
 #include "services/WifiService.h"
 #include "utils/Logger.h"
@@ -23,7 +23,7 @@ DispenseController dispenser(servoDriver);
 SerialCommandService serialCommands(dispenser);
 WifiService wifiService;
 MqttService mqttService;
-ConfigPortalService configPortal;
+DeviceConfig deviceConfig;
 
 static bool bootErrorPublished = false;
 
@@ -213,15 +213,12 @@ void setup()
     sensorDriver.begin(PinConfig::SENSOR);
     temperatureSensor.begin(PinConfig::TEMPERATURE_SENSOR);
     dispenser.begin();
-    configPortal.begin();
-    if (!wifiService.begin(configPortal))
-    {
-        configPortal.startPortal();
-    }
+    deviceConfig.begin();
+    wifiService.begin(deviceConfig);
     mqttService.onDispense(onMqttDispense);
     mqttService.onMaintenance(onMqttMaintenance);
     mqttService.onReset(onMqttReset);
-    mqttService.begin(configPortal);
+    mqttService.begin(deviceConfig);
     serialCommands.begin();
 }
 
@@ -300,6 +297,7 @@ void loop()
     }
 
     wifiService.loop();
+    // Reconnecting blocks for seconds (TLS handshake): only while every gate is still, so a gate's stop time is never missed.
+    mqttService.allowConnect(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT);
     mqttService.loop();
-    configPortal.loop();
 }

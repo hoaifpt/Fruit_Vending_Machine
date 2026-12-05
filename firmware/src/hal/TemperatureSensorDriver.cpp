@@ -1,11 +1,17 @@
 #include "TemperatureSensorDriver.h"
 
 #include "app_config.h"
+#include "pin_config.h"
 #include "utils/Logger.h"
 
 void TemperatureSensorDriver::begin(uint8_t sensorPin)
 {
     dataPin = sensorPin;
+    if (dataPin == PinConfig::UNSET)
+    {
+        Logger::warn("DS18B20 has no pin in include/pin_config.h; temperature off");
+        return;
+    }
     oneWire = new OneWire(dataPin);
     sensor = new DallasTemperature(oneWire);
     sensor->begin();

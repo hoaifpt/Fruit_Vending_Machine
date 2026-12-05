@@ -3,9 +3,8 @@
 
 #include <Arduino.h>
 
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
+// Wi-Fi / MQTT settings: defined by scripts/device_env.py from firmware/.env at build time (see firmware/.env.example).
+// The defaults below only apply when building without that script (Serial-only firmware).
 
 #ifndef APP_WIFI_SSID
 #define APP_WIFI_SSID ""
@@ -20,7 +19,7 @@
 #endif
 
 #ifndef APP_MQTT_PORT
-#define APP_MQTT_PORT 1883
+#define APP_MQTT_PORT 8883
 #endif
 
 // MQTT over TLS (staging / production, port 8883, broker host name not IP). Plain MQTT only on a trusted LAN (1883).
@@ -30,7 +29,7 @@
 
 // Machine code registered in the backend (uppercase). It is also the MQTT username and client id (api-contract/mqtt-contract.md).
 #ifndef APP_MACHINE_CODE
-#define APP_MACHINE_CODE "FV-DEV-001"
+#define APP_MACHINE_CODE ""
 #endif
 
 #ifndef APP_MQTT_PASSWORD
@@ -105,7 +104,9 @@ namespace AppConfig
     constexpr char NTP_SERVER_1[] = "pool.ntp.org";
     constexpr char NTP_SERVER_2[] = "time.google.com";
     constexpr time_t NTP_VALID_AFTER = 1704067200; // 2024-01-01: an earlier clock means "not synced yet"
-    constexpr uint32_t MQTT_TLS_HANDSHAKE_TIMEOUT_S = 15;
+    // A connect attempt blocks loop(): keep it short, and never start one while a gate is moving (main.cpp).
+    constexpr uint32_t MQTT_TLS_HANDSHAKE_TIMEOUT_S = 6;
+    constexpr uint16_t MQTT_SOCKET_TIMEOUT_S = 6;
     constexpr char MACHINE_CODE[] = APP_MACHINE_CODE;
     constexpr char MQTT_PASSWORD[] = APP_MQTT_PASSWORD;
 }

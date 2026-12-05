@@ -373,7 +373,7 @@ ACL (infra/mosquitto/acl):
             write vending/{own}/events | status | heartbeat | telemetry
 the topic machine code is trusted only because of the ACL; the envelope machineCode must match it
 TLS (8883) on staging (issue #59, §8.1); the local broker on 1883 is for a trusted LAN only
-no credentials, real machine codes or secrets in examples, logs or Git (passwd and secrets.h are ignored by Git)
+no credentials, real machine codes or secrets in examples, logs or Git (passwd and firmware/.env are ignored by Git)
 ```
 
 Accounts are created with `infra/mosquitto/add-user.ps1 <user>` (Windows) or `infra/mosquitto/add-user.sh <user>` (Linux host);
@@ -395,8 +395,8 @@ backend URL     tcp://127.0.0.1:1883          ssl://mqtt.<staging-domain>:8883 w
 ```
 
 ESP32 (IMPLEMENTED, firmware `MqttService` + `include/mqtt_ca.h`): `WiFiClientSecure` + `setCACert(ISRG Root X1)`, host name and port
-8883, NTP time sync before connecting, credentials in NVS (captive portal; `secrets.h` only as first-boot defaults). Plain MQTT stays
-selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
+8883, NTP time sync before connecting; host, port, TLS, machine code and broker password built into the firmware from
+`firmware/.env` (`scripts/device_env.py`, Git-ignored). Plain MQTT stays selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
 
 ---
 

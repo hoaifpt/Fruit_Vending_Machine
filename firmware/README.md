@@ -41,8 +41,8 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
-Optional: copy `include/secrets.h.example` to `include/secrets.h` (ignored by Git) for first-boot Wi-Fi/MQTT defaults; normally the
-captive portal below sets them.
+The machine's settings are built into the firmware: see "Machine settings (firmware/.env)" below. Without them the build is
+Serial-only, which is enough to test the servos.
 
 ## Serial protocol (draft)
 
@@ -78,34 +78,52 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 ## MQTT test (optional)
 
 Backend repo: create machine `FV-DEV-001`, start the broker (`infra/mosquitto`, reachable from the LAN) and the backend with
-`MQTT_ENABLED=true` (`docs/mqtt-dispense.md`). Configure the board in the captive portal below: broker = LAN IP of the computer, port
-1883, connection "Không mã hóa", the machine code and its broker password. Expected: `# MQTT connected as FV-DEV-001`; the backend
+`MQTT_ENABLED=true` (`docs/mqtt-dispense.md`). In `firmware/.env`: `FV_MQTT_HOST` = LAN IP of the computer, `FV_MQTT_PORT=1883`,
+`FV_MQTT_TLS=false`, the machine code and its broker password; then flash. Expected: `# MQTT connected as FV-DEV-001`; the backend
 receives `status` ONLINE at every connect, `heartbeat` every 30 s, `events` DISPENSE_* / MAINTENANCE_* / BOWL_SENSOR_TRIGGERED, and
 `status` OFFLINE (Last Will) when the board loses power. Telemetry starts after DS18B20 initialization; the payload is
 `{"temperature":23.50,"humidity":null}` (a humidity-capable sensor is needed for humidity values).
 
 ## TLS (staging / production)
 
-The staging broker accepts MQTT only over TLS on port 8883 (`api-contract/mqtt-contract.md` §8.1). With connection "TLS" the firmware:
+The staging broker accepts MQTT only over TLS on port 8883 (`api-contract/mqtt-contract.md` §8.1). With `FV_MQTT_TLS` true (the default
+on port 8883) the firmware:
 
 - uses `WiFiClientSecure` with the Let's Encrypt root **ISRG Root X1** (`include/mqtt_ca.h`, valid until 2035; broker certificate
   renewals need no reflash) and checks the broker host name against the certificate (never `setInsecure()`);
 - syncs the clock over NTP (`pool.ntp.org`, `time.google.com`) before the first TLS connect (certificate dates); the log shows
   `Waiting for NTP time before the TLS connection`, then `Clock synced over NTP`;
-- must be given the broker **host name** (`mqtt.<domain>`), not an IP: an IP fails the certificate check (warned at boot).
+- must be given the broker **host name** (`mqtt.<domain>`), not an IP: the build refuses an IP with TLS.
 
 A failed handshake logs `MQTT TLS error: …` (wrong host name, clock not set, port 1883 with TLS, broker certificate from another CA).
 Plain MQTT (port 1883) is for a trusted LAN broker only.
 
-### Captive portal cấu hình
+## Machine settings (firmware/.env) — onboarding at flash time
 
-Thiết bị lưu cấu hình Wi-Fi/MQTT vào NVS của ESP32. Khi chưa có SSID hoặc kết nối Wi-Fi thất bại sau 15 giây, máy phát Access Point
-`FreshVend-Setup`. Kết nối điện thoại vào AP và mở `http://192.168.4.1` để nhập SSID/mật khẩu Wi-Fi (2.4 GHz), địa chỉ broker, cổng,
-kiểu kết nối (TLS 8883 cho staging, không mã hóa 1883 chỉ trong LAN), mã máy và mật khẩu broker. Sau khi lưu, máy tự khởi động lại.
-Cấu hình lưu trước khi có lựa chọn TLS: TLS khi cổng đã lưu là 8883.
+Flashing a board onboards it as one machine: the Wi-Fi, broker and machine credentials are **built into the firmware** from
+`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). There is no captive portal and nothing to type on the device;
+to change a setting, edit `.env` and flash again.
 
-Các giá trị `APP_WIFI_SSID`, `APP_WIFI_PASSWORD`, `APP_MQTT_HOST`, `APP_MQTT_PORT`, `APP_MQTT_TLS`, `APP_MACHINE_CODE` trong
-`include/secrets.h` (nếu có, Git bỏ qua file này) chỉ được dùng làm giá trị mặc định cho lần khởi động đầu tiên.
+```bash
+cp .env.example .env      # then fill it in (Git ignores firmware/.env)
+pio run -t upload         # prints: Device config (.env): machine FV-01, Wi-Fi '…', MQTT mqtt.…:8883 TLS, passwords set: …
+pio device monitor -b 115200
+```
+
+| Key | Value |
+| --- | --- |
+| `FV_WIFI_SSID`, `FV_WIFI_PASSWORD` | Wi-Fi **2.4 GHz** where the machine stands; empty SSID = Serial-only build |
+| `FV_MQTT_HOST` | staging: `mqtt.<domain>` (a name, never an IP with TLS); LAN: the broker computer's IP |
+| `FV_MQTT_PORT`, `FV_MQTT_TLS` | staging: `8883`, `true`; LAN: `1883`, `false` (empty TLS = TLS exactly on 8883) |
+| `FV_MACHINE_CODE`, `FV_MQTT_PASSWORD` | the backend machine code (= broker username) and its broker password (`infra/mosquitto/add-user.sh`) |
+
+Environment variables with the same names override `.env` (one `.env` per workstation, or `FV_MACHINE_CODE=FV-02 pio run -t upload`
+for the next machine). The build stops with a clear message on an invalid value (port, IP with TLS, missing machine code or password,
+quotes / backslashes); passwords are never printed. The compiled firmware (`.pio/`, ignored by Git) contains the credentials: do not
+share the `.bin`.
+
+At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (fix `.env`
+and reflash). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
 
 ## Maintenance operations
 
