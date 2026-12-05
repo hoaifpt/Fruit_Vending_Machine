@@ -107,7 +107,7 @@ class EntityMappingTest {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.jpa.generate-ddl")).isEqualTo("false");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(28);
+                .isEqualTo(29);
 
         var entities = entityManagerFactory.getMetamodel().getEntities();
         assertThat(entities).hasSize(37);
@@ -209,7 +209,6 @@ class EntityMappingTest {
         SensorReading reading = new SensorReading();
         reading.setMachine(machine);
         reading.setTemperature(new BigDecimal("4.25"));
-        reading.setHumidity(new BigDecimal("65.50"));
         reading.setRecordedAt(Instant.now().minus(10, ChronoUnit.MINUTES).truncatedTo(ChronoUnit.MICROS));
         entityManager.persist(reading);
         Alert alert = new Alert();

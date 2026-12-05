@@ -22,6 +22,6 @@ public class MachineHealthEventLog {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(TelemetryRecordedEvent event) {
-        log.debug("Telemetry of machine {} at {}: {} C, {} %RH", event.machineId(), event.recordedAt(), event.temperature(), event.humidity());
+        log.debug("Telemetry of machine {} at {}: {} C", event.machineId(), event.recordedAt(), event.temperature());
     }
 }

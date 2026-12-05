@@ -16,8 +16,6 @@ public record MachineResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Administrative status, not connectivity.") MachineStatus status,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Configured minimum Celsius threshold.") BigDecimal minTemperature,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Configured maximum Celsius threshold.") BigDecimal maxTemperature,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Configured minimum humidity percentage.") BigDecimal minHumidity,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Configured maximum humidity percentage.") BigDecimal maxHumidity,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Derived from presence, never stored: NEVER_SEEN (no message yet), OFFLINE (Last Will after the last message, or silent more than 180 s), WARNING (silent more than 60 s), otherwise ONLINE. Independent of status; does not block sales.") MachineConnectivity connectivity,
         @Schema(description = "System-managed instant of the last valid MQTT message except the OFFLINE Last Will, UTC; null until the machine was heard from. Read-only.", types = {"string", "null"}, format = "date-time") Instant lastSeenAt,
         @Schema(description = "System-managed instant of the last valid heartbeat, UTC; null until the first heartbeat. Read-only.", types = {"string", "null"}, format = "date-time") Instant lastHeartbeatAt,

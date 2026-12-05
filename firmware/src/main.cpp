@@ -7,9 +7,10 @@
 #include "application/DispenseController.h"
 #include "hal/SensorDriver.h"
 #include "hal/TemperatureSensorDriver.h"
+#include "hal/LimitSwitchDriver.h"
 #include "hal/ServoDriver.h"
 #include "services/MqttService.h"
-#include "services/ConfigPortalService.h"
+#include "services/DeviceConfig.h"
 #include "services/SerialCommandService.h"
 #include "services/WifiService.h"
 #include "utils/Logger.h"
@@ -19,11 +20,12 @@
 ServoDriver servoDriver;
 SensorDriver sensorDriver;
 TemperatureSensorDriver temperatureSensor;
+LimitSwitchDriver limitSwitches;
 DispenseController dispenser(servoDriver);
 SerialCommandService serialCommands(dispenser);
 WifiService wifiService;
 MqttService mqttService;
-ConfigPortalService configPortal;
+DeviceConfig deviceConfig;
 
 static bool bootErrorPublished = false;
 
@@ -212,16 +214,17 @@ void setup()
     }
     sensorDriver.begin(PinConfig::SENSOR);
     temperatureSensor.begin(PinConfig::TEMPERATURE_SENSOR);
+    const uint8_t limitPins[LimitSwitchDriver::COUNT] = {PinConfig::LIMIT_1, PinConfig::LIMIT_2, PinConfig::LIMIT_3, PinConfig::LIMIT_4};
+    limitSwitches.begin(limitPins);
+    dispenser.attachLimitSwitches(&limitSwitches);
+    serialCommands.attachInputs(&limitSwitches, &temperatureSensor);
     dispenser.begin();
-    configPortal.begin();
-    if (!wifiService.begin(configPortal))
-    {
-        configPortal.startPortal();
-    }
+    deviceConfig.begin();
+    wifiService.begin(deviceConfig);
     mqttService.onDispense(onMqttDispense);
     mqttService.onMaintenance(onMqttMaintenance);
     mqttService.onReset(onMqttReset);
-    mqttService.begin(configPortal);
+    mqttService.begin(deviceConfig);
     serialCommands.begin();
 }
 
@@ -259,8 +262,8 @@ void loop()
             else
             {
                 snprintf(details, sizeof(details),
-                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"MANUAL_STOP\"}",
-                         result.commandId, result.columnCode, result.maintenanceOperation);
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"%s\"}",
+                         result.commandId, result.columnCode, result.maintenanceOperation, result.reason);
             }
             mqttService.publishEvent(eventType, details);
         }
@@ -276,8 +279,8 @@ void loop()
             else
             {
                 snprintf(details, sizeof(details),
-                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"MANUAL_STOP\"}",
-                         result.commandId, result.columnCode);
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"%s\"}",
+                         result.commandId, result.columnCode, result.reason);
             }
             mqttService.publishEvent(eventType, details);
         }
@@ -300,6 +303,7 @@ void loop()
     }
 
     wifiService.loop();
+    // Reconnecting blocks for seconds (TLS handshake): only while every gate is still, so a gate's stop time is never missed.
+    mqttService.allowConnect(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT);
     mqttService.loop();
-    configPortal.loop();
 }

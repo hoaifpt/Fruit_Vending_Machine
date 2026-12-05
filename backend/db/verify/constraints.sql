@@ -52,7 +52,6 @@ BEGIN
 
     PERFORM pg_temp.expect_error(format('UPDATE products SET price = -1 WHERE id = %L', product), '23514');
     PERFORM pg_temp.expect_error(format('UPDATE products SET price = ''NaN'' WHERE id = %L', product), '23514');
-    PERFORM pg_temp.expect_error(format('UPDATE machines SET humidity_max = 101 WHERE id = %L', machine_a), '23514');
     PERFORM pg_temp.expect_error(format('UPDATE machines SET temperature_min = 9, temperature_max = 8 WHERE id = %L', machine_a), '23514');
     PERFORM pg_temp.expect_error(format('UPDATE machine_slots SET capacity = 0 WHERE id = %L', slot_a), '23514');
     PERFORM pg_temp.expect_error(format('INSERT INTO machine_slots(machine_id, slot_code, capacity) VALUES (%L, ''A'', 1)', machine_a), '23505');
@@ -61,9 +60,10 @@ BEGIN
     PERFORM pg_temp.expect_error(format('UPDATE inventory_items SET status = ''UNKNOWN'' WHERE id = %L', bowl), '23514');
     PERFORM pg_temp.expect_error(format('UPDATE inventory_items SET status = ''SOLD'' WHERE id = %L', bowl), '23514');
     PERFORM pg_temp.expect_error(format('UPDATE order_items SET total_price = 11 WHERE id = %L', line), '23514');
-    PERFORM pg_temp.expect_error(format('INSERT INTO sensor_readings(machine_id) VALUES (%L)', machine_a), '23514');
-    PERFORM pg_temp.expect_error(format('INSERT INTO sensor_readings(machine_id, humidity) VALUES (%L, 101)', machine_a), '23514');
-    INSERT INTO sensor_readings(machine_id, temperature, humidity) VALUES (machine_a, 4.25, 65);
+    -- V29 (#87): temperature is required (NOT NULL) and range-checked.
+    PERFORM pg_temp.expect_error(format('INSERT INTO sensor_readings(machine_id) VALUES (%L)', machine_a), '23502');
+    PERFORM pg_temp.expect_error(format('INSERT INTO sensor_readings(machine_id, temperature) VALUES (%L, 101)', machine_a), '23514');
+    INSERT INTO sensor_readings(machine_id, temperature) VALUES (machine_a, 4.25);
 
     UPDATE products SET price = 99, updated_at = CURRENT_TIMESTAMP WHERE id = product;
     SELECT unit_price INTO price_snapshot FROM order_items WHERE id = line;

@@ -26,11 +26,8 @@ public class SensorReading {
     @JoinColumn(name = "machine_id", nullable = false)
     private Machine machine;
 
-    @Column(name = "temperature", precision = 5, scale = 2)
+    @Column(name = "temperature", precision = 5, scale = 2, nullable = false)
     private BigDecimal temperature;
-
-    @Column(name = "humidity", precision = 5, scale = 2)
-    private BigDecimal humidity;
 
     @Column(name = "recorded_at", columnDefinition = "timestamptz", nullable = false)
     private Instant recordedAt = Instant.now();

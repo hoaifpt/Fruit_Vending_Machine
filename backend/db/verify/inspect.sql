@@ -39,9 +39,9 @@ WHERE i.status = 'AVAILABLE' AND i.slot_id IS NOT NULL
   AND b.expires_at <= CURRENT_TIMESTAMP + INTERVAL '6 hours'
 ORDER BY b.expires_at;
 
-SELECT m.code, r.temperature, r.humidity, r.recorded_at
+SELECT m.code, r.temperature, r.recorded_at
 FROM machines m LEFT JOIN LATERAL (
-    SELECT temperature, humidity, recorded_at FROM sensor_readings
+    SELECT temperature, recorded_at FROM sensor_readings
     WHERE machine_id = m.id ORDER BY recorded_at DESC LIMIT 1
 ) r ON TRUE;
 

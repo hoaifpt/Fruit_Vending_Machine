@@ -38,12 +38,12 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | users | id, email, password_hash, full_name, phone, status, created_at, updated_at |
 | roles | id, name, description, created_at |
 | user_roles | user_id, role_id |
-| machines | id, code, report_token (V24), name, location, status, temperature_min, temperature_max, humidity_min, humidity_max, last_seen_at, last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes, image_media_id (V27), created_at, updated_at |
+| machines | id, code, report_token (V24), name, location, status, temperature_min, temperature_max, last_seen_at, last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes, image_media_id (V27), created_at, updated_at |
 | machine_slots | id, machine_id, slot_code, capacity, status, created_at, updated_at |
 | products | id, sku, name, description, price, image_url (legacy), image_media_id (V27), status, created_at, updated_at |
 | product_batches | id, batch_code, product_id, manufactured_at, expires_at, quantity, created_by, created_at |
 | inventory_items | id, batch_id, slot_id, status, loaded_at, reserved_at, sold_at, removed_at, created_at, updated_at |
-| sensor_readings | id, machine_id, temperature, humidity, recorded_at |
+| sensor_readings | id, machine_id, temperature (NOT NULL since V29), recorded_at |
 | alerts | id, machine_id, slot_id, type, severity, error_code, dedupe_key, title, message, status, triggered_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution_note, created_at, updated_at |
 | notifications | id, user_id, alert_id, title, message, severity, read_at, created_at |
 | orders | id, order_code, machine_id, status, subtotal, discount_amount (V18), total_amount, created_at, paid_at, completed_at, cancelled_at, expires_at (V11, nullable reservation deadline), refunded_at (V23) |
@@ -111,7 +111,7 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | products.status | ACTIVE, INACTIVE |
 | inventory_items.status | AVAILABLE, RESERVED, SOLD, EXPIRED, REMOVED, DISPENSE_FAILED |
 | inventory_transactions.type | LOAD, RESERVE, SALE, EXPIRE, REMOVE, RETURN, ADJUSTMENT |
-| alerts.type | HIGH_TEMPERATURE, LOW_TEMPERATURE, HIGH_HUMIDITY, MACHINE_OFFLINE, PRODUCT_EXPIRED, PRODUCT_EXPIRING, DISPENSE_FAILED, LOW_STOCK, HARDWARE_FAULT |
+| alerts.type | HIGH_TEMPERATURE, LOW_TEMPERATURE, MACHINE_OFFLINE, PRODUCT_EXPIRED, PRODUCT_EXPIRING, DISPENSE_FAILED, LOW_STOCK, HARDWARE_FAULT |
 | alerts.severity | INFO, WARNING, CRITICAL |
 | alerts.status | OPEN, ACKNOWLEDGED, RESOLVED |
 | orders.status | PENDING_PAYMENT, PAID, DISPENSING, COMPLETED, CANCELLED, PAYMENT_FAILED, DISPENSE_FAILED, REFUNDED |
@@ -523,3 +523,13 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   the spec list). JSON details must hold int (not long) numbers: Hibernate re-reads JSON as IntNode and would try an UPDATE, which the
   append-only trigger rejects.
 - Permission WORK_ORDER_REVIEW (…0043) -> ADMIN.
+
+## 32. Issue #87 — V29 temperature only
+
+- Environment monitoring is temperature only. V29 deletes the alerts of the removed second metric (with their notifications and
+  work_order_alerts links; the work orders stay) and rebuilds `ck_alerts_type` from the V17 list without that type.
+- `sensor_readings`: rows without a temperature are deleted, the second value column and its CHECK plus `ck_sensor_readings_value`
+  are dropped, `temperature` is NOT NULL (range CHECK -40..85 unchanged).
+- `machines`: only `temperature_min` / `temperature_max` (+ `ck_machines_temperature`) remain.
+- V2 / V4 / V17 keep the history; TemperatureOnlyRepositoryCheckTest fails if the removed word appears anywhere else in backend,
+  api-contract, docs, scripts or infra. Tests spell legacy names in two parts for that reason.

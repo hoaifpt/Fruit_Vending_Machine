@@ -2,17 +2,17 @@
 
 #include <Arduino.h>
 
-class ConfigPortalService;
+class DeviceConfig;
 
 class WifiService
 {
 public:
-    bool begin(ConfigPortalService &config);
+    bool begin(DeviceConfig &config);
     void loop();
 
 private:
     unsigned long lastAttemptAt = 0;
     bool connectionLogged = false;
     bool configured = false;
-    ConfigPortalService *configPortal = nullptr;
+    DeviceConfig *deviceConfig = nullptr;
 };

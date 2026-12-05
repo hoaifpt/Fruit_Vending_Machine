@@ -175,7 +175,7 @@ class MqttContractDocumentationTest {
                 }
                 case MachineChannel.STATUS -> assertThat(payload.path("state").asText()).as(file).isIn("ONLINE", "OFFLINE");
                 case MachineChannel.HEARTBEAT -> assertThat(payload.fieldNames()).toIterable().as(file).contains("state", "uptimeSeconds", "firmwareVersion");
-                case MachineChannel.TELEMETRY -> assertThat(payload.fieldNames()).toIterable().as(file).containsExactly("temperature", "humidity");
+                case MachineChannel.TELEMETRY -> assertThat(payload.fieldNames()).toIterable().as(file).containsExactly("temperature");
                 default -> throw new AssertionError(file);
             }
         });

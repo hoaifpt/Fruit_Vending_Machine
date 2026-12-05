@@ -59,24 +59,24 @@ class MachineManagementDocumentationTest {
                     .isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
         var create = actual.at("/components/schemas/CreateMachineRequest");
         assertThat(create.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(create.path("required")).hasSize(7);
+        assertThat(create.path("required")).hasSize(5);
         assertThat(create.at("/properties/code/maxLength").asInt()).isEqualTo(64);
         assertThat(create.at("/properties/name/maxLength").asInt()).isEqualTo(200);
         assertThat(create.at("/properties/location/maxLength").asInt()).isEqualTo(500);
-        for (String field : Set.of("minTemperature", "maxTemperature", "minHumidity", "maxHumidity")) {
+        for (String field : Set.of("minTemperature", "maxTemperature")) {
             var threshold = create.path("properties").path(field);
             assertThat(threshold.path("type").asText()).isEqualTo("number");
-            assertThat(threshold.path("minimum").decimalValue()).isEqualByComparingTo(field.contains("Temperature") ? "-100" : "0");
+            assertThat(threshold.path("minimum").decimalValue()).isEqualByComparingTo("-100");
             assertThat(threshold.path("maximum").decimalValue()).isEqualByComparingTo("100");
             assertThat(threshold.path("multipleOf").decimalValue()).isEqualByComparingTo("0.01");
         }
         assertThat(actual.at("/components/schemas/UpdateMachineRequest/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("name", "location", "minTemperature", "maxTemperature", "minHumidity", "maxHumidity");
+                .containsExactlyInAnyOrder("name", "location", "minTemperature", "maxTemperature");
         assertThat(actual.at("/components/schemas/UpdateMachineStatusRequest/properties/status/enum")).contains(
                 mapper.getNodeFactory().textNode("ACTIVE"), mapper.getNodeFactory().textNode("INACTIVE"), mapper.getNodeFactory().textNode("MAINTENANCE"));
         assertThat(actual.at("/components/schemas/MachineResponse/properties").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("id", "code", "name", "location", "status", "minTemperature", "maxTemperature",
-                        "minHumidity", "maxHumidity", "connectivity", "lastSeenAt", "lastHeartbeatAt", "firmwareVersion", "uptimeSeconds",
+                        "connectivity", "lastSeenAt", "lastHeartbeatAt", "firmwareVersion", "uptimeSeconds",
                         "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");

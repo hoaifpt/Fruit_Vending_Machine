@@ -5,7 +5,7 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 
-class ConfigPortalService;
+class DeviceConfig;
 
 // Machine <-> backend MQTT (docs/mqtt-dispense.md, envelope schemaVersion 1).
 // Publishes status, events and telemetry; subscribes to <root>/<machineCode>/commands for DISPENSE commands from the backend.
@@ -19,9 +19,11 @@ public:
 
     MqttService();
 
-    bool begin(ConfigPortalService &config);
+    bool begin(DeviceConfig &config);
     void loop();
     bool connected();
+    // While false, no (re)connect is started: a connect attempt blocks the loop for seconds, so it must not run while a gate moves.
+    void allowConnect(bool allowed) { connectAllowed = allowed; }
     void onDispense(DispenseHandler handler) { dispenseHandler = handler; }
     void onMaintenance(MaintenanceHandler handler) { maintenanceHandler = handler; }
     void onReset(ResetHandler handler) { resetHandler = handler; }
@@ -60,8 +62,9 @@ private:
     unsigned long lastAttemptAt = 0;
     unsigned long lastHeartbeatAt = 0;
     bool configured = false;
+    bool connectAllowed = true;
     DispenseHandler dispenseHandler = nullptr;
     MaintenanceHandler maintenanceHandler = nullptr;
     ResetHandler resetHandler = nullptr;
-    ConfigPortalService *configPortal = nullptr;
+    DeviceConfig *deviceConfig = nullptr;
 };
