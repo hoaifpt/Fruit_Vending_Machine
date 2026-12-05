@@ -65,7 +65,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -F "file=@mango.jpg" https://<back
 | --- | --- |
 | Sản phẩm (`/products`), catalog kiosk (`/kiosk/catalog`) | `imageUrl` = URL ảnh đã upload, nếu không có thì `imageUrl` cũ (URL gõ tay), nếu không có thì `null`; `thumbnailUrl` |
 | Máy (`/machines`), `/kiosk/me` | `imageUrl`, `thumbnailUrl` |
-| Chi tiết phản ánh | mỗi ảnh có `thumbnailUrl` (URL ký, hết hạn sau vài phút — tải lại chi tiết để có URL mới) |
+| Chi tiết phản ánh | mỗi ảnh có `url` (ảnh gốc) và `thumbnailUrl` (URL ký, hết hạn sau vài phút — tải lại chi tiết để có URL mới) |
 
 `/buy` không cần sửa: vẫn đọc `imageUrl` của catalog. Trường `imageUrl` dạng text trong body tạo / sửa sản phẩm vẫn được nhận nhưng đã
 **deprecated** (Swagger); nó chỉ hiển thị khi sản phẩm chưa có ảnh upload.
@@ -73,8 +73,11 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -F "file=@mango.jpg" https://<back
 ### Ảnh phản ánh của khách
 
 - Ảnh mới (form công khai) vào container `private`, `customer_report_photos.media_id` được đặt, `data` = NULL.
+- Chi tiết phản ánh (`GET /api/v1/customer-reports/{id}`): mỗi ảnh có `url` (ảnh gốc) và `thumbnailUrl`, đều là URL ký 5 phút. Web dùng
+  thẳng trong `<img src>`; không cần CORS trên storage. Ảnh cũ chưa chuyển (BYTEA): `url` = `thumbnailUrl` = `null`.
 - `GET /api/v1/customer-reports/{id}/photos/{photoId}`: sau khi kiểm tra quyền như cũ → **302** tới URL ký (5 phút, `private, no-store`).
-  Ảnh cũ chưa chuyển (BYTEA) vẫn được trả trực tiếp như trước.
+  Ảnh cũ chưa chuyển (BYTEA) vẫn được trả trực tiếp như trước. Trình duyệt **không** đọc được 302 này bằng `fetch` (chuyển sang origin
+  `*.blob.core.windows.net` không có CORS): web dùng `url` trong chi tiết, chỉ gọi endpoint này cho ảnh cũ (cùng origin, 200).
 - Chuyển ảnh cũ: `MEDIA_MIGRATE_REPORT_PHOTOS=true` rồi khởi động lại backend (một lần; theo lô 50, mỗi ảnh một transaction, bỏ qua ảnh đã
   chuyển, chạy lại an toàn, log chỉ có số lượng). Cột `data` bị xóa ở migration sau khi đã kiểm tra trên staging.
 
