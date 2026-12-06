@@ -36,6 +36,7 @@ in its firmware; until it is merged into `dev` those items stay pending here.
 | 1.5.0 | 2026-11-13 | Issue #59: connection section (§8.1): staging and production brokers accept MQTT only over TLS 1.2+ on 8883 (`mqtt.<domain>`, hostname-verified); 1883 stays for local development. No message shape changed. |
 | 1.6.0 | 2026-11-13 | Issue #64: the backend sends `MAINTENANCE_*` and `RESET` (command code `MC-<32 hex>`) and handles their events (§3.2, §3.3); RESET command codes are `MC-…` (was `RS-…`). No message shape changed. |
 | 1.6.1 | 2026-12-04 | Firmware: MQTT over TLS implemented (§8.1: `WiFiClientSecure`, ISRG Root X1, host name check, NTP before connecting; TLS or plain chosen in the captive portal). No message shape changed. |
+| 1.7.0 | 2026-12-06 | Added `LIMIT_SWITCH_TRIGGERED` as a stored machine diagnostic event. |
 
 ## Versioning rules
 
@@ -230,6 +231,7 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 | Event type | Meaning | `details` | Status |
 | --- | --- | --- | --- |
 | `BOWL_SENSOR_TRIGGERED` | the IR sensor saw a bowl pass (information, not an error) | `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
+| `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit`, `dispenseState` | IMPLEMENTED — stored in the machine history and available to machine diagnostics/UI |
 | `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | FIRMWARE_PENDING — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
 | `FAULT_CLEARED` | the fault was cleared by RESET | `code` | FIRMWARE_PENDING — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
 | `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion` | FIRMWARE_PENDING — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58) |

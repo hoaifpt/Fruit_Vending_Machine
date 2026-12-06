@@ -58,6 +58,14 @@ pio run -t upload
 pio device monitor -b 115200
 ```
 
+On Windows, upload and monitor are separate PlatformIO commands. To automatically
+reconnect to COM3 after a reset or USB disconnect, run from the repository root:
+
+```powershell
+pio run -t upload --upload-port COM3
+powershell -ExecutionPolicy Bypass -File scripts\monitor-esp32.ps1 -Port COM3
+```
+
 The machine's settings are built into the firmware: see "Machine settings (firmware/.env)" below. Without them the build is
 Serial-only, which is enough to test the servos.
 

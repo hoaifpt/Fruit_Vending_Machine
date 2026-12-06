@@ -39,9 +39,20 @@ public:
     void clearLastError() { lastError[0] = '\0'; }
 
 private:
+    static constexpr uint8_t EVENT_QUEUE_CAPACITY = 24;
+    static constexpr size_t EVENT_TYPE_SIZE = 48;
+    static constexpr size_t EVENT_DETAILS_SIZE = 384;
+
+    struct PendingEvent
+    {
+        char eventType[EVENT_TYPE_SIZE] = {};
+        char details[EVENT_DETAILS_SIZE] = {};
+    };
+
     bool connect();
     bool clockReady();
     bool publishHeartbeat();
+    bool flushPendingEvents();
     bool publish(const char *channel, const char *payloadJson);
     void buildEnvelope(char *out, size_t size, const char *messageId, const char *payloadJson);
     void topicFor(char *out, size_t size, const char *channel);
@@ -63,6 +74,9 @@ private:
     unsigned long lastHeartbeatAt = 0;
     bool configured = false;
     bool connectAllowed = true;
+    PendingEvent pendingEvents[EVENT_QUEUE_CAPACITY] = {};
+    uint8_t pendingEventHead = 0;
+    uint8_t pendingEventCount = 0;
     DispenseHandler dispenseHandler = nullptr;
     MaintenanceHandler maintenanceHandler = nullptr;
     ResetHandler resetHandler = nullptr;

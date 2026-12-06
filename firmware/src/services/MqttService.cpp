@@ -61,6 +61,9 @@ bool MqttService::begin(DeviceConfig &config)
         return false;
     }
 
+    Logger::info("MQTT config: broker %s:%u, TLS=%s, machine=%s",
+                 config.mqttHost(), config.mqttPort(), config.mqttTls() ? "yes" : "no", config.machineCode());
+
     // A new id per boot keeps messageIds unique per machine without a real-time clock.
     snprintf(bootId, sizeof(bootId), "%08lx", static_cast<unsigned long>(esp_random()));
     topicFor(statusTopic, sizeof(statusTopic), "status");
@@ -123,6 +126,10 @@ void MqttService::loop()
     }
 
     mqttClient.loop();
+
+    // Events are drained in FIFO order after mqttClient.loop() returns. This also
+    // prevents a sensor event from being lost during Wi-Fi/MQTT reconnects.
+    flushPendingEvents();
 
     const unsigned long now = millis();
     if (now - lastHeartbeatAt >= AppConfig::MQTT_HEARTBEAT_INTERVAL_MS)
@@ -374,9 +381,60 @@ bool MqttService::publishTemperatureTelemetry(float temperatureC)
 
 bool MqttService::publishEvent(const char *eventType, const char *detailsJson)
 {
-    char payload[384];
-    snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}", eventType, detailsJson);
-    return publish("events", payload);
+    if (eventType == nullptr || detailsJson == nullptr || eventType[0] == '\0')
+    {
+        return false;
+    }
+
+    if (strlen(eventType) >= EVENT_TYPE_SIZE || strlen(detailsJson) >= EVENT_DETAILS_SIZE)
+    {
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT event too large: %s", eventType);
+        return false;
+    }
+
+    if (pendingEventCount >= EVENT_QUEUE_CAPACITY)
+    {
+        // Keep the oldest events: they preserve the physical order in which the
+        // sensors fired. Dropping the newest event is visible in the log and in
+        // the heartbeat's lastError field.
+        setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED,
+                      "MQTT event queue full; dropped newest event %s", eventType);
+        return false;
+    }
+
+    const uint8_t index = static_cast<uint8_t>((pendingEventHead + pendingEventCount) % EVENT_QUEUE_CAPACITY);
+    strncpy(pendingEvents[index].eventType, eventType, EVENT_TYPE_SIZE - 1);
+    pendingEvents[index].eventType[EVENT_TYPE_SIZE - 1] = '\0';
+    strncpy(pendingEvents[index].details, detailsJson, EVENT_DETAILS_SIZE - 1);
+    pendingEvents[index].details[EVENT_DETAILS_SIZE - 1] = '\0';
+    ++pendingEventCount;
+    Logger::info("Queued MQTT event %s (%u pending)", eventType, pendingEventCount);
+    return true;
+}
+
+bool MqttService::flushPendingEvents()
+{
+    if (!connected()) return false;
+
+    while (pendingEventCount > 0)
+    {
+        char payload[EVENT_TYPE_SIZE + EVENT_DETAILS_SIZE + 32];
+        const PendingEvent &event = pendingEvents[pendingEventHead];
+        snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}",
+                 event.eventType, event.details);
+        if (!publish("events", payload))
+        {
+            Logger::warn("MQTT event send paused; %u event(s) remain queued", pendingEventCount);
+            return false;
+        }
+
+        pendingEvents[pendingEventHead] = PendingEvent{};
+        pendingEventHead = static_cast<uint8_t>((pendingEventHead + 1) % EVENT_QUEUE_CAPACITY);
+        --pendingEventCount;
+        Logger::info("MQTT event sent; %u pending", pendingEventCount);
+    }
+    return true;
 }
 
 bool MqttService::publish(const char *channel, const char *payloadJson)
