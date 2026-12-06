@@ -175,6 +175,41 @@ public class WorkOrderService {
     }
 
     /**
+     * A new alert whose problem put the machine in MAINTENANCE (e.g. a bowl stuck after NO_BOWL_DETECTED) gets a work order without
+     * waiting for an Admin. It joins the machine's open ALERT maintenance work order (OPEN, ASSIGNED, IN_PROGRESS; not one waiting for
+     * review, whose approval would close an alert nobody worked on) with a system note; otherwise a new one is created by the system
+     * (created_by NULL, unassigned, priority from the severity, announced to every WORK_ORDER_MANAGE holder). The alert stays OPEN.
+     * Runs after the alert committed, in its own transaction; the Machine row lock serialises alerts of one machine.
+     *
+     * @return the work order now handling the alert; empty when the alert is resolved or already handled
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public Optional<WorkOrder> openForMachineStoppingAlert(UUID alertId) {
+        UUID machineId = alerts.findDetailsById(alertId).map(alert -> alert.getMachine().getId()).orElse(null);
+        if (machineId == null || machines.findForUpdateById(machineId).isEmpty()) return Optional.empty();
+        Alert alert = alerts.findForUpdateById(alertId).orElseThrow();
+        if (alert.getStatus() == AlertStatus.RESOLVED || !links.findActiveLinks(List.of(alertId)).isEmpty()) return Optional.empty();
+        List<WorkOrder> open = workOrders.findOpenForMachine(machineId, WorkOrderType.MAINTENANCE, WorkOrderSource.ALERT, WorkOrderStatus.DUE_TRACKED);
+        if (!open.isEmpty()) {
+            WorkOrder order = workOrders.findForUpdateById(open.get(0).getId()).orElseThrow();
+            link(order, alert);
+            WorkOrderPriority priority = WorkOrderPriority.of(alert.getSeverity());
+            ObjectNode details = JsonNodeFactory.instance.objectNode().put("linkedAlertId", alert.getId().toString())
+                    .put("alertType", alert.getType().name());
+            if (alert.getErrorCode() != null) details.put("errorCode", alert.getErrorCode());
+            if (priority.compareTo(order.getPriority()) > 0) {
+                details.put("priority", priority.name()).put("previousPriority", order.getPriority().name());
+                order.setPriority(priority);
+            }
+            recordSystemNote(order, "New alert linked automatically: " + truncate(alert.getTitle(), 200), details);
+            log.info("Alert {} linked to open work order {} of machine {}", alertId, order.getCode(), machineId);
+            return Optional.of(order);
+        }
+        return Optional.of(createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.ALERT, machineId, truncate(alert.getTitle(), 200),
+                alert.getMessage(), WorkOrderPriority.of(alert.getSeverity()), null, List.of(alertId)));
+    }
+
+    /**
      * Issue #70: the work order of one maintenance plan occurrence, created by the system (created_by NULL) in the caller's transaction.
      * The unique indexes (plan, scheduledFor) and (plan, unfinished) make a duplicate fail with DataIntegrityViolationException.
      */

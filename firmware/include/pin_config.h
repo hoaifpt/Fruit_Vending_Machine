@@ -18,29 +18,29 @@ namespace PinConfig
     constexpr uint8_t SERVO_2 = 16; // J5 S1_TOP: column A (1) upper gate
     constexpr uint8_t SERVO_3 = 14; // J8 S2_BOT: column B (2) lower gate
     constexpr uint8_t SERVO_4 = 18; // J7 S2_TOP: column B (2) upper gate
-    // Limit switches (J10, to GND, internal pull-up, 0 = pressed), in servo order: LIMIT1_BOT GPIO 7, LIMIT1_TOP GPIO 6,
-    // LIMIT2_BOT GPIO 9, LIMIT2_TOP GPIO 8. The BOT switch of a column is pressed by the falling bowl (dispense confirmation).
-    constexpr uint8_t LIMIT_1 = 7; // servo 1, J6 column A lower gate
-    constexpr uint8_t LIMIT_2 = 6; // servo 2, J5 column A upper gate
-    constexpr uint8_t LIMIT_3 = 9; // servo 3, J8 column B lower gate
-    constexpr uint8_t LIMIT_4 = 8; // servo 4, J7 column B upper gate
-    // DS18B20 on J9 pin 2 (1-Wire, 4.7 kOhm pull-up to 3V3); J9 pin 3 (SCL) unused. Temperature only.
+    // J11/J12 DROP inputs. They are active LOW. GPIO21 is their shared ultrasonic TRIG and is deliberately not used by the
+    // production firmware: it cannot identify which column received an echo.
+    constexpr uint8_t DROP_SENSOR_A = 4;
+    constexpr uint8_t DROP_SENSOR_B = 5;
+    // J10 limit inputs, active LOW when the normally-open contact closes to GND.
+    constexpr uint8_t LIMIT_A_TOP = 6;
+    constexpr uint8_t LIMIT_A_BOTTOM = 7;
+    constexpr uint8_t LIMIT_B_TOP = 8;
+    constexpr uint8_t LIMIT_B_BOTTOM = 9;
+    // J9 SDA has the fitted 4.7k pull-up and is used as a 1-Wire bus for exactly one DS18B20. Do not use J9 I2C simultaneously.
     constexpr uint8_t TEMPERATURE_SENSOR = 1;
-    // Not supported yet: drop sensors J11 / J12 (SENSE GPIO 4 / 5, shared TRIG GPIO 21). The single active-LOW bowl sensor of the
-    // DevKit wiring does not exist on this PCB.
-    constexpr uint8_t SENSOR = UNSET;
 #else
     // ESP32 DevKit wiring (firmware/README.md "Wiring").
     constexpr uint8_t SERVO_1 = 18;
     constexpr uint8_t SERVO_2 = 19;
     constexpr uint8_t SERVO_3 = 21;
     constexpr uint8_t SERVO_4 = 22;
-    constexpr uint8_t SENSOR = 23;
+    constexpr uint8_t DROP_SENSOR_A = 23;
+    constexpr uint8_t DROP_SENSOR_B = UNSET;
+    constexpr uint8_t LIMIT_A_TOP = UNSET;
+    constexpr uint8_t LIMIT_A_BOTTOM = UNSET;
+    constexpr uint8_t LIMIT_B_TOP = UNSET;
+    constexpr uint8_t LIMIT_B_BOTTOM = UNSET;
     constexpr uint8_t TEMPERATURE_SENSOR = 4;
-    // FV-CTRL Rev A: limit switches LS1..LS4 not populated.
-    constexpr uint8_t LIMIT_1 = UNSET;
-    constexpr uint8_t LIMIT_2 = UNSET;
-    constexpr uint8_t LIMIT_3 = UNSET;
-    constexpr uint8_t LIMIT_4 = UNSET;
 #endif
 }

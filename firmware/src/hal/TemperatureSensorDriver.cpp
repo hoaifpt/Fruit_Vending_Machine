@@ -49,16 +49,17 @@ bool TemperatureSensorDriver::update(float &temperatureC)
         const float value = sensor->getTempCByIndex(0);
         conversionPending = false;
         lastReadAt = now;
-        if (value == DEVICE_DISCONNECTED_C)
+        // 85.0 is the DS18B20 power-on register value (conversion lost after a power dip), not a measurement: a fruit cabinet
+        // never reaches it and sending it would raise HIGH_TEMPERATURE and stop sales.
+        if (value == DEVICE_DISCONNECTED_C || value == 85.0F)
         {
-            Logger::warn("DS18B20 is disconnected on GPIO %u", dataPin);
-            readingValid = false;
+            if (failures < 255) ++failures;
+            Logger::warn("DS18B20 read failed on GPIO %u (%s)", dataPin, value == 85.0F ? "power-on value 85.0" : "disconnected");
         }
         else
         {
+            failures = 0;
             temperatureC = value;
-            lastValue = value;
-            readingValid = true;
             return true;
         }
     }

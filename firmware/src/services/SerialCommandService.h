@@ -3,16 +3,11 @@
 #include <Arduino.h>
 
 #include "application/DispenseController.h"
-#include "hal/LimitSwitchDriver.h"
-#include "hal/TemperatureSensorDriver.h"
 
 // Line protocol on USB Serial (115200, '\n'), DRAFT until the kiosk/tablet dispense channel issue fixes it.
-// Requests:  PING | STATUS | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> | SERVO <1-4> <pulseUs> <ms> |
-//            INPUTS | TEMP
+// Requests:  PING | STATUS | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> | SERVO <1-4> <pulseUs> <ms>
 // Replies:   READY <fw> <machineCode> | PONG | STATE <state> [<commandId>] | ACK <id> | BUSY <id> <state> |
-//            DONE <id> OK|ABORTED | STOPPED | RESET OK | OK GATE | OK SERVO | ERR <reason> |
-//            INPUT LIMIT1_TOP=<1|0> LIMIT1_BOT=.. LIMIT2_TOP=.. LIMIT2_BOT=.. (1 open, 0 pressed, - not fitted) |
-//            TEMP DS18B20 C=<value> | TEMP NONE
+//            DONE <id> OK|ABORTED | STOPPED | RESET OK | OK GATE | OK SERVO | ERR <reason>
 // Lines starting with "# " are logs, not replies. DISPENSE is idempotent: a repeated commandId never moves a servo again.
 class SerialCommandService
 {
@@ -35,13 +30,13 @@ public:
 
     void begin();
     void loop();
-    void attachInputs(const LimitSwitchDriver *switches, const TemperatureSensorDriver *temperature)
-    {
-        limits = switches;
-        temperatureSensor = temperature;
-    }
     // Called by the main loop when a cycle finished; prints DONE and remembers the outcome for retries.
     void reportResult(const DispenseController::Result &result);
+    // The MQTT verdict after bowl verification (e.g. NO_BOWL_DETECTED turns a finished cycle into ABORTED). A re-sent command
+    // must get the same answer as the first one, never COMPLETED for a bowl that did not fall.
+    void recordVerdict(const char *commandId, char columnCode, DispenseOutcome outcome, const char *reason, int bowlCount);
+    // Reason ("" when none) and bowl count (-1 when unknown) remembered for a finished command; false when not remembered.
+    bool completedDetails(const char *commandId, char columnCode, const char *&reason, int &bowlCount) const;
 
 private:
     static constexpr size_t LINE_SIZE = 96;
@@ -52,11 +47,11 @@ private:
         char commandId[DispenseController::COMMAND_ID_SIZE];
         DispenseOutcome outcome;
         char columnCode = 'A';
+        char reason[24] = {};
+        int bowlCount = -1;
     };
 
     DispenseController &dispenser;
-    const LimitSwitchDriver *limits = nullptr;
-    const TemperatureSensorDriver *temperatureSensor = nullptr;
     char line[LINE_SIZE] = {};
     size_t length = 0;
     bool overflow = false;
@@ -67,8 +62,6 @@ private:
     void handleDispense(const char *commandId, char columnCode);
     void handleServo(char *arguments);
     void handleGate(char *arguments);
-    void printInputs() const;
-    void printTemperature() const;
     const Completed *findCompleted(const char *commandId, char columnCode) const;
     static bool validCommandId(const char *commandId);
     static const char *outcomeName(DispenseOutcome outcome);

@@ -6,6 +6,7 @@ import com.fruitmachine.backend.dispense.event.DispenseFailedEvent;
 import com.fruitmachine.backend.dispense.event.DispenseLateSuccessEvent;
 import com.fruitmachine.backend.dispense.event.DispenseMultipleBowlsEvent;
 import com.fruitmachine.backend.notification.service.NotificationService;
+import com.fruitmachine.backend.workorder.service.WorkOrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -23,6 +24,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class AlertEventListener {
     private final AlertService alerts;
     private final NotificationService notifications;
+    private final WorkOrderService workOrders;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(DispenseFailedEvent event) {
@@ -42,6 +44,8 @@ public class AlertEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(AlertRaisedEvent event) {
         run("notifications for alert " + event.alertId(), () -> notifications.notifyAlert(event.alertId()));
+        // The machine stopped selling because of this alert: someone has to go to the machine, so it gets a work order now.
+        if (event.stopsMachine()) run("work order for alert " + event.alertId(), () -> workOrders.openForMachineStoppingAlert(event.alertId()));
     }
 
     private static void run(String what, Runnable action) {

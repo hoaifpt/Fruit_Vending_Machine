@@ -21,14 +21,11 @@ public:
     bool writePulse(uint8_t servoNumber, int pulseUs);
 
     void stopAll();
-    // Bit n-1 set = servo n is turning (any pulse other than stop since the last stopAll()).
-    uint8_t movingMask() const { return moving; }
 
 private:
     uint8_t pins[SERVO_COUNT] = {};
     bool attached[SERVO_COUNT] = {};
     bool initialized = false;
-    uint8_t moving = 0;
 
     void writeMask(uint8_t servoMask, int pulseUs);
 };

@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.7.0
+Contract version:        1.8.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -37,6 +37,7 @@ in its firmware; until it is merged into `dev` those items stay pending here.
 | 1.6.0 | 2026-11-13 | Issue #64: the backend sends `MAINTENANCE_*` and `RESET` (command code `MC-<32 hex>`) and handles their events (§3.2, §3.3); RESET command codes are `MC-…` (was `RS-…`). No message shape changed. |
 | 1.6.1 | 2026-12-04 | Firmware: MQTT over TLS implemented (§8.1: `WiFiClientSecure`, ISRG Root X1, host name check, NTP before connecting; TLS or plain chosen in the captive portal). No message shape changed. |
 | 1.7.0 | 2026-12-05 | Issue #87: telemetry is temperature only (§5.3): `temperature` required; any other payload field is ignored and not stored. Environment alerts are temperature only. |
+| 1.8.0 | 2026-12-06 | Event `LIMIT_SWITCH_TRIGGERED` (§4.2): a gate limit switch became active; stored in the machine history like `BOWL_SENSOR_TRIGGERED`. No other message changed. |
 
 ## Versioning rules
 
@@ -231,6 +232,7 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 | Event type | Meaning | `details` | Status |
 | --- | --- | --- | --- |
 | `BOWL_SENSOR_TRIGGERED` | the IR sensor saw a bowl pass (information, not an error) | `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
+| `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit` (`A_TOP`, `A_BOTTOM`, `B_TOP`, `B_BOTTOM`), `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
 | `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | FIRMWARE_PENDING — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
 | `FAULT_CLEARED` | the fault was cleared by RESET | `code` | FIRMWARE_PENDING — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
 | `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion` | FIRMWARE_PENDING — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58) |
