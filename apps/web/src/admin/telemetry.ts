@@ -79,7 +79,7 @@ export function formatUptime(seconds: number | null | undefined): string {
   return `${s} giây`
 }
 
-// ---- dispense controller state (firmware DispenseState, sent in DISPENSE_REJECTED and BOWL_SENSOR_TRIGGERED)
+// ---- dispense controller state (firmware DispenseState, sent in DISPENSE_REJECTED, BOWL_SENSOR_TRIGGERED and LIMIT_SWITCH_TRIGGERED)
 
 const MOVING_STATES = ['LOCK_UPPER', 'OPENING_LOWER', 'HOLD_LOWER', 'CLOSING_LOWER', 'PAUSE_BETWEEN_GATES', 'OPENING_UPPER', 'HOLD_UPPER', 'CLOSING_UPPER']
 /** Firmware states of a maintenance command (EMPTY_COLUMN, REMOVE_ITEM, OPEN_REFILL, CLOSE_REFILL). */
@@ -151,7 +151,7 @@ const TO_MARGIN_MS = 60_000
  */
 export const EVENT_TYPES = [
   'FAULT', 'FAULT_CLEARED', 'BOOT', 'DISPENSE_ACCEPTED', 'DISPENSE_REJECTED', 'DISPENSE_COMPLETED', 'DISPENSE_ABORTED', 'BOWL_SENSOR_TRIGGERED',
-  'RESET_ACCEPTED', 'RESET_REJECTED', 'MAINTENANCE_REJECTED', 'ERROR',
+  'LIMIT_SWITCH_TRIGGERED', 'RESET_ACCEPTED', 'RESET_REJECTED', 'MAINTENANCE_REJECTED', 'ERROR',
   'STATUS_ONLINE', 'STATUS_OFFLINE',
   'BACKEND_DISPENSE_FAILED', 'BACKEND_DISPENSE_LATE_SUCCESS', 'BACKEND_DISPENSE_MULTIPLE_BOWLS', 'BACKEND_MAINTENANCE_ENTERED', 'BACKEND_REBOOT_DETECTED',
 ] as const
@@ -164,6 +164,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   DISPENSE_COMPLETED: 'Nhả hàng xong',
   DISPENSE_ABORTED: 'Nhả hàng bị dừng giữa chừng',
   BOWL_SENSOR_TRIGGERED: 'Cảm biến hộp phát hiện hộp',
+  LIMIT_SWITCH_TRIGGERED: 'Công tắc hành trình cửa được kích hoạt',
   RESET_ACCEPTED: 'Máy nhận lệnh RESET',
   RESET_REJECTED: 'Máy từ chối lệnh RESET',
   MAINTENANCE_REJECTED: 'Máy từ chối lệnh bảo trì không hợp lệ',
@@ -325,6 +326,11 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
       const message = payloadField(payload, 'message')
       return view('warning', [code, message].filter(Boolean).join(': '))
     }
+    case 'LIMIT_SWITCH_TRIGGERED': {
+      const limit = limitSwitchLabel(payloadField(payload, 'limit'))
+      const state = payloadField(payload, 'dispenseState')
+      return view('normal', `${limit ?? 'Một công tắc hành trình cửa'} được kích hoạt${state ? `, trạng thái máy: ${dispenseStateLabel(state)}` : ''}.`)
+    }
     case 'STATUS_OFFLINE': return view('warning', 'Máy mất kết nối với máy chủ MQTT (tin nhắn Last Will).')
     case 'BOOT': {
       const resetReason = payloadField(payload, 'resetReason')
@@ -345,6 +351,16 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
     case 'BACKEND_REBOOT_DETECTED': return view('warning', 'Thời gian chạy của máy giảm so với lần trước: máy vừa khởi động lại.')
     default: return view('normal', command ? `Lệnh ${command}.` : '')
   }
+}
+
+/** Gate limit switches of mqtt-contract §4.2 (LIMIT_SWITCH_TRIGGERED details.limit); an unknown name is shown as is. */
+const LIMIT_SWITCHES: Readonly<Record<string, string>> = {
+  A_TOP: 'Công tắc trên của ngăn A', A_BOTTOM: 'Công tắc dưới của ngăn A',
+  B_TOP: 'Công tắc trên của ngăn B', B_BOTTOM: 'Công tắc dưới của ngăn B',
+}
+export function limitSwitchLabel(limit: string | null): string | null {
+  if (!limit) return null
+  return Object.hasOwn(LIMIT_SWITCHES, limit) ? LIMIT_SWITCHES[limit] : `Công tắc ${limit}`
 }
 
 /** Payload as readable JSON text; never interpreted. */

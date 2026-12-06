@@ -224,6 +224,11 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   assert.match(resetRefused.summary, /HOLD_LOWER.*BUSY.*lệnh R-1/)
   assert.match(eventView({ eventType: 'MAINTENANCE_REJECTED', payload: { details: { commandId: 'MC-1', operation: 'FLY', errorCode: 'ERR_INVALID_OPERATION' } } }).summary, /FLY.*lệnh MC-1/)
   assert.equal(eventView({ eventType: 'ERROR', payload: { details: { errorCode: 'ERR_MQTT', message: 'lost' } } }).summary, 'ERR_MQTT: lost')
+  // mqtt-contract 1.8.0: LIMIT_SWITCH_TRIGGERED names the switch and the controller state
+  const limit = eventView({ eventType: 'LIMIT_SWITCH_TRIGGERED', payload: { eventType: 'LIMIT_SWITCH_TRIGGERED', details: { limit: 'A_BOTTOM', dispenseState: 'IDLE' } } })
+  assert.equal(limit.label, 'Công tắc hành trình cửa được kích hoạt')
+  assert.equal(limit.summary, 'Công tắc dưới của ngăn A được kích hoạt, trạng thái máy: Sẵn sàng.')
+  assert.match(eventView({ eventType: 'LIMIT_SWITCH_TRIGGERED', payload: { details: { limit: 'C_TOP' } } }).summary, /^Công tắc C_TOP được kích hoạt.$/)
   const odd = eventView({ eventType: 'VENDOR_THING', payload: {} })
   assert.deepEqual([odd.label, odd.tone, odd.details], ['VENDOR_THING', 'normal', ''])
   for (const type of EVENT_TYPES) assert.ok(EVENT_LABELS[type], type)
