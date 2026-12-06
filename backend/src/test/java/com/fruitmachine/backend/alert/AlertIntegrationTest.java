@@ -34,6 +34,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Issue #58: alerts from the health check, dispense events and machine faults; notifications; alert and notification APIs. */
 class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
@@ -291,6 +293,62 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(a.get("severity")).isEqualTo("CRITICAL");
             assertThat(a.get("error_code")).isEqualTo("MULTIPLE_BOWLS_DETECTED");
         });
+    }
+
+    List<Map<String, Object>> workOrders(UUID machine) {
+        return jdbc.queryForList("SELECT id, type, source, status, priority, created_by FROM work_orders WHERE machine_id=? ORDER BY created_at, id", machine);
+    }
+
+    List<UUID> linkedAlerts(Object workOrderId) {
+        return jdbc.queryForList("SELECT alert_id FROM work_order_alerts WHERE work_order_id=?", UUID.class, workOrderId);
+    }
+
+    @Test
+    void alertsThatStopTheMachineOpenOneSystemWorkOrderPerMachine() throws Exception {
+        // Bowl stuck: the cycle ran but no bowl fell (NO_BOWL_DETECTED). The machine stops and a work order is opened at once.
+        PlacedOrder stuck = paidOrder();
+        UUID machine = stuck.shop().machineId();
+        dispense.handleMachineEvent(codeOf(machine), new DispenseReport(DispenseService.EVENT_ABORTED, commandCode(stuck), "NO_BOWL_DETECTED", 0));
+        assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
+        var failed = open(machine, "DISPENSE_FAILED");
+        assertThat(failed).hasSize(1);
+        var created = workOrders(machine);
+        assertThat(created).hasSize(1).first().satisfies(w -> {
+            assertThat(w.get("type")).isEqualTo("MAINTENANCE");
+            assertThat(w.get("source")).isEqualTo("ALERT");
+            assertThat(w.get("status")).isEqualTo("OPEN");
+            assertThat(w.get("priority")).isEqualTo("URGENT");
+            assertThat(w.get("created_by")).isNull();
+        });
+        Object workOrder = created.getFirst().get("id");
+        assertThat(linkedAlerts(workOrder)).containsExactly((UUID) failed.getFirst().get("id"));
+        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id=?", String.class, failed.getFirst().get("id"))).isEqualTo("OPEN");
+
+        // The controller fault that follows is the same visit: it joins the open work order (with a note), no second one.
+        event(machine, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"CONTROLLER_FAULT\"}}");
+        UUID fault = (UUID) open(machine, "HARDWARE_FAULT").getFirst().get("id");
+        assertThat(workOrders(machine)).hasSize(1);
+        assertThat(linkedAlerts(workOrder)).containsExactlyInAnyOrder((UUID) failed.getFirst().get("id"), fault);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE'", Long.class, workOrder)).isEqualTo(1);
+
+        // An Admin cannot open a second work order for an alert that is already handled.
+        mvc.perform(post("/api/v1/alerts/" + fault + "/work-orders").header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isConflict());
+
+        // Problems that do not stop the machine stay manual: a bowl rejected before moving, a temperature sensor warning.
+        PlacedOrder safe = paidOrder();
+        dispense.handleMachineEvent(codeOf(safe.shop().machineId()), new DispenseReport(DispenseService.EVENT_REJECTED, commandCode(safe), "INVALID_COLUMN", null));
+        assertThat(open(safe.shop().machineId(), "DISPENSE_FAILED")).hasSize(1);
+        assertThat(workOrders(safe.shop().machineId())).isEmpty();
+        UUID warning = activeMachine();
+        event(warning, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"TEMP_SENSOR_ERROR\"}}");
+        assertThat(open(warning, "HARDWARE_FAULT")).hasSize(1);
+        assertThat(workOrders(warning)).isEmpty();
+
+        // Each stopping fault on another machine gets its own work order.
+        UUID other = activeMachine();
+        event(other, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"SERVO_INIT_FAILED\"}}");
+        assertThat(workOrders(other)).hasSize(1).first().satisfies(w -> assertThat(w.get("priority")).isEqualTo("URGENT"));
     }
 
     @Test

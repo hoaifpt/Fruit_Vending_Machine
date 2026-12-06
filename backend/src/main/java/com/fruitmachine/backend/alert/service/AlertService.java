@@ -79,10 +79,15 @@ public class AlertService {
     /** Inserts the alert unless an unresolved one with the same key exists. @return true when a new alert was created */
     @Transactional
     public boolean raise(AlertSpec spec, Instant now) {
+        return raise(spec, now, false);
+    }
+
+    /** @param stopsMachine the problem puts the machine in MAINTENANCE: a new alert also gets a work order after commit */
+    private boolean raise(AlertSpec spec, Instant now, boolean stopsMachine) {
         var id = writer.insertIfAbsent(spec, now);
         id.ifPresent(alertId -> {
             log.info("Alert {} {} raised for machine {} ({})", spec.type(), spec.errorCode() == null ? "" : spec.errorCode(), spec.machineId(), spec.dedupeKey());
-            events.publishEvent(new AlertRaisedEvent(alertId));
+            events.publishEvent(new AlertRaisedEvent(alertId, stopsMachine));
         });
         return id.isPresent();
     }
@@ -98,19 +103,23 @@ public class AlertService {
     /** Raises the alert and, when it is new and the problem makes selling unsafe, puts the machine in MAINTENANCE. */
     @Transactional
     public boolean raiseProtecting(AlertSpec spec, boolean maintenance, Instant now) {
-        boolean created = raise(spec, now);
+        boolean created = raise(spec, now, maintenance);
         if (created && maintenance) machineService.enterMaintenanceBySystem(spec.machineId(), spec.errorCode() == null ? spec.type().name() : spec.errorCode());
         return created;
     }
 
-    /** Dispense failure (#52), after its transaction committed: CRITICAL when the outcome is unknown, WARNING when the bowl came back. */
+    /**
+     * Dispense failure (#52), after its transaction committed: CRITICAL when the outcome is unknown, WARNING when the bowl came back.
+     * The unknown outcome (bowl DISPENSE_FAILED, e.g. NO_BOWL_DETECTED) and CONTROLLER_FAULT stopped the machine: they get a work order.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onDispenseFailed(DispenseFailedEvent event) {
         String machineCode = machineCode(event.machineId());
         String slotCode = slots.findById(event.slotId()).map(MachineSlot::getSlotCode).orElse("?");
+        boolean stopsMachine = !event.bowlReturned() || MachineErrorCode.Reason.CONTROLLER_FAULT.name().equals(event.reason());
         raise(new AlertSpec(AlertType.DISPENSE_FAILED, event.bowlReturned() ? AlertSeverity.WARNING : AlertSeverity.CRITICAL, event.machineId(),
                 event.slotId(), errorCode(event.reason()), AlertSpec.dispenseKey(event.commandId()), AlertTemplates.title(AlertType.DISPENSE_FAILED, null),
-                AlertTemplates.dispenseFailed(machineCode, slotCode, event.commandCode(), event.reason(), event.bowlReturned())), now());
+                AlertTemplates.dispenseFailed(machineCode, slotCode, event.commandCode(), event.reason(), event.bowlReturned())), now(), stopsMachine);
     }
 
     /** The machine reported success after all: the dispense alert of that command is resolved by the system. */
@@ -122,7 +131,7 @@ public class AlertService {
     /** Several bowls for one command (#52): CRITICAL hardware fault; the machine is already in MAINTENANCE. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onMultipleBowls(DispenseMultipleBowlsEvent event) {
-        raise(hardwareSpec(event.machineId(), machineCode(event.machineId()), MULTIPLE_BOWLS, AlertSeverity.CRITICAL, false), now());
+        raise(hardwareSpec(event.machineId(), machineCode(event.machineId()), MULTIPLE_BOWLS, AlertSeverity.CRITICAL, false), now(), true);
     }
 
     /**

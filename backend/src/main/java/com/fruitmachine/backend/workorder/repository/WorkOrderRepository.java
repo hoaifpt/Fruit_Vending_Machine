@@ -96,6 +96,12 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
     @Query("select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId order by w.scheduledFor desc, w.createdAt desc")
     List<WorkOrder> findByPlan(@Param("planId") UUID planId);
 
+    /** Open alert work orders of a machine (oldest first): where a new machine-stopping alert is linked instead of a second work order. */
+    @Query("select w from WorkOrder w where w.machineId = :machineId and w.type = :type and w.source = :source and w.status in :statuses"
+            + " order by w.createdAt, w.id")
+    List<WorkOrder> findOpenForMachine(@Param("machineId") UUID machineId, @Param("type") WorkOrderType type,
+            @Param("source") WorkOrderSource source, @Param("statuses") Collection<WorkOrderStatus> statuses);
+
     @Query("select w.id from WorkOrder w where w.dueAt < :now and w.status in :unfinished and w.overdueNotifiedAt is null order by w.dueAt, w.id")
     List<UUID> findOverdueIds(@Param("now") Instant now, @Param("unfinished") Collection<WorkOrderStatus> unfinished, Pageable limit);
 

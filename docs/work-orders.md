@@ -61,6 +61,13 @@ Máy ACTIVE → MAINTENANCE (đã MAINTENANCE thì giữ nguyên), ghi audit `MA
 
 ## Cảnh báo
 
+- **Tự động** (cảnh báo làm máy dừng bán): khi một cảnh báo mới khiến máy vào `MAINTENANCE` — nhả hàng thất bại không rõ kết quả
+  (hộp `DISPENSE_FAILED`, ví dụ tô không rơi `NO_BOWL_DETECTED`) hoặc bị từ chối `CONTROLLER_FAULT`, nhiều tô rơi, lỗi phần cứng
+  `SERVO_INIT_FAILED` / `GATE_POSITION_UNKNOWN` / `CONTROLLER_FAULT` / `IR_SENSOR_*`, nhiệt độ vượt ngưỡng — hệ thống mở ngay một work order
+  MAINTENANCE nguồn ALERT (created_by NULL, chưa giao, ưu tiên theo mức cảnh báo, thông báo cho người có `WORK_ORDER_MANAGE`) và liên kết
+  cảnh báo; cảnh báo vẫn OPEN. Nếu máy đã có work order MAINTENANCE nguồn ALERT đang OPEN / ASSIGNED / IN_PROGRESS thì cảnh báo mới được
+  gắn vào đó (ghi chú hệ thống, nâng ưu tiên nếu cao hơn) thay vì tạo phiếu thứ hai; phiếu đang PENDING_REVIEW không nhận thêm. Các cảnh
+  báo khác (hết hàng, sắp hết hạn, mất kết nối, cảm biến nhiệt độ, lỗi nhả hàng đã trả hộp…) vẫn do Admin tạo phiếu.
 - `POST /api/v1/alerts/{alertId}/work-orders` (`WORK_ORDER_MANAGE`, body tùy chọn): nguồn ALERT, máy của cảnh báo, liên kết cảnh báo;
   cảnh báo OPEN → ACKNOWLEDGED. Mặc định: LOW_STOCK / PRODUCT_* → RESTOCK, còn lại MAINTENANCE; tiêu đề lấy từ cảnh báo; ưu tiên
   CRITICAL → URGENT, WARNING → HIGH, INFO → NORMAL.
