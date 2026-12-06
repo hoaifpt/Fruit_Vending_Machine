@@ -32,6 +32,11 @@ public:
     void loop();
     // Called by the main loop when a cycle finished; prints DONE and remembers the outcome for retries.
     void reportResult(const DispenseController::Result &result);
+    // The MQTT verdict after bowl verification (e.g. NO_BOWL_DETECTED turns a finished cycle into ABORTED). A re-sent command
+    // must get the same answer as the first one, never COMPLETED for a bowl that did not fall.
+    void recordVerdict(const char *commandId, char columnCode, DispenseOutcome outcome, const char *reason, int bowlCount);
+    // Reason ("" when none) and bowl count (-1 when unknown) remembered for a finished command; false when not remembered.
+    bool completedDetails(const char *commandId, char columnCode, const char *&reason, int &bowlCount) const;
 
 private:
     static constexpr size_t LINE_SIZE = 96;
@@ -42,6 +47,8 @@ private:
         char commandId[DispenseController::COMMAND_ID_SIZE];
         DispenseOutcome outcome;
         char columnCode = 'A';
+        char reason[24] = {};
+        int bowlCount = -1;
     };
 
     DispenseController &dispenser;

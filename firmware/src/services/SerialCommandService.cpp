@@ -237,15 +237,47 @@ void SerialCommandService::handleGate(char *arguments)
 void SerialCommandService::reportResult(const DispenseController::Result &result)
 {
     Completed &slot = completed[nextSlot];
-    strncpy(slot.commandId, result.commandId, DispenseController::COMMAND_ID_SIZE);
+    strncpy(slot.commandId, result.commandId, DispenseController::COMMAND_ID_SIZE - 1);
+    slot.commandId[DispenseController::COMMAND_ID_SIZE - 1] = '\0';
     slot.outcome = result.outcome;
     nextSlot = (nextSlot + 1) % REMEMBERED;
     slot.columnCode = result.columnCode;
+    strncpy(slot.reason, result.outcome == DispenseOutcome::ABORTED ? "MANUAL_STOP" : "", sizeof(slot.reason) - 1);
+    slot.reason[sizeof(slot.reason) - 1] = '\0';
+    slot.bowlCount = -1;
     Serial.printf("DONE %s %c %s\n", result.commandId, result.columnCode, outcomeName(result.outcome));
     if (result.outcome == DispenseOutcome::ABORTED)
     {
         Logger::info("Dispense %s aborted: check both gates, then send RESET", result.commandId);
     }
+}
+
+void SerialCommandService::recordVerdict(const char *commandId, char columnCode, DispenseOutcome outcome, const char *reason,
+                                         int bowlCount)
+{
+    for (Completed &entry : completed)
+    {
+        if (entry.commandId[0] != '\0' && strcmp(entry.commandId, commandId) == 0 && entry.columnCode == columnCode)
+        {
+            entry.outcome = outcome;
+            strncpy(entry.reason, reason != nullptr ? reason : "", sizeof(entry.reason) - 1);
+            entry.reason[sizeof(entry.reason) - 1] = '\0';
+            entry.bowlCount = bowlCount;
+            return;
+        }
+    }
+}
+
+bool SerialCommandService::completedDetails(const char *commandId, char columnCode, const char *&reason, int &bowlCount) const
+{
+    const Completed *done = findCompleted(commandId, columnCode);
+    if (done == nullptr)
+    {
+        return false;
+    }
+    reason = done->reason;
+    bowlCount = done->bowlCount;
+    return true;
 }
 
 const SerialCommandService::Completed *SerialCommandService::findCompleted(const char *commandId, char columnCode) const

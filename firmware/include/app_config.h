@@ -84,6 +84,8 @@ namespace AppConfig
     constexpr unsigned long SENSOR_DEBOUNCE_MS = 30;
     constexpr uint8_t SENSOR_ACTIVE_LEVEL = LOW;
     constexpr unsigned long TEMPERATURE_READ_INTERVAL_MS = 5000;
+    constexpr unsigned long TELEMETRY_INTERVAL_MS = 60000;        // contract §5.3: about one reading a minute
+    constexpr uint8_t TEMPERATURE_FAULT_AFTER_FAILURES = 3;       // unreadable reads in a row before FAULT TEMP_SENSOR_ERROR
     constexpr unsigned long DS18B20_CONVERSION_TIME_MS = 750;
 
     constexpr unsigned long WIFI_RETRY_INTERVAL_MS = 20000;

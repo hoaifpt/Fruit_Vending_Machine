@@ -29,7 +29,6 @@ public:
     void onReset(ResetHandler handler) { resetHandler = handler; }
 
     // payloadJson must be a JSON object built from trusted values (numbers, validated ids).
-    bool publishTelemetry(float temperatureC, float humidityPercent);
     bool publishTemperatureTelemetry(float temperatureC);
     bool publishEvent(const char *eventType, const char *detailsJson);
     bool publishError(const char *errorCode, const char *message, const char *commandId = nullptr, char columnCode = '\0');

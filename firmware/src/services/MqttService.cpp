@@ -174,6 +174,10 @@ bool MqttService::connect()
         return false;
     }
 
+    if (strcmp(lastError, ErrorCode::ERR_MQTT_DISCONNECTED) == 0)
+    {
+        clearLastError(); // connected again: the heartbeat must not keep reporting the old connection error
+    }
     char payload[128];
     snprintf(payload, sizeof(payload), "{\"state\":\"ONLINE\",\"firmwareVersion\":\"%s\",\"uptimeSeconds\":%lu}",
              AppConfig::FIRMWARE_VERSION, millis() / 1000UL);
@@ -306,9 +310,9 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
                      type, machine, deviceConfig->machineCode());
         return;
     }
-    if (schemaVersion != 1 || messageId[0] == '\0')
+    if (messageId[0] == '\0')
     {
-        Logger::warn("MQTT command ignored: unsupported schemaVersion %u or missing messageId", schemaVersion);
+        Logger::warn("MQTT command ignored: missing messageId");
         return;
     }
     if (!validCommandId(id))
@@ -320,6 +324,19 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     char commandId[COMMAND_ID_SIZE];
     strncpy(commandId, id, sizeof(commandId) - 1);
     commandId[sizeof(commandId) - 1] = '\0';
+    if (schemaVersion != 1)
+    {
+        // Contract §6.1: answer so the backend fails the command at once instead of re-sending it until its timeout.
+        Logger::warn("MQTT command %s rejected: unsupported schemaVersion %u", commandId, schemaVersion);
+        const bool known = strcmp(type, "DISPENSE") == 0 || strcmp(type, "RESET") == 0 ||
+                           strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 || strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
+                           strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 || strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0;
+        if (known)
+        {
+            publishRejected(*this, type, commandId, "UNSUPPORTED_SCHEMA");
+        }
+        return;
+    }
     if (strcmp(type, "DISPENSE") == 0 && dispenseHandler != nullptr)
     {
         char col = column[0];
@@ -365,17 +382,10 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     }
 }
 
-bool MqttService::publishTelemetry(float temperatureC, float humidityPercent)
-{
-    char payload[96];
-    snprintf(payload, sizeof(payload), "{\"temperature\":%.1f,\"humidity\":%.1f}", temperatureC, humidityPercent);
-    return publish("telemetry", payload);
-}
-
 bool MqttService::publishTemperatureTelemetry(float temperatureC)
 {
     char payload[96];
-    snprintf(payload, sizeof(payload), "{\"temperature\":%.2f,\"humidity\":null}", temperatureC);
+    snprintf(payload, sizeof(payload), "{\"temperature\":%.2f}", temperatureC);
     return publish("telemetry", payload);
 }
 

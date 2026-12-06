@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_system.h>
 #include <cstring>
 
 #include "app_config.h"
@@ -25,7 +26,10 @@ WifiService wifiService;
 MqttService mqttService;
 DeviceConfig deviceConfig;
 
-static bool bootErrorPublished = false;
+static bool controllerFaulted = false;
+static bool temperatureFaultReported = false;
+static unsigned long lastTelemetryAt = 0;
+static bool telemetrySent = false;
 static char measuredCommandId[DispenseController::COMMAND_ID_SIZE] = {};
 static char measuredColumnCode = '\0';
 static uint8_t droppedBowlCount = 0;
@@ -38,29 +42,125 @@ static void beginBowlVerification(const char *commandId, char columnCode)
     droppedBowlCount = 0;
 }
 
+// Contract §6.3: esp_reset_reason() -> BOOT details.resetReason.
+static const char *resetReasonName()
+{
+    switch (esp_reset_reason())
+    {
+    case ESP_RST_POWERON: return "POWERON";
+    case ESP_RST_SW: return "SOFTWARE";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "WATCHDOG";
+    case ESP_RST_PANIC: return "PANIC";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    default: return "UNKNOWN";
+    }
+}
+
+// Contract §6.2: every entry into the controller FAULT (abort, NO_BOWL_DETECTED, MULTIPLE_BOWLS_DETECTED, servo not ready) is a
+// FAULT CONTROLLER_FAULT event; leaving it (MQTT or Serial RESET) is FAULT_CLEARED, which resolves that alert in the backend.
+// Called at the end of loop(), so a command answer queued in the same pass is sent first.
+static void reportFaultChanges()
+{
+    const bool faulted = dispenser.state() == DispenseState::FAULT;
+    if (faulted == controllerFaulted)
+    {
+        return;
+    }
+    controllerFaulted = faulted;
+    if (faulted)
+    {
+        mqttService.setLastError(ErrorCode::ERR_SYSTEM_FAULT);
+        mqttService.publishEvent("FAULT", "{\"code\":\"CONTROLLER_FAULT\",\"state\":\"FAULT\"}");
+    }
+    else
+    {
+        mqttService.clearLastError();
+        mqttService.publishEvent("FAULT_CLEARED", "{\"code\":\"CONTROLLER_FAULT\"}");
+    }
+}
+
+// Contract §5.3: temperature only, about once a minute (the backend drops readings less than 10 s apart). An unreadable sensor
+// sends FAULT TEMP_SENSOR_ERROR once and no telemetry (never a fake value).
+static void handleTemperature()
+{
+    float temperatureC = 0.0F;
+    if (temperatureSensor.update(temperatureC))
+    {
+        if (temperatureFaultReported)
+        {
+            Logger::info("Temperature sensor readable again");
+            temperatureFaultReported = false;
+        }
+        const unsigned long now = millis();
+        if (!telemetrySent || now - lastTelemetryAt >= AppConfig::TELEMETRY_INTERVAL_MS)
+        {
+            if (mqttService.publishTemperatureTelemetry(temperatureC))
+            {
+                telemetrySent = true;
+                lastTelemetryAt = now;
+                Logger::info("Temperature %.2f C sent", temperatureC);
+            }
+        }
+        return;
+    }
+    if (!temperatureFaultReported && temperatureSensor.consecutiveFailures() >= AppConfig::TEMPERATURE_FAULT_AFTER_FAILURES)
+    {
+        temperatureFaultReported = true;
+        mqttService.setLastError(ErrorCode::ERR_TEMP_SENSOR);
+        mqttService.publishEvent("FAULT", "{\"code\":\"TEMP_SENSOR_ERROR\"}");
+        Logger::error(ErrorCode::ERR_TEMP_SENSOR, "Temperature sensor unreadable %u times in a row", temperatureSensor.consecutiveFailures());
+    }
+}
+
 // Backend command over MQTT: answer with an event so the backend knows the command arrived (or why it did not start).
 void onMqttDispense(const char *commandId, char columnCode)
 {
-    char details[96];
+    // 192: the longest answer (BUSY with a 20-character state name and a 39-character commandId) must never be cut, or the
+    // backend drops the invalid JSON and keeps re-sending.
+    char details[192];
     snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\"}", commandId, columnCode);
+    const char *rememberedReason = "";
+    int rememberedBowls = -1;
     switch (serialCommands.requestDispense(commandId, columnCode))
     {
     case SerialCommandService::DispenseReply::STARTED:
         beginBowlVerification(commandId, columnCode);
+        mqttService.clearLastError();
         mqttService.publishEvent("DISPENSE_ACCEPTED", details);
         break;
     case SerialCommandService::DispenseReply::IN_PROGRESS:
         mqttService.publishEvent("DISPENSE_ACCEPTED", details);
         break;
     case SerialCommandService::DispenseReply::DONE_OK:
-        // A re-sent command that already finished: repeat the result, nothing moves.
+        // A re-sent command that already finished: repeat the first answer (with its bowl count), nothing moves.
+        serialCommands.completedDetails(commandId, columnCode, rememberedReason, rememberedBowls);
+        if (rememberedBowls >= 0)
+        {
+            snprintf(details, sizeof(details),
+                     rememberedReason[0] != '\0'
+                         ? "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%d,\"reason\":\"%s\"}"
+                         : "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%d}",
+                     commandId, columnCode, rememberedBowls, rememberedReason);
+        }
         mqttService.publishEvent("DISPENSE_COMPLETED", details);
         break;
     case SerialCommandService::DispenseReply::DONE_ABORTED:
-        snprintf(details, sizeof(details),
-                 "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"MANUAL_STOP\"}",
-                 commandId, columnCode);
-        mqttService.setLastError(ErrorCode::ERR_DISPENSE_ABORTED);
+        // Same reason as the first answer (MANUAL_STOP, NO_BOWL_DETECTED, ...): the backend must never see COMPLETED for it.
+        serialCommands.completedDetails(commandId, columnCode, rememberedReason, rememberedBowls);
+        if (rememberedBowls >= 0)
+        {
+            snprintf(details, sizeof(details),
+                     "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%d,\"reason\":\"%s\"}",
+                     commandId, columnCode, rememberedBowls, rememberedReason[0] != '\0' ? rememberedReason : "MANUAL_STOP");
+        }
+        else
+        {
+            snprintf(details, sizeof(details),
+                     "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"%s\"}",
+                     commandId, columnCode, rememberedReason[0] != '\0' ? rememberedReason : "MANUAL_STOP");
+        }
         mqttService.publishEvent("DISPENSE_ABORTED", details);
         break;
     case SerialCommandService::DispenseReply::BUSY:
@@ -165,6 +265,7 @@ void onMqttMaintenance(const char *commandId, char columnCode, const char *opera
     }
     if (started)
     {
+        mqttService.clearLastError();
         char eventType[48];
         snprintf(eventType, sizeof(eventType), "%sACCEPTED", prefix);
         mqttService.publishEvent(eventType, details);
@@ -194,8 +295,8 @@ void onMqttReset(const char *commandId)
     {
         char details[80];
         snprintf(details, sizeof(details), "{\"commandId\":\"%s\"}", commandId);
+        // FAULT_CLEARED follows from reportFaultChanges() in loop(), after this answer (same path as a Serial RESET).
         mqttService.publishEvent("RESET_ACCEPTED", details);
-        mqttService.publishEvent("FAULT_CLEARED", "{\"code\":\"CONTROLLER_FAULT\"}");
         return;
     }
 
@@ -222,7 +323,6 @@ void setup()
     if (!servoDriver.begin(PinConfig::SERVO_1, PinConfig::SERVO_2, PinConfig::SERVO_3, PinConfig::SERVO_4))
     {
         Logger::error(ErrorCode::ERR_SERVO_INIT, "Servo initialization failed; check pins in include/pin_config.h");
-        mqttService.setLastError(ErrorCode::ERR_SERVO_INIT);
     }
     sensorDriver.begin(PinConfig::DROP_SENSOR_A, PinConfig::DROP_SENSOR_B,
                        PinConfig::LIMIT_A_TOP, PinConfig::LIMIT_A_BOTTOM,
@@ -236,6 +336,17 @@ void setup()
     mqttService.onReset(onMqttReset);
     mqttService.begin(deviceConfig);
     serialCommands.begin();
+
+    // Queued now, sent in order right after the first MQTT connection (contract §4.2, §6.2, §6.3).
+    char boot[96];
+    snprintf(boot, sizeof(boot), "{\"resetReason\":\"%s\",\"firmwareVersion\":\"%s\"}", resetReasonName(), AppConfig::FIRMWARE_VERSION);
+    mqttService.publishEvent("BOOT", boot);
+    if (!servoDriver.isReady())
+    {
+        mqttService.setLastError(ErrorCode::ERR_SERVO_INIT);
+        mqttService.publishEvent("FAULT", "{\"code\":\"SERVO_INIT_FAILED\"}");
+    }
+    controllerFaulted = dispenser.state() == DispenseState::FAULT;
 }
 
 void loop()
@@ -249,16 +360,6 @@ void loop()
         strcmp(dispenser.activeCommandId(), measuredCommandId) != 0)
     {
         beginBowlVerification(dispenser.activeCommandId(), dispenser.dispenseColumnCode());
-    }
-
-    // Check if initial boot error needs to be reported to backend once MQTT connects
-    if (!bootErrorPublished && mqttService.connected())
-    {
-        bootErrorPublished = true;
-        if (!servoDriver.isReady())
-        {
-            mqttService.publishError(ErrorCode::ERR_SERVO_INIT, "Hardware servo driver initialization failed at boot");
-        }
     }
 
     DispenseController::Result result;
@@ -295,6 +396,7 @@ void loop()
                 snprintf(details, sizeof(details),
                          "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":1}",
                          result.commandId, result.columnCode);
+                serialCommands.recordVerdict(result.commandId, result.columnCode, DispenseOutcome::OK, "", 1);
                 mqttService.publishEvent("DISPENSE_COMPLETED", details);
             }
             else if (result.outcome == DispenseOutcome::OK && bowlCount == 0)
@@ -302,19 +404,21 @@ void loop()
                 snprintf(details, sizeof(details),
                          "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":0,\"reason\":\"NO_BOWL_DETECTED\"}",
                          result.commandId, result.columnCode);
+                // Remembered as ABORTED: a re-sent command gets DISPENSE_ABORTED again, never DISPENSE_COMPLETED.
+                serialCommands.recordVerdict(result.commandId, result.columnCode, DispenseOutcome::ABORTED, "NO_BOWL_DETECTED", 0);
                 mqttService.setLastError(ErrorCode::ERR_NO_BOWL_DETECTED);
                 mqttService.publishEvent("DISPENSE_ABORTED", details);
-                mqttService.publishEvent("FAULT", "{\"code\":\"NO_BOWL_DETECTED\"}");
+                // FAULT CONTROLLER_FAULT (contract §6.2) follows from reportFaultChanges(); RESET clears it with FAULT_CLEARED.
                 dispenser.forceFault();
             }
             else if (result.outcome == DispenseOutcome::OK)
             {
                 snprintf(details, sizeof(details),
-                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%u}",
+                         "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"bowlCount\":%u,\"reason\":\"MULTIPLE_BOWLS_DETECTED\"}",
                          result.commandId, result.columnCode, bowlCount);
+                serialCommands.recordVerdict(result.commandId, result.columnCode, DispenseOutcome::OK, "MULTIPLE_BOWLS_DETECTED", bowlCount);
                 mqttService.setLastError(ErrorCode::ERR_MULTIPLE_BOWLS);
                 mqttService.publishEvent("DISPENSE_COMPLETED", details);
-                mqttService.publishEvent("FAULT", "{\"code\":\"MULTIPLE_BOWLS_DETECTED\"}");
                 dispenser.forceFault();
             }
             else
@@ -358,15 +462,11 @@ void loop()
         }
     }
 
-    float temperatureC = 0.0F;
-    if (temperatureSensor.update(temperatureC))
-    {
-        Logger::info("Temperature: %.2f C", temperatureC);
-        mqttService.publishTemperatureTelemetry(temperatureC);
-    }
+    handleTemperature();
 
     wifiService.loop();
     // Reconnecting blocks for seconds (TLS handshake): only while every gate is still, so a gate's stop time is never missed.
     mqttService.allowConnect(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT);
     mqttService.loop();
+    reportFaultChanges();
 }
