@@ -19,6 +19,7 @@ public final class MachineEventType {
     public static final String DISPENSE_ABORTED = DISPENSE_PREFIX + ABORTED;
 
     public static final String BOWL_SENSOR_TRIGGERED = "BOWL_SENSOR_TRIGGERED";
+    public static final String LIMIT_SWITCH_TRIGGERED = "LIMIT_SWITCH_TRIGGERED";
     public static final String FAULT = "FAULT";
     public static final String FAULT_CLEARED = "FAULT_CLEARED";
     public static final String BOOT = "BOOT";
@@ -39,7 +40,7 @@ public final class MachineEventType {
             MachineCommandType.MAINTENANCE_CLOSE_REFILL, PHASES,
             MachineCommandType.RESET, List.of(ACCEPTED, REJECTED));
 
-    public static final List<String> OTHER = List.of(BOWL_SENSOR_TRIGGERED, FAULT, FAULT_CLEARED, BOOT);
+    public static final List<String> OTHER = List.of(BOWL_SENSOR_TRIGGERED, LIMIT_SWITCH_TRIGGERED, FAULT, FAULT_CLEARED, BOOT);
 
     /** Every event type of the contract. */
     public static final List<String> ALL;
