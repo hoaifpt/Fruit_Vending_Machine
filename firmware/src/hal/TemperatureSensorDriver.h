@@ -8,11 +8,9 @@ class TemperatureSensorDriver
 {
 public:
     void begin(uint8_t dataPin);
+    // true with a valid reading; a disconnected sensor (-127) or the power-on value 85.0 counts as a failed read.
     bool update(float &temperatureC);
-    bool present() const { return initialized; }
-    bool hasReading() const { return readingValid; }
-    float lastTemperature() const { return lastValue; }
-    uint8_t pin() const { return dataPin; }
+    uint8_t consecutiveFailures() const { return failures; }
 
 private:
     OneWire *oneWire = nullptr;
@@ -22,6 +20,5 @@ private:
     unsigned long lastReadAt = 0;
     bool conversionPending = false;
     bool initialized = false;
-    bool readingValid = false;
-    float lastValue = 0.0F;
+    uint8_t failures = 0;
 };

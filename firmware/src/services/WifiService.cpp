@@ -16,6 +16,8 @@ bool WifiService::begin(DeviceConfig &config)
         return false;
     }
 
+    Logger::info("Wi-Fi config: SSID '%s', password=%s", config.wifiSsid(),
+                 config.wifiPassword()[0] == '\0' ? "missing" : "set");
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     WiFi.begin(config.wifiSsid(), config.wifiPassword());
@@ -30,8 +32,9 @@ bool WifiService::begin(DeviceConfig &config)
     if (WiFi.status() != WL_CONNECTED)
     {
         // No portal any more: keep retrying in loop() (wrong SSID / password needs a reflash with the right firmware/.env).
-        Logger::error(ErrorCode::ERR_WIFI_DISCONNECTED, "Wi-Fi %s not reached within 15 seconds; retrying (2.4 GHz only; check FV_WIFI_SSID / FV_WIFI_PASSWORD)",
-                      config.wifiSsid());
+        Logger::error(ErrorCode::ERR_WIFI_DISCONNECTED,
+                      "Wi-Fi '%s' not reached within 15 seconds (status=%d); retrying (2.4 GHz only; check FV_WIFI_SSID / FV_WIFI_PASSWORD)",
+                      config.wifiSsid(), static_cast<int>(WiFi.status()));
         return false;
     }
     return true;
@@ -48,7 +51,8 @@ void WifiService::loop()
     {
         if (!connectionLogged)
         {
-            Logger::info("Wi-Fi connected, IP %s", WiFi.localIP().toString().c_str());
+            Logger::info("Wi-Fi connected, SSID '%s', IP %s, RSSI %d dBm, channel %d",
+                         WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI(), WiFi.channel());
             connectionLogged = true;
         }
         return;
@@ -67,6 +71,7 @@ void WifiService::loop()
     {
         lastAttemptAt = now;
         WiFi.reconnect();
-        Logger::info("Retrying Wi-Fi connection...");
+        Logger::info("Retrying Wi-Fi connection to '%s' (status=%d)...",
+                     deviceConfig->wifiSsid(), static_cast<int>(WiFi.status()));
     }
 }

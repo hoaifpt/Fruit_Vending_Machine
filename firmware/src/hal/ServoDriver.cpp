@@ -16,6 +16,30 @@ namespace
     {
         return static_cast<uint32_t>((static_cast<uint64_t>(pulseUs) * PWM_MAX_DUTY) / PWM_PERIOD_US);
     }
+
+    // Servo n always uses LEDC channel n-1, so no two servos ever share an output. platformio.ini does not pin the platform:
+    // Arduino-ESP32 2.x has ledcSetup/ledcAttachPin and writes by channel, 3.x has ledcAttachChannel and writes by pin.
+    bool attachChannel(uint8_t pin, uint8_t channel)
+    {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+        return ledcAttachChannel(pin, PWM_FREQUENCY_HZ, PWM_BITS, channel);
+#else
+        const double configuredFrequency = ledcSetup(channel, PWM_FREQUENCY_HZ, PWM_BITS);
+        ledcAttachPin(pin, channel);
+        return configuredFrequency != 0;
+#endif
+    }
+
+    void writeDuty(uint8_t pin, uint8_t channel, uint32_t duty)
+    {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+        (void)channel;
+        ledcWrite(pin, duty);
+#else
+        (void)pin;
+        ledcWrite(channel, duty);
+#endif
+    }
 }
 
 bool ServoDriver::begin(
@@ -38,12 +62,12 @@ bool ServoDriver::begin(
     for (uint8_t i = 0; i < SERVO_COUNT; i++)
     {
         pins[i] = wanted[i];
-        // Servo n always uses LEDC channel n-1, so no two servos ever share an output.
-        attached[i] = ledcAttachChannel(pins[i], PWM_FREQUENCY_HZ, PWM_BITS, i);
-        if (!attached[i])
+        if (!attachChannel(pins[i], i))
         {
             Logger::warn("Servo %u: PWM on GPIO %u failed", static_cast<unsigned>(i + 1), static_cast<unsigned>(pins[i]));
+            attached[i] = false;
         }
+        else attached[i] = true;
         initialized = initialized && attached[i];
     }
 
@@ -61,8 +85,7 @@ void ServoDriver::writeMask(uint8_t servoMask, int pulseUs)
     {
         if ((servoMask & (1u << i)) && initialized && attached[i])
         {
-            ledcWrite(pins[i], dutyFor(pulseUs));
-            moving = pulseUs == AppConfig::SERVO_STOP_US ? (moving & ~(1u << i)) : (moving | (1u << i));
+            writeDuty(pins[i], i, dutyFor(pulseUs));
         }
     }
 }
@@ -94,8 +117,7 @@ void ServoDriver::stopAll()
     {
         if (attached[i])
         {
-            ledcWrite(pins[i], dutyFor(AppConfig::SERVO_STOP_US));
+            writeDuty(pins[i], i, dutyFor(AppConfig::SERVO_STOP_US));
         }
     }
-    moving = 0;
 }

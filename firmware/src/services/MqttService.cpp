@@ -61,6 +61,9 @@ bool MqttService::begin(DeviceConfig &config)
         return false;
     }
 
+    Logger::info("MQTT config: broker %s:%u, TLS=%s, machine=%s",
+                 config.mqttHost(), config.mqttPort(), config.mqttTls() ? "yes" : "no", config.machineCode());
+
     // A new id per boot keeps messageIds unique per machine without a real-time clock.
     snprintf(bootId, sizeof(bootId), "%08lx", static_cast<unsigned long>(esp_random()));
     topicFor(statusTopic, sizeof(statusTopic), "status");
@@ -124,6 +127,10 @@ void MqttService::loop()
 
     mqttClient.loop();
 
+    // Events are drained in FIFO order after mqttClient.loop() returns. This also
+    // prevents a sensor event from being lost during Wi-Fi/MQTT reconnects.
+    flushPendingEvents();
+
     const unsigned long now = millis();
     if (now - lastHeartbeatAt >= AppConfig::MQTT_HEARTBEAT_INTERVAL_MS)
     {
@@ -167,6 +174,10 @@ bool MqttService::connect()
         return false;
     }
 
+    if (strcmp(lastError, ErrorCode::ERR_MQTT_DISCONNECTED) == 0)
+    {
+        clearLastError(); // connected again: the heartbeat must not keep reporting the old connection error
+    }
     char payload[128];
     snprintf(payload, sizeof(payload), "{\"state\":\"ONLINE\",\"firmwareVersion\":\"%s\",\"uptimeSeconds\":%lu}",
              AppConfig::FIRMWARE_VERSION, millis() / 1000UL);
@@ -299,9 +310,9 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
                      type, machine, deviceConfig->machineCode());
         return;
     }
-    if (schemaVersion != 1 || messageId[0] == '\0')
+    if (messageId[0] == '\0')
     {
-        Logger::warn("MQTT command ignored: unsupported schemaVersion %u or missing messageId", schemaVersion);
+        Logger::warn("MQTT command ignored: missing messageId");
         return;
     }
     if (!validCommandId(id))
@@ -313,6 +324,19 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     char commandId[COMMAND_ID_SIZE];
     strncpy(commandId, id, sizeof(commandId) - 1);
     commandId[sizeof(commandId) - 1] = '\0';
+    if (schemaVersion != 1)
+    {
+        // Contract §6.1: answer so the backend fails the command at once instead of re-sending it until its timeout.
+        Logger::warn("MQTT command %s rejected: unsupported schemaVersion %u", commandId, schemaVersion);
+        const bool known = strcmp(type, "DISPENSE") == 0 || strcmp(type, "RESET") == 0 ||
+                           strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 || strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
+                           strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 || strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0;
+        if (known)
+        {
+            publishRejected(*this, type, commandId, "UNSUPPORTED_SCHEMA");
+        }
+        return;
+    }
     if (strcmp(type, "DISPENSE") == 0 && dispenseHandler != nullptr)
     {
         char col = column[0];
@@ -358,25 +382,69 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     }
 }
 
-bool MqttService::publishTelemetry(float temperatureC, float humidityPercent)
-{
-    char payload[96];
-    snprintf(payload, sizeof(payload), "{\"temperature\":%.1f,\"humidity\":%.1f}", temperatureC, humidityPercent);
-    return publish("telemetry", payload);
-}
-
 bool MqttService::publishTemperatureTelemetry(float temperatureC)
 {
     char payload[96];
-    snprintf(payload, sizeof(payload), "{\"temperature\":%.2f,\"humidity\":null}", temperatureC);
+    snprintf(payload, sizeof(payload), "{\"temperature\":%.2f}", temperatureC);
     return publish("telemetry", payload);
 }
 
 bool MqttService::publishEvent(const char *eventType, const char *detailsJson)
 {
-    char payload[384];
-    snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}", eventType, detailsJson);
-    return publish("events", payload);
+    if (eventType == nullptr || detailsJson == nullptr || eventType[0] == '\0')
+    {
+        return false;
+    }
+
+    if (strlen(eventType) >= EVENT_TYPE_SIZE || strlen(detailsJson) >= EVENT_DETAILS_SIZE)
+    {
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT event too large: %s", eventType);
+        return false;
+    }
+
+    if (pendingEventCount >= EVENT_QUEUE_CAPACITY)
+    {
+        // Keep the oldest events: they preserve the physical order in which the
+        // sensors fired. Dropping the newest event is visible in the log and in
+        // the heartbeat's lastError field.
+        setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED,
+                      "MQTT event queue full; dropped newest event %s", eventType);
+        return false;
+    }
+
+    const uint8_t index = static_cast<uint8_t>((pendingEventHead + pendingEventCount) % EVENT_QUEUE_CAPACITY);
+    strncpy(pendingEvents[index].eventType, eventType, EVENT_TYPE_SIZE - 1);
+    pendingEvents[index].eventType[EVENT_TYPE_SIZE - 1] = '\0';
+    strncpy(pendingEvents[index].details, detailsJson, EVENT_DETAILS_SIZE - 1);
+    pendingEvents[index].details[EVENT_DETAILS_SIZE - 1] = '\0';
+    ++pendingEventCount;
+    Logger::info("Queued MQTT event %s (%u pending)", eventType, pendingEventCount);
+    return true;
+}
+
+bool MqttService::flushPendingEvents()
+{
+    if (!connected()) return false;
+
+    while (pendingEventCount > 0)
+    {
+        char payload[EVENT_TYPE_SIZE + EVENT_DETAILS_SIZE + 32];
+        const PendingEvent &event = pendingEvents[pendingEventHead];
+        snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}",
+                 event.eventType, event.details);
+        if (!publish("events", payload))
+        {
+            Logger::warn("MQTT event send paused; %u event(s) remain queued", pendingEventCount);
+            return false;
+        }
+
+        pendingEvents[pendingEventHead] = PendingEvent{};
+        pendingEventHead = static_cast<uint8_t>((pendingEventHead + 1) % EVENT_QUEUE_CAPACITY);
+        --pendingEventCount;
+        Logger::info("MQTT event sent; %u pending", pendingEventCount);
+    }
+    return true;
 }
 
 bool MqttService::publish(const char *channel, const char *payloadJson)

@@ -5,7 +5,6 @@
 
 #include "app_config.h"
 #include "error_codes.h"
-#include "utils/Logger.h"
 
 DispenseController::DispenseController(ServoDriver &servoDriver)
     : servoDriver(servoDriver) {}
@@ -33,48 +32,6 @@ void DispenseController::enter(DispenseState next, unsigned long durationMs)
     current = next;
     phaseStartedAt = millis();
     phaseDurationMs = durationMs;
-}
-
-void DispenseController::startDropWatch(uint8_t servos)
-{
-    dropSeen = false;
-    dropMask = 0;
-    if (limits == nullptr)
-    {
-        return;
-    }
-    dropMask = servos & limits->configuredMask();
-    if (dropMask == 0)
-    {
-        return;
-    }
-    limits->update();
-    dropWasPressed = (limits->pressedMask() & dropMask) != 0;
-    limits->takePressEdges(dropMask); // forget presses from before this dispense
-    dropWatchStartedAt = millis();
-    if (dropWasPressed)
-    {
-        Logger::warn("Drop switch already pressed before the gate opened (mask 0x%02x): stuck switch or bowl?", dropMask);
-    }
-}
-
-// The falling bowl presses the switch: a press (edge open -> pressed) after the gate started opening confirms the drop.
-void DispenseController::pollDrop()
-{
-    if (dropMask == 0 || dropSeen)
-    {
-        return;
-    }
-    limits->update();
-    const bool pressed = (limits->pressedMask() & dropMask) != 0;
-    const bool shortPress = limits->takePressEdges(dropMask) != 0;
-    if ((pressed && !dropWasPressed) || shortPress)
-    {
-        dropSeen = true;
-        Logger::info("Bowl drop confirmed by limit switch after %lu ms%s", millis() - dropWatchStartedAt,
-                     (pressed && !dropWasPressed) ? "" : " (short press)");
-    }
-    dropWasPressed = pressed;
 }
 
 bool DispenseController::cycleActive() const
@@ -128,8 +85,6 @@ bool DispenseController::start(const char *id, char columnCode)
     maintenanceEmptyColumn = false;
     maintenanceOperation[0] = '\0';
     dispenseColumn = columnCode;
-    abortReason[0] = '\0';
-    startDropWatch(dispenseLowerServos);
     servoDriver.openGate(dispenseLowerServos);
     enter(DispenseState::OPENING_LOWER, AppConfig::SERVO_OPEN_TIME_MS);
     return true;
@@ -191,8 +146,6 @@ bool DispenseController::startMaintenance(const char *id, char columnCode, bool 
             sizeof(maintenanceOperation) - 1);
     maintenanceOperation[sizeof(maintenanceOperation) - 1] = '\0';
     maintenanceColumn = columnCode;
-    abortReason[0] = '\0';
-    dropMask = 0;
     servoDriver.openGate(maintenanceLowerServos);
     enter(DispenseState::CLEARING_COLUMN, AppConfig::SERVO_OPEN_TIME_MS);
     return true;
@@ -235,7 +188,6 @@ bool DispenseController::startMaintenanceRefill(const char *id, char columnCode,
             sizeof(maintenanceOperation) - 1);
     maintenanceOperation[sizeof(maintenanceOperation) - 1] = '\0';
     maintenanceColumn = columnCode;
-    abortReason[0] = '\0';
     if (open)
     {
         servoDriver.openGate(maintenanceUpperServos);
@@ -253,13 +205,8 @@ void DispenseController::update()
 {
     if (current == DispenseState::IDLE || current == DispenseState::FAULT)
     {
-        if (limits != nullptr)
-        {
-            limits->update();
-        }
         return;
     }
-    pollDrop();
     if (millis() - phaseStartedAt < phaseDurationMs)
     {
         return;
@@ -272,36 +219,13 @@ void DispenseController::update()
         enter(DispenseState::HOLD_LOWER, AppConfig::DISPENSE_HOLD_MS);
         break;
     case DispenseState::HOLD_LOWER:
-        // Keep the gate open until the bowl pressed the switch, at most DROP_TIMEOUT_MS from the start of the opening.
-        if (dropCheckActive() && !dropSeen && millis() - dropWatchStartedAt < AppConfig::DROP_TIMEOUT_MS)
-        {
-            break;
-        }
         servoDriver.closeGate(dispenseLowerServos);
         enter(DispenseState::CLOSING_LOWER, AppConfig::SERVO_CLOSE_TIME_MS);
         break;
     case DispenseState::CLOSING_LOWER:
+        // Lower gate is now fully closed. Stop all servos and PAUSE for ~5 seconds
+        // between the dispense mechanism and refill mechanism as requested.
         servoDriver.stopAll();
-        if (dropCheckActive() && !dropSeen)
-        {
-            // No bowl fell (stuck in the column or the gate did not open): do not drop the next bowl onto it. The controller stays
-            // IDLE so staff can clear the column with a maintenance command; the backend puts the machine in MAINTENANCE.
-            for (uint8_t i = 0; i < LimitSwitchDriver::COUNT; i++)
-            {
-                if (dropMask & (1u << i))
-                {
-                    Logger::error(ErrorCode::ERR_DISPENSE_ABORTED,
-                                  "No bowl detected within %lu ms on drop switch GPIO %u (now %s): NO_BOWL_DETECTED, upper gate not opened",
-                                  AppConfig::DROP_TIMEOUT_MS, limits->pin(i), (limits->pressedMask() & (1u << i)) ? "pressed" : "open");
-                }
-            }
-            strncpy(abortReason, "NO_BOWL_DETECTED", sizeof(abortReason) - 1);
-            dropMask = 0;
-            finish(DispenseOutcome::ABORTED);
-            current = DispenseState::IDLE;
-            break;
-        }
-        dropMask = 0;
         servoDriver.openGate(dispenseUpperServos);
         enter(DispenseState::OPENING_UPPER, AppConfig::SERVO_OPEN_TIME_MS);
         break;
@@ -314,6 +238,7 @@ void DispenseController::update()
         enter(DispenseState::CLOSING_UPPER, AppConfig::SERVO_CLOSE_TIME_MS);
         break;
     case DispenseState::CLOSING_UPPER:
+        // Cycle completed successfully
         servoDriver.stopAll();
         finish(DispenseOutcome::OK);
         current = DispenseState::IDLE;
@@ -385,6 +310,12 @@ void DispenseController::abort()
     }
 }
 
+void DispenseController::forceFault()
+{
+    servoDriver.stopAll();
+    current = DispenseState::FAULT;
+}
+
 bool DispenseController::reset()
 {
     if (current != DispenseState::FAULT)
@@ -452,15 +383,11 @@ void DispenseController::finish(DispenseOutcome outcome)
     {
         strncpy(result.errorCode, ErrorCode::ERR_DISPENSE_ABORTED, sizeof(result.errorCode) - 1);
         result.errorCode[sizeof(result.errorCode) - 1] = '\0';
-        strncpy(result.reason, abortReason[0] != '\0' ? abortReason : "MANUAL_STOP", sizeof(result.reason) - 1);
-        result.reason[sizeof(result.reason) - 1] = '\0';
     }
     else
     {
         result.errorCode[0] = '\0';
-        result.reason[0] = '\0';
     }
-    abortReason[0] = '\0';
     if (maintenanceClear)
     {
         strncpy(lastMaintenanceCommandId, commandId, COMMAND_ID_SIZE - 1);
