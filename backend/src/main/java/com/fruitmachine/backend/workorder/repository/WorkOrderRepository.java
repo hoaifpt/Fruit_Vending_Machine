@@ -112,6 +112,12 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
                            WHERE u.id = :userId AND u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_EXECUTE')""", nativeQuery = true)
     boolean canExecute(@Param("userId") UUID userId);
 
+    /** Issue #89: which of these users hold the permission (through any role), whatever their status. */
+    @Query(value = """
+            SELECT DISTINCT ur.user_id FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id
+            JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id IN (:userIds) AND p.code = :code""", nativeQuery = true)
+    List<UUID> findUsersHolding(@Param("userIds") Collection<UUID> userIds, @Param("code") String code);
+
     /** ACTIVE users holding WORK_ORDER_MANAGE (notified about system-created or unassigned overdue work orders). */
     @Query(value = """
             SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id

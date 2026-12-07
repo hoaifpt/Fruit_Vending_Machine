@@ -28,6 +28,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
     static final Path BASELINE = Path.of("src/test/resources/security/authorization-matrix-baseline.tsv");
     /**
+     * Issue #89: physical column operations are STAFF only (MAINTENANCE_COMMAND_EXECUTE, INVENTORY_REMOVE_EXECUTE; never ADMIN). Manual
+     * removal was in the pre-#48 baseline with ADMIN allowed; it is checked here instead.
+     */
+    static final Set<String> STAFF_ONLY_OPERATIONS = Set.of("POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands",
+            "POST /api/v1/maintenance-commands/{id}/reconcile", "POST /api/v1/inventory/{id}/remove");
+    /**
      * ADMIN-only operations added later: role/permission APIs (#48, PERMISSION_MANAGE), the audit log (#56, AUDIT_LOG_READ) and the
      * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order review and
      * checklists (#82, WORK_ORDER_REVIEW / WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
@@ -58,8 +64,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "GET /api/v1/machines/{machineId}/events", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge",
             "POST /api/v1/alerts/{id}/resolve", "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
             "POST /api/v1/notifications/{id}/read", "POST /api/v1/notifications/me/read-all", "GET /api/v1/pricing/near-expiry-discount",
-            "POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands", "GET /api/v1/maintenance-commands",
-            "GET /api/v1/maintenance-commands/{id}", "POST /api/v1/maintenance-commands/{id}/reconcile", "GET /api/v1/work-orders/me",
+            "GET /api/v1/maintenance-commands", "GET /api/v1/maintenance-commands/{id}", "GET /api/v1/work-orders/me",
             "GET /api/v1/work-orders/{id}", "GET /api/v1/work-orders/{id}/events", "POST /api/v1/work-orders/{id}/start",
             "POST /api/v1/work-orders/{id}/notes", "POST /api/v1/work-orders/{id}/complete",
             "POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads", "GET /api/v1/work-orders/{id}/restock", "GET /api/v1/maintenance-plans",
@@ -159,11 +164,16 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
                     .containsEntry(operation + "\tSTAFF", 403);
             assertThat(actual.get(operation + "\tADMIN")).as(operation + " ADMIN").isNotIn(401, 403);
         }
+        for (String operation : STAFF_ONLY_OPERATIONS) {
+            assertThat(actual).as(operation).containsEntry(operation + "\tANONYMOUS", 401).containsEntry(operation + "\tKIOSK", 401)
+                    .containsEntry(operation + "\tADMIN", 403);
+            assertThat(actual.get(operation + "\tSTAFF")).as(operation + " STAFF").isNotIn(401, 403);
+        }
     }
 
     private static boolean added(String key) {
         String operation = key.split("\t")[0];
         return NEW_OPERATIONS.contains(operation) || NEW_READ_OPERATIONS.contains(operation) || PUBLIC_OPERATIONS.contains(operation)
-                || NEW_KIOSK_OPERATIONS.contains(operation);
+                || NEW_KIOSK_OPERATIONS.contains(operation) || STAFF_ONLY_OPERATIONS.contains(operation);
     }
 }

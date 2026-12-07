@@ -533,3 +533,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `machines`: only `temperature_min` / `temperature_max` (+ `ck_machines_temperature`) remain.
 - V2 / V4 / V17 keep the history; TemperatureOnlyRepositoryCheckTest fails if the removed word appears anywhere else in backend,
   api-contract, docs, scripts or infra. Tests spell legacy names in two parts for that reason.
+
+## 33. Issue #89 — V30 Staff-only column operations
+
+- No table change. New permission `INVENTORY_REMOVE_EXECUTE` (`20000000-…-000000000044`) granted to STAFF only.
+- `MAINTENANCE_COMMAND_EXECUTE` is revoked from ADMIN (STAFF keeps it); descriptions of it and of `INVENTORY_WRITE` (legacy) updated.
+- Catalog now 44 permissions; ADMIN holds every permission except these two (V13 gave ADMIN the whole catalog of that time; later
+  permissions are granted explicitly per migration).
+- `maintenance_commands.work_order_id` (since V21) is now always set for column commands; legacy rows without it stay valid.
+  The REMOVE row of a manual removal stores the work order id in `inventory_transactions.reference_id`.

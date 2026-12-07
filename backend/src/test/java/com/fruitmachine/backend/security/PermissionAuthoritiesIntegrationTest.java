@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @Import(PermissionAuthoritiesIntegrationTest.KioskProbe.class)
 class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
-    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_CREATE", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_WRITE",
+    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_CREATE", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_REMOVE_EXECUTE", "INVENTORY_WRITE",
             "MACHINE_READ", "MAINTENANCE_COMMAND_EXECUTE", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_PLAN_READ", "ORDER_READ", "PRICING_READ", "PRODUCT_READ",
             "RESTOCK_EXECUTE", "WORK_ORDER_EXECUTE", "WORK_ORDER_READ_ASSIGNED");
     static final UUID ADMIN_ROLE = UUID.fromString("10000000-0000-0000-0000-000000000001");
@@ -48,7 +48,8 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
     @AfterEach
     void restoreSeededMapping() {
         jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", ADMIN_ROLE);
-        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions", ADMIN_ROLE);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code <> ALL (?)", ADMIN_ROLE,
+                Permissions.ADMIN_FORBIDDEN.toArray(String[]::new));
     }
 
     List<String> authorities(UUID userId) {
@@ -57,7 +58,7 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
 
     @Test
     void principalCarriesRoleAuthoritiesAndPermissionCodes() {
-        var expectedAdmin = new java.util.ArrayList<>(Permissions.ALL);
+        var expectedAdmin = new java.util.ArrayList<>(Permissions.ALL.stream().filter(c -> !Permissions.ADMIN_FORBIDDEN.contains(c)).toList());
         expectedAdmin.add("ROLE_ADMIN");
         assertThat(authorities(admin.id())).containsExactlyInAnyOrderElementsOf(expectedAdmin);
         var expectedStaff = new java.util.ArrayList<>(STAFF_CODES);

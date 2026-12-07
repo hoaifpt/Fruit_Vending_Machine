@@ -16,8 +16,8 @@ tags:
     description: "Review of customer incident reports (issue #74). ADMIN sees everything with full contact data; STAFF only reports of work orders assigned to them, contact masked."
   - name: "Dashboard"
     description: "Operations dashboard (issue #76) for ADMIN and STAFF; money only for REPORT_SALES_READ holders."
-  - name: Inventory
-    description: Management of individual physical boxes. ACTIVE ADMIN/STAFF read/load/remove confirmed stock. No order/payment/reservation/dispense workflows.
+  - name: "Inventory"
+    description: "Management of individual physical boxes. ACTIVE ADMIN/STAFF read stock; ADMIN loads directly; STAFF records bowls taken out by hand under an assigned work order (issue #89). No order/payment/reservation/dispense workflows."
   - name: Kiosk
     description: "Kiosk-facing APIs authenticated with the machine-bound X-Kiosk-Key header (not a user JWT). The machine is always derived from the credential."
   - name: Kiosk Credentials
@@ -37,7 +37,7 @@ tags:
   - name: Machines
     description: Machine management. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No public kiosk API.
   - name: "Maintenance Commands"
-    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close the refill gate (Staff/Admin), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE."
+    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
   - name: "Maintenance Plans"
     description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Approving it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
@@ -1119,11 +1119,10 @@ paths:
       "x-required-permission": "INVENTORY_LOAD_DIRECT"
   "/api/v1/inventory/{id}/remove":
     "post":
-      "x-required-permission": "INVENTORY_WRITE"
       "tags":
         - "Inventory"
-      "summary": "Record confirmed physical removal"
-      "description": "ADMIN or STAFF. AVAILABLE/EXPIRED -> REMOVED only, with removedAt. Reject RESERVED/SOLD/REMOVED/DISPENSE_FAILED; failed dispense requires a separate reconciliation flow. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason and before/after status snapshots. No deletion or arbitrary status changes."
+      "summary": "Record a bowl taken out by hand (Staff, assigned work order)"
+      "description": "Issue #89: STAFF only (INVENTORY_REMOVE_EXECUTE; ADMIN 403), and only by the assignee of an IN_PROGRESS work order of the bowl's machine (workOrderId missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the work order as reference and before/after status snapshots. No deletion or arbitrary status changes."
       "operationId": "removeInventory"
       "parameters":
         -
@@ -1155,36 +1154,24 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseInventoryItemResponse"
               "example":
+                "message": "Inventory removed"
                 "data":
                   "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
                   "batchCode": "MANGO-20261010-01"
                   "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                   "expiresAt": "2026-10-12T01:00:00Z"
                   "productName": "Mango Fruit Box"
-                  "createdAt": "2026-10-10T02:00:00Z"
                   "loadedAt": "2026-10-10T02:00:00Z"
+                  "createdAt": "2026-10-10T02:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "expired": false
                   "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                   "removedAt": "2026-10-10T02:00:00Z"
+                  "slotCode": "A"
                   "updatedAt": "2026-10-10T02:00:00Z"
                   "status": "REMOVED"
-                  "slotCode": "A"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "message": "Inventory removed"
-        "409":
-          "description": "Invalid transition or database conflict"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              "example":
-                "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation"
-                "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Conflict"
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 409
         "400":
           "description": "Invalid parameters, malformed/unknown JSON or validation failure"
           "content":
@@ -1197,23 +1184,6 @@ paths:
                 "error": "Bad Request"
                 "path": "/api/v1/inventory/{id}/remove"
                 "status": 400
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account"
-          "headers":
-            "WWW-Authenticate":
-              "schema":
-                "type": "string"
-                "const": "Bearer"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              "example":
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Unauthorized"
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 401
         "403":
           "description": "Authenticated account lacks ADMIN/STAFF role"
           "content":
@@ -1238,6 +1208,35 @@ paths:
                 "error": "Not Found"
                 "path": "/api/v1/inventory/{id}/remove"
                 "status": 404
+        "409":
+          "description": "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "error": "Conflict"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 409
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "error": "Unauthorized"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 401
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1253,6 +1252,7 @@ paths:
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "INVENTORY_REMOVE_EXECUTE"
   "/api/v1/product-batches/{id}":
     "get":
       "x-required-permission": "BATCH_READ"
@@ -7482,7 +7482,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE. Machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -7529,7 +7529,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenanceCommandResponse"
         "404":
-          "description": "Machine or slot not found"
+          "description": "Machine, slot or work order not found (or not assigned to the caller)"
           "content":
             "application/json":
               "schema":
@@ -7833,7 +7833,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Reconcile an uncertain maintenance command"
-      "description": "MAINTENANCE_COMMAND_EXECUTE. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403). Issue #89: a command made under a work order is reconciled only by that work order's assignee while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
       "operationId": "reconcileMaintenanceCommand"
       "parameters":
         -
@@ -7858,13 +7858,13 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenanceCommandResponse"
         "404":
-          "description": "Command not found"
+          "description": "Command not found, or made under a work order assigned to someone else"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "409":
-          "description": "Not reconcilable or effect no longer possible"
+          "description": "Not reconcilable, effect no longer possible or WORK_ORDER_NOT_IN_PROGRESS"
           "content":
             "application/json":
               "schema":
@@ -13813,8 +13813,12 @@ components:
     "RemoveInventoryRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Confirms physical removal; reason is stored on append-only per-item history. Actor is server-controlled."
+      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. The reason is stored on the append-only per-item history, the work order as its reference. Actor is server-controlled."
       "properties":
+        "workOrderId":
+          "type": "string"
+          "format": "uuid"
+          "description": "The IN_PROGRESS work order of the bowl's machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED)."
         "reason":
           "type": "string"
           "description": "Nonblank reason, stripped, maximum 500 characters."
@@ -13823,6 +13827,7 @@ components:
           "minLength": 1
       "required":
         - "reason"
+        - "workOrderId"
     "ApiResponseProductBatchPageResponse":
       "type": "object"
       "properties":
@@ -16364,13 +16369,12 @@ components:
           "format": "uuid"
           "description": "REMOVE_ITEM only, optional: must be the current head bowl of the column (409 NOT_HEAD_ITEM otherwise)."
         "workOrderId":
-          "type":
-            - "string"
-            - "null"
+          "type": "string"
           "format": "uuid"
-          "description": "Issue #68, optional: the IN_PROGRESS work order of this machine the command serves; the caller must be allowed to execute it."
+          "description": "Issue #89, required: the IN_PROGRESS work order of this machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS)."
       "required":
         - "operation"
+        - "workOrderId"
     "ApiResponseMaintenanceCommandResponse":
       "type": "object"
       "properties":
@@ -16670,6 +16674,11 @@ components:
         "assignee":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderUser"
+        "canOperateMachine":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #89: whether the assignee may operate the machine's columns (holds MAINTENANCE_COMMAND_EXECUTE). false warns that column work (remove, empty, refill gate, reconcile) is impossible under this work order, e.g. an ADMIN assignee; null when unassigned."
         "createdBy":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderUser"

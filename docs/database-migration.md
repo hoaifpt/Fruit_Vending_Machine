@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V29 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V30 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -710,6 +710,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V30 | Thao tác cột chỉ cho Staff (issue #89): quyền `INVENTORY_REMOVE_EXECUTE` (…0044) → STAFF; thu hồi `MAINTENANCE_COMMAND_EXECUTE` khỏi ADMIN; cập nhật mô tả `MAINTENANCE_COMMAND_EXECUTE`, `INVENTORY_WRITE`. Không đổi bảng |
 | V29 | Chỉ theo dõi nhiệt độ (issue #87): xóa cảnh báo của chỉ số môi trường đã bỏ (kèm notifications, liên kết work_order_alerts; work order giữ lại) và loại nó khỏi CHECK `alerts.type`; xóa bản ghi `sensor_readings` không có nhiệt độ, bỏ cột của chỉ số đó, `temperature` NOT NULL; bỏ khoảng ngưỡng của chỉ số đó trên `machines` |
 | V28 | work_orders: status PENDING_REVIEW (CHECK status / started, index plan-open và status-due tính cả nó), submitted_at/by, reviewed_at/by, review_note, rejection_count, review_reminded_at; work_order_events: loại sự kiện mới; work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments; quyền WORK_ORDER_REVIEW → ADMIN (issue #82, [work-order-evidence.md](work-order-evidence.md)) |
 | V27 | media_files (ảnh trong Azure Blob: catalog public / private); products.image_media_id, machines.image_media_id; customer_report_photos.media_id, data cho phép NULL + CHECK data hoặc media_id, size ≤ 5 MB (issue #80, [media-storage.md](media-storage.md)) |

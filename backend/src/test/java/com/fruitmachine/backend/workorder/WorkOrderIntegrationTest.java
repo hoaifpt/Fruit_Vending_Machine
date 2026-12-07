@@ -71,6 +71,19 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         return fixtures.api("POST", path(order, "approve"), Map.of("version", version(order)), admin.token(), 200);
     }
 
+    @org.junit.jupiter.api.Test
+    void assignmentTellsWhetherTheAssigneeCanOperateTheMachine() throws Exception {
+        // Issue #89: an ADMIN may be assigned but cannot do column work under the work order; the response warns about it.
+        var unassigned = create("MAINTENANCE", machine(), null);
+        assertThat(unassigned.path("canOperateMachine").isNull()).isTrue();
+        var toAdmin = fixtures.api("POST", path(unassigned, "assign"), Map.of("assigneeId", admin.id(), "version", version(unassigned)), admin.token(), 200);
+        assertThat(toAdmin.path("assignee").path("id").asText()).isEqualTo(admin.id().toString());
+        assertThat(toAdmin.path("canOperateMachine").asBoolean(true)).isFalse();
+        var toStaff = fixtures.api("POST", path(unassigned, "assign"), Map.of("assigneeId", staff.id(), "version", version(unassigned)), admin.token(), 200);
+        assertThat(toStaff.path("canOperateMachine").asBoolean(false)).isTrue();
+        assertThat(create("RESTOCK", machine(), staff.id()).path("canOperateMachine").asBoolean(false)).isTrue();
+    }
+
     String machineStatus(UUID machine) {
         return jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine);
     }

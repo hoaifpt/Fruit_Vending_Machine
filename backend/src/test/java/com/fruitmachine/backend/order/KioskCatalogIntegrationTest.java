@@ -45,7 +45,8 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         load(fixtures.batch(sellable, 5, staff.token()), otherSlot, 4);
         var removed = fixtures.api("POST", "/api/v1/inventory/load", TestDataFactory.loadBody(removedBatch, slot, 1), admin.token(), 201);
         UUID removedItem = TestDataFactory.id(removed.path("items").get(0));
-        fixtures.api("POST", "/api/v1/inventory/" + removedItem + "/remove", Map.of("reason", "Catalog removal test"), staff.token(), 200);
+        UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine, staff.id());
+        fixtures.api("POST", "/api/v1/inventory/" + removedItem + "/remove", Map.of("workOrderId", workOrder.toString(), "reason", "Catalog removal test"), staff.token(), 200);
         fixtures.api("PATCH", "/api/v1/products/" + inactiveProduct + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
         fixtures.api("PATCH", "/api/v1/machines/" + machine + "/slots/" + inactiveSlot + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
         // Stockroom item with no slot (legacy off-machine row) is never sellable.

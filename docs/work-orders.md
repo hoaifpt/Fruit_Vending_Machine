@@ -59,6 +59,13 @@ Máy ACTIVE → MAINTENANCE (đã MAINTENANCE thì giữ nguyên), ghi audit `MA
 `WORK_ORDER WO-…`. Admin kích hoạt lại máy (API trạng thái máy) bị từ chối khi máy còn work order IN_PROGRESS hoặc PENDING_REVIEW: 409
 `WORK_ORDER_IN_PROGRESS`.
 
+## Thao tác cột (issue #89)
+
+Rút tô, xả cột, mở / đóng cửa nạp, rút hộp bằng tay và đối soát lệnh chỉ làm được bởi **Staff là người được giao** work order
+**IN_PROGRESS** của chính máy đó ([maintenance-commands.md](maintenance-commands.md#chỉ-staff-theo-work-order-được-giao-issue-89)). Work
+order RESTOCK / MAINTENANCE / INCIDENT vẫn giao được cho Admin, nhưng Admin không thao tác cột được: response work order có
+`canOperateMachine` (`false` khi người được giao không có `MAINTENANCE_COMMAND_EXECUTE`, `null` khi chưa giao) để FE cảnh báo khi giao.
+
 ## Cảnh báo
 
 - **Tự động** (cảnh báo làm máy dừng bán): khi một cảnh báo mới khiến máy vào `MAINTENANCE` — nhả hàng thất bại không rõ kết quả

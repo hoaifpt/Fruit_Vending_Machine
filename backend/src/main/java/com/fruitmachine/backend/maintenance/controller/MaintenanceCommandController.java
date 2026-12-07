@@ -41,10 +41,11 @@ import org.springframework.web.bind.annotation.*;
 public class MaintenanceCommandController {
     public static final String TAG = "Maintenance Commands";
     public static final String TAG_DESCRIPTION = "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close "
-            + "the refill gate (Staff/Admin), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
+            + "the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
             + "overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. "
             + "409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, "
-            + "SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE.";
+            + "SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, "
+            + "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS; a missing workOrderId is 400 WORK_ORDER_REQUIRED.";
     private static final String IDEMPOTENCY = "Idempotency-Key";
 
     private final MaintenanceCommandService service;
@@ -52,7 +53,9 @@ public class MaintenanceCommandController {
     @PostMapping(value = "/api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_COMMAND_EXECUTE)
     @Operation(operationId = "createMaintenanceCommand", summary = "Send a maintenance command to one column",
-            description = "MAINTENANCE_COMMAND_EXECUTE. Machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
+            description = "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that "
+                    + "IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 "
+                    + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
                     + "no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and "
                     + "EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. "
                     + "Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.",
@@ -61,7 +64,7 @@ public class MaintenanceCommandController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Command created (PENDING)"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Existing command for this Idempotency-Key"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine or slot not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine, slot or work order not found (or not assigned to the caller)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "A precondition does not hold (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenanceCommandResponse>> create(@PathVariable @Parameter(description = "Machine UUID.") UUID machineId,
@@ -124,13 +127,16 @@ public class MaintenanceCommandController {
     @PostMapping(value = "/api/v1/maintenance-commands/{id}/reconcile", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_COMMAND_EXECUTE)
     @Operation(operationId = "reconcileMaintenanceCommand", summary = "Reconcile an uncertain maintenance command",
-            description = "MAINTENANCE_COMMAND_EXECUTE. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect "
+            description = "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403). Issue #89: a command made under a work order is reconciled only by "
+                    + "that work order's assignee while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 "
+                    + "WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the "
+                    + "permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect "
                     + "(409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an "
                     + "audit_logs row; a second reconcile is 409 NOT_RECONCILABLE.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Reconciled command"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Command not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Not reconcilable or effect no longer possible", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Command not found, or made under a work order assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Not reconcilable, effect no longer possible or WORK_ORDER_NOT_IN_PROGRESS", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenanceCommandResponse>> reconcile(@PathVariable @Parameter(description = "Command UUID.") UUID id,
             @RequestBody ReconcileMaintenanceCommandRequest request) {
