@@ -365,8 +365,10 @@ class AuthorizationIntegrationTest {
         var permissions = new java.util.TreeSet<String>();
         for (String role : roles) {
             permissions.add("ROLE_" + role);
-            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL
-                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "BATCH_CREATE", "INVENTORY_READ", "INVENTORY_WRITE", "ORDER_READ",
+            // Issue #89 (V30): ADMIN holds everything except the column operations; STAFF has INVENTORY_REMOVE_EXECUTE.
+            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL.stream()
+                    .filter(c -> !com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.contains(c)).toList()
+                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "BATCH_CREATE", "INVENTORY_READ", "INVENTORY_WRITE", "INVENTORY_REMOVE_EXECUTE", "ORDER_READ",
                             "ALERT_READ", "ALERT_MANAGE", "PRICING_READ", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_COMMAND_EXECUTE",
                             "WORK_ORDER_READ_ASSIGNED", "WORK_ORDER_EXECUTE", "RESTOCK_EXECUTE",
                             "MAINTENANCE_PLAN_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ"));

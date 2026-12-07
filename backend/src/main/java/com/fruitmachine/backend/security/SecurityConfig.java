@@ -140,6 +140,8 @@ public class SecurityConfig {
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_READ);
                     // Issue #68: direct loading is ADMIN only; Staff loads through restock work orders.
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/inventory/load").hasAuthority(Permissions.INVENTORY_LOAD_DIRECT);
+                    // Issue #89: manual removal is Staff work under an assigned work order.
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/inventory/*/remove").hasAuthority(Permissions.INVENTORY_REMOVE_EXECUTE);
                     authorize.requestMatchers("/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_WRITE);
                     authorize.anyRequest().authenticated();
                 })

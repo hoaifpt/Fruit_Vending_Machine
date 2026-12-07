@@ -730,9 +730,13 @@ public class WorkOrderService {
                 com.fruitmachine.backend.workorder.evidence.entity.WorkOrderChecklistItem::getWorkOrderId, LinkedHashMap::new, Collectors.mapping(
                         i -> new WorkOrderChecklistItemResponse(i.getId(), i.getPosition(), i.getLabel(), i.isRequired(), i.isPhotoRequired(), i.isChecked(),
                                 i.getCheckedAt(), user(i.getCheckedBy()), i.getNote(), photos.getOrDefault(i.getId(), 0L)), Collectors.toList())));
+        List<UUID> assignees = page.stream().filter(w -> w.getAssignee() != null).map(w -> w.getAssignee().getId()).distinct().toList();
+        Set<UUID> operators = assignees.isEmpty() ? Set.of()
+                : new HashSet<>(workOrders.findUsersHolding(assignees, com.fruitmachine.backend.security.permission.Permissions.MAINTENANCE_COMMAND_EXECUTE));
         Instant now = now();
         return page.stream().map(w -> new WorkOrderResponse(w.getId(), w.getCode(), w.getType(), w.getSource(), w.getMachineId(), w.getMachine().getCode(),
-                w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()), user(w.getCreatedBy()),
+                w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()),
+                w.getAssignee() == null ? null : operators.contains(w.getAssignee().getId()), user(w.getCreatedBy()),
                 w.getDueAt(), w.getDueAt() != null && WorkOrderStatus.DUE_TRACKED.contains(w.getStatus()) && w.getDueAt().isBefore(now), w.getStartedAt(), w.getCompletedAt(),
                 user(w.getCompletedBy()), w.getResultNote(), w.getCancelledAt(), user(w.getCancelledBy()), w.getCancelReason(),
                 linked.getOrDefault(w.getId(), List.of()),

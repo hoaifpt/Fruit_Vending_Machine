@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenance.service;
 
+import com.fruitmachine.backend.workorder.service.ColumnOperationGuard;
+import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.entity.AuditLog;
 import com.fruitmachine.backend.audit.repository.AuditLogRepository;
@@ -130,6 +132,7 @@ public class MaintenanceCommandService {
     private final Clock clock;
     private final jakarta.persistence.EntityManager entityManager;
     private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
+    private final ColumnOperationGuard columnGuard;
     /** Last delivery attempt per unfinished command, so the dispatcher re-sends only after resend-interval (single instance). */
     private final Map<UUID, Instant> lastAttempt = new ConcurrentHashMap<>();
 
@@ -172,9 +175,10 @@ public class MaintenanceCommandService {
         Machine machine = machines.findForUpdateById(machineId).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
         MachineSlot slot = slotId == null ? null
                 : slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(() -> new ResourceNotFoundException("Slot not found in specified machine"));
+        // Issue #89: every column operation is done by the assignee of an IN_PROGRESS work order of this machine (RESET is ADMIN's).
+        if (operation != MaintenanceOperation.RESET) columnGuard.require(workOrderId, machineId, actor.getId());
         if (machine.getStatus() != MachineStatus.MAINTENANCE)
             throw conflict(MACHINE_NOT_IN_MAINTENANCE, "maintenance commands need the machine in MAINTENANCE (sales stopped)");
-        if (workOrderId != null) requireWorkOrder(workOrderId, machineId, actor);
         if (commands.existsByMachineIdAndStatusIn(machineId, UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "another maintenance command of this machine is not finished");
         if (dispenseCommands.existsByMachineIdAndStatusIn(machineId, DISPENSE_IN_FLIGHT))
@@ -228,19 +232,18 @@ public class MaintenanceCommandService {
         return new Created(response(commands.findDetailsById(command.getId()).orElseThrow()), true);
     }
 
-    /** Issue #68: the command may serve an IN_PROGRESS work order of the same machine that the caller executes (others are 404). */
-    private void requireWorkOrder(UUID workOrderId, UUID machineId, User actor) {
-        var order = workOrders.findById(workOrderId).orElseThrow(() -> new ResourceNotFoundException("Work order not found"));
-        boolean assignee = order.getAssignee() != null && order.getAssignee().getId().equals(actor.getId());
-        if (!assignee && !has(Permissions.WORK_ORDER_MANAGE)) throw new ResourceNotFoundException("Work order not found");
-        if (!order.getMachineId().equals(machineId)) throw conflict(WORK_ORDER_OTHER_MACHINE, "the work order belongs to another machine");
-        if (order.getStatus() != com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS)
-            throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; start it first");
-    }
-
-    private static boolean has(String authority) {
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null && authentication.getAuthorities().stream().anyMatch(a -> authority.equals(a.getAuthority()));
+    /**
+     * Issue #89: only the assignee of the command's work order reconciles it, while that work order is IN_PROGRESS or PENDING_REVIEW
+     * (another user: 404). A command without work order (legacy) or whose work order ended (DONE, CANCELLED) follows the legacy rule:
+     * any MAINTENANCE_COMMAND_EXECUTE holder.
+     */
+    private void requireReconciler(MaintenanceCommand command, User actor) {
+        if (command.getWorkOrderId() == null) return;
+        var order = workOrders.findById(command.getWorkOrderId()).orElse(null);
+        if (order == null || order.getStatus() == WorkOrderStatus.DONE || order.getStatus() == WorkOrderStatus.CANCELLED) return;
+        if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw new ResourceNotFoundException("Maintenance command not found");
+        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS && order.getStatus() != WorkOrderStatus.PENDING_REVIEW)
+            throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS or PENDING_REVIEW");
     }
 
     private static void requireGateClosed(MachineSlot slot) {
@@ -430,6 +433,7 @@ public class MaintenanceCommandService {
         User actor = actor();
         machineLock.acquire(machineId);
         MaintenanceCommand command = commands.findForUpdateById(id).orElseThrow();
+        requireReconciler(command, actor);
         if (command.getStatus() != MaintenanceCommandStatus.NEEDS_RECONCILIATION || command.getOperation() == MaintenanceOperation.RESET)
             throw conflict(NOT_RECONCILABLE, "only a NEEDS_RECONCILIATION command can be reconciled (status " + command.getStatus() + ")");
         Instant now = now();

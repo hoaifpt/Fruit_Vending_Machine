@@ -67,6 +67,18 @@ Responsible for operational activities such as:
 - monitoring temperature
 - handling operational alerts
 
+Physical column operations (issue #89) are STAFF only, and only by the assignee of an IN_PROGRESS work order of that machine:
+
+| Operation | Permission | ADMIN | STAFF |
+| --- | --- | :-: | :-: |
+| REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
+| reconcile a maintenance command | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
+| manual removal `POST /api/v1/inventory/{id}/remove` (`workOrderId` required) | `INVENTORY_REMOVE_EXECUTE` | | ✓ |
+| RESET a controller fault | `MACHINE_RESET` | ✓ | |
+| read maintenance commands | `MAINTENANCE_COMMAND_READ` | ✓ | ✓ |
+
+The ADMIN role can never be granted `MAINTENANCE_COMMAND_EXECUTE` or `INVENTORY_REMOVE_EXECUTE` (400 `ADMIN_CANNOT_OPERATE_MACHINE`).
+
 Issue #10 establishes ADMIN/STAFF method authorization infrastructure with independent
 roles. Role policies for each business use case belong to its dedicated issue.
 

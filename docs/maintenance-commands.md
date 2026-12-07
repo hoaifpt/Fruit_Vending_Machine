@@ -85,11 +85,11 @@ PENDING ──gửi──> SENT ──ACCEPTED──> ACCEPTED ──COMPLETED�
 
 | Method | Endpoint | Quyền |
 | --- | --- | --- |
-| `POST` | `/api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands` | `MAINTENANCE_COMMAND_EXECUTE` (ADMIN, STAFF) |
+| `POST` | `/api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands` | `MAINTENANCE_COMMAND_EXECUTE` (chỉ STAFF, kèm work order, #89) |
 | `POST` | `/api/v1/machines/{machineId}/reset` | `MACHINE_RESET` (ADMIN) |
 | `GET` | `/api/v1/maintenance-commands` (machineId, slotId, operation, status, from, to; mới nhất trước) | `MAINTENANCE_COMMAND_READ` (ADMIN, STAFF) |
 | `GET` | `/api/v1/maintenance-commands/{id}` | `MAINTENANCE_COMMAND_READ` |
-| `POST` | `/api/v1/maintenance-commands/{id}/reconcile` | `MAINTENANCE_COMMAND_EXECUTE` |
+| `POST` | `/api/v1/maintenance-commands/{id}/reconcile` | `MAINTENANCE_COMMAND_EXECUTE` (chỉ STAFF, #89) |
 
 Response 201 trả lệnh ở `PENDING`; lệnh được gửi ngay sau commit (theo dõi `status` qua GET). Response của slot có thêm
 `refillGateOpen`. Swagger tag `Maintenance Commands`, hợp đồng `api-contract/api.yaml`.
@@ -104,8 +104,26 @@ Response 201 trả lệnh ở `PENDING`; lệnh được gửi ngay sau commit (
 `MaintenanceCommandIntegrationTest` (transport ghi lại lệnh, clock điều khiển được, PostgreSQL thật: schema, điều kiện tạo,
 idempotency, quyền, vòng đời, hết giờ, hiệu ứng, dispense chờ, đối soát, RESET) và `MaintenanceCommandDocumentationTest`.
 
-## Gắn với work order (issue #68)
+## Chỉ Staff, theo work order được giao (issue #89)
 
-Lệnh bảo trì có thể gửi kèm `"workOrderId"`: work order IN_PROGRESS của cùng máy mà người gọi được phép thực hiện (khác máy → 409
-`WORK_ORDER_OTHER_MACHINE`, chưa bắt đầu → 409 `WORK_ORDER_NOT_IN_PROGRESS`, của người khác → 404). Dùng khi xả tô cũ trong lúc nạp hàng;
+Thao tác vật lý trên cột (REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL, rút hộp bằng tay `POST /api/v1/inventory/{id}/remove`,
+đối soát) là việc của Staff: chỉ **người được giao** một work order **IN_PROGRESS** của chính máy đó mới làm được. Admin lập và giao
+work order nhưng không thao tác cột qua bất kỳ đường nào (V30 bỏ `MAINTENANCE_COMMAND_EXECUTE` khỏi ADMIN; API quản lý quyền từ chối
+cấp `MAINTENANCE_COMMAND_EXECUTE` / `INVENTORY_REMOVE_EXECUTE` cho role ADMIN → 400 `ADMIN_CANNOT_OPERATE_MACHINE`). RESET vẫn là của
+Admin (`MACHINE_RESET`); đọc lệnh (`MAINTENANCE_COMMAND_READ`) không đổi.
+
+| Kiểm tra (`ColumnOperationGuard`) | Lỗi |
+| --- | --- |
+| người gọi có quyền của đường đó | 403 |
+| có `workOrderId` | 400 `WORK_ORDER_REQUIRED` |
+| work order tồn tại và người gọi **là người được giao** (không có ngoại lệ `WORK_ORDER_MANAGE`) | 404 |
+| work order cùng máy | 409 `WORK_ORDER_OTHER_MACHINE` |
+| work order `IN_PROGRESS` | 409 `WORK_ORDER_NOT_IN_PROGRESS` |
+
+Sau đó là các kiểm tra cũ (máy MAINTENANCE, online, slot, tô đầu cột, cửa nạp, một lệnh chưa xong mỗi máy, idempotency). Lệnh lưu
+`work_order_id`; cùng `Idempotency-Key` với `workOrderId` khác → 409 `IDEMPOTENCY_KEY_REUSED`.
+
+Đối soát: lệnh gắn work order chỉ do người được giao work order đó đối soát, khi work order IN_PROGRESS hoặc PENDING_REVIEW (người
+khác → 404, trạng thái khác → 409 `WORK_ORDER_NOT_IN_PROGRESS`). Lệnh cũ không có work order, hoặc work order đã DONE / CANCELLED (lệnh
+chưa xong vẫn chạy tiếp khi work order bị hủy): bất kỳ ai có `MAINTENANCE_COMMAND_EXECUTE`. Dùng khi xả tô cũ trong lúc nạp hàng;
 số tô đã bỏ hiện trong `GET /api/v1/work-orders/{id}/restock` ([restock.md](restock.md)).

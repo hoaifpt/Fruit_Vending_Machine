@@ -49,7 +49,11 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
             assertThat(page.path("content")).hasSize(2);
         }
         UUID item = TestDataFactory.id(loaded.path("items").get(0));
-        fixtures.api("POST", "/api/v1/inventory/"+item+"/remove", Map.of("reason", "Confirmed physical removal"), actor.token(), 200);
+        // Issue #89: removal is Staff work under an assigned IN_PROGRESS work order of the machine; ADMIN is refused.
+        UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, stock.machineId(), staff.id());
+        var removal = Map.of("workOrderId", workOrder.toString(), "reason", "Confirmed physical removal");
+        if (useAdmin) fixtures.response("POST", "/api/v1/inventory/"+item+"/remove", removal, admin.token(), 403);
+        fixtures.api("POST", "/api/v1/inventory/"+item+"/remove", removal, staff.token(), 200);
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, item)).isEqualTo("REMOVED");
         assertThat(jdbc.queryForObject("SELECT slot_id FROM inventory_items WHERE id=?", UUID.class, item)).isEqualTo(stock.slotId());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE inventory_item_id=?", Long.class, item)).isEqualTo(2);
@@ -58,7 +62,7 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
         assertThat(removedSummary.path("occupiedCount").asInt()).isEqualTo(2);
         assertThat(removedSummary.path("remainingCapacity").asInt()).isEqualTo(4);
         var history = fixtures.api("GET", "/api/v1/inventory/transactions?inventoryItemId="+item+"&type=REMOVE", null, staff.token(), 200);
-        assertThat(history.path("content").get(0).path("performedBy").asText()).isEqualTo(actor.id().toString());
+        assertThat(history.path("content").get(0).path("performedBy").asText()).isEqualTo(staff.id().toString());
         assertThat(history.path("content").get(0).path("reason").asText()).isEqualTo("Confirmed physical removal");
     }
 

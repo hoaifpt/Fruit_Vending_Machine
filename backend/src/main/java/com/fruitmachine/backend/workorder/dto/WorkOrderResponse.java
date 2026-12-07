@@ -22,6 +22,9 @@ public record WorkOrderResponse(
         @Schema(nullable = true) String description,
         WorkOrderPriority priority, WorkOrderStatus status,
         @Schema(nullable = true) WorkOrderUser assignee,
+        @Schema(nullable = true, description = "Issue #89: whether the assignee may operate the machine's columns (holds MAINTENANCE_COMMAND_EXECUTE). "
+                + "false warns that column work (remove, empty, refill gate, reconcile) is impossible under this work order, e.g. an ADMIN "
+                + "assignee; null when unassigned.") Boolean canOperateMachine,
         @Schema(nullable = true, description = "null = created by the system.") WorkOrderUser createdBy,
         @Schema(nullable = true) Instant dueAt,
         @Schema(description = "Due time passed while unfinished.") boolean overdue,

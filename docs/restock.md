@@ -54,8 +54,9 @@ LOAD             còn lại: nạp = sức chứa − số tô đang có
 
 Work order RESTOCK, IN_PROGRESS, người làm là người được giao (hoặc Admin); máy đã MAINTENANCE từ lúc bắt đầu (#66).
 
-**Bỏ tô cũ**: lệnh bảo trì #64 với `"workOrderId"` (trường mới, tùy chọn) và lý do RESTOCK / EXPIRED / DAMAGED. Work order phải
-IN_PROGRESS (409 `WORK_ORDER_NOT_IN_PROGRESS`), cùng máy (409 `WORK_ORDER_OTHER_MACHINE`), người gọi được phép thực hiện nó (không thì 404).
+**Bỏ tô cũ**: lệnh bảo trì #64 với `"workOrderId"` (bắt buộc từ #89) và lý do RESTOCK / EXPIRED / DAMAGED. Chỉ Staff là người được giao
+work order (người khác, kể cả Admin → 404 / 403), work order IN_PROGRESS (409 `WORK_ORDER_NOT_IN_PROGRESS`), cùng máy (409
+`WORK_ORDER_OTHER_MACHINE`). Thao tác cột là việc của Staff ([maintenance-commands.md](maintenance-commands.md#chỉ-staff-theo-work-order-được-giao-issue-89)).
 
 **Nạp tô**: `POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads` (`RESTOCK_EXECUTE`) `{ "batchId", "quantity", "acknowledgeExpiryInversion" }`.
 

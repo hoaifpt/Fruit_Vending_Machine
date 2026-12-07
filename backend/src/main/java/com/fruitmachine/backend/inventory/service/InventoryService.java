@@ -43,6 +43,7 @@ public class InventoryService {
     private final UserRepository users;
     private final InventoryMapper mapper;
     private final InventoryLoader loader;
+    private final com.fruitmachine.backend.workorder.service.ColumnOperationGuard columnGuard;
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
@@ -69,21 +70,28 @@ public class InventoryService {
         var window = discountWindow(now);
         return new InventoryLoadResponse(operation, loaded.size(), loaded.stream().map(item -> mapper.item(item, now, window)).toList());
     }
+    /** Issue #89: a bowl stuck after a failed dispense may also be taken out by hand. */
+    static final java.util.Set<InventoryStatus> MANUALLY_REMOVABLE = java.util.EnumSet.of(InventoryStatus.AVAILABLE, InventoryStatus.EXPIRED, InventoryStatus.DISPENSE_FAILED);
+
     @Transactional
-    @PreAuthorize(Permissions.HAS_INVENTORY_WRITE)
+    @PreAuthorize(Permissions.HAS_INVENTORY_REMOVE_EXECUTE)
     public InventoryItemResponse removeInventoryItem(UUID id, @Valid RemoveInventoryRequest request) {
         UUID slotId = items.findSlotIdById(id);
         // Removal only takes Slot -> Item locks; it cannot form a cycle with loading.
         if (slotId != null) slots.findForUpdateById(slotId).orElseThrow(() -> missing("Machine slot"));
         var item = items.findForUpdateById(id).orElseThrow(() -> missing("Inventory item"));
-        InventoryStatus before = item.getStatus();
-        if (before != InventoryStatus.AVAILABLE && before != InventoryStatus.EXPIRED)
-            throw new ConflictException("Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation");
-        User actor = actor(); Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
+        User actor = actor();
         var slot = item.getSlot();
-        append(item, slot == null ? null : slot.getMachine().getId(), slotId, InventoryTransactionType.REMOVE,
-                UUID.randomUUID(), actor, request.reason(), before, InventoryStatus.REMOVED);
+        UUID machineId = slot == null ? null : slot.getMachine().getId();
+        // Issue #89: only the assignee of an IN_PROGRESS work order of the bowl's machine; the work order is the history reference.
+        var workOrder = columnGuard.require(request.workOrderId(), machineId, actor.getId());
+        InventoryStatus before = item.getStatus();
+        if (!MANUALLY_REMOVABLE.contains(before))
+            throw new ConflictException("Only AVAILABLE, EXPIRED or DISPENSE_FAILED items may be removed by hand (item is " + before + ")");
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
+        append(item, machineId, slotId, InventoryTransactionType.REMOVE,
+                workOrder.getId(), actor, request.reason(), before, InventoryStatus.REMOVED);
         items.flush(); history.flush();
         return mapper.item(item, now, discountWindow(now));
     }
