@@ -257,9 +257,11 @@ const EVENT_LABELS: Readonly<Record<NonNullable<WorkOrderEvent['type']>, string>
   TASK_ADDED: 'Thêm việc theo cột', TASK_REMOVED: 'Bỏ việc theo cột', TASK_DONE: 'Xong việc theo cột', TASK_SKIPPED: 'Bỏ qua việc theo cột',
   TASK_REOPENED: 'Mở lại việc theo cột',
 }
-/** "Rút hộp hết hạn · ngăn A1" from the details of a TASK_* event. */
+/** An UPDATED event about one task (the backend logs PATCH .../tasks/{id} as UPDATED with the task in its details). */
+const isTaskEdit = (event: WorkOrderEvent) => event.type === 'UPDATED' && typeof (event.details as Record<string, unknown> | undefined)?.taskId === 'string'
+/** "Rút hộp hết hạn · ngăn A1" from the details of a TASK_* event (or of a task edit). */
 function taskEventText(event: WorkOrderEvent): string | undefined {
-  if (!event.type?.startsWith('TASK_')) return undefined
+  if (!event.type?.startsWith('TASK_') && !isTaskEdit(event)) return undefined
   const details = (event.details ?? {}) as Record<string, unknown>
   const type = typeof details.type === 'string' ? taskTypeLabel(details.type) : ''
   const slot = typeof details.slotCode === 'string' && details.slotCode ? `ngăn ${details.slotCode}` : ''
@@ -271,7 +273,7 @@ export interface TicketStep { key: string; label: string; at: string; by: string
 export function ticketSteps(events: readonly WorkOrderEvent[]): TicketStep[] {
   return events.map((event, index) => ({
     key: event.id ?? String(index),
-    label: EVENT_LABELS[event.type as keyof typeof EVENT_LABELS] ?? event.type ?? 'Sự kiện',
+    label: isTaskEdit(event) ? 'Sửa hướng dẫn việc theo cột' : EVENT_LABELS[event.type as keyof typeof EVENT_LABELS] ?? event.type ?? 'Sự kiện',
     at: formatDateTime(event.createdAt),
     by: event.actor?.id ? person(event.actor) : 'Hệ thống',
     note: [taskEventText(event), event.note?.trim()].filter(Boolean).join(': ') || undefined,

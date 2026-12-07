@@ -215,6 +215,17 @@ test('#91 wording elsewhere: machine events, activation and submission refusals,
   assert.match(describeCompleteError(new ApiError(409, 'COLUMN_OPEN: x'), []).error.message, /Rút hộp cũ/)
 })
 
+test('history: an UPDATED event with a taskId is an instruction edit of that task', () => {
+  const [edit, plain] = ticketSteps([
+    { id: 'e1', type: 'UPDATED', details: { taskId: 't', type: 'GATE_SERVICE', slotCode: 'B', from: null, to: 'Lau ray' } },
+    { id: 'e2', type: 'UPDATED', details: { title: 'x' } },
+  ])
+  assert.equal(edit.label, 'Sửa hướng dẫn việc theo cột')
+  assert.equal(edit.note, 'Kiểm tra cổng nạp · ngăn B')
+  assert.equal(plain.label, 'Sửa phiếu')
+  assert.equal(plain.note, undefined)
+})
+
 test('task rows of the create sheet and of a plan: only complete rows, trimmed instructions; changes; plan errors', () => {
   const values = { type: 'MAINTENANCE', machineId: MACHINE_1, title: ' Rút hộp ', description: '', priority: 'NORMAL', dueAt: '', assigneeId: '' }
   assert.equal(createTicketBody(values).tasks, undefined)

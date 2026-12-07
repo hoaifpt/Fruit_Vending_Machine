@@ -262,7 +262,10 @@ export const workOrderTaskRoutes: Route[] = [
     const version = form.integer('version', 0, Number.MAX_SAFE_INTEGER)
     form.done()
     if (version !== task.version) throw conflict('STALE_VERSION: the task was changed by someone else; read it again')
+    const from = task.instructions ?? null
     Object.assign(task, { instructions, version: task.version + 1 })
+    // As the backend: an instruction edit is an UPDATED event of the work order, with the task in its details.
+    recordEvent(ctx.store, order, 'UPDATED', ctx.user!.id, ctx.now, { details: { ...eventDetails(ctx.store, task), from, to: instructions ?? null } })
     return ok(taskView(ctx.store, task, ctx.now))
   }),
   route('DELETE', '/work-orders/:id/tasks/:taskId', { permission: 'WORK_ORDER_MANAGE' }, ctx => {
