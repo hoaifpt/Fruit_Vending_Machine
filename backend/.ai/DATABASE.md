@@ -542,3 +542,19 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   permissions are granted explicitly per migration).
 - `maintenance_commands.work_order_id` (since V21) is now always set for column commands; legacy rows without it stay valid.
   The REMOVE row of a manual removal stores the work order id in `inventory_transactions.reference_id`.
+
+## 34. Issue #91 — V31 two-step column emptying
+
+- `machine_slots.column_open` BOOLEAN NOT NULL DEFAULT FALSE, `column_opened_at` TIMESTAMPTZ, `column_open_reminded_at` TIMESTAMPTZ;
+  CHECK `ck_machine_slots_column_open`: column_open = (column_opened_at IS NOT NULL) and reminded_at only while open.
+  Set by EMPTY_COLUMN COMPLETED / reconciled DONE (or a BOOT `openColumns` report), cleared only by CLOSE_COLUMN COMPLETED /
+  reconciled DONE. An open column (any slot of the machine) is excluded from the catalog and head selection, blocks every
+  maintenance command but CLOSE_COLUMN (409 COLUMN_OPEN), slot and machine activation, work order submission and dispense publishing.
+- `maintenance_commands.parent_command_id` UUID FK → maintenance_commands(id) ON DELETE RESTRICT (CHECK: only CLOSE_COLUMN has one;
+  null only when the column was reported open without an EMPTY_COLUMN), partial index `ix_maintenance_commands_parent`;
+  `bowl_count` INTEGER (CHECK >= 0, machine-reported, informational; the API flags `bowlCountMismatch` when it differs from removed_count).
+- `ck_maintenance_commands_operation` adds CLOSE_COLUMN; `ck_maintenance_commands_reason_required` now covers REMOVE_ITEM,
+  EMPTY_COLUMN and CLOSE_COLUMN (CLOSE_COLUMN copies reason and note from its EMPTY_COLUMN).
+- Effect moved: EMPTY_COLUMN changes no inventory; CLOSE_COLUMN removes every AVAILABLE / EXPIRED / DISPENSE_FAILED bowl of the slot
+  (REMOVE history reference_id = CLOSE_COLUMN id) and clears refill_gate_open.
+

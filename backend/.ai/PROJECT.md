@@ -71,7 +71,7 @@ Physical column operations (issue #89) are STAFF only, and only by the assignee 
 
 | Operation | Permission | ADMIN | STAFF |
 | --- | --- | :-: | :-: |
-| REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
+| REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
 | reconcile a maintenance command | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
 | manual removal `POST /api/v1/inventory/{id}/remove` (`workOrderId` required) | `INVENTORY_REMOVE_EXECUTE` | | ✓ |
 | RESET a controller fault | `MACHINE_RESET` | ✓ | |

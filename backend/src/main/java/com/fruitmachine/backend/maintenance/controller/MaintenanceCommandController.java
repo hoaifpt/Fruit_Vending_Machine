@@ -40,12 +40,13 @@ import org.springframework.web.bind.annotation.*;
 })
 public class MaintenanceCommandController {
     public static final String TAG = "Maintenance Commands";
-    public static final String TAG_DESCRIPTION = "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close "
+    public static final String TAG_DESCRIPTION = "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column in two steps "
+            + "(EMPTY_COLUMN opens both gates and leaves them open, CLOSE_COLUMN closes them and removes the column's bowls, issue #91), open or close "
             + "the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
             + "overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. "
             + "409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, "
             + "SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, "
-            + "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS; a missing workOrderId is 400 WORK_ORDER_REQUIRED.";
+            + "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN; a missing workOrderId is 400 WORK_ORDER_REQUIRED.";
     private static final String IDEMPOTENCY = "Idempotency-Key";
 
     private final MaintenanceCommandService service;
@@ -56,8 +57,12 @@ public class MaintenanceCommandController {
             description = "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that "
                     + "IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 "
                     + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
-                    + "no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and "
-                    + "EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. "
+                    + "no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. "
+                    + "REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and "
+                    + "EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). "
+                    + "CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it "
+                    + "inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. "
+                    + "OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. "
                     + "Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.",
             parameters = @Parameter(name = IDEMPOTENCY, in = ParameterIn.HEADER, required = true, description = "8 to 64 characters of A-Z, a-z, 0-9, _ or -.",
                     schema = @Schema(type = "string", pattern = "^[A-Za-z0-9_-]{8,64}$")))

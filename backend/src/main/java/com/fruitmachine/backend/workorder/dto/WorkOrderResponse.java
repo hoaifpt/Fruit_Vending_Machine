@@ -47,6 +47,8 @@ public record WorkOrderResponse(
         @Schema(nullable = true, description = "Approval note, or the reason of the last rejection.") String reviewNote,
         @Schema(description = "Issue #82: how often the work was sent back.") int rejectionCount,
         @Schema(description = "Issue #82: checklist items in order (empty when the work order has none).") List<WorkOrderChecklistItemResponse> checklist,
+        @Schema(nullable = true, description = "Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); "
+                + "a warning, the cancel succeeded. null otherwise.", example = "[\"A\"]") List<String> columnOpen,
         long version, Instant createdAt, Instant updatedAt) {
 
     public record WorkOrderUser(UUID id, String fullName) { }

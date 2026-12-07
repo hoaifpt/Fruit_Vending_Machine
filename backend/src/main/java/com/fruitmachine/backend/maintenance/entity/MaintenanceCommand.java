@@ -102,6 +102,14 @@ public class MaintenanceCommand extends UpdatedEntity {
     @Column(name = "removed_count")
     private Integer removedCount;
 
+    /** Issue #91: CLOSE_COLUMN only, the EMPTY_COLUMN it finishes. */
+    @Column(name = "parent_command_id")
+    private UUID parentCommandId;
+
+    /** Issue #91: CLOSE_COLUMN only, bowls the machine's sensor counted while the column was open (informational). */
+    @Column(name = "bowl_count")
+    private Integer bowlCount;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reconciled_by")
     private User reconciledBy;

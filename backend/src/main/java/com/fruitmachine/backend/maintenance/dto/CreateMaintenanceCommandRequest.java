@@ -11,9 +11,10 @@ import java.util.UUID;
 @Schema(description = "A maintenance command for one column. RESET is not accepted here (POST /api/v1/machines/{machineId}/reset). Unknown fields are rejected.",
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record CreateMaintenanceCommandRequest(
-        @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"REMOVE_ITEM", "EMPTY_COLUMN", "OPEN_REFILL", "CLOSE_REFILL"},
+        @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"REMOVE_ITEM", "EMPTY_COLUMN", "CLOSE_COLUMN", "OPEN_REFILL", "CLOSE_REFILL"},
                 example = "REMOVE_ITEM") MaintenanceOperation operation,
-        @Schema(description = "Required for REMOVE_ITEM and EMPTY_COLUMN, not allowed otherwise.", types = {"string", "null"}, example = "DAMAGED") MaintenanceReason reason,
+        @Schema(description = "Required for REMOVE_ITEM and EMPTY_COLUMN. CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN "
+                + "(sending them: 400), except when the column was reported open without one (then required). Not allowed otherwise.", types = {"string", "null"}, example = "DAMAGED") MaintenanceReason reason,
         @Size(max = 500) @Schema(description = "Optional, at most 500 characters; required when reason is OTHER. Blank means none.", types = {"string", "null"},
                 maxLength = 500) String note,
         @Schema(description = "REMOVE_ITEM only, optional: must be the current head bowl of the column (409 NOT_HEAD_ITEM otherwise).",

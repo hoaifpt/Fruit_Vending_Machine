@@ -47,6 +47,16 @@ public class MachineSlot extends UpdatedEntity {
     @Column(name = "refill_gate_open", nullable = false)
     private boolean refillGateOpen;
 
+    /** Issue #91: both gates are open after MAINTENANCE_EMPTY_COLUMN completed, until CLOSE_COLUMN; no command but CLOSE_COLUMN or RESET runs. */
+    @Column(name = "column_open", nullable = false)
+    private boolean columnOpen;
+
+    @Column(name = "column_opened_at", columnDefinition = "timestamptz")
+    private java.time.Instant columnOpenedAt;
+
+    @Column(name = "column_open_reminded_at", columnDefinition = "timestamptz")
+    private java.time.Instant columnOpenRemindedAt;
+
     @OneToMany(mappedBy = "slot", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<InventoryItem> inventoryItems = new HashSet<>();

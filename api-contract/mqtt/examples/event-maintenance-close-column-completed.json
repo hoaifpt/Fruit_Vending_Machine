@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "messageId": "a1b2c3d4-31",
+  "machineCode": "FV-DEV-001",
+  "payload": {
+    "eventType": "MAINTENANCE_CLOSE_COLUMN_COMPLETED",
+    "details": {
+      "commandId": "MC-0b8f3c2a9d4e4f1a8c7b6d5e4f3a2b1c",
+      "columnCode": "A",
+      "operation": "CLOSE_COLUMN",
+      "bowlCount": 6
+    }
+  }
+}

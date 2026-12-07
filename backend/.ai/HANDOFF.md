@@ -1,18 +1,17 @@
-# Chat handoff - Issue #89, 2026-12-07
+# Chat handoff - Issue #91, 2026-12-07
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend, Spring module backend/.
-Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/89, Staff-only physical column operations.
-Branch feature/89-staff-column-operations from origin/dev 013b9a8.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/91, two-step column emptying (EMPTY_COLUMN opens, CLOSE_COLUMN removes).
+Branch feature/91-two-step-empty-column from origin/dev 4408d73.
 Git delivery: see the final report; do not assume commit/push/PR/merge happened.
 
-Delivered: V30, ColumnOperationGuard, maintenance command create/reconcile rules, manual removal with workOrderId, ADMIN guard in the
-permission API, WorkOrderResponse.canOperateMachine, SecurityConfig rule for /inventory/*/remove, Swagger texts, api.yaml, docs
-(maintenance-commands, restock, work-orders, permission-authorization, database-migration V30), .ai/DATABASE.md §33, .ai/PROJECT.md table.
+Delivered: V31, CLOSE_COLUMN (create rules, parent, inherited reason, safety close), effects moved to CLOSE_COLUMN, COLUMN_OPEN lock
+(commands, catalog, activation, work order submit, dispense), cancel warning, firmware COLUMN_OPEN handling, reminder (health check),
+BOOT openColumns, response fields, Swagger, api.yaml, mqtt-contract.md 1.9.0 (+ event-maintenance-close-column-completed.json),
+docs (maintenance-commands, restock, virtual-machine, database-migration V31 + ERD), .ai/DATABASE.md §34, .ai/PROJECT.md, virtual_machine.py.
 
-Verification: `mvn clean verify` (result in the final report). Docker Desktop must be running.
+Verification: `mvn clean verify` 2026-12-08: 930 tests, 0 failures (one earlier run had a CustomerReportIntegrationTest photo flake, unrelated; it passed twice on rerun). Docker Desktop must be running.
 Known pre-existing flake (also on origin/dev): NearExpiryPricingIntegrationTest and RestockIntegrationTest.suggestionsFollowTheColumnState
 fail with 401 when run shortly before midnight Asia/Ho_Chi_Minh; they pass afterwards.
-Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...` (the IDE compiler writes target/
-classes with embedded compile errors; without clean, tests may run stale classes).
-Frontend task: hide column buttons for Admin; Staff sees them only inside an IN_PROGRESS work order assigned to them and sends workOrderId
-(maintenance commands, manual removal); warn when assigning to someone with canOperateMachine=false; regenerate schema.d.ts.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`.
+Next: firmware issue "[FW] Two-step Empty Column" (contract §3.2, §4.2, §6.1 COLUMN_OPEN); frontend "Hoàn thành xả tô" button.

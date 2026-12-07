@@ -333,9 +333,16 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var command = maintenanceCommand(rig, rig.a(), empty, 201).path("data");
         assertThat(command.path("workOrderId").asText()).isEqualTo(woId);
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
+        // Issue #91: the column is open, nothing removed yet, and the work order cannot be submitted until it is closed.
+        assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("EXPIRED").asInt()).isZero();
+        assertThat(conflictCode(fixtures.response("POST", wo(order, "complete"), Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
+        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_COLUMN", "workOrderId", woId), 201).path("data");
+        assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
+        assertThat(close.path("reason").asText()).isEqualTo("EXPIRED");
+        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), null, null, 2));
         var view = fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200);
         assertThat(view.path("removedByReason").path("EXPIRED").asInt()).isEqualTo(2);
-        assertThat(view.path("maintenanceCommands")).hasSize(1);
+        assertThat(view.path("maintenanceCommands")).hasSize(2);
 
         var planned = lines(order);
         var lineA = planned.get(0);

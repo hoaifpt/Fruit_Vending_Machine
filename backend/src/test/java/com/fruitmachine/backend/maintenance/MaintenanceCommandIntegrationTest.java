@@ -202,6 +202,19 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThatThrownBy(() -> jdbc.update(insert, "bad code", rig.machine(), rig.a(), "CLOSE_REFILL", "FAILED", null, null, null, staff.id(), "key-0000008"))
                 .isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForObject("SELECT refill_gate_open FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isFalse();
+
+        // Issue #91 (V31): CLOSE_COLUMN removes bowls and needs a reason; only it has a parent; bowl_count >= 0; column_open needs its time.
+        assertThatThrownBy(() -> jdbc.update(insert, "MC-a9", rig.machine(), rig.a(), "CLOSE_COLUMN", "FAILED", null, null, null, staff.id(), "key-0000009"))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        jdbc.update(insert, "MC-a10", rig.machine(), rig.a(), "CLOSE_COLUMN", "FAILED", "INSPECTION", null, null, staff.id(), "key-0000010");
+        UUID close = jdbc.queryForObject("SELECT id FROM maintenance_commands WHERE command_code = 'MC-a10'", UUID.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE maintenance_commands SET parent_command_id = ? WHERE command_code = 'MC-a3'", close))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE maintenance_commands SET bowl_count = -1 WHERE id = ?", close))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE machine_slots SET column_open = TRUE WHERE id = ?", rig.a()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("SELECT column_open FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isFalse();
     }
 
     // ---- 9. creation rules ----
@@ -434,21 +447,76 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
                 .isEqualTo("SUCCESS");
     }
 
+    boolean columnOpen(UUID slot) {
+        return jdbc.queryForObject("SELECT column_open FROM machine_slots WHERE id = ?", Boolean.class, slot);
+    }
+
+    /** EMPTY_COLUMN of the slot, accepted and completed by the machine: the column is open. */
+    JsonNode openColumn(Rig rig, UUID slot, String reason) throws Exception {
+        var command = created(rig, slot, body("EMPTY_COLUMN", reason));
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", command.path("commandCode").asText());
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText());
+        online(rig.machine());
+        return command;
+    }
+
+    String reconcile(JsonNode command, String outcome) throws Exception {
+        return fixtures.api("POST", "/api/v1/maintenance-commands/" + id(command) + "/reconcile", Map.of("outcome", outcome), staff.token(), 200)
+                .path("status").asText();
+    }
+
     @Test
-    void emptyColumnRemovesEveryPresentBowlAndTheRefillGateStopsSales() throws Exception {
+    void emptyColumnOnlyOpensTheColumnAndCloseColumnRemovesEveryPresentBowlOnce() throws Exception {
         var rig = rig(5, 1);
         List<UUID> bowls = jdbc.queryForList("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id", UUID.class, rig.a());
         jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE id = ?", bowls.get(1));
         jdbc.update("UPDATE inventory_items SET status = 'DISPENSE_FAILED' WHERE id = ?", bowls.get(2));
         jdbc.update("UPDATE inventory_items SET status = 'SOLD', sold_at = GREATEST(now(), loaded_at) WHERE id = ?", bowls.get(3));
         jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = GREATEST(now(), loaded_at) WHERE id = ?", bowls.get(4));
-        var command = created(rig, rig.a(), body("EMPTY_COLUMN", "EXPIRED"));
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText());
-        assertThat(row(command.path("commandCode").asText()).get("removed_count")).isEqualTo(3);
-        assertThat(removals(id(command))).isEqualTo(3);
+        var note = body("EMPTY_COLUMN", "EXPIRED");
+        note.put("note", "Old batch");
+        var command = created(rig, rig.a(), note);
+        String code = command.path("commandCode").asText();
+        assertThat(transport.sent).containsExactly("MAINTENANCE_EMPTY_COLUMN " + rig.code() + " " + code + " A");
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", code);
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", code);
+        // Both gates open, stock unchanged.
+        assertThat(row(code)).containsEntry("status", "COMPLETED").containsEntry("removed_count", null);
+        assertThat(removals(id(command))).isZero();
+        assertThat(present(rig.a())).isEqualTo(3);
+        assertThat(columnOpen(rig.a())).isTrue();
+        assertThat(fixtures.api("GET", "/api/v1/machines/" + rig.machine() + "/slots/" + rig.a(), null, staff.token(), 200).path("columnOpen").asBoolean()).isTrue();
+
+        // CLOSE_COLUMN: reason and note come from the EMPTY_COLUMN (sending them is 400).
+        online(rig.machine());
+        create(rig, rig.a(), body("CLOSE_COLUMN", "EXPIRED"), "close-reason", 400);
+        var close = create(rig, rig.a(), body("CLOSE_COLUMN", null), "close-key-01", 201).path("data");
+        String closeCode = close.path("commandCode").asText();
+        assertThat(close.path("parentCommandId").asText()).isEqualTo(id(command).toString());
+        assertThat(close.path("reason").asText()).isEqualTo("EXPIRED");
+        assertThat(close.path("note").asText()).isEqualTo("Old batch");
+        assertThat(create(rig, rig.a(), body("CLOSE_COLUMN", null), "close-key-01", 200).path("data").path("id").asText()).isEqualTo(close.path("id").asText());
+        assertThat(transport.sent).contains("MAINTENANCE_CLOSE_COLUMN " + rig.code() + " " + closeCode + " A");
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", closeCode);
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", closeCode, Map.of("bowlCount", 3));
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", closeCode, Map.of("bowlCount", 3));
+        assertThat(row(closeCode)).containsEntry("status", "COMPLETED").containsEntry("removed_count", 3).containsEntry("bowl_count", 3)
+                .containsEntry("parent_command_id", id(command));
+        assertThat(removals(id(close))).isEqualTo(3);
+        assertThat(jdbc.queryForList("SELECT reason FROM inventory_transactions WHERE type = 'REMOVE' AND reference_id = ?", String.class, id(close)))
+                .containsOnly("MAINTENANCE_CLOSE_COLUMN EXPIRED: Old batch");
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id = ?", String.class, bowls.get(3))).isEqualTo("SOLD");
         assertThat(present(rig.a())).isZero();
         assertThat(present(rig.b())).isEqualTo(1);
+        assertThat(columnOpen(rig.a())).isFalse();
+        assertThat(jdbc.queryForObject("SELECT refill_gate_open FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isFalse();
+        assertThat(fixtures.api("GET", "/api/v1/maintenance-commands/" + id(close), null, staff.token(), 200).path("bowlCountMismatch").asBoolean()).isFalse();
+
+        // A late EMPTY_COLUMN report never reopens a closed column; closing a closed column is 409.
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", code);
+        assertThat(columnOpen(rig.a())).isFalse();
+        online(rig.machine());
+        assertThat(conflictCode(create(rig, rig.a(), body("CLOSE_COLUMN", null), "close-again", 409))).isEqualTo("COLUMN_NOT_OPEN");
 
         // Open the refill gate of B: B stops selling and cannot be activated; closing it restores both.
         jdbc.update("UPDATE machine_slots SET status = 'INACTIVE' WHERE id = ?", rig.b());
@@ -466,10 +534,209 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
 
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", rig.machine());
         online(rig.machine());
-        var close = created(rig, rig.b(), body("CLOSE_REFILL", null));
-        event(rig, "MAINTENANCE_CLOSE_REFILL_COMPLETED", close.path("commandCode").asText());
+        var closeRefill = created(rig, rig.b(), body("CLOSE_REFILL", null));
+        event(rig, "MAINTENANCE_CLOSE_REFILL_COMPLETED", closeRefill.path("commandCode").asText());
         jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", rig.machine());
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", kiosk, null, 200).path("products")).hasSize(1);
+    }
+
+    @Test
+    void theBowlCountIsInformationalAndAMismatchIsOnlyFlagged() throws Exception {
+        for (Integer counted : java.util.Arrays.asList(1, 2, null)) {
+            var rig = rig(2, 0);
+            openColumn(rig, rig.a(), "INSPECTION");
+            var close = created(rig, rig.a(), body("CLOSE_COLUMN", null));
+            event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), counted == null ? Map.of() : Map.of("bowlCount", counted));
+            var read = fixtures.api("GET", "/api/v1/maintenance-commands/" + id(close), null, staff.token(), 200);
+            assertThat(read.path("status").asText()).isEqualTo("COMPLETED");
+            assertThat(read.path("removedCount").asInt()).isEqualTo(2);
+            assertThat(read.path("bowlCount").isNull()).isEqualTo(counted == null);
+            assertThat(read.path("bowlCountMismatch").asBoolean()).as("counted %s", counted).isEqualTo(counted != null && counted != 2);
+        }
+    }
+
+    @Test
+    void anOpenColumnBlocksEveryOtherCommandSalesActivationAndDispensing() throws Exception {
+        var rig = rig(2, 2);
+        jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = GREATEST(now(), loaded_at) WHERE slot_id = ?", rig.b());
+        openColumn(rig, rig.a(), "INSPECTION");
+        for (UUID slot : List.of(rig.a(), rig.b()))
+            for (var operation : List.of(body("REMOVE_ITEM", "DAMAGED"), body("EMPTY_COLUMN", "INSPECTION"), body("OPEN_REFILL", null), body("CLOSE_REFILL", null)))
+                assertThat(conflictCode(create(rig, slot, operation, "open-" + UUID.randomUUID().toString().substring(0, 8), 409)))
+                        .as(operation.toString()).isEqualTo("COLUMN_OPEN");
+        assertThat(conflictCode(create(rig, rig.b(), body("CLOSE_COLUMN", null), "close-b-0001", 409))).isEqualTo("COLUMN_NOT_OPEN");
+        // No slot of the machine can be activated.
+        for (UUID slot : List.of(rig.a(), rig.b()))
+            assertThat(conflictCode(fixtures.response("PATCH", "/api/v1/machines/" + rig.machine() + "/slots/" + slot + "/status", Map.of("status", "ACTIVE"),
+                    admin.token(), 409))).isEqualTo("COLUMN_OPEN");
+        // Cancelling the work order is allowed, with a warning; the machine still cannot be reactivated.
+        long version = fixtures.api("GET", "/api/v1/work-orders/" + rig.workOrder(), null, admin.token(), 200).path("version").asLong();
+        var cancelled = fixtures.api("POST", "/api/v1/work-orders/" + rig.workOrder() + "/cancel", Map.of("reason", "Wrong machine", "version", version),
+                admin.token(), 200);
+        assertThat(cancelled.path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(cancelled.path("columnOpen")).hasSize(1);
+        assertThat(cancelled.path("columnOpen").get(0).asText()).isEqualTo("A");
+        assertThat(conflictCode(fixtures.response("PATCH", "/api/v1/machines/" + rig.machine() + "/status", Map.of("status", "ACTIVE"), admin.token(), 409)))
+                .isEqualTo("COLUMN_OPEN");
+        // Sales: the open column is not sold even if the machine and slot are forced ACTIVE.
+        jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", rig.machine());
+        String kiosk = issueKey(rig.machine());
+        assertThat(kioskData("GET", "/api/v1/kiosk/catalog", kiosk, null, 200).path("products")).isEmpty();
+        kioskJson("POST", "/api/v1/kiosk/orders", kiosk, orderBody(rig.product()), 409);
+        jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", rig.machine());
+
+        // Closing (under a new work order of the assignee) lifts every block.
+        online(rig.machine());
+        var next = new Rig(rig.machine(), rig.code(), rig.a(), rig.b(), rig.product(),
+                com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, rig.machine(), staff.id()));
+        var close = created(next, next.a(), body("CLOSE_COLUMN", null));
+        event(next, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText());
+        assertThat(columnOpen(rig.a())).isFalse();
+        jdbc.update("UPDATE work_orders SET status = 'CANCELLED', cancelled_at = now(), cancel_reason = 'Done' WHERE id = ?", next.workOrder());
+        fixtures.api("PATCH", "/api/v1/machines/" + rig.machine() + "/status", Map.of("status", "ACTIVE"), admin.token(), 200);
+    }
+
+    @Test
+    void aDispenseRejectedForAnOpenColumnFailsSafelyAndNothingIsDispensedWhileAColumnIsOpen() throws Exception {
+        transport.connected = false;
+        PlacedOrder order = placeOrder();
+        pay(order, 201);
+        assertThat(paid(referenceOf(order.orderId()), "TXN-" + order.orderId(), orderTotal(order.orderId()))).isEqualTo(200);
+        UUID dispenseId = jdbc.queryForObject("SELECT id FROM dispense_commands WHERE order_id = ?", UUID.class, order.orderId());
+        // A column reported open: the pending dispense waits instead of being published.
+        jdbc.update("UPDATE machine_slots SET column_open = TRUE, column_opened_at = now() WHERE id = ?", order.shop().slotId());
+        transport.connected = true;
+        clock.advance(Duration.ofSeconds(6));
+        dispense.expireOrResend(dispenseId);
+        assertThat(jdbc.queryForObject("SELECT status FROM dispense_commands WHERE id = ?", String.class, dispenseId)).isEqualTo("PENDING");
+        assertThat(transport.sent).isEmpty();
+        jdbc.update("UPDATE machine_slots SET column_open = FALSE, column_opened_at = NULL WHERE id = ?", order.shop().slotId());
+        dispense.expireOrResend(dispenseId);
+        assertThat(jdbc.queryForObject("SELECT status FROM dispense_commands WHERE id = ?", String.class, dispenseId)).isEqualTo("SENT");
+
+        // The firmware refuses it (its column is open): safe failure, bowl back, machine MAINTENANCE.
+        String machineCode = codeOf(order.shop().machineId());
+        var rig = new Rig(order.shop().machineId(), machineCode, order.shop().slotId(), null, order.shop().productId(), null);
+        String dispenseCode = jdbc.queryForObject("SELECT command_code FROM dispense_commands WHERE id = ?", String.class, dispenseId);
+        event(rig, "DISPENSE_REJECTED", dispenseCode, Map.of("reason", "COLUMN_OPEN"));
+        assertThat(jdbc.queryForMap("SELECT status, failure_reason FROM dispense_commands WHERE id = ?", dispenseId))
+                .containsEntry("status", "FAILED").containsEntry("failure_reason", "COLUMN_OPEN");
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id = (SELECT inventory_item_id FROM dispense_commands WHERE id = ?)",
+                String.class, dispenseId)).isEqualTo("AVAILABLE");
+        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, order.shop().machineId())).isEqualTo("MAINTENANCE");
+    }
+
+    @Test
+    void uncertainEmptyAndCloseResultsGoToReconciliationAndASafetyCloseIsAlwaysPossible() throws Exception {
+        // EMPTY_COLUMN aborted: needs reconciliation, the column is not counted open, but a safety CLOSE_COLUMN is allowed.
+        var rig = rig(3, 0);
+        var empty = created(rig, rig.a(), body("EMPTY_COLUMN", "INSPECTION"));
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", empty.path("commandCode").asText());
+        event(rig, "MAINTENANCE_EMPTY_COLUMN_ABORTED", empty.path("commandCode").asText(), Map.of("reason", "MANUAL_STOP"));
+        assertThat(status(empty.path("commandCode").asText())).isEqualTo("NEEDS_RECONCILIATION");
+        assertThat(columnOpen(rig.a())).isFalse();
+        // NOT_DONE: still closed, and CLOSE_COLUMN is still allowed.
+        assertThat(reconcile(empty, "NOT_DONE")).isEqualTo("RECONCILED");
+        assertThat(columnOpen(rig.a())).isFalse();
+        online(rig.machine());
+        var close = created(rig, rig.a(), body("CLOSE_COLUMN", null));
+        assertThat(close.path("parentCommandId").asText()).isEqualTo(id(empty).toString());
+        // CLOSE_COLUMN aborted: stock unchanged; a retry is allowed; a retry timing out goes to Staff, DONE removes the stock once.
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", close.path("commandCode").asText());
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_ABORTED", close.path("commandCode").asText());
+        assertThat(status(close.path("commandCode").asText())).isEqualTo("NEEDS_RECONCILIATION");
+        assertThat(present(rig.a())).isEqualTo(3);
+        online(rig.machine());
+        var retry = created(rig, rig.a(), body("CLOSE_COLUMN", null));
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", retry.path("commandCode").asText());
+        clock.advance(Duration.ofSeconds(91));
+        service.expireOrResend(id(retry));
+        assertThat(row(retry.path("commandCode").asText())).containsEntry("status", "NEEDS_RECONCILIATION").containsEntry("failure_reason", "COMPLETE_TIMEOUT");
+        assertThat(reconcile(retry, "DONE")).isEqualTo("RECONCILED");
+        assertThat(present(rig.a())).isZero();
+        assertThat(removals(id(retry))).isEqualTo(3);
+        assertThat(reconcile(close, "NOT_DONE")).isEqualTo("RECONCILED");
+        online(rig.machine());
+        assertThat(conflictCode(create(rig, rig.a(), body("CLOSE_COLUMN", null), "after-close1", 409))).isEqualTo("COLUMN_NOT_OPEN");
+
+        // EMPTY_COLUMN aborted, reconciled DONE: the column is open. A CLOSE_COLUMN aborted keeps it open; another one closes it.
+        var other = rig(2, 0);
+        var opened = created(other, other.a(), body("EMPTY_COLUMN", "EXPIRED"));
+        event(other, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", opened.path("commandCode").asText());
+        event(other, "MAINTENANCE_EMPTY_COLUMN_ABORTED", opened.path("commandCode").asText());
+        assertThat(reconcile(opened, "DONE")).isEqualTo("RECONCILED");
+        assertThat(columnOpen(other.a())).isTrue();
+        assertThat(present(other.a())).isEqualTo(2);
+        online(other.machine());
+        var stopped = created(other, other.a(), body("CLOSE_COLUMN", null));
+        event(other, "MAINTENANCE_CLOSE_COLUMN_ABORTED", stopped.path("commandCode").asText());
+        assertThat(columnOpen(other.a())).isTrue();
+        online(other.machine());
+        assertThat(conflictCode(create(other, other.a(), body("OPEN_REFILL", null), "still-open01", 409))).isEqualTo("COLUMN_OPEN");
+        var second = created(other, other.a(), body("CLOSE_COLUMN", null));
+        event(other, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", second.path("commandCode").asText());
+        assertThat(columnOpen(other.a())).isFalse();
+        assertThat(present(other.a())).isZero();
+    }
+
+    @Test
+    void aFirmwareRejectionForAnOpenColumnFailsTheCommandWithoutResending() throws Exception {
+        var rig = rig(1, 0);
+        var command = created(rig, rig.a(), body("OPEN_REFILL", null));
+        String code = command.path("commandCode").asText();
+        event(rig, "MAINTENANCE_OPEN_REFILL_REJECTED", code, Map.of("reason", "COLUMN_OPEN"));
+        assertThat(row(code)).containsEntry("status", "FAILED").containsEntry("failure_reason", "COLUMN_OPEN");
+        clock.advance(Duration.ofSeconds(6));
+        service.expireOrResend(id(command));
+        assertThat(transport.sent).hasSize(1);
+    }
+
+    @Autowired com.fruitmachine.backend.alert.service.MachineHealthCheckService healthChecks;
+
+    @Test
+    void aColumnOpenTooLongIsRemindedOnceAndNeverClosedAutomatically() throws Exception {
+        var rig = rig(1, 0);
+        openColumn(rig, rig.a(), "INSPECTION");
+        String count = "SELECT count(*) FROM notifications WHERE title LIKE ? AND user_id = ?";
+        String title = "Cột A máy " + rig.code() + "%";
+        healthChecks.checkMachine(rig.machine(), clock.instant());
+        assertThat(jdbc.queryForObject(count, Long.class, title, staff.id())).isZero();
+        clock.advance(Duration.ofMinutes(16));
+        healthChecks.checkMachine(rig.machine(), clock.instant());
+        healthChecks.checkMachine(rig.machine(), clock.instant());
+        assertThat(jdbc.queryForObject(count, Long.class, title, staff.id())).as("assignee").isEqualTo(1);
+        assertThat(jdbc.queryForObject(count, Long.class, title, admin.id())).as("work order manager").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT work_order_id FROM notifications WHERE title LIKE ? AND user_id = ?", UUID.class, title, staff.id()))
+                .isEqualTo(rig.workOrder());
+        assertThat(columnOpen(rig.a())).isTrue();
+        assertThat(jdbc.queryForObject("SELECT column_open_reminded_at IS NOT NULL FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isTrue();
+    }
+
+    @Test
+    void bootReportsOpenColumnsAndOlderFirmwareWithoutTheFieldChangesNothing() throws Exception {
+        var rig = rig(1, 1);
+        var boot = new HashMap<String, Object>(Map.of("resetReason", "POWERON", "firmwareVersion", "0.5.0"));
+        event(rig, "BOOT", null, boot);
+        assertThat(columnOpen(rig.a())).isFalse();
+        assertThat(columnOpen(rig.b())).isFalse();
+        boot.put("openColumns", List.of("B"));
+        event(rig, "BOOT", null, boot);
+        assertThat(columnOpen(rig.b())).isTrue();
+        assertThat(columnOpen(rig.a())).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM machine_events WHERE machine_id = ? AND event_type = 'BACKEND_COLUMN_OPEN_AT_BOOT'",
+                Long.class, rig.machine())).isEqualTo(1);
+        // Reported closed while open here: it stays open until a CLOSE_COLUMN result.
+        boot.put("openColumns", List.of());
+        event(rig, "BOOT", null, boot);
+        assertThat(columnOpen(rig.b())).isTrue();
+        // No EMPTY_COLUMN to inherit from: the reason is required.
+        online(rig.machine());
+        create(rig, rig.b(), body("CLOSE_COLUMN", null), "boot-close-1", 400);
+        var close = create(rig, rig.b(), body("CLOSE_COLUMN", "INSPECTION"), "boot-close-2", 201).path("data");
+        assertThat(close.path("parentCommandId").isNull()).isTrue();
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText());
+        assertThat(columnOpen(rig.b())).isFalse();
+        assertThat(present(rig.b())).isZero();
     }
 
     @Test
@@ -510,7 +777,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void columnCommandsNeedTheCallersInProgressWorkOrderOfTheMachineAndAdminNeverOperates() throws Exception {
         var rig = rig(1, 0);
-        var operations = List.of(body("REMOVE_ITEM", "DAMAGED"), body("EMPTY_COLUMN", "INSPECTION"), body("OPEN_REFILL", null), body("CLOSE_REFILL", null));
+        var operations = List.of(body("REMOVE_ITEM", "DAMAGED"), body("EMPTY_COLUMN", "INSPECTION"), body("CLOSE_COLUMN", null), body("OPEN_REFILL", null),
+                body("CLOSE_REFILL", null));
         for (var operation : operations) {
             String name = (String) operation.get("operation");
             // ADMIN: 403 with or without a work order (MAINTENANCE_COMMAND_EXECUTE is Staff only since V30).
@@ -597,7 +865,13 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(reconciled.path("status").asText()).isEqualTo("RECONCILED");
         assertThat(reconciled.path("reconciliationOutcome").asText()).isEqualTo("DONE");
         assertThat(reconciled.path("reconciledBy").path("id").asText()).isEqualTo(staff.id().toString());
-        assertThat(reconciled.path("removedCount").asInt()).isEqualTo(3);
+        // Issue #91: reconciling EMPTY_COLUMN DONE opens the column; CLOSE_COLUMN removes the bowls.
+        assertThat(reconciled.path("removedCount").isNull()).isTrue();
+        assertThat(present(rig.a())).isEqualTo(3);
+        assertThat(columnOpen(rig.a())).isTrue();
+        online(rig.machine());
+        var close = created(rig, rig.a(), body("CLOSE_COLUMN", null));
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText());
         assertThat(present(rig.a())).isZero();
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 409))).isEqualTo("NOT_RECONCILABLE");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action = 'MAINTENANCE_COMMAND_RECONCILED' AND entity_id = ?", Long.class, id(done)))

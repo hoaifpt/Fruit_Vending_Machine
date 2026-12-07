@@ -30,12 +30,15 @@ public final class MachineEventType {
     public static final String BOWL_COUNT_FIELD = "bowlCount";
     public static final String CODE_FIELD = "code";
     public static final String RESET_REASON_FIELD = "resetReason";
+    /** Issue #91: BOOT {@code details.openColumns}, the columns the firmware remembers open (NVS), e.g. {@code ["A"]}. */
+    public static final String OPEN_COLUMNS_FIELD = "openColumns";
 
     /** Phases each command type answers with; RESET has no cycle, so it only accepts or rejects. */
     public static final Map<String, List<String>> LIFECYCLE = Map.of(
             MachineCommandType.DISPENSE, PHASES,
             MachineCommandType.MAINTENANCE_REMOVE_ITEM, PHASES,
             MachineCommandType.MAINTENANCE_EMPTY_COLUMN, PHASES,
+            MachineCommandType.MAINTENANCE_CLOSE_COLUMN, PHASES,
             MachineCommandType.MAINTENANCE_OPEN_REFILL, PHASES,
             MachineCommandType.MAINTENANCE_CLOSE_REFILL, PHASES,
             MachineCommandType.RESET, List.of(ACCEPTED, REJECTED));

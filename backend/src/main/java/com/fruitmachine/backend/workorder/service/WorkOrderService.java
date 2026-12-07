@@ -75,6 +75,8 @@ public class WorkOrderService {
     public static final String MACHINE_INACTIVE = "MACHINE_INACTIVE";
     public static final String MACHINE_HAS_ACTIVE_ORDERS = "MACHINE_HAS_ACTIVE_ORDERS";
     public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
+    /** Issue #91: a column of the machine is open (EMPTY_COLUMN done, CLOSE_COLUMN not). */
+    public static final String COLUMN_OPEN = "COLUMN_OPEN";
     public static final String ALERT_ALREADY_HANDLED = "ALERT_ALREADY_HANDLED";
     public static final String ALERT_RESOLVED = "ALERT_RESOLVED";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
@@ -102,6 +104,7 @@ public class WorkOrderService {
     private final OrderRepository orders;
     private final DispenseCommandRepository dispenseCommands;
     private final MaintenanceCommandRepository maintenanceCommands;
+    private final com.fruitmachine.backend.machine.repository.MachineSlotRepository machineSlots;
     private final AlertRepository alerts;
     private final UserRepository users;
     private final ApplicationEventPublisher events;
@@ -349,7 +352,9 @@ public class WorkOrderService {
         record(order, WorkOrderEventType.CANCELLED, before, WorkOrderStatus.CANCELLED, actor, request.reason(), null);
         notice(order, WorkOrderNotice.Kind.CANCELLED, actor);
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCancelledEvent(order.getId(), order.getMachineId(), order.getType()));
-        return response(id);
+        // Issue #91: cancelling is allowed with a column open, but the caller is warned (columnOpen in the response).
+        List<String> openColumns = machineSlots.findOpenColumnCodes(order.getMachineId());
+        return toResponses(List.of(workOrders.findDetailsById(id).orElseThrow()), openColumns.isEmpty() ? null : openColumns).getFirst();
     }
 
     @Transactional
@@ -446,6 +451,10 @@ public class WorkOrderService {
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS) throw transition(order, "complete");
         if (maintenanceCommands.existsByMachineIdAndStatusIn(order.getMachineId(), MaintenanceCommandStatus.UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
+        // Issue #91: the work is not done while a column of the machine is still open.
+        List<String> openColumns = machineSlots.findOpenColumnCodes(order.getMachineId());
+        if (!openColumns.isEmpty())
+            throw conflict(COLUMN_OPEN, "column " + String.join(", ", openColumns) + " of the machine is open; close it (CLOSE_COLUMN) before submitting");
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order, request));
         evidenceRules.check(order);
         boolean resolve = request.resolveLinkedAlerts() == null || request.resolveLinkedAlerts();
@@ -712,6 +721,10 @@ public class WorkOrderService {
     }
 
     private List<WorkOrderResponse> toResponses(List<WorkOrder> page) {
+        return toResponses(page, null);
+    }
+
+    private List<WorkOrderResponse> toResponses(List<WorkOrder> page, List<String> columnOpen) {
         if (page.isEmpty()) return List.of();
         Map<UUID, List<WorkOrderResponse.WorkOrderLinkedAlert>> linked = links.findLinkedAlerts(page.stream().map(WorkOrder::getId).toList()).stream()
                 .collect(Collectors.groupingBy(WorkOrderAlertRepository.LinkedAlert::getWorkOrderId, LinkedHashMap::new,
@@ -746,6 +759,7 @@ public class WorkOrderService {
                 w.getScheduledFor(),
                 w.getSubmittedAt(), user(w.getSubmittedBy()), w.getReviewedAt(), user(w.getReviewedBy()), w.getReviewNote(), w.getRejectionCount(),
                 checklists.getOrDefault(w.getId(), List.of()),
+                columnOpen,
                 w.getVersion(), w.getCreatedAt(), w.getUpdatedAt())).toList();
     }
 
