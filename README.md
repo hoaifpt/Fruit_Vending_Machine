@@ -133,8 +133,8 @@ npm run dev
 
 Lệnh: `npm run dev | build | preview | lint | test` (44 test). Biến môi trường: `VITE_AUTH_LOGIN_URL`,
 `VITE_PARTNERSHIP_EMAIL`, `VITE_PARTNERSHIP_PHONE`. Chi tiết: [apps/web/README.md](apps/web/README.md),
-[auth](apps/web/docs/auth-integration.md), [landing](apps/web/docs/landing-page.md),
-[admin](apps/web/docs/admin-implementation.md), [kiosk/thanh toán](apps/web/docs/purchase-flow.md).
+[auth](apps/web/docs/auth-integration.md), [landing](apps/web/docs/landing-page.md)
+và [kiosk/thanh toán](apps/web/docs/purchase-flow.md).
 Khi nối backend, dùng [api-contract/api.yaml](api-contract/api.yaml) và [JWT authentication](docs/jwt-authentication.md).
 
 ## Bắt đầu đóng góp

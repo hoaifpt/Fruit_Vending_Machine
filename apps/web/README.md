@@ -38,7 +38,7 @@ Mở địa chỉ Vite in trong terminal, thường là `http://localhost:5173`.
 | `/admin/users` | Tài khoản nhân viên (ADMIN) |
 | `/buy` | Màn hình kiosk: chọn sản phẩm và thanh toán VietQR (cần `VITE_KIOSK_API_KEY`) |
 
-Các đường dẫn `/admin/*` yêu cầu đăng nhập; chưa đăng nhập hoặc token hết hạn (`401`) sẽ chuyển tới `/login`. Menu và nút thao tác ẩn theo vai trò, nhưng backend mới là nơi kiểm tra quyền. Bảng quyền và quy ước chi tiết: [web quản trị tích hợp backend](docs/admin-implementation.md).
+Các đường dẫn `/admin/*` yêu cầu đăng nhập; chưa đăng nhập hoặc token hết hạn (`401`) sẽ chuyển tới `/login`. Menu và nút thao tác ẩn theo vai trò, nhưng backend mới là nơi kiểm tra quyền.
 
 ## Luồng mua hàng tại kiosk
 
@@ -155,10 +155,8 @@ Hosting cũng cần phục vụ API cùng origin (reverse proxy) hoặc backend 
 
 ## Tài liệu liên quan
 
-- [Thiết kế giao diện](DESIGN.md)
 - [Kết nối đăng nhập và API](docs/auth-integration.md)
 - [Landing page và liên hệ](docs/landing-page.md)
-- [Web quản trị tích hợp backend](docs/admin-implementation.md)
 - [Hợp đồng API](../../api-contract/api.yaml)
 - [Luồng kiosk và thanh toán](docs/purchase-flow.md)
 - [Ảnh giao diện và bản thiết kế](docs/design/)
