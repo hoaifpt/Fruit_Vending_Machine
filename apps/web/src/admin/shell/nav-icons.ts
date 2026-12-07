@@ -1,4 +1,4 @@
-import { Apple, ListTodo, BellRing, Boxes, CalendarClock, ChartColumn, ClipboardList, CreditCard, HandCoins, KeyRound, LayoutDashboard, MessageSquareWarning, ReceiptText, Refrigerator, UserCog, Warehouse, Webhook } from 'lucide-react'
+import { Apple, ListTodo, BellRing, Boxes, CalendarClock, ChartColumn, ClipboardList, CreditCard, HandCoins, KeyRound, LayoutDashboard, MessageSquareWarning, ReceiptText, Refrigerator, ScrollText, UserCog, Warehouse, Webhook } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 
 export const NAV_ICONS: Record<string, LucideIcon> = {
@@ -19,4 +19,5 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   '/admin/reports/revenue': ChartColumn,
   '/admin/users': UserCog,
   '/admin/roles': KeyRound,
+  '/admin/audit-logs': ScrollText,
 }

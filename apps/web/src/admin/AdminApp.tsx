@@ -16,6 +16,7 @@ const OverviewPage = lazy(() => import('./pages/OverviewPage.tsx'))
 const MyWorkPage = lazy(() => import('./pages/MyWorkPage.tsx'))
 const UsersPage = lazy(() => import('./pages/UsersPage.tsx'))
 const RolesPage = lazy(() => import('./pages/RolesPage.tsx'))
+const AuditLogsPage = lazy(() => import('./pages/AuditLogsPage.tsx'))
 const ProductsPage = lazy(() => import('./pages/ProductsPage.tsx'))
 const MachinesPage = lazy(() => import('./pages/MachinesPage.tsx'))
 const MachineDetailPage = lazy(() => import('./pages/MachineDetailPage.tsx'))
@@ -85,6 +86,7 @@ function AdminApp() {
       overview: <OverviewPage />,
       users: <UsersPage />,
       roles: <RolesPage />,
+      'audit-logs': <AuditLogsPage />,
       products: <ProductsPage />,
       machines: <MachinesPage />,
       'machine-detail': <MachineDetailPage machineId={id} />,

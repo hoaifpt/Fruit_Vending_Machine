@@ -8,10 +8,12 @@ const labels = roles => navFor(roles).map(item => item.to.replace('/admin/', '')
 
 test('role matrix: STAFF cannot see users, payments or webhook logs', () => {
   assert.deepEqual(labels(['STAFF']), ['overview', 'my-work', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders'])
-  assert.deepEqual(labels(['ADMIN']), ['overview', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders', 'payments', 'refunds', 'webhook-logs', 'reports/revenue', 'users', 'roles'])
+  assert.deepEqual(labels(['ADMIN']), ['overview', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders', 'payments', 'refunds', 'webhook-logs', 'reports/revenue', 'users', 'roles', 'audit-logs'])
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/users').roles), false)
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/payments/abc').roles), false)
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/webhook-logs').roles), false)
+  assert.equal(canAccess(['STAFF'], matchRoute('/admin/audit-logs').roles), false)
+  assert.equal(canAccess(['ADMIN'], matchRoute('/admin/audit-logs').roles), true)
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/orders/abc').roles), true)
   assert.equal(canAccess(['STAFF', 'ADMIN'], matchRoute('/admin/users').roles), true)
   // 2026-12-07: STAFF starts on their tasks (Việc của tôi); the overview stays in the menu.

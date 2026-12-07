@@ -5,6 +5,7 @@ import type { Reply } from './http.ts'
 import type { MockAlert, MockCredential, MockHeartbeat, MockItem, MockOrder, MockPayment, MockRole, MockStore, MockUser } from './seed.ts'
 import type { components as AuthMe } from '../drafts/auth-me'
 import { PERMISSIONS } from '../../admin/permissions.ts'
+import { auditLogRoutes } from './audit-logs.ts'
 import { customerReportRoutes } from './customer-reports.ts'
 import { orderRefundedAt, orderRefunds, paymentDetail, refundRoutes } from './refunds.ts'
 import { boxPrice, eligibleToday, lineDiscount, linePricing, pricingView, updatePricing } from './pricing.ts'
@@ -839,6 +840,7 @@ export const routes: Route[] = [
   // ---- work order evidence and review (backend #82), product / machine images (backend #80)
   ...workOrderEvidenceRoutes,
   ...workOrderTaskRoutes,
+  ...auditLogRoutes,
   ...mediaRoutes,
 ]
 

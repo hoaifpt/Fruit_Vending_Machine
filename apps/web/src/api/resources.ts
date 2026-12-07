@@ -129,6 +129,12 @@ export const paymentsApi = {
   get: (paymentId: string, signal?: AbortSignal) => api.get<PaymentDetail>(`/payments/${id(paymentId)}`, undefined, signal),
 }
 
+// Audit log (screen A4): GET /audit-logs of api.yaml, AUDIT_LOG_READ (ADMIN), read only.
+export type AuditLog = S['AuditLogResponse']
+export const auditLogsApi = {
+  list: (query: Query<'listAuditLogs'>, signal?: AbortSignal) => list<AuditLog>('/audit-logs', query, signal),
+}
+
 export const webhookLogsApi = {
   list: (query: Query<'listPaymentWebhookLogs'>, signal?: AbortSignal) => list<WebhookLogSummary>('/payment-webhook-logs', query, signal),
   get: (logId: string, signal?: AbortSignal) => api.get<WebhookLogDetail>(`/payment-webhook-logs/${id(logId)}`, undefined, signal),

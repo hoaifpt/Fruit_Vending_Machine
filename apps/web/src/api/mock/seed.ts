@@ -4,6 +4,8 @@
 import type { components } from '../schema'
 import { seedReportToken } from './customer-reports.ts'
 import type { MockCustomerReport } from './customer-reports.ts'
+import { seedAuditLogs } from './audit-logs.ts'
+import type { MockAuditLog } from './audit-logs.ts'
 import { seedRefunds } from './refunds.ts'
 import type { MockRefund } from './refunds.ts'
 import { boxPrice, lineDiscount, linePricing } from './pricing.ts'
@@ -100,6 +102,8 @@ export interface MockStore {
   readings: MockReading[]
   machineEvents: MockMachineEvent[]
   webhookLogs: MockWebhookLog[]
+  /** The audit log (GET /audit-logs), read only. */
+  auditLogs: MockAuditLog[]
   /** Backend #72: the refund columns of the REFUNDED payments (one row per refunded payment). */
   refunds: MockRefund[]
   /** Backend #76: one row per sales report export (audit_logs REPORT_EXPORTED). */
@@ -427,6 +431,7 @@ export function createStore(nowMs: number): MockStore {
     ...evidence, evidenceUploadLog: {}, catalogImages: {},
     pricing, webhookLogs, heartbeats, readings, machineEvents, maintenanceCommands: seedMaintenanceCommands(nowMs, { machines, users, slots, items }),
     refunds: seedRefunds(payments, users[0]), exportLog: [],
+    auditLogs: seedAuditLogs(nowMs, { users, machines, payments, maintenancePlans, products }),
     customerReports: [], reportTokens: Object.fromEntries(machines.map(machine => [machine.id!, seedReportToken(machine.code!)])),
     reportRequestLog: [], formRequestLog: [], machineReportLog: {},
     permissions: SEED_PERMISSIONS.map(permission => ({ ...permission })), roles: seedRoles(),

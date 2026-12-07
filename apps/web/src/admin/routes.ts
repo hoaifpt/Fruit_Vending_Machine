@@ -8,7 +8,7 @@ export type PageKey =
   | 'overview' | 'users' | 'products' | 'machines' | 'machine-detail' | 'batches' | 'inventory' | 'inventory-history'
   | 'orders' | 'order-detail' | 'payments' | 'payment-detail' | 'webhook-logs' | 'webhook-log-detail' | 'roles'
   | 'alerts' | 'alert-detail' | 'tickets' | 'ticket-detail' | 'ticket-restock' | 'maintenance-schedules' | 'refunds'
-  | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work'
+  | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work' | 'audit-logs'
 
 /** `roles` lists the roles that hold `permission` today (derived, for display and older callers). */
 export interface RouteMatch { page: PageKey; id?: string; permission: Permission; roles: readonly Role[]; fieldOnly?: boolean }
@@ -21,6 +21,8 @@ const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission; fieldOnl
   { pattern: /^\/admin\/overview$/, page: 'overview', permission: 'DASHBOARD_READ' },
   { pattern: /^\/admin\/users$/, page: 'users', permission: 'USER_READ' },
   { pattern: /^\/admin\/roles$/, page: 'roles', permission: 'PERMISSION_MANAGE' },
+  // A4 audit log (GET /audit-logs), AUDIT_LOG_READ (ADMIN).
+  { pattern: /^\/admin\/audit-logs$/, page: 'audit-logs', permission: 'AUDIT_LOG_READ' },
   { pattern: /^\/admin\/products$/, page: 'products', permission: 'PRODUCT_READ' },
   { pattern: /^\/admin\/machines$/, page: 'machines', permission: 'MACHINE_READ' },
   { pattern: /^\/admin\/machines\/([^/]+)$/, page: 'machine-detail', permission: 'MACHINE_READ' },
@@ -89,6 +91,7 @@ export const NAV: NavItem[] = [
   { to: '/admin/reports/revenue', label: 'Báo cáo doanh thu', group: 'Giao dịch', permission: 'REPORT_SALES_READ', match: ['revenue-report'] },
   { to: '/admin/users', label: 'Tài khoản', group: 'Hệ thống', permission: 'USER_READ', match: ['users'] },
   { to: '/admin/roles', label: 'Vai trò & quyền', group: 'Hệ thống', permission: 'PERMISSION_MANAGE', match: ['roles'] },
+  { to: '/admin/audit-logs', label: 'Nhật ký thao tác', group: 'Hệ thống', permission: 'AUDIT_LOG_READ', match: ['audit-logs'] },
 ]
 
 /** Breadcrumb trail for a route: group, section (linked) and, on detail screens, the record level. */
