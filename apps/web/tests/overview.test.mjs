@@ -48,7 +48,8 @@ test('Tổng quan needs DASHBOARD_READ: first item of Vận hành and the landin
   assert.equal(NAV[0].label, 'Tổng quan')
   assert.equal(NAV[0].permission, 'DASHBOARD_READ')
   for (const role of ['ADMIN', 'STAFF']) {
-    assert.equal(homeFor([role]), '/admin/overview')
+    // ADMIN lands on the dashboard; STAFF on Việc của tôi (my-work.test.mjs), the dashboard still first in the menu.
+    assert.equal(homeFor([role]), role === 'ADMIN' ? '/admin/overview' : '/admin/my-work')
     assert.equal(navFor([role])[0].to, '/admin/overview')
     assert.equal(canOpen([role], matchRoute('/admin/overview')), true)
   }

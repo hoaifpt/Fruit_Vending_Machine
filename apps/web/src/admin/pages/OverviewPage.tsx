@@ -6,7 +6,7 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { CircleCheck, ClipboardList, PackageMinus, RefreshCw, Siren, WifiOff, Wrench } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { ApiError } from '../../api/client.ts'
+import { ApiError, serverNow } from '../../api/client.ts'
 import type { Alert, DashboardMachine, Page } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { DataTable } from '../../components/ui/data-table.tsx'
@@ -22,6 +22,7 @@ import {
   machineSummary, maintenanceMachines, offlineMachines, sensorsPath, stockRows, temperatureText, visibleRows, workOrderRows,
 } from '../overview.ts'
 import type { CountRow } from '../overview.ts'
+import { vietnamDate } from '../maintenance-schedules.ts'
 import { LINK } from '../payment-parts.tsx'
 import { errorMessage, useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
@@ -44,7 +45,9 @@ function OverviewPage() {
   const dashboard = data?.dashboard
 
   const head = <PageHead title="Tổng quan"
-    subtitle="Máy cần xử lý ngay: mất kết nối, đang bảo trì, tồn kho, cảnh báo và phiếu công việc. Bấm vào từng dòng để tới đúng chỗ xử lý. Tự làm mới mỗi 30 giây."
+    subtitle={canRevenue
+      ? 'Doanh thu và hoạt động của các máy, rồi những việc cần xử lý (mất kết nối, bảo trì, tồn kho, cảnh báo, phiếu công việc). Bấm vào từng dòng để tới đúng chỗ. Tự làm mới mỗi 30 giây.'
+      : 'Máy cần xử lý ngay: mất kết nối, đang bảo trì, tồn kho, cảnh báo và phiếu công việc. Bấm vào từng dòng để tới đúng chỗ xử lý. Tự làm mới mỗi 30 giây.'}
     actions={<Button type="button" variant="outline" onClick={reloadAll} disabled={busy} className="max-sm:h-11">
       <RefreshCw aria-hidden="true" className={cn(busy && 'motion-safe:animate-spin')} />Làm mới
     </Button>} />
@@ -73,6 +76,12 @@ function OverviewPage() {
       {state.error && <span role="status" className="ml-1 text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số liệu lần trước.</span>}
     </p>
     <div className="grid gap-4 md:grid-cols-2">
+      {/* With the sales figures the dashboard opens on revenue and on what every machine sold; the blocks of things to
+          handle follow. Without them (STAFF) it opens on those blocks. */}
+      {canRevenue && <OverviewRevenue dashboard={dashboard} refresh={tick} />}
+      {canRevenue && <OverviewCharts today={dashboard.today?.date ?? vietnamDate(serverNow())} refresh={tick} byMachine />}
+      {canRevenue && <MachinesTable machines={details} />}
+      {canRevenue && <h2 className="mt-2 text-lg font-semibold md:col-span-2">Cần xử lý</h2>}
       <Block id="offline" title="Mất kết nối" unit="máy" icon={WifiOff} tone="danger" count={offline.length} empty={EMPTY_TEXT.offline}
         hint="Máy đang bán hoặc đang bảo trì không gửi tín hiệu quá 180 giây. Mở tab Cảm biến & Sự kiện để xem tín hiệu cuối, Wi-Fi và lỗi."
         notes={[summary.connectivity]}
@@ -109,11 +118,7 @@ function OverviewPage() {
         hint="Phiếu mới, đã giao hoặc đang làm. Quá hạn: chưa xong mà đã qua hạn. Mở danh sách phiếu để nhận việc hoặc cập nhật."
         body={<Counts rows={workOrderRows(dashboard.workOrders)} label="Phiếu công việc" />} />}
 
-      {canRevenue && <OverviewRevenue dashboard={dashboard} refresh={tick} />}
-
-      {canRevenue && <OverviewCharts dashboard={dashboard} refresh={tick} />}
-
-      <MachinesTable machines={details} />
+      {!canRevenue && <MachinesTable machines={details} />}
     </div>
   </>
 }

@@ -1,8 +1,10 @@
-// C3 Chi tiết máy: tabs kept in the URL (`?tab=overview|sensors|maintenance|slots|kiosk`). The header shows, on every tab, the
+// C3 Chi tiết máy: tabs kept in the URL (`?tab=overview|sales|sensors|maintenance|slots|kiosk`). The header shows, on every tab, the
 // administrative status and the connectivity (Trực tuyến / Mất kết nối (OFFLINE) after 180 s without a message, FE 6.4);
 // the machine is read again every 30 s and turns OFFLINE on screen the moment its 180 s are up.
 // - Tổng quan: whether the kiosk sells and why, what it still needs (active slots, a kiosk key) before switching the
 //   machine to ACTIVE, status changes with a confirmation, configuration (edited in a Sheet).
+// - Doanh thu & hoạt động (REPORT_SALES_READ, ./MachineSalesTab.tsx): this machine's revenue and orders per day / week /
+//   month and its busiest hours, from /reports/sales/* filtered on the machine.
 // - Cảm biến & Sự kiện (FE 6.4, ./MachineSensorsTab.tsx): heartbeat, Wi-Fi, firmware, temperature, events
 //   with FAULT codes; draft API waiting for BE 3.4/3.5.
 // - Bảo trì (FE 7.4, ./MachineMaintenanceTab.tsx): maintenance commands (refill door, take bowls out, reset) with their
@@ -51,6 +53,7 @@ import type { DetailTab, ReadinessItem, SlotStatus, SlotValues } from '../machin
 import { MachineSheet } from './MachinesPage.tsx'
 import MachineSensorsTab from './MachineSensorsTab.tsx'
 import MachineMaintenanceTab from './MachineMaintenanceTab.tsx'
+import MachineSalesTab from './MachineSalesTab.tsx'
 import { PairingPanel } from './MachineKioskPairing.tsx'
 import { issuedViaLabel } from '../kiosk-pairing.ts'
 import { ImagePanel } from '../media-parts.tsx'
@@ -64,8 +67,10 @@ function MachineDetailPage({ machineId }: { machineId: string }) {
   const canWrite = can('MACHINE_WRITE'), canKeys = can('KIOSK_CREDENTIAL_MANAGE'), canInventory = can('INVENTORY_READ'), canReportLink = can('MACHINE_REPORT_LINK_MANAGE')
   // The kiosk tab holds the keys and the pairing codes (backend #78); either permission opens it.
   const canPairing = can('KIOSK_PAIRING_MANAGE'), canKioskTab = canKeys || canPairing
+  // Revenue and activity of this machine: the sales report API filtered on it (REPORT_SALES_READ, ADMIN).
+  const canSales = can('REPORT_SALES_READ')
   const { pathname, params, update } = useQueryParams()
-  const tab = readDetailTab(params, canKioskTab)
+  const tab = readDetailTab(params, canKioskTab, canSales)
   const rawTab = params.get('tab')
   // Polled for connectivity (lastSeenAt); a failed poll keeps the machine on screen.
   const machine = useApi(signal => machinesApi.get(machineId, signal), machineId, { pollMs: CONNECTION_POLL_MS })
@@ -133,9 +138,10 @@ function MachineDetailPage({ machineId }: { machineId: string }) {
     <OfflineNotice lastSeenAt={data.lastSeenAt} connectivity={data.connectivity} source={machine} />
     <Tabs ref={tabsRef} value={tab} onValueChange={value => openTab(value as DetailTab)}>
       <TabsList aria-label="Thông tin máy">
-        {visibleTabs(canKioskTab).map(name => <TabsTrigger key={name} value={name}>{TAB_LABELS[name]}</TabsTrigger>)}
+        {visibleTabs(canKioskTab, canSales).map(name => <TabsTrigger key={name} value={name}>{TAB_LABELS[name]}</TabsTrigger>)}
       </TabsList>
       <TabsContent value="overview"><Overview machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} reload={machine.reload} jumpTo={jumpTo} /></TabsContent>
+      {canSales && <TabsContent value="sales"><MachineSalesTab machine={data} /></TabsContent>}
       <TabsContent value="sensors"><MachineSensorsTab machine={data} connection={machine} /></TabsContent>
       <TabsContent value="maintenance"><MachineMaintenanceTab machine={data} connection={machine} reloadMachine={machine.reload}
         openStatusChange={canWrite && data.status !== 'MAINTENANCE' ? () => jumpTo('overview', 'machine-status-MAINTENANCE') : undefined} /></TabsContent>

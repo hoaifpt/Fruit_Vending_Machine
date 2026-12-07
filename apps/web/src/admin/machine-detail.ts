@@ -24,18 +24,21 @@ type CredentialLike = Pick<S['KioskCredentialResponse'], 'status'>
  * `maintenance` (FE 7.4): maintenance commands (open/close refill, take bowls out, reset) and their history; the
  * history needs MACHINE_READ like the page, sending needs MAINTENANCE_COMMAND_EXECUTE (the tab says so when it is missing).
  */
-export const DETAIL_TABS = ['overview', 'sensors', 'maintenance', 'slots', 'kiosk'] as const
+export const DETAIL_TABS = ['overview', 'sales', 'sensors', 'maintenance', 'slots', 'kiosk'] as const
 export type DetailTab = (typeof DETAIL_TABS)[number]
-export const TAB_LABELS: Record<DetailTab, string> = { overview: 'Tổng quan', sensors: 'Cảm biến & Sự kiện', maintenance: 'Bảo trì', slots: 'Ngăn', kiosk: 'Khóa kiosk' }
+export const TAB_LABELS: Record<DetailTab, string> = { overview: 'Tổng quan', sales: 'Doanh thu & hoạt động', sensors: 'Cảm biến & Sự kiện', maintenance: 'Bảo trì', slots: 'Ngăn', kiosk: 'Khóa kiosk' }
 
-/** Tabs this person may open: the kiosk keys need KIOSK_CREDENTIAL_MANAGE (ADMIN), the others MACHINE_READ. */
-export function visibleTabs(canManageKeys: boolean): DetailTab[] {
-  return canManageKeys ? [...DETAIL_TABS] : ['overview', 'sensors', 'maintenance', 'slots']
+/**
+ * Tabs this person may open: the kiosk keys need KIOSK_CREDENTIAL_MANAGE (ADMIN), "Doanh thu & hoạt động" the sales
+ * report permission REPORT_SALES_READ (ADMIN; STAFF never sees sales figures), the others MACHINE_READ.
+ */
+export function visibleTabs(canManageKeys: boolean, canSales = false): DetailTab[] {
+  return DETAIL_TABS.filter(tab => (tab !== 'kiosk' || canManageKeys) && (tab !== 'sales' || canSales))
 }
 
 /** `?tab=` of the page; a missing, unknown or not-allowed value opens the overview (never an empty or forbidden tab). */
-export function readDetailTab(params: URLSearchParams, canManageKeys: boolean): DetailTab {
-  const tab = oneOf(params.get('tab'), visibleTabs(canManageKeys)) as DetailTab | ''
+export function readDetailTab(params: URLSearchParams, canManageKeys: boolean, canSales = false): DetailTab {
+  const tab = oneOf(params.get('tab'), visibleTabs(canManageKeys, canSales)) as DetailTab | ''
   return tab || 'overview'
 }
 

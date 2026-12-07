@@ -1,5 +1,6 @@
 // Bar chart (SVG) shared by R1 Báo cáo doanh thu and O1 Tổng quan. Scale and labels: chartScale / labelEvery of revenue.ts.
 import { useId } from 'react'
+import type { ReactNode } from 'react'
 import { cn } from '../lib/cn.ts'
 import { PANEL } from './payment-parts.tsx'
 import { chartScale, labelEvery } from './revenue.ts'
@@ -45,4 +46,32 @@ export function BarChart({ title, bars, legend, negativeLegend, format, axis, ro
       {negativeLegend && values.some(value => value < 0) && <><span aria-hidden="true" className="ml-3 inline-block size-2.5 rounded-sm bg-destructive" />{negativeLegend}</>}
     </p>
   </figure>
+}
+
+export interface RankRow { key: string; label: ReactNode; detail?: string; value: number }
+
+/**
+ * Horizontal bars for a ranking (one row per machine, product…): a real list whose text carries every value, the bar
+ * only repeats it for the eye. Bar length is relative to the largest positive value; negative values show no bar.
+ */
+export function RankBars({ rows, label, format, note, empty }: { rows: RankRow[]; label: string; format: (value: number) => string; note?: string; empty: string }) {
+  const max = Math.max(0, ...rows.map(row => row.value))
+  if (!rows.length) return <p className="text-[13px] text-muted-foreground">{empty}{note ? ` ${note}` : ''}</p>
+  return <div className="grid gap-2">
+    <ol className="grid gap-2.5" aria-label={label}>
+      {rows.map(row => <li key={row.key} data-rank-row className="grid gap-1">
+        <div className="flex items-baseline justify-between gap-3 text-[13px]">
+          <span className="min-w-0 break-words">{row.label}</span>
+          <span className="shrink-0 text-right tabular-nums">
+            <span className={cn('font-semibold', row.value < 0 && 'text-destructive')}>{format(row.value)}</span>
+            {row.detail && <span className="ml-2 text-xs text-muted-foreground">{row.detail}</span>}
+          </span>
+        </div>
+        <span aria-hidden="true" className="block h-2 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-primary" style={{ width: `${max > 0 && row.value > 0 ? Math.max(2, (row.value / max) * 100) : 0}%` }} />
+        </span>
+      </li>)}
+    </ol>
+    {note && <p className="text-xs text-muted-foreground">{note}</p>}
+  </div>
 }

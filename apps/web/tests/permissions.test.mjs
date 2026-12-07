@@ -84,12 +84,12 @@ test('after sign-in, next is used only when the new account may open it', async 
   const { landingFor } = await import('../src/admin/routes.ts')
   assert.equal(landingFor(['ADMIN'], '/admin/payments?status=PAID'), '/admin/payments?status=PAID')
   // Someone else's ADMIN page left in next: a STAFF account lands on its own first screen, not on a 403.
-  assert.equal(landingFor(['STAFF'], '/admin/payments?status=PAID'), '/admin/overview')
-  assert.equal(landingFor(['STAFF'], '/admin/users'), '/admin/overview')
+  assert.equal(landingFor(['STAFF'], '/admin/payments?status=PAID'), '/admin/my-work')
+  assert.equal(landingFor(['STAFF'], '/admin/users'), '/admin/my-work')
   assert.equal(landingFor(['STAFF'], '/admin/orders/o-1?tab=items'), '/admin/orders/o-1?tab=items')
   // No route to check (alias, home, unknown screen): kept, AdminApp redirects or explains.
   assert.equal(landingFor(['STAFF'], '/staff'), '/staff')
   assert.equal(landingFor(['STAFF'], '/admin'), '/admin')
-  assert.equal(landingFor(['STAFF'], null), '/admin/overview')
+  assert.equal(landingFor(['STAFF'], null), '/admin/my-work')
   assert.equal(landingFor(['ADMIN'], null), '/admin/overview')
 })

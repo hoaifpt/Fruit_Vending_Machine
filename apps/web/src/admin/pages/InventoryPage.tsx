@@ -16,7 +16,7 @@ import type { InventoryItem } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
-import { Input, NativeSelect, Textarea } from '../../components/ui/input.tsx'
+import { Input, NativeSelect } from '../../components/ui/input.tsx'
 import { Skeleton } from '../../components/ui/skeleton.tsx'
 import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { cn } from '../../lib/cn.ts'
@@ -25,8 +25,8 @@ import { linkHandler, useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
 import { countLoaded } from '../batches.ts'
 import {
-  NEW_LOAD, QUICK_REASONS, REASON_MAX, describeLoadError, describeRemoveFailure, fitConflictText, loadBody, loadLoadableBatches, loadMax, parseBoxCount,
-  quantityHint, quantityProblem, reasonProblem, removeBody, roomLines, selectionProblems, validateLoad,
+  NEW_LOAD, describeLoadError, fitConflictText, loadBody, loadLoadableBatches, loadMax, parseBoxCount,
+  quantityHint, quantityProblem, roomLines, selectionProblems, validateLoad,
 } from '../inventory-load.ts'
 import type { FitConflict, LoadRoom, LoadValues, Reload } from '../inventory-load.ts'
 import {
@@ -47,7 +47,12 @@ import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
 import { HeadRemoveCommand } from '../head-remove-parts.tsx'
+import { RemoveSheet } from '../inventory-remove-parts.tsx'
+import type { RemoveTarget } from '../inventory-remove-parts.tsx'
 import { useHeadCommandEnv } from '../head-remove.ts'
+import { ASSIGN_REMOVE, ASSIGN_WORK } from '../my-work.ts'
+import { assignsOnly } from '../permissions.ts'
+import { TICKETS_PATH } from '../tickets.ts'
 import type { HeadCommandEnv } from '../head-remove.ts'
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
@@ -67,8 +72,6 @@ export function InventoryTabs({ current }: { current: 'items' | 'history' }) {
 const slotHistoryPath = (machineId: string | undefined, slotId: string | undefined) => `/admin/inventory/history?machineId=${machineId ?? ''}&slotId=${slotId ?? ''}`
 const boxHistoryPath = (itemId: string | undefined) => `/admin/inventory/history?inventoryItemId=${itemId ?? ''}`
 
-/** Box to take out, with where it sits (for the Sheet text). */
-interface RemoveTarget { item: InventoryItem; slotCode?: string; head?: boolean }
 /** What the load Sheet starts with: the machine and slot of a column, and the batch of its newest loadable box. */
 interface LoadPrefill { machineId?: string; slotId?: string; batchId?: string }
 /** Current time, read in event handlers only (after a refused load). */
@@ -91,6 +94,7 @@ function InventoryPage() {
   const { view, machineId, slotId } = readMapQuery(params)
   const { can } = useSession()
   const canWrite = can('INVENTORY_WRITE'), canLoad = can('INVENTORY_LOAD_DIRECT')
+  const assigns = assignsOnly(useSession().roles)
   const [load, setLoad] = useState<LoadPrefill | null>(null)
   const [changes, setChanges] = useState(0)
   const focusAfter = useFocusAfter()
@@ -102,7 +106,7 @@ function InventoryPage() {
 
   return <>
     <PageHead title="Tồn kho"
-      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được rút ra.${canWrite ? '' : ' Bạn chỉ xem; nạp và rút hộp do người có quyền thực hiện.'}${canWrite && !canLoad ? ' Nạp hộp làm qua phiếu nạp hàng được giao (mục Phiếu công việc).' : ''}`}
+      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được rút ra.${assigns ? ` ${ASSIGN_WORK}` : canWrite ? '' : ' Bạn chỉ xem; nạp và rút hộp do người có quyền thực hiện.'}${canWrite && !canLoad ? ' Nạp hộp làm qua phiếu nạp hàng được giao (mục Phiếu công việc).' : ''}`}
       actions={canLoad && !loadHidden ? <Button type="button" data-focus-key="inventory-load" className="max-sm:h-11" onClick={() => setLoad({ machineId: machineId || undefined, slotId: (view === 'map' ? slotId : listSlot) || undefined })}>
         <ArrowDownToLine aria-hidden="true" />Nạp hộp</Button> : undefined} />
     <InventoryTabs current="items" />
@@ -375,7 +379,10 @@ function Box({ item, position, column, canWrite, headCommand, remove }: { item: 
       <p id={describedBy} className="text-xs text-foreground"><strong className="text-destructive">{state.reason === 'expired' ? 'Hết hạn' : 'Nhả hàng thất bại'}.</strong> {blockedText(state, column.occupied - 1)}</p>
       <a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))} aria-label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`}
         className="inline-flex min-h-6 items-center justify-self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử hộp</a>
-      {state.removable
+      {isAdmin
+        // An ADMIN assigns the pull to a STAFF member (work order); they do not take boxes out themselves.
+        ? <p className="text-xs text-muted-foreground">{ASSIGN_REMOVE} <Link to={TICKETS_PATH} className="font-medium text-primary no-underline hover:underline">Mở Phiếu công việc</Link></p>
+        : state.removable
         ? canWrite
           ? <Button type="button" size="sm" variant="destructive" className="justify-self-start max-sm:h-11" data-focus-key={`head-remove-${column.slot.id}`}
             aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={describedBy}
@@ -659,50 +666,6 @@ function LoadSheet({ prefill, close, done }: { prefill: LoadPrefill; close: () =
         onClick={() => setQuantity((quantity ?? 0) + 1)}><Plus aria-hidden="true" /></Button>
       {knowsRoom && max > 0 && <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setQuantity(max)}>Tối đa {max} hộp</Button>}
     </div>
-  </FormSheet>
-}
-
-// ---- remove
-
-/**
- * Take one box out (only after it is physically out of the machine). The reason is required (1–500 characters, sent
- * trimmed as { reason }); common reasons fill it in one tap and can still be edited. 409/404: the box changed, the
- * caller reloads (`stale`) and the Sheet says so.
- */
-function RemoveSheet({ target, close, done, stale }: { target: RemoveTarget; close: () => void; done: () => void; stale: () => void }) {
-  const { item } = target
-  const form = useForm({ reason: '' })
-  const reason = form.values.reason
-  const slotCode = target.slotCode ?? item.slotCode ?? '—'
-  const status = boxStatusText(item)
-  const quickId = useId()
-  return <FormSheet title="Rút hộp khỏi ngăn" submitLabel="Rút hộp" danger close={close} onFieldErrors={form.setErrors}
-    successMessage="Đã rút hộp" successDescription={`Ngăn ${slotCode} · ${item.productName ?? ''}`.trim()}
-    description="Chỉ xác nhận sau khi đã lấy hộp ra khỏi máy. Hộp chuyển sang Đã rút và lý do được ghi vào lịch sử."
-    onSubmit={async () => {
-      const problem = reasonProblem(reason)
-      if (problem) form.fail({ reason: problem })
-      try { await inventoryApi.remove(item.id ?? '', removeBody(reason).reason) } catch (error) {
-        const described = describeRemoveFailure(error)
-        if (described.stale) stale()
-        throw described.error
-      }
-      done()
-    }}>
-    <dl className="mb-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">
-      <dt className="text-muted-foreground">Ngăn</dt><dd><span className="font-mono font-medium">{slotCode}</span>{target.head ? ' · hộp đáy' : ''}</dd>
-      <dt className="text-muted-foreground">Sản phẩm</dt><dd>{item.productName}</dd>
-      <dt className="text-muted-foreground">Lô</dt><dd className="font-mono break-all">{item.batchCode}</dd>
-      <dt className="text-muted-foreground">Hạn dùng</dt><dd>{formatDateTime(item.expiresAt)}{status && <> · <span className="font-medium text-destructive">{status}</span></>}</dd>
-    </dl>
-    <p id={quickId} className="mb-1.5 text-[13px] font-medium">Lý do thường gặp</p>
-    <div role="group" aria-labelledby={quickId} className="mb-3 flex flex-wrap gap-2">
-      {QUICK_REASONS.map(text => <Button key={text} type="button" variant="outline" size="sm" className="max-sm:h-11" aria-pressed={reason.trim() === text}
-        onClick={() => form.set('reason')(text)}>{text}</Button>)}
-    </div>
-    <FormField label="Lý do rút hộp" required error={form.errors.reason} hint={`Chọn lý do ở trên hoặc tự nhập. ${reason.trim().length}/${REASON_MAX} ký tự.`} className="mb-2">
-      <Textarea value={reason} maxLength={REASON_MAX} className="max-sm:text-base" onChange={event => form.set('reason')(event.target.value)} />
-    </FormField>
   </FormSheet>
 }
 

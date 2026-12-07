@@ -2,7 +2,7 @@
 // Today and the pending refunds come with the dashboard (`today`, `refunds`: the server only sends them with that
 // permission); the 7 days are GET /reports/sales/summary for the same range as the report the link opens, so the numbers
 // equal the report's by construction. Same definitions as the report: a sale is a delivered order at completed_at.
-import { Activity, Banknote, TrendingUp } from 'lucide-react'
+import { Activity, Banknote, Store, TrendingUp } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { ApiError, serverNow } from '../../api/client.ts'
@@ -14,8 +14,8 @@ import { Link, Loading } from '../kit.tsx'
 import { vietnamDate } from '../maintenance-schedules.ts'
 import { OVERVIEW_POLL_MS, REFUNDS_PATH, versusYesterday } from '../overview.ts'
 import { LINK } from '../payment-parts.tsx'
-import { BarChart } from '../chart-parts.tsx'
-import { bucketKey, bucketLabel, bucketShortLabel, busiestHours, compactMoney, hourLabel, hoursOfDay, OVERVIEW_PERIODS, loadOverviewCharts, loadWeekSummary, overviewChartRange, overviewWeek, revenueHref } from '../revenue.ts'
+import { BarChart, RankBars } from '../chart-parts.tsx'
+import { bucketKey, bucketLabel, bucketShortLabel, busiestHours, compactMoney, hourLabel, hoursOfDay, OVERVIEW_PERIODS, loadOverviewCharts, loadWeekSummary, machineActivity, machineSalesPath, overviewChartRange, overviewWeek, revenueHref } from '../revenue.ts'
 import type { OverviewCharts as ChartsData, OverviewPeriod } from '../revenue.ts'
 import { errorMessage, useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
@@ -77,27 +77,33 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
 const count = (value: number) => value.toLocaleString('vi-VN')
 
 /**
- * Two charts under the revenue block, grouped by day (7 days), ISO week (8 weeks) or month (12 months): "Đồ thị doanh
- * thu" (GET /reports/sales/timeseries) and "Đồ thị hoạt động" (GET /reports/sales/peak-hours). Same definitions as the report.
+ * Charts grouped by day (7 days), ISO week (8 weeks) or month (12 months), same definitions as the report:
+ * - dashboard: "Đồ thị doanh thu" (GET /reports/sales/timeseries), "Đồ thị hoạt động" (orders by hour of day, GET
+ *   /reports/sales/peak-hours) and, with `byMachine`, "Hoạt động theo máy" (GET /reports/sales/machines);
+ * - `machineId` (machine detail): that machine's figures of the period (summary), its revenue and its orders per bucket.
  */
-export function OverviewCharts({ dashboard, refresh }: { dashboard: DashboardOverview; refresh: number }) {
+export function OverviewCharts({ today, refresh, machineId = '', byMachine = false }: { today: string; refresh: number; machineId?: string; byMachine?: boolean }) {
   const [period, setPeriod] = useState<OverviewPeriod>('day')
-  const today = dashboard.today?.date ?? vietnamDate(serverNow())
   const range = overviewChartRange(period, today)
-  const state = useApi(signal => loadOverviewCharts(period, today, signal), `overview-charts|${period}|${today}|${refresh}`, { pollMs: OVERVIEW_POLL_MS })
-  const charts = state.data && state.data.from === range.from && state.data.to === range.to && state.data.granularity === range.granularity ? state.data : undefined
+  const scoped = !!machineId
+  const state = useApi(signal => loadOverviewCharts(period, today, signal, { machineId, byMachine }),
+    `overview-charts|${period}|${today}|${machineId}|${byMachine}|${refresh}`, { pollMs: OVERVIEW_POLL_MS })
+  const charts = state.data && state.data.from === range.from && state.data.to === range.to && state.data.granularity === range.granularity && state.data.machineId === machineId ? state.data : undefined
   const span = `${formatDate(range.from)} – ${formatDate(range.to)}`
   const periodLabel = OVERVIEW_PERIODS.find(item => item.key === period)?.span ?? ''
   const unit = range.granularity === 'MONTH' ? 'tháng' : range.granularity === 'WEEK' ? 'tuần' : 'ngày'
-    const report = revenueHref({ from: range.from, to: range.to, granularity: range.granularity })
+  const report = revenueHref({ from: range.from, to: range.to, granularity: range.granularity, machineId })
+  const whose = scoped ? ' của máy này' : ''
   return <div className="grid min-w-0 gap-4 md:col-span-2 md:grid-cols-2">
     <div role="group" aria-label="Khoảng thời gian của đồ thị" data-control="chart-period" className="flex flex-wrap items-center gap-2 md:col-span-2">
       <span className="text-[13px] text-muted-foreground">Xem theo:</span>
       {OVERVIEW_PERIODS.map(item => <Button key={item.key} type="button" size="sm" variant={item.key === period ? 'default' : 'outline'} aria-pressed={item.key === period}
         className="max-sm:h-11" onClick={() => setPeriod(item.key)}>{item.label}</Button>)}
+      <span className="text-xs text-muted-foreground">{periodLabel} ({span})</span>
     </div>
-    <ChartBlock id="revenue-chart" icon={TrendingUp} title="Đồ thị doanh thu" hint={`Doanh thu thuần từng ${unit}, ${periodLabel} (${span})${unit === 'tuần' ? '; tuần bắt đầu thứ Hai' : ''}.`}
-      state={state} charts={charts} link={{ to: report, label: 'Mở báo cáo doanh thu' }}
+    {scoped && <PeriodFigures state={state} charts={charts} />}
+    <ChartBlock id="revenue-chart" icon={TrendingUp} title="Đồ thị doanh thu" hint={`Doanh thu thuần${whose} từng ${unit}, ${periodLabel} (${span})${unit === 'tuần' ? '; tuần bắt đầu thứ Hai' : ''}.`}
+      state={state} charts={charts} link={{ to: report, label: scoped ? 'Mở báo cáo doanh thu của máy' : 'Mở báo cáo doanh thu' }}
       render={data => {
         const buckets = data.series.buckets ?? []
         return <BarChart title={`Doanh thu thuần theo ${unit}`} className="border-0 p-0! shadow-none" room={range.granularity === 'DAY' ? 8 : 6}
@@ -105,23 +111,69 @@ export function OverviewCharts({ dashboard, refresh }: { dashboard: DashboardOve
           bars={buckets.map(bucket => ({ key: bucketKey(bucket), label: bucketLabel(bucket, data.granularity), short: bucketShortLabel(bucket, data.granularity), value: bucket.netRevenue ?? 0 }))}
           format={formatMoney} axis={compactMoney} />
       }} />
-    <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn giao xong theo giờ trong ngày, cộng dồn ${periodLabel} (${span}).`}
-      state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm trong báo cáo' }}
+    {scoped
+      ? <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn máy này giao xong từng ${unit}, ${periodLabel} (${span}).`}
+        state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm của máy trong báo cáo' }}
+        render={data => {
+          const buckets = data.series.buckets ?? []
+          const busiest = busiestHours(data.peak)
+          return <BarChart title={`Số đơn theo ${unit}`} className="border-0 p-0! shadow-none" room={range.granularity === 'DAY' ? 8 : 6}
+            note={busiest.length ? `Giờ đông nhất: ${busiest.map(row => `${hourLabel(row.hour)} (${count(row.ordersSold)} đơn)`).join(', ')}.` : 'Máy chưa giao đơn nào trong khoảng này.'}
+            legend="Số đơn đã giao"
+            bars={buckets.map(bucket => ({ key: bucketKey(bucket), label: bucketLabel(bucket, data.granularity), short: bucketShortLabel(bucket, data.granularity), value: bucket.ordersSold ?? 0 }))}
+            format={value => `${count(value)} đơn`} axis={count} />
+        }} />
+      : <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn giao xong theo giờ trong ngày, cộng dồn ${periodLabel} (${span}).`}
+        state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm trong báo cáo' }}
+        render={data => {
+          const busiest = busiestHours(data.peak)
+          return <BarChart title="Số đơn theo giờ" className="border-0 p-0! shadow-none" room={8}
+            note={busiest.length ? `Đông nhất: ${busiest.map(row => `${hourLabel(row.hour)} (${count(row.ordersSold)} đơn)`).join(', ')}.` : 'Chưa có đơn nào được giao trong khoảng này.'}
+            legend="Số đơn đã giao trong khung giờ"
+            bars={hoursOfDay(data.peak).map(row => ({ key: `h${row.hour}`, label: hourLabel(row.hour), short: `${row.hour}h`, value: row.ordersSold }))}
+            format={value => `${count(value)} đơn`} axis={count} />
+        }} />}
+    {byMachine && !scoped && <ChartBlock id="machine-activity" icon={Store} title="Hoạt động theo máy" wide
+      hint={`Doanh thu thuần và số đơn của từng máy, ${periodLabel} (${span}). Bấm tên máy để xem đồ thị doanh thu và hoạt động của máy đó.`}
+      state={state} charts={charts} link={{ to: report, label: 'So sánh các máy trong báo cáo' }}
       render={data => {
-        const busiest = busiestHours(data.peak)
-        return <BarChart title="Số đơn theo giờ" className="border-0 p-0! shadow-none" room={8}
-          note={busiest.length ? `Đông nhất: ${busiest.map(row => `${hourLabel(row.hour)} (${count(row.ordersSold)} đơn)`).join(', ')}.` : 'Chưa có đơn nào được giao trong khoảng này.'}
-          legend="Số đơn đã giao trong khung giờ"
-          bars={hoursOfDay(data.peak).map(row => ({ key: `h${row.hour}`, label: hourLabel(row.hour), short: `${row.hour}h`, value: row.ordersSold }))}
-          format={value => `${count(value)} đơn`} axis={count} />
-      }} />
+        const { rows, idle, total } = machineActivity(data.machines)
+        if (!total) return <p className="text-[13px] text-muted-foreground">Chưa có máy nào được đăng ký.</p>
+        return <RankBars label="Doanh thu thuần theo máy" format={formatMoney}
+          note={idle ? `${count(idle)} máy không bán được đơn nào trong khoảng này.` : undefined}
+          empty="Chưa máy nào giao đơn trong khoảng này."
+          rows={rows.map(row => ({
+            key: row.machineId || row.code, value: row.netRevenue,
+            label: <Link to={machineSalesPath(row.machineId)} className={LINK}><span className="font-mono">{row.code}</span> · {row.name}</Link>,
+            detail: `${count(row.ordersSold)} đơn`,
+          }))} />
+      }} />}
   </div>
 }
 
-function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render }: {
+/** Machine tab: the period's figures of this machine (GET /reports/sales/summary?machineId). */
+function PeriodFigures({ state, charts }: { state: ApiState<ChartsData>; charts: ChartsData | undefined }) {
+  const summary = charts?.summary
+  if (!summary) return state.error ? null : <div className="md:col-span-2"><Loading label="Đang tải số liệu của máy…" rows={1} /></div>
+  const figures: { key: string; label: string; value: string; tone?: boolean }[] = [
+    { key: 'netRevenue', label: 'Doanh thu thuần', value: formatMoney(summary.netRevenue ?? 0), tone: (summary.netRevenue ?? 0) < 0 },
+    { key: 'ordersSold', label: 'Đơn đã giao', value: count(summary.ordersSold ?? 0) },
+    { key: 'averageOrderValue', label: 'Giá trị trung bình / đơn', value: formatMoney(summary.averageOrderValue ?? 0) },
+    { key: 'failedDispenses', label: 'Đơn nhả hàng lỗi', value: count(summary.failedDispenses ?? 0), tone: (summary.failedDispenses ?? 0) > 0 },
+  ]
+  return <dl data-block="machine-figures" className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 md:col-span-2 lg:grid-cols-4">
+    {figures.map(figure => <div key={figure.key} data-figure={figure.key} className="grid min-w-0 gap-0.5">
+      <dt className="text-xs text-muted-foreground">{figure.label}</dt>
+      <dd className={cn('text-xl leading-tight font-semibold tabular-nums wrap-break-word', figure.tone && 'text-destructive')}>{figure.value}</dd>
+    </div>)}
+  </dl>
+}
+
+function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render, wide = false }: {
   id: string; icon: typeof Activity; title: string; hint: string; state: ApiState<ChartsData>; charts: ChartsData | undefined
-  link: { to: string; label: string }; render: (charts: ChartsData) => ReactNode
-}) {  const status = state.error instanceof ApiError ? state.error.status : undefined
+  link: { to: string; label: string }; render: (charts: ChartsData) => ReactNode; wide?: boolean
+}) {
+  const status = state.error instanceof ApiError ? state.error.status : undefined
   let body: ReactNode
   if (charts) body = render(charts)
   else if (status === 403) body = <p role="alert" className="text-[13px] text-muted-foreground">Máy chủ từ chối: tài khoản của bạn không có quyền xem báo cáo bán hàng. Liên hệ quản trị viên để được cấp quyền, rồi đăng nhập lại.</p>
@@ -130,7 +182,7 @@ function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render }
     <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={state.reload}>Thử lại</Button>
   </div>
   else body = <Loading label="Đang tải đồ thị…" rows={4} />
-  return <section aria-labelledby={`overview-${id}`} data-block={id} className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4">
+  return <section aria-labelledby={`overview-${id}`} data-block={id} className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4', wide && 'md:col-span-2')}>
     <header className="flex items-start gap-3">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4.5" /></span>
       <div className="min-w-0 flex-1">

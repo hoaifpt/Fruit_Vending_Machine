@@ -120,6 +120,8 @@ export function gateText(open: boolean | undefined): string {
 export type LockCode = 'missing' | 'permission' | 'status' | 'offline' | 'running' | 'gate' | 'reserved'
 export interface Lock { code: LockCode; reason: string; next: string }
 export interface LockInput {
+  /** An ADMIN: assigns field work instead of doing it (permissions.ts FIELD_WORK_PERMISSIONS). */
+  assignsOnly?: boolean
   /** The account holds MAINTENANCE_COMMAND_EXECUTE. */
   canMaintain: boolean
   /** The account may change the machine status (MACHINE_WRITE), so the next step can be done by itself. */
@@ -139,6 +141,7 @@ export const NOT_MAINTENANCE_NEXT_STAFF = 'Bắt đầu phiếu nạp hàng ho�
 /** Why every command of the machine is locked right now, or null when they can be sent. Checked in this order. */
 export function machineLock(input: LockInput): Lock | null {
   if (input.missing) return { code: 'missing', reason: 'Máy chủ chưa hỗ trợ lệnh bảo trì nên chưa gửi được lệnh nào.', next: 'Trong thời gian này, thao tác trực tiếp tại máy.' }
+  if (!input.canMaintain && input.assignsOnly) return { code: 'permission', reason: 'Quản trị viên chỉ giao việc: lệnh bảo trì (mở cổng nạp, rút hộp) do nhân viên gửi khi làm phiếu tại máy.', next: 'Tạo hoặc phân công phiếu Bảo trì / Nạp hàng cho máy này ở mục Phiếu công việc.' }
   if (!input.canMaintain) return { code: 'permission', reason: 'Tài khoản của bạn chưa có quyền gửi lệnh bảo trì.', next: 'Nhờ Quản trị viên cấp quyền rồi đăng nhập lại.' }
   if (input.machineStatus !== 'MAINTENANCE') {
     return {

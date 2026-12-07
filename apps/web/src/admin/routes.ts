@@ -1,19 +1,22 @@
 // Management web routes. Each route and nav item names the permission it needs; who holds which permission is
 // decided only in permissions.ts. Pure data so it can be unit-tested; the backend still enforces every call.
 import type { Role } from '../api/session.ts'
-import { can, rolesWith } from './permissions.ts'
+import { can, doesFieldWork, rolesWith } from './permissions.ts'
 import type { Permission, Subject } from './permissions.ts'
 
 export type PageKey =
   | 'overview' | 'users' | 'products' | 'machines' | 'machine-detail' | 'batches' | 'inventory' | 'inventory-history'
   | 'orders' | 'order-detail' | 'payments' | 'payment-detail' | 'webhook-logs' | 'webhook-log-detail' | 'roles'
   | 'alerts' | 'alert-detail' | 'tickets' | 'ticket-detail' | 'ticket-restock' | 'maintenance-schedules' | 'refunds'
-  | 'revenue-report' | 'customer-reports' | 'customer-report-detail'
+  | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work'
 
 /** `roles` lists the roles that hold `permission` today (derived, for display and older callers). */
-export interface RouteMatch { page: PageKey; id?: string; permission: Permission; roles: readonly Role[] }
+export interface RouteMatch { page: PageKey; id?: string; permission: Permission; roles: readonly Role[]; fieldOnly?: boolean }
 
-const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
+const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission; fieldOnly?: boolean }[] = [
+  // Việc của tôi: STAFF home (work orders assigned to them, jammed and expired boxes on their machines). Field work only:
+  // an ADMIN assigns work and has no such screen (permissions.ts doesFieldWork).
+  { pattern: /^\/admin\/my-work$/, page: 'my-work', permission: 'WORK_ORDER_READ_ASSIGNED', fieldOnly: true },
   // O1 (FE 6.5 + 9.2): GET /dashboard/overview of backend #76, DASHBOARD_READ (ADMIN, STAFF).
   { pattern: /^\/admin\/overview$/, page: 'overview', permission: 'DASHBOARD_READ' },
   { pattern: /^\/admin\/users$/, page: 'users', permission: 'USER_READ' },
@@ -52,17 +55,19 @@ export function matchRoute(pathname: string): RouteMatch | undefined {
   const path = pathname.replace(/\/+$/, '') || '/'
   for (const route of ROUTES) {
     const match = route.pattern.exec(path)
-    if (match) return { page: route.page, id: match[1] ? decodeURIComponent(match[1]) : undefined, permission: route.permission, roles: rolesWith(route.permission) }
+    if (match) return { page: route.page, id: match[1] ? decodeURIComponent(match[1]) : undefined, permission: route.permission, roles: rolesWith(route.permission), ...(route.fieldOnly ? { fieldOnly: true } : {}) }
   }
   return undefined
 }
 
 export type NavGroup = 'Vận hành' | 'Giao dịch' | 'Hệ thống'
-export interface NavItem { to: string; label: string; group: NavGroup; permission: Permission; match: PageKey[] }
+export interface NavItem { to: string; label: string; group: NavGroup; permission: Permission; match: PageKey[]; fieldOnly?: boolean }
 
 export const NAV: NavItem[] = [
   // First item: the landing screen after sign-in for everyone holding DASHBOARD_READ (homeFor).
   { to: '/admin/overview', label: 'Tổng quan', group: 'Vận hành', permission: 'DASHBOARD_READ', match: ['overview'] },
+  // STAFF home (homeFor): the work orders assigned to them and what to do at their machines.
+  { to: '/admin/my-work', label: 'Việc của tôi', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['my-work'], fieldOnly: true },
   { to: '/admin/machines', label: 'Máy bán hàng', group: 'Vận hành', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'] },
   { to: '/admin/products', label: 'Sản phẩm', group: 'Vận hành', permission: 'PRODUCT_READ', match: ['products'] },
   { to: '/admin/batches', label: 'Lô hàng', group: 'Vận hành', permission: 'BATCH_READ', match: ['batches'] },
@@ -100,11 +105,11 @@ export function canAccess(userRoles: readonly Role[], required: readonly Role[])
   return required.some(role => userRoles.includes(role))
 }
 /** Route guard: decided before the screen mounts, so a forbidden screen never calls the API. */
-export function canOpen(subject: Subject | readonly Role[], route: Pick<RouteMatch, 'permission'>): boolean {
-  return can(subject, route.permission)
+export function canOpen(subject: Subject | readonly Role[], route: Pick<RouteMatch, 'permission' | 'fieldOnly'>): boolean {
+  return can(subject, route.permission) && (!route.fieldOnly || doesFieldWork(subject))
 }
 export function navFor(subject: Subject | readonly Role[]): NavItem[] {
-  return NAV.filter(item => can(subject, item.permission))
+  return NAV.filter(item => can(subject, item.permission) && (!item.fieldOnly || doesFieldWork(subject)))
 }
 /**
  * Where to go after signing in: back to `next` (already checked by safeNext) when this account may open it, otherwise
@@ -118,5 +123,7 @@ export function landingFor(subject: Subject | readonly Role[], next: string | nu
 }
 /** Landing route after login or when visiting /admin. */
 export function homeFor(subject: Subject | readonly Role[]): string {
+  // Someone doing field work (STAFF) starts on their tasks; everyone else on the first screen of their menu.
+  if (doesFieldWork(subject) && can(subject, 'WORK_ORDER_READ_ASSIGNED')) return '/admin/my-work'
   return navFor(subject)[0]?.to ?? '/login'
 }

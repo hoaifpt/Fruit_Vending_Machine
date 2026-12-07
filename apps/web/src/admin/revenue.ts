@@ -160,16 +160,49 @@ export function overviewChartRange(period: OverviewPeriod, today: string): { fro
   return { ...overviewWeek(today), granularity: 'DAY' }
 }
 
-/** The two charts of the overview for one period: net revenue per bucket and orders per hour of the day. */
-export interface OverviewCharts { from: string; to: string; granularity: SalesGranularity; series: SalesSeries; peak: PeakHours }
-export async function loadOverviewCharts(period: OverviewPeriod, today: string, signal?: AbortSignal): Promise<OverviewCharts> {
+/**
+ * The charts of the overview for one period: net revenue and orders per bucket, orders per hour of the day and, on the
+ * dashboard (`byMachine`), every machine's orders and net revenue. With `machineId` (machine detail, "Doanh thu & hoạt
+ * động" tab) every figure is that machine's only (the `machineId` filter of /reports/sales/*) and the period's summary
+ * comes too (orders, net revenue, failed dispenses).
+ */
+export interface OverviewCharts {
+  from: string; to: string; granularity: SalesGranularity; machineId: string
+  series: SalesSeries; peak: PeakHours; machines?: MachineReport; summary?: SalesSummary
+}
+export interface ChartScope { machineId?: string; byMachine?: boolean }
+export async function loadOverviewCharts(period: OverviewPeriod, today: string, signal?: AbortSignal, scope: ChartScope = {}): Promise<OverviewCharts> {
   const range = overviewChartRange(period, today)
-  const query = salesQuery({ ...range, machineId: '', productId: '' })
-  const [series, peak] = await Promise.all([
+  const machineId = scope.machineId ?? ''
+  const query = salesQuery({ ...range, machineId, productId: '' })
+  const [series, peak, machines, summary] = await Promise.all([
     salesReportsApi.timeseries({ ...query, granularity: range.granularity }, signal),
     salesReportsApi.peakHours(query, signal),
+    scope.byMachine && !machineId ? salesReportsApi.machines(query, signal) : Promise.resolve(undefined),
+    machineId ? salesReportsApi.summary(query, signal) : Promise.resolve(undefined),
   ])
-  return { ...range, series, peak }
+  return { ...range, machineId, series, peak, ...(machines ? { machines } : {}), ...(summary ? { summary } : {}) }
+}
+
+/** Machine detail tab with this machine's revenue and activity charts. */
+export function machineSalesPath(machineId: string | undefined): string {
+  const id = uuidParam(machineId ?? '')
+  return id ? `/admin/machines/${id}?tab=sales` : '/admin/machines'
+}
+
+export interface MachineActivity { machineId: string; code: string; name: string; ordersSold: number; netRevenue: number; netSales: number }
+/**
+ * Machines of the "Hoạt động theo máy" block: the most net revenue first, then the most orders, then by code; a machine
+ * with neither orders nor revenue in the period is left out (counted by `idle`). At most `limit` rows.
+ */
+export function machineActivity(report: Pick<MachineReport, 'machines'> | undefined, limit = 8): { rows: MachineActivity[]; idle: number; total: number } {
+  const all = (report?.machines ?? []).map(row => ({
+    machineId: row.machineId ?? '', code: row.code ?? '', name: row.name ?? '',
+    ordersSold: row.ordersSold ?? 0, netRevenue: row.netRevenue ?? 0, netSales: row.netSales ?? 0,
+  }))
+  const active = all.filter(row => row.ordersSold > 0 || row.netRevenue !== 0)
+    .sort((a, b) => b.netRevenue - a.netRevenue || b.ordersSold - a.ordersSold || a.code.localeCompare(b.code))
+  return { rows: active.slice(0, limit), idle: all.length - active.length, total: all.length }
 }
 
 /**

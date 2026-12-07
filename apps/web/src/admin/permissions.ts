@@ -79,3 +79,28 @@ export function can(subject: Subject | readonly Role[], permission: Permission):
 export function rolesWith(permission: Permission): Role[] {
   return ROLES.filter(role => can([role], permission))
 }
+
+/**
+ * Field work: pulling a jammed box, taking expired boxes out, loading boxes (restock, with or without a work order),
+ * sending maintenance commands and carrying out a work order on site. It is done by STAFF; an ADMIN only assigns it
+ * (ko, 2026-12-07). The backend still grants ADMIN every permission, so the screens (useSession().can) do not offer
+ * these actions to an ADMIN account and point to the work orders instead.
+ */
+export const FIELD_WORK_PERMISSIONS: readonly Permission[] = [
+  'WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_LOAD_DIRECT', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE',
+]
+const rolesOf = (subject: Subject | readonly Role[]) => Array.isArray(subject) ? subject as readonly Role[] : (subject as Subject).roles
+/** Whether this account only assigns field work (ADMIN) instead of doing it. */
+export function assignsOnly(subject: Subject | readonly Role[]): boolean {
+  return rolesOf(subject).includes('ADMIN')
+}
+/** What the screens offer: the granted permissions, without field work for an ADMIN. */
+export function screenPermissions(subject: Subject | readonly Role[]): Set<Permission> {
+  const granted = permissionsOf(subject)
+  if (assignsOnly(subject)) for (const code of FIELD_WORK_PERMISSIONS) granted.delete(code)
+  return granted
+}
+/** STAFF doing work orders on site: their home is "Việc của tôi". */
+export function doesFieldWork(subject: Subject | readonly Role[]): boolean {
+  return screenPermissions(subject).has('WORK_ORDER_EXECUTE')
+}

@@ -56,7 +56,7 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
   openStatusChange?: () => void
 }) {
   const machineId = machine.id
-  const { can } = useSession()
+  const { can, roles } = useSession()
   const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE'), canReset = can('MACHINE_RESET')
   const { params, update } = useQueryParams()
   const rawPage = Number(params.get('commandPage') ?? 0)
@@ -95,7 +95,7 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
 
   const missing = isMaintenanceMissing(history.error) && !history.data
   const lock = machineLock({
-    canMaintain, canChangeStatus: !!openStatusChange, machineStatus: machine.status!, connection: shown.shown,
+    canMaintain, assignsOnly: roles.includes('ADMIN'), canChangeStatus: !!openStatusChange, machineStatus: machine.status!, connection: shown.shown,
     neverConnected: shown.never, running, missing,
   })
   const resetLock: Lock | null = lock?.code === 'permission' && canReset ? null : lock

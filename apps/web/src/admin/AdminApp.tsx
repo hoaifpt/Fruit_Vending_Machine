@@ -13,6 +13,7 @@ import { AlertBell } from './shell/AlertBell.tsx'
 import { useSession } from './useSession.ts'
 
 const OverviewPage = lazy(() => import('./pages/OverviewPage.tsx'))
+const MyWorkPage = lazy(() => import('./pages/MyWorkPage.tsx'))
 const UsersPage = lazy(() => import('./pages/UsersPage.tsx'))
 const RolesPage = lazy(() => import('./pages/RolesPage.tsx'))
 const ProductsPage = lazy(() => import('./pages/ProductsPage.tsx'))
@@ -75,6 +76,8 @@ function AdminApp() {
   let content: ReactNode
   if (KitPage && pathname.replace(/\/+$/, '') === '/admin/_kit') content = <KitPage />
   else if (!route) content = pathname.replace(/\/+$/, '') === '/admin' || pathname === '/staff' ? <PageSkeleton /> : <NotFound />
+  // A STAFF-only screen (field work) opened by an ADMIN: they assign that work instead (permissions.ts doesFieldWork).
+  else if (!canOpen(roles, route) && route.fieldOnly && can(roles, route.permission)) content = <AssignOnly />
   else if (!canOpen(roles, route)) content = <Forbidden page permission={route.permission} />
   else {
     const id = route.id ?? ''
@@ -105,6 +108,7 @@ function AdminApp() {
       'ticket-restock': <TicketRestockPage key={id} ticketId={id} />,
       'maintenance-schedules': <MaintenanceSchedulesPage />,
       'revenue-report': <RevenueReportPage />,
+      'my-work': <MyWorkPage />,
     }[route.page]
   }
 
@@ -119,6 +123,13 @@ function AdminApp() {
     bell={can(roles, 'ALERT_READ') ? <AlertBell key={session.user.email} /> : null}>
     <Suspense fallback={<PageSkeleton />}>{content}</Suspense>
   </AdminShell>
+}
+
+function AssignOnly() {
+  return <section className="px-4 py-10 text-center text-muted-foreground" role="status">
+    <h1 className="mb-2! text-foreground">Màn này dành cho nhân viên</h1>
+    <p>Quản trị viên chỉ giao việc: tạo và phân công phiếu ở <Link to="/admin/tickets">Phiếu công việc</Link>, theo dõi ở <Link to="/admin/overview">Tổng quan</Link>.</p>
+  </section>
 }
 
 function NotFound() {
