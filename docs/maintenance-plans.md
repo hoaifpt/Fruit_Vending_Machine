@@ -98,3 +98,11 @@ sinh việc, chạy lặp / đồng thời, nghỉ 3 tuần, kế hoạch lỗi,
 mặc định true, `photoRequired` mặc định false), audit `MAINTENANCE_PLAN_CHECKLIST_UPDATED`. Response lịch có `checklist`. Mỗi work order
 lịch tạo ra nhận bản sao của mẫu; đổi mẫu sau đó không ảnh hưởng work order đã tạo. Hạn kế tiếp được tính khi work order được **duyệt**
 (DONE), không phải lúc gửi duyệt; trong lúc chờ duyệt lịch không tạo work order mới. Xem [work-order-evidence.md](work-order-evidence.md).
+
+## Task mẫu (issue #93)
+
+`PUT /api/v1/maintenance-plans/{id}/tasks` `{ "tasks": [ { slotId, type, instructions? } ] }` (0..20, cột của máy của kế hoạch, mỗi
+(cột, loại) một lần) thay toàn bộ task mẫu; response của kế hoạch có `tasks`. Mỗi work order sinh ra từ đó chép các task này (người tạo:
+hệ thống); nếu người nhận mặc định không có `MAINTENANCE_COMMAND_EXECUTE` thì work order sinh ra không giao. Audit
+`MAINTENANCE_PLAN_TASKS_UPDATED`. Bảng `maintenance_plan_task_templates` (V32).
+

@@ -41,6 +41,8 @@ public class MaintenancePlanGenerator {
     private final MachineRepository machines;
     private final BusinessCalendar calendar;
     private final com.fruitmachine.backend.workorder.evidence.service.ChecklistService checklists;
+    private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanTaskTemplateRepository taskTemplates;
+    private final org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService> tasks;
 
     /** Scheduler step for one plan, in its own transaction; a plan that is not (or no longer) due is skipped silently. */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -84,9 +86,17 @@ public class MaintenancePlanGenerator {
 
     private WorkOrder create(MaintenancePlan plan) {
         var dueAt = dueAt(plan.getNextDueDate(), plan.getDueTime(), calendar.zone());
+        UUID assignee = plan.getDefaultAssignee() == null ? null : plan.getDefaultAssignee().getId();
+        // Issue #93: a work order with tasks goes only to someone who may operate the columns; otherwise it is generated unassigned.
+        if (assignee != null && !taskTemplates.findByPlan(plan.getId()).isEmpty()
+                && workOrders.findUsersHolding(java.util.List.of(assignee), com.fruitmachine.backend.security.permission.Permissions.MAINTENANCE_COMMAND_EXECUTE).isEmpty()) {
+            log.warn("Maintenance plan {}: default assignee cannot operate machine columns; the work order with tasks is generated unassigned", plan.getId());
+            assignee = null;
+        }
         WorkOrder order = workOrderService.createScheduled(plan.getId(), plan.getNextDueDate(), plan.getMachineId(), plan.getTitle(), plan.getInstructions(),
-                plan.getPriority(), dueAt, plan.getDefaultAssignee() == null ? null : plan.getDefaultAssignee().getId());
+                plan.getPriority(), dueAt, assignee);
         int items = checklists.copyFromPlan(plan.getId(), order.getId());
+        tasks.getObject().copyFromPlan(plan.getId(), order);
         log.info("Maintenance plan {} generated work order {} for {} ({} checklist items)", plan.getId(), order.getCode(), plan.getNextDueDate(), items);
         return order;
     }

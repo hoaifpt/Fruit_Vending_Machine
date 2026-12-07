@@ -98,6 +98,7 @@ public class WorkOrderService {
     private final org.springframework.beans.factory.ObjectProvider<WorkOrderStartCheck> startChecks;
     private final org.springframework.beans.factory.ObjectProvider<WorkOrderCreationExtension> creationExtensions;
     private final org.springframework.beans.factory.ObjectProvider<WorkOrderSummaryProvider> summaryProviders;
+    private final org.springframework.beans.factory.ObjectProvider<WorkOrderTaskHooks> taskHooks;
     private final MachineRepository machines;
     private final MachineCommandLockRepository machineLock;
     private final MachineService machineService;
@@ -148,6 +149,8 @@ public class WorkOrderService {
         WorkOrderPriority priority = body.priority() != null ? body.priority() : WorkOrderPriority.of(alert.getSeverity());
         WorkOrder order = newWorkOrder(type, WorkOrderSource.ALERT, alert.getMachine().getId(), title, body.description(), priority, body.dueAt(), actor, assignee);
         link(order, alert);
+        // Issue #93: default tasks from the alert (expired / jammed bowls of its slot).
+        taskHooks.getObject().alertDefaults(order, alert, actor, true);
         if (alert.getStatus() == AlertStatus.OPEN) {
             alert.setStatus(AlertStatus.ACKNOWLEDGED);
             alert.setAcknowledgedAt(notBefore(now, alert.getTriggeredAt()));
@@ -173,6 +176,7 @@ public class WorkOrderService {
             if (!alert.getMachine().getId().equals(machineId)) throw new BadRequestException("Alert belongs to another machine");
             requireNotHandled(alertId, order.getId());
             link(order, alert);
+            taskHooks.getObject().alertDefaults(order, alert, null, false);
         }
         return order;
     }
@@ -196,6 +200,7 @@ public class WorkOrderService {
         if (!open.isEmpty()) {
             WorkOrder order = workOrders.findForUpdateById(open.get(0).getId()).orElseThrow();
             link(order, alert);
+            if (!order.isLegacyColumnScope()) taskHooks.getObject().alertDefaults(order, alert, null, false);
             WorkOrderPriority priority = WorkOrderPriority.of(alert.getSeverity());
             ObjectNode details = JsonNodeFactory.instance.objectNode().put("linkedAlertId", alert.getId().toString())
                     .put("alertType", alert.getType().name());
@@ -305,6 +310,11 @@ public class WorkOrderService {
         requireVersion(order, request.version());
         requireUnfinished(order, "assign");
         User assignee = assignee(request.assigneeId());
+        // Issue #93: tasks are column work; only someone who may operate the columns can take them.
+        if (taskHooks.getObject().hasTasks(order.getId())
+                && workOrders.findUsersHolding(List.of(assignee.getId()), Permissions.MAINTENANCE_COMMAND_EXECUTE).isEmpty())
+            throw new BadRequestException("ASSIGNEE_CANNOT_OPERATE: this work order has tasks; assign a user who may operate machine columns "
+                    + "(MAINTENANCE_COMMAND_EXECUTE)");
         User previous = order.getAssignee();
         if (previous != null && previous.getId().equals(assignee.getId())) return response(id);
         WorkOrderStatus before = order.getStatus();
@@ -598,6 +608,12 @@ public class WorkOrderService {
         record(order, type, order.getStatus(), order.getStatus(), actor(), note, details);
     }
 
+    /** Issue #93: a task history row with a given actor (null: the system), no status change. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordTaskEvent(WorkOrder order, WorkOrderEventType type, User actor, String note, JsonNode details) {
+        record(order, type, order.getStatus(), order.getStatus(), actor, note, details);
+    }
+
     /** A history row written by a typed workflow (e.g. a restock load), with the current user as actor. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordNote(WorkOrder order, String note, JsonNode details) {
@@ -747,6 +763,7 @@ public class WorkOrderService {
         Set<UUID> operators = assignees.isEmpty() ? Set.of()
                 : new HashSet<>(workOrders.findUsersHolding(assignees, com.fruitmachine.backend.security.permission.Permissions.MAINTENANCE_COMMAND_EXECUTE));
         Instant now = now();
+        Map<UUID, com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary> taskSummaries = taskHooks.getObject().summaries(ids);
         return page.stream().map(w -> new WorkOrderResponse(w.getId(), w.getCode(), w.getType(), w.getSource(), w.getMachineId(), w.getMachine().getCode(),
                 w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()),
                 w.getAssignee() == null ? null : operators.contains(w.getAssignee().getId()), user(w.getCreatedBy()),
@@ -759,6 +776,8 @@ public class WorkOrderService {
                 w.getScheduledFor(),
                 w.getSubmittedAt(), user(w.getSubmittedBy()), w.getReviewedAt(), user(w.getReviewedBy()), w.getReviewNote(), w.getRejectionCount(),
                 checklists.getOrDefault(w.getId(), List.of()),
+                taskSummaries.getOrDefault(w.getId(), new com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary(0, 0, 0)),
+                w.isLegacyColumnScope(),
                 columnOpen,
                 w.getVersion(), w.getCreatedAt(), w.getUpdatedAt())).toList();
     }

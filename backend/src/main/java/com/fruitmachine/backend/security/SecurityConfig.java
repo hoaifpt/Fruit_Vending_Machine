@@ -109,6 +109,9 @@ public class SecurityConfig {
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/work-orders/*/attachments", "/api/v1/work-orders/*/checklist/*/check")
                             .hasAuthority(Permissions.WORK_ORDER_EXECUTE);
                     authorize.requestMatchers(HttpMethod.DELETE, "/api/v1/work-orders/*/attachments/*").hasAuthority(Permissions.WORK_ORDER_EXECUTE);
+                    // Issue #93: the assignee works the tasks; planning them is WORK_ORDER_MANAGE (catch-all below).
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/work-orders/*/tasks/*/done", "/api/v1/work-orders/*/tasks/*/skip",
+                            "/api/v1/work-orders/*/tasks/*/reopen").hasAuthority(Permissions.WORK_ORDER_EXECUTE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/work-orders").hasAuthority(Permissions.WORK_ORDER_READ_ALL);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/work-orders/**").hasAuthority(Permissions.WORK_ORDER_READ_ASSIGNED);
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/work-orders/*/start", "/api/v1/work-orders/*/notes", "/api/v1/work-orders/*/complete")

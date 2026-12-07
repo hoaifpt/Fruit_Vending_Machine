@@ -55,7 +55,10 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "POST /api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel", "PUT /api/v1/products/{id}/image",
             "DELETE /api/v1/products/{id}/image", "PUT /api/v1/machines/{id}/image", "DELETE /api/v1/machines/{id}/image",
             "POST /api/v1/work-orders/{id}/approve", "POST /api/v1/work-orders/{id}/reject", "GET /api/v1/work-orders/{id}/review",
-            "PUT /api/v1/work-orders/{id}/checklist", "PUT /api/v1/maintenance-plans/{id}/checklist");
+            "PUT /api/v1/work-orders/{id}/checklist", "PUT /api/v1/maintenance-plans/{id}/checklist",
+            // Issue #93: planning work order tasks and plan task templates.
+            "POST /api/v1/work-orders/{id}/tasks", "PATCH /api/v1/work-orders/{id}/tasks/{taskId}", "DELETE /api/v1/work-orders/{id}/tasks/{taskId}",
+            "PUT /api/v1/maintenance-plans/{id}/tasks");
     /**
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications); anonymous and kiosk keys are unauthenticated here.
@@ -71,7 +74,10 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "GET /api/v1/maintenance-plans/upcoming", "GET /api/v1/maintenance-plans/{id}", "GET /api/v1/maintenance-plans/{id}/work-orders",
             "GET /api/v1/customer-reports", "GET /api/v1/customer-reports/{id}", "GET /api/v1/customer-reports/{id}/photos/{photoId}",
             "GET /api/v1/dashboard/overview", "POST /api/v1/work-orders/{id}/attachments", "GET /api/v1/work-orders/{id}/attachments",
-            "DELETE /api/v1/work-orders/{id}/attachments/{attachmentId}", "POST /api/v1/work-orders/{id}/checklist/{itemId}/check");
+            "DELETE /api/v1/work-orders/{id}/attachments/{attachmentId}", "POST /api/v1/work-orders/{id}/checklist/{itemId}/check",
+            // Issue #93: reading tasks and working them (WORK_ORDER_READ_ASSIGNED / WORK_ORDER_EXECUTE).
+            "GET /api/v1/work-orders/{id}/tasks", "POST /api/v1/work-orders/{id}/tasks/{taskId}/done", "POST /api/v1/work-orders/{id}/tasks/{taskId}/skip",
+            "POST /api/v1/work-orders/{id}/tasks/{taskId}/reopen");
     /** Issue #74: the public customer report form, the only anonymous operations under /api/v1 (any identity, never 401/403). */
     static final Set<String> PUBLIC_OPERATIONS = Set.of("GET /api/v1/public/report-forms/{reportToken}",
             "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings");

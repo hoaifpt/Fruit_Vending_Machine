@@ -7,7 +7,7 @@ cảnh báo tồn kho.
 ```text
 Admin: gợi ý nạp hàng → tạo work order RESTOCK có dòng (tay hoặc từ gợi ý) → giao việc
 Staff: bắt đầu (máy → MAINTENANCE)
-       xả tô cũ bằng lệnh bảo trì gắn workOrderId (EMPTY_COLUMN rồi CLOSE_COLUMN, #91 / REMOVE_ITEM)
+       xả tô cũ bằng lệnh bảo trì gắn workOrderId (EMPTY_COLUMN rồi CLOSE_COLUMN, #91 / REMOVE_ITEM), theo task của work order (#93; gợi ý EMPTY_THEN_LOAD tạo sẵn task EMPTY_COLUMN, lý do RESTOCK)
        ghi lô mới (API lô hàng có sẵn)
        nạp tô theo từng dòng (lịch sử LOAD trỏ về dòng)
        ảnh tại máy + ảnh AFTER, gửi duyệt → so planned / loaded, chênh lệch phải có lý do (#82)

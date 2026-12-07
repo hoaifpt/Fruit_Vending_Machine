@@ -132,6 +132,22 @@ public class MaintenancePlanController {
         return ok("Maintenance plan checklist updated", service.replaceChecklist(id, request));
     }
 
+    @PutMapping(value = "/{id}/tasks", consumes = "application/json")
+    @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
+    @Operation(operationId = "replaceMaintenancePlanTasks", summary = "Set the task templates of a plan",
+            description = "MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional "
+                    + "instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks "
+                    + "(and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. "
+                    + "Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Plan with its task templates"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<MaintenancePlanResponse>> replaceTasks(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
+            @RequestBody com.fruitmachine.backend.workorder.task.dto.ReplacePlanTasksRequest request) {
+        return ok("Maintenance plan tasks updated", service.replaceTasks(id, request));
+    }
+
     @PostMapping("/{id}/activate")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
     @Operation(operationId = "activateMaintenancePlan", summary = "Activate a plan", description = "MAINTENANCE_PLAN_MANAGE. Idempotent.")

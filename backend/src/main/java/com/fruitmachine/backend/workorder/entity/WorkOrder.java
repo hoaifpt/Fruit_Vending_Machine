@@ -139,6 +139,10 @@ public class WorkOrder extends UpdatedEntity {
     @Column(name = "review_reminded_at", columnDefinition = "timestamptz")
     private Instant reviewRemindedAt;
 
+    /** Issue #93 (V32): started before tasks existed; column operations keep the V30 rule (any slot, reason chosen by the Staff). */
+    @Column(name = "legacy_column_scope", nullable = false)
+    private boolean legacyColumnScope;
+
     /** Optimistic version the Admin sends back on edit / assign / cancel (stale -> 409). */
     @Version
     @Column(name = "version", nullable = false)

@@ -348,7 +348,7 @@ class InventoryManagementIntegrationTest {
             context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal,null,principal.getAuthorities()));
             // Issue #68: STAFF no longer loads directly (INVENTORY_LOAD_DIRECT is ADMIN only).
             assertThatThrownBy(()->service.loadInventory(new LoadInventoryRequest(batch.getId(),slot.getId(),0))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null," "))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
+            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x".repeat(501),null,null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
     }
     @Test void capacityIncludesAllPhysicalStatesButNotSoldOrRemovedAndBatchCountsAllRegistrations() throws Exception {
