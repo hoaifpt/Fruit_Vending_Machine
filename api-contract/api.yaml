@@ -37,7 +37,7 @@ tags:
   - name: Machines
     description: Machine management. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No public kiosk API.
   - name: "Maintenance Commands"
-    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
+    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column in two steps (EMPTY_COLUMN opens both gates and leaves them open, CLOSE_COLUMN closes them and removes the column's bowls, issue #91), open or close the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
   - name: "Maintenance Plans"
     description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Approving it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
@@ -69,7 +69,7 @@ tags:
   - name: Users
     description: Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403.
   - name: "Work Orders"
-    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED."
+    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, COLUMN_OPEN."
 paths:
   "/api/v1/inventory/transactions":
     "get":
@@ -2154,11 +2154,10 @@ paths:
           "bearerAuth": []
   "/api/v1/machines/{machineId}/slots/{slotId}/status":
     "patch":
-      "x-required-permission": "MACHINE_WRITE"
       "tags":
         - "Machine Slots"
       "summary": "Change slot status"
-      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion."
+      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 REFILL_GATE_OPEN while the refill gate is open; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
       "operationId": "updateMachineSlotStatus"
       "parameters":
         -
@@ -2193,10 +2192,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
@@ -2210,10 +2209,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "403":
           "description": "Authenticated account lacks required role"
@@ -2222,10 +2221,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "404":
           "description": "Machine not found or slot not found in the specified machine"
@@ -2234,10 +2233,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 404
-                "message": "Slot not found in specified machine"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Slot not found in specified machine"
+                "status": 404
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "500":
           "description": "Unexpected server error; no internal details"
@@ -2246,10 +2245,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "200":
           "description": "Slot with current status"
@@ -2263,19 +2262,20 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineSlotResponse"
               "example":
-                "message": "Machine slot status updated"
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "updatedAt": "2026-10-10T00:00:00Z"
-                  "capacity": 6
                   "slotCode": "A"
+                  "capacity": 6
+                  "updatedAt": "2026-10-10T00:00:00Z"
                   "status": "INACTIVE"
+                "message": "Machine slot status updated"
                 "timestamp": "2026-10-10T00:00:00Z"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
   "/api/v1/machines/{id}":
     "get":
       "tags":
@@ -2820,7 +2820,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Change administrative machine status"
-      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion."
+      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS or PENDING_REVIEW; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
       "operationId": "updateMachineStatus"
       "parameters":
         -
@@ -2852,8 +2852,6 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine status updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2873,6 +2871,20 @@ paths:
                   "status": "MAINTENANCE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
+                "message": "Machine status updated"
+                "timestamp": "2026-10-10T00:00:00Z"
+        "409":
+          "description": "WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Conflict"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine code is already in use"
+                "status": 409
+                "path": "/api/v1/machines/{id}/status"
         "404":
           "description": "Machine not found"
           "content":
@@ -2880,11 +2892,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 404
-                "message": "Machine not found"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine not found"
+                "status": 404
+                "path": "/api/v1/machines/{id}/status"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2892,11 +2904,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/machines/{id}/status"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2909,11 +2921,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/machines/{id}/status"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2921,11 +2933,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/machines/{id}/status"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2933,11 +2945,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/machines/{id}/status"
       "security":
         -
           "bearerAuth": []
@@ -7482,7 +7494,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -7684,6 +7696,7 @@ paths:
             "enum":
               - "REMOVE_ITEM"
               - "EMPTY_COLUMN"
+              - "CLOSE_COLUMN"
               - "OPEN_REFILL"
               - "CLOSE_REFILL"
               - "RESET"
@@ -8663,7 +8676,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Submit a work order for review"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
       "operationId": "completeWorkOrder"
       "parameters":
         -
@@ -8732,7 +8745,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Cancel a work order"
-      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed."
+      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning)."
       "operationId": "cancelWorkOrder"
       "parameters":
         -
@@ -14002,6 +14015,9 @@ components:
         "refillGateOpen":
           "type": "boolean"
           "description": "Issue #64: the refill (upper) gate is open; the slot does not sell and cannot be set ACTIVE until CLOSE_REFILL completes."
+        "columnOpen":
+          "type": "boolean"
+          "description": "Issue #91: both gates of the column are open (EMPTY_COLUMN completed); the slot does not sell, the machine runs no other command and no slot or machine can be activated until CLOSE_COLUMN completes."
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -14012,6 +14028,7 @@ components:
           "description": "Modification instant, UTC."
       "required":
         - "capacity"
+        - "columnOpen"
         - "createdAt"
         - "id"
         - "machineId"
@@ -16339,6 +16356,7 @@ components:
           "enum":
             - "REMOVE_ITEM"
             - "EMPTY_COLUMN"
+            - "CLOSE_COLUMN"
             - "OPEN_REFILL"
             - "CLOSE_REFILL"
           "example": "REMOVE_ITEM"
@@ -16346,7 +16364,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Required for REMOVE_ITEM and EMPTY_COLUMN, not allowed otherwise."
+          "description": "Required for REMOVE_ITEM and EMPTY_COLUMN. CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (sending them: 400), except when the column was reported open without one (then required). Not allowed otherwise."
           "enum":
             - "EXPIRED"
             - "DAMAGED"
@@ -16387,7 +16405,7 @@ components:
           "$ref": "#/components/schemas/MaintenanceCommandResponse"
     "MaintenanceCommandResponse":
       "type": "object"
-      "description": "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE."
+      "description": "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #91: EMPTY_COLUMN never changes inventory (it opens the column), CLOSE_COLUMN removes the column's bowls."
       "properties":
         "id":
           "type": "string"
@@ -16416,6 +16434,7 @@ components:
           "enum":
             - "REMOVE_ITEM"
             - "EMPTY_COLUMN"
+            - "CLOSE_COLUMN"
             - "OPEN_REFILL"
             - "CLOSE_REFILL"
             - "RESET"
@@ -16504,6 +16523,23 @@ components:
             - "string"
             - "null"
           "format": "date-time"
+        "parentCommandId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when the column was reported open at BOOT without an EMPTY_COLUMN."
+        "bowlCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open (informational; stacked bowls may count as one)."
+        "bowlCountMismatch":
+          "type": "boolean"
+          "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: shown in the work order review."
+      "required":
+        - "bowlCountMismatch"
     "MaintenanceTargetItem":
       "type": "object"
       "properties":
@@ -16775,6 +16811,15 @@ components:
           "description": "Issue #82: checklist items in order (empty when the work order has none)."
           "items":
             "$ref": "#/components/schemas/WorkOrderChecklistItemResponse"
+        "columnOpen":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); a warning, the cancel succeeded. null otherwise."
+          "example":
+            - "A"
+          "items":
+            "type": "string"
         "version":
           "type": "integer"
           "format": "int64"

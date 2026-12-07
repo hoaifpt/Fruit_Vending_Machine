@@ -8,7 +8,8 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.UUID;
 
-@Schema(description = "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE.")
+@Schema(description = "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE; "
+        + "issue #91: EMPTY_COLUMN never changes inventory (it opens the column), CLOSE_COLUMN removes the column's bowls.")
 public record MaintenanceCommandResponse(
         UUID id,
         @Schema(description = "MQTT commandId, MC- and 32 hex characters.", example = "MC-3f2a9c1b7d4e4f0a8b6c5d4e3f2a1b0c") String commandCode,
@@ -31,7 +32,13 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true, description = "Bowls taken out of inventory by this command.") Integer removedCount,
         @Schema(nullable = true) ReconciliationOutcome reconciliationOutcome,
         @Schema(nullable = true) MaintenanceActor reconciledBy,
-        @Schema(nullable = true) Instant reconciledAt) {
+        @Schema(nullable = true) Instant reconciledAt,
+        @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when "
+                + "the column was reported open at BOOT without an EMPTY_COLUMN.", format = "uuid") UUID parentCommandId,
+        @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open "
+                + "(informational; stacked bowls may count as one).") Integer bowlCount,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: "
+                + "shown in the work order review.") boolean bowlCountMismatch) {
 
     public record MaintenanceTargetItem(UUID inventoryItemId, UUID productId, String productName, UUID batchId, String batchCode) { }
 

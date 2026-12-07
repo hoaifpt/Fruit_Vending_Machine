@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V30 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V31 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -129,6 +129,9 @@ erDiagram
         int capacity "> 0"
         varchar status "ACTIVE, INACTIVE, ERROR"
         boolean refill_gate_open "V19"
+        boolean column_open "V31, both gates open"
+        timestamptz column_opened_at "V31, set iff column_open"
+        timestamptz column_open_reminded_at "V31, nullable, only while open"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -424,7 +427,7 @@ erDiagram
         varchar command_code UK "MC-<32 hex>"
         uuid machine_id FK
         uuid slot_id FK "nullable, (slot_id, machine_id); null for RESET"
-        varchar operation "REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL, RESET"
+        varchar operation "REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN (V31), OPEN_REFILL, CLOSE_REFILL, RESET"
         varchar status "PENDING..RECONCILED; one unfinished per machine"
         varchar reason "nullable; required to remove bowls"
         varchar note "nullable"
@@ -438,6 +441,8 @@ erDiagram
         timestamptz finished_at "nullable"
         varchar failure_reason "nullable"
         int removed_count "nullable"
+        uuid parent_command_id FK "nullable, CLOSE_COLUMN only (V31)"
+        int bowl_count "nullable, >= 0 (V31)"
         uuid reconciled_by FK "nullable"
         timestamptz reconciled_at "nullable"
         varchar reconciliation_outcome "DONE, NOT_DONE"
@@ -591,6 +596,7 @@ erDiagram
     machines ||--o{ maintenance_commands : "maintains"
     machine_slots |o--o{ maintenance_commands : "slot_id"
     inventory_items |o--o{ maintenance_commands : "target"
+    maintenance_commands |o--o{ maintenance_commands : "parent_command_id (V31)"
     users ||--o{ notifications : "receives"
     alerts |o--o{ notifications : "announced by"
     machine_slots |o--o{ alerts : "slot_id"
@@ -710,6 +716,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V31 | Xả cột hai bước (issue #91): machine_slots.column_open, column_opened_at, column_open_reminded_at (+ CHECK); maintenance_commands.parent_command_id (FK tự tham chiếu, chỉ CLOSE_COLUMN), bowl_count (≥ 0), operation thêm CLOSE_COLUMN, reason bắt buộc cho CLOSE_COLUMN, index parent ([maintenance-commands.md](maintenance-commands.md)) |
 | V30 | Thao tác cột chỉ cho Staff (issue #89): quyền `INVENTORY_REMOVE_EXECUTE` (…0044) → STAFF; thu hồi `MAINTENANCE_COMMAND_EXECUTE` khỏi ADMIN; cập nhật mô tả `MAINTENANCE_COMMAND_EXECUTE`, `INVENTORY_WRITE`. Không đổi bảng |
 | V29 | Chỉ theo dõi nhiệt độ (issue #87): xóa cảnh báo của chỉ số môi trường đã bỏ (kèm notifications, liên kết work_order_alerts; work order giữ lại) và loại nó khỏi CHECK `alerts.type`; xóa bản ghi `sensor_readings` không có nhiệt độ, bỏ cột của chỉ số đó, `temperature` NOT NULL; bỏ khoảng ngưỡng của chỉ số đó trên `machines` |
 | V28 | work_orders: status PENDING_REVIEW (CHECK status / started, index plan-open và status-due tính cả nó), submitted_at/by, reviewed_at/by, review_note, rejection_count, review_reminded_at; work_order_events: loại sự kiện mới; work_order_checklist_items, maintenance_plan_checklist_items, work_order_attachments; quyền WORK_ORDER_REVIEW → ADMIN (issue #82, [work-order-evidence.md](work-order-evidence.md)) |

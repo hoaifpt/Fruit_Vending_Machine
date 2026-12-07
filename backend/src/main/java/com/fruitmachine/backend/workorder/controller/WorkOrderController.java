@@ -44,7 +44,7 @@ public class WorkOrderController {
             + "IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin "
             + "reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
-            + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED.";
+            + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, COLUMN_OPEN.";
 
     private final WorkOrderService service;
 
@@ -210,7 +210,7 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "completeWorkOrder", summary = "Submit a work order for review",
             description = "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. "
-                    + "409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 EVIDENCE_INCOMPLETE lists every missing item (message and "
+                    + "409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and "
                     + "fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / "
                     + "AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on "
                     + "their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval "
@@ -260,7 +260,7 @@ public class WorkOrderController {
     @PostMapping(value = "/api/v1/work-orders/{id}/cancel", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "cancelWorkOrder", summary = "Cancel a work order",
-            description = "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed.")
+            description = "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

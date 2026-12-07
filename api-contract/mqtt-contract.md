@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.8.0
+Contract version:        1.9.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -20,9 +20,10 @@ Status of each message:
 The issue in brackets (3.3, 3.4, …) is the backlog item that implements the missing side.
 
 Reference implementations (statuses refer to `dev`): backend `backend/src/main/java/com/fruitmachine/backend/mqtt/` (constants in
-`mqtt/contract/`), firmware `firmware/` v0.3.0 on `dev` (`src/services/MqttService.cpp`, `src/main.cpp`, `include/app_config.h`).
-The unmerged branch `feature/firmware-staff-refill-and-maintenance` (737b7b9) already implements `columnCode`, heartbeat and the maintenance commands
-in its firmware; until it is merged into `dev` those items stay pending here.
+`mqtt/contract/`), firmware `firmware/` 0.4.0 on `dev` (`src/services/MqttService.cpp`, `src/main.cpp`, `include/app_config.h`).
+Firmware 0.4.0 implements `columnCode`, heartbeat, temperature telemetry, the maintenance and RESET commands, `reason` on
+rejections and aborts, and the `FAULT`, `FAULT_CLEARED` and `BOOT` events. It has not yet been run with the backend on the
+assembled machine; the statuses below describe the code on both sides.
 
 ## Change log
 
@@ -38,6 +39,8 @@ in its firmware; until it is merged into `dev` those items stay pending here.
 | 1.6.1 | 2026-12-04 | Firmware: MQTT over TLS implemented (§8.1: `WiFiClientSecure`, ISRG Root X1, host name check, NTP before connecting; TLS or plain chosen in the captive portal). No message shape changed. |
 | 1.7.0 | 2026-12-05 | Issue #87: telemetry is temperature only (§5.3): `temperature` required; any other payload field is ignored and not stored. Environment alerts are temperature only. |
 | 1.8.0 | 2026-12-06 | Event `LIMIT_SWITCH_TRIGGERED` (§4.2): a gate limit switch became active; stored in the machine history like `BOWL_SENSOR_TRIGGERED`. No other message changed. |
+| 1.8.1 | 2026-12-07 | Statuses updated to firmware 0.4.0 on `dev`: columnCode, heartbeat, telemetry, maintenance and RESET commands, reasons, FAULT / FAULT_CLEARED / BOOT are IMPLEMENTED; last 16 command IDs; the heartbeat also carries `lastError`. No message shape changed. |
+| 1.9.0 | 2026-12-07 | Issue #91, two-step column emptying: `MAINTENANCE_EMPTY_COLUMN` opens the lower then the upper gate and leaves both open; new command `MAINTENANCE_CLOSE_COLUMN` (upper then lower closes, `COMPLETED` carries `details.bowlCount`); while a column is open the firmware rejects everything but `MAINTENANCE_CLOSE_COLUMN` and `RESET` with reason `COLUMN_OPEN` (§6.1); `BOOT` carries `details.openColumns`. Backend IMPLEMENTED, firmware FIRMWARE_PENDING ("[FW] Two-step Empty Column"). |
 
 ## Versioning rules
 
@@ -58,11 +61,11 @@ Topic root: `vending` (backend `MQTT_TOPIC_ROOT`, firmware `AppConfig::MQTT_TOPI
 
 | Channel | Topic | Direction | Purpose | Status |
 | --- | --- | --- | --- | --- |
-| `commands` | `vending/{machineCode}/commands` | backend → machine | dispense, maintenance and reset commands | IMPLEMENTED (DISPENSE) |
-| `events` | `vending/{machineCode}/events` | machine → backend | command results, sensor events, faults, boot | IMPLEMENTED (DISPENSE_*) |
+| `commands` | `vending/{machineCode}/commands` | backend → machine | dispense, maintenance and reset commands | IMPLEMENTED |
+| `events` | `vending/{machineCode}/events` | machine → backend | command results, sensor events, faults, boot | IMPLEMENTED |
 | `status` | `vending/{machineCode}/status` | machine → backend | `ONLINE` on connect, `OFFLINE` as Last Will | IMPLEMENTED (ONLINE updates presence and diagnostics; OFFLINE records `last_offline_at`, connectivity OFFLINE at once) |
-| `heartbeat` | `vending/{machineCode}/heartbeat` | machine → backend | liveness and diagnostics every 30 s | FIRMWARE_PENDING (backend handles it since #53; firmware on the unmerged firmware branch) |
-| `telemetry` | `vending/{machineCode}/telemetry` | machine → backend | temperature | FIRMWARE_PENDING (backend validates and stores it since #53; no sensor yet) |
+| `heartbeat` | `vending/{machineCode}/heartbeat` | machine → backend | liveness and diagnostics every 30 s | IMPLEMENTED (backend #53, firmware 0.4.0) |
+| `telemetry` | `vending/{machineCode}/telemetry` | machine → backend | temperature | IMPLEMENTED (backend #53 and #87, firmware 0.4.0 with a DS18B20) |
 
 Rules:
 
@@ -97,8 +100,8 @@ Every message, in both directions:
 - The backend enforces every rule above since #53 (a missing `machineCode` is no longer accepted), plus: the whole message is
   valid UTF-8 JSON of at most 8 KB, and the machine code is registered. A message that breaks a rule is logged at WARN (topic,
   machine code, messageId, reason) and dropped; it changes nothing, not even `last_seen_at`.
-- Current firmware tolerance: a command without `machineCode` is accepted as its own; `schemaVersion` is not checked yet
-  (`UNSUPPORTED_SCHEMA`, PLANNED).
+- Firmware 0.4.0 drops a command whose `machineCode` differs from its own and rejects a known command type whose
+  `schemaVersion` is not `1` with reason `UNSUPPORTED_SCHEMA`.
 - Malformed JSON is logged and dropped by both sides, never retried and never allowed to stop the MQTT client.
 
 ---
@@ -114,21 +117,21 @@ Gate timings (`include/app_config.h`): open 600 ms, close 700 ms; the two gates 
 
 | Command type | Payload | Status |
 | --- | --- | --- |
-| `DISPENSE` | `{"type":"DISPENSE","commandId":"D-…","columnCode":"B"}` | IMPLEMENTED; `columnCode` FIRMWARE_PENDING (backend sends it since #52; firmware on `dev` reads `column`/`slot`) |
-| `MAINTENANCE_REMOVE_ITEM` | `{"type":"MAINTENANCE_REMOVE_ITEM","commandId":"MC-…","columnCode":"A"}` | FIRMWARE_PENDING — backend implemented (#64); firmware on the unmerged firmware branch |
-| `MAINTENANCE_EMPTY_COLUMN` | `{"type":"MAINTENANCE_EMPTY_COLUMN","commandId":"MC-…","columnCode":"A"}` | FIRMWARE_PENDING — backend implemented (#64); firmware on the unmerged firmware branch |
-| `MAINTENANCE_OPEN_REFILL` | `{"type":"MAINTENANCE_OPEN_REFILL","commandId":"MC-…","columnCode":"A"}` | FIRMWARE_PENDING — backend implemented (#64); firmware on the unmerged firmware branch |
-| `MAINTENANCE_CLOSE_REFILL` | `{"type":"MAINTENANCE_CLOSE_REFILL","commandId":"MC-…","columnCode":"A"}` | FIRMWARE_PENDING — backend implemented (#64); firmware on the unmerged firmware branch |
-| `RESET` | `{"type":"RESET","commandId":"MC-…"}` | FIRMWARE_PENDING — backend implemented (#64); firmware RESET handler not written yet |
+| `DISPENSE` | `{"type":"DISPENSE","commandId":"D-…","columnCode":"B"}` | IMPLEMENTED (`columnCode` since #52 and firmware 0.4.0) |
+| `MAINTENANCE_REMOVE_ITEM` | `{"type":"MAINTENANCE_REMOVE_ITEM","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_EMPTY_COLUMN` | `{"type":"MAINTENANCE_EMPTY_COLUMN","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, two-step since #91); two-step cycle FIRMWARE_PENDING (firmware 0.4.0 still runs the one-step cycle) |
+| `MAINTENANCE_CLOSE_COLUMN` | `{"type":"MAINTENANCE_CLOSE_COLUMN","commandId":"MC-…","columnCode":"A"}` | backend IMPLEMENTED (#91); FIRMWARE_PENDING |
+| `MAINTENANCE_OPEN_REFILL` | `{"type":"MAINTENANCE_OPEN_REFILL","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_CLOSE_REFILL` | `{"type":"MAINTENANCE_CLOSE_REFILL","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `RESET` | `{"type":"RESET","commandId":"MC-…"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
 ### 3.1 DISPENSE
 
 ```text
 commandId   backend format D-<16 uppercase hex>, one per paid bowl
 columnCode  "A" | "B" = slot code of the reserved bowl (slot codes are restricted to A/B since V14). The backend sends it
-            on every publish (#52). The firmware on dev still reads payload.column (1 | 2) or payload.slot ("B" or "2" →
-            column 2) and uses column 1 (A) when neither is given (columnCode: FIRMWARE_PENDING)
-            an invalid columnCode will be rejected with INVALID_COLUMN (PLANNED in firmware; handled by the backend)
+            on every publish (#52); firmware 0.4.0 reads payload.columnCode
+            a columnCode other than "A" or "B" is rejected with reason INVALID_COLUMN (firmware 0.4.0; handled by the backend)
 publish     only while the machine and the slot are ACTIVE and no other command of the machine is SENT/ACKNOWLEDGED;
             otherwise the command waits PENDING (not counted as a delivery attempt)
 cycle       (dev) upper gate locked 250 ms → lower opens 600 ms → hold 700 ms (bowl falls out) → lower closes 700 ms
@@ -137,10 +140,11 @@ cycle       (dev) upper gate locked 250 ms → lower opens 600 ms → hold 700 m
 
 ### 3.2 Maintenance
 
-| Command type | Physical cycle (`app_config.h` of the firmware branch 737b7b9) |
+| Command type | Physical cycle (`firmware/include/app_config.h`, firmware 0.4.0) |
 | --- | --- |
 | `MAINTENANCE_REMOVE_ITEM` | lower opens → hold `MAINTENANCE_REMOVE_ITEM_HOLD_MS` 1200 ms (staff takes the bottom bowl) → lower closes → upper opens → hold `REFILL_HOLD_MS` 700 ms (next bowl falls into position) → upper closes |
-| `MAINTENANCE_EMPTY_COLUMN` | lower opens → hold `MAINTENANCE_EMPTY_COLUMN_HOLD_MS` 5000 ms (every bowl falls out) → lower closes; the upper gate does not move |
+| `MAINTENANCE_EMPTY_COLUMN` | #91 (FIRMWARE_PENDING): lower opens → stop → upper opens → stop; **both stay open**; the column is marked open (NVS), the bowl counter of the column is reset; then `COMPLETED`. Firmware 0.4.0 still runs the old cycle (lower opens, hold 5 s, lower closes) |
+| `MAINTENANCE_CLOSE_COLUMN` | #91 (FIRMWARE_PENDING): upper closes → stop → lower closes → stop; the column is marked closed (NVS); `COMPLETED` with `details.bowlCount` = bowls counted since the column opened (optional, integer ≥ 0). Accepted even if the column is already closed |
 | `MAINTENANCE_OPEN_REFILL` | upper opens and **stays open** (staff drops the first bowl into selling position) |
 | `MAINTENANCE_CLOSE_REFILL` | upper closes (staff then fills the rest of the column on top of it) |
 
@@ -150,7 +154,13 @@ Backend rules (implemented in #64, `docs/maintenance-commands.md`):
 commandId   MC-<32 lowercase hex>, re-sends use the same code (every 5 s while PENDING/SENT)
 REMOVE_ITEM releases the BOTTOM bowl of the column → the backend removes the slot head captured when the command was created,
             never a staff-chosen item; if the head changed meanwhile nothing is removed (NEEDS_RECONCILIATION)
-EMPTY_COLUMN releases every bowl → AVAILABLE, EXPIRED and DISPENSE_FAILED bowls become REMOVED
+EMPTY_COLUMN (#91) opens the column: slot column_open = true, NO inventory change; it needs a reason and at least one bowl
+CLOSE_COLUMN (#91) closes it: every AVAILABLE, EXPIRED and DISPENSE_FAILED bowl of the slot becomes REMOVED (reason and note
+            inherited from the EMPTY_COLUMN = parent), column_open = false, refill-gate flag cleared; bowlCount is stored and
+            compared with the bowls removed (a difference is only flagged, never blocking)
+            allowed while the column is open, or as a safety close after an accepted EMPTY_COLUMN whose result is uncertain
+column open while any slot of the machine has column_open: every maintenance command except CLOSE_COLUMN (and RESET) is
+            409 COLUMN_OPEN, the slot does not sell, no slot or machine is activated, no dispense is published
 OPEN_REFILL / CLOSE_REFILL set / clear the slot's refill-gate flag; a slot with the gate open never sells
 inventory changes only after *_COMPLETED (or Staff reconciliation DONE), never after *_ACCEPTED, exactly once
 maintenance commands only while the machine is MAINTENANCE and online; one unfinished command per machine; dispense and
@@ -161,15 +171,17 @@ maintenance commands only while the machine is MAINTENANCE and online; one unfin
 late *_COMPLETED (after FAILED / NEEDS_RECONCILIATION) → applied once
 ```
 
-Open question for the firmware owner (to confirm before merge): `EMPTY_COLUMN` keeps the upper gate closed, so bowls resting on
-it may not fall. Until confirmed, Staff runs `OPEN_REFILL` first when the whole column must be emptied.
+Column-open lock (#91, FIRMWARE_PENDING): while any column is open the firmware rejects `DISPENSE`, `MAINTENANCE_REMOVE_ITEM`,
+`MAINTENANCE_EMPTY_COLUMN`, `MAINTENANCE_OPEN_REFILL` and `MAINTENANCE_CLOSE_REFILL` with `*_REJECTED`, `details.reason = "COLUMN_OPEN"`;
+only `MAINTENANCE_CLOSE_COLUMN` and `RESET` run. The open state survives a reboot (NVS) and is reported in `BOOT` (§4.2); the
+continuous-rotation servos cannot report their position, so the firmware never closes a column by itself.
 
 ### 3.3 RESET
 
 Clears the controller FAULT remotely after an operator checked the gates. ADMIN only (`MACHINE_RESET`), machine MAINTENANCE and
 online. The machine answers `RESET_ACCEPTED` (the backend marks the command COMPLETED) or `RESET_REJECTED`, then sends
 `FAULT_CLEARED`, which resolves the CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until an Admin activates it.
-Today the firmware has RESET only as a Serial command (FIRMWARE_PENDING).
+Firmware 0.4.0 handles RESET over MQTT (`onMqttReset`) as well as over Serial; RESET of an idle controller is also accepted.
 
 ---
 
@@ -189,25 +201,26 @@ Every valid event, unknown `eventType` values included, is stored once per `mess
 ### 4.1 Command lifecycle
 
 Each command answers with `<prefix><phase>`. The firmware answers a resend of a running command with `ACCEPTED` and a resend
-of a finished one with its remembered result (last 8 command IDs, in RAM).
+of a finished one with its remembered result (last 16 command IDs, in RAM).
 
 | Command type | Event prefix | Phases | Status |
 | --- | --- | --- | --- |
 | `DISPENSE` | `DISPENSE_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED |
-| `MAINTENANCE_REMOVE_ITEM` | `MAINTENANCE_REMOVE_ITEM_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | PLANNED (backend 4.2; firmware on the unmerged firmware branch) |
-| `MAINTENANCE_EMPTY_COLUMN` | `MAINTENANCE_EMPTY_COLUMN_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | PLANNED (backend 4.2; firmware on the unmerged firmware branch) |
-| `MAINTENANCE_OPEN_REFILL` | `MAINTENANCE_OPEN_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | PLANNED (backend 4.2; firmware on the unmerged firmware branch) |
-| `MAINTENANCE_CLOSE_REFILL` | `MAINTENANCE_CLOSE_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | PLANNED (backend 4.2; firmware on the unmerged firmware branch) |
-| `RESET` | `RESET_` | ACCEPTED, REJECTED | PLANNED |
+| `MAINTENANCE_REMOVE_ITEM` | `MAINTENANCE_REMOVE_ITEM_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_EMPTY_COLUMN` | `MAINTENANCE_EMPTY_COLUMN_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_CLOSE_COLUMN` | `MAINTENANCE_CLOSE_COLUMN_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | backend IMPLEMENTED (#91; COMPLETED carries `bowlCount`); FIRMWARE_PENDING |
+| `MAINTENANCE_OPEN_REFILL` | `MAINTENANCE_OPEN_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_CLOSE_REFILL` | `MAINTENANCE_CLOSE_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `RESET` | `RESET_` | ACCEPTED, REJECTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
-| Phase | Meaning | `details` today | `details` planned |
-| --- | --- | --- | --- |
-| `ACCEPTED` | command started (or resend of the running command) | `commandId`, `column` (number) | `commandId`, `columnCode` (+ `operation` for maintenance) |
-| `REJECTED` | not started | `commandId`, `state` (controller state, e.g. `HOLD_LOWER`, `FAULT`) | + `columnCode`, `reason` (§6.1) |
-| `COMPLETED` | cycle finished | `commandId` (+ `column` when answering a resend) | + `columnCode`, `operation`; `bowlCount` for dispense (FIRMWARE_PENDING) |
-| `ABORTED` | cycle stopped (STOP, fault) | `commandId` (+ `column` when answering a resend) | + `columnCode`, `operation`, `reason` (§6.1) |
+| Phase | Meaning | `details` (firmware 0.4.0) |
+| --- | --- | --- |
+| `ACCEPTED` | command started (or resend of the running command) | `commandId`, `columnCode` (+ `operation` for maintenance) |
+| `REJECTED` | not started | `commandId`, `reason` (§6.1); + `columnCode`, `state` (controller state, e.g. `HOLD_LOWER`, `FAULT`) when the controller refused it |
+| `COMPLETED` | cycle finished | `commandId`, `columnCode`; `bowlCount` (+ `reason` MULTIPLE_BOWLS_DETECTED) for dispense, `operation` for maintenance |
+| `ABORTED` | cycle stopped (STOP, fault, no bowl) | `commandId`, `columnCode`, `reason` (§6.1); `bowlCount` for dispense, `operation` for maintenance |
 
-`operation` is the command type without `MAINTENANCE_` (`REMOVE_ITEM`, `EMPTY_COLUMN`, `OPEN_REFILL`, `CLOSE_REFILL`).
+`operation` is the command type without `MAINTENANCE_` (`REMOVE_ITEM`, `EMPTY_COLUMN`, `CLOSE_COLUMN`, `OPEN_REFILL`, `CLOSE_REFILL`).
 
 Backend handling of the dispense lifecycle (implemented, #52):
 
@@ -215,7 +228,7 @@ Backend handling of the dispense lifecycle (implemented, #52):
 DISPENSE_ACCEPTED   command SENT → ACKNOWLEDGED, order DISPENSING
 DISPENSE_COMPLETED  command SUCCESS, bowl SOLD, order COMPLETED
                     bowlCount > 1 or reason MULTIPLE_BOWLS_DETECTED → also machine MAINTENANCE (other bowls are not guessed)
-DISPENSE_REJECTED   no reason, BUSY or an unknown reason → command stays open and is resent (firmware v0.3.0 compatible)
+DISPENSE_REJECTED   no reason, BUSY or an unknown reason → command stays open and is resent (also accepts older firmware without reason)
                     CONTROLLER_FAULT, INVALID_COMMAND_ID, INVALID_COLUMN, UNSUPPORTED_SCHEMA → safe failure: command FAILED,
                     bowl AVAILABLE again (RETURN history), allocation RELEASED, order DISPENSE_FAILED;
                     CONTROLLER_FAULT also puts the machine in MAINTENANCE, the others are logged as backend ERROR
@@ -233,9 +246,9 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 | --- | --- | --- | --- |
 | `BOWL_SENSOR_TRIGGERED` | the IR sensor saw a bowl pass (information, not an error) | `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
 | `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit` (`A_TOP`, `A_BOTTOM`, `B_TOP`, `B_BOTTOM`), `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
-| `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | FIRMWARE_PENDING — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
-| `FAULT_CLEARED` | the fault was cleared by RESET | `code` | FIRMWARE_PENDING — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
-| `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion` | FIRMWARE_PENDING — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58) |
+| `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | IMPLEMENTED (firmware 0.4.0 sends CONTROLLER_FAULT, SERVO_INIT_FAILED, TEMP_SENSOR_ERROR) — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
+| `FAULT_CLEARED` | the fault was cleared by RESET | `code` | IMPLEMENTED (firmware 0.4.0) — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
+| `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion`; #91: `openColumns` (`["A"]` / `[]`, columns open in NVS) | IMPLEMENTED (firmware 0.4.0, queued at boot and sent after the first connection) — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58). `openColumns`: backend IMPLEMENTED (#91), FIRMWARE_PENDING: a listed column the backend holds closed is marked open (WARN, history event `BACKEND_COLUMN_OPEN_AT_BOOT`); a column open in the backend but not listed stays open (only a `CLOSE_COLUMN` result closes it); a missing field changes nothing |
 
 ---
 
@@ -244,7 +257,7 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 ### 5.1 `status`
 
 ```json
-{ "state": "ONLINE", "firmwareVersion": "0.3.0", "uptimeSeconds": 12 }
+{ "state": "ONLINE", "firmwareVersion": "0.4.0", "uptimeSeconds": 12 }
 { "state": "OFFLINE" }
 ```
 
@@ -255,15 +268,16 @@ Backend handling (#53): `ONLINE` sets `last_seen_at` and the `firmwareVersion` /
 its stored value); `OFFLINE` sets only `last_offline_at`, so connectivity is OFFLINE at once until the next message.
 Any other `state` is dropped.
 
-### 5.2 `heartbeat` (every 30 s) — FIRMWARE_PENDING (backend implemented #53; firmware on the unmerged firmware branch)
+### 5.2 `heartbeat` (every 30 s) — IMPLEMENTED (backend #53, firmware 0.4.0)
 
 ```json
-{ "state": "ONLINE", "uptimeSeconds": 12345, "wifiRssi": -55, "freeHeap": 18240, "firmwareVersion": "0.3.0" }
+{ "state": "ONLINE", "uptimeSeconds": 12345, "wifiRssi": -55, "freeHeap": 18240, "firmwareVersion": "0.4.0", "lastError": null }
 ```
 
 ```text
 required: state, uptimeSeconds, firmwareVersion
 optional: wifiRssi (dBm), freeHeap (bytes) → a missing value is stored as null, never 0
+lastError: last firmware error code (e.g. ERR_NO_BOWL_DETECTED) or null; sent by firmware 0.4.0, ignored by the backend
 also sent once right after each connect
 ```
 
@@ -272,7 +286,7 @@ Backend validation and storage (#53): `state` must be `ONLINE`; `uptimeSeconds` 
 `last_heartbeat_at`, `firmware_version`, `uptime_seconds`, `wifi_rssi`, `free_heap_bytes` in one forward-only update (an older
 message never moves them back). An uptime lower than the stored one is a reboot (`MachineRebootDetectedEvent`).
 
-### 5.3 `telemetry` (FIRMWARE_PENDING; backend implemented #53)
+### 5.3 `telemetry` (IMPLEMENTED; backend #53, firmware 0.4.0: read every 5 s, sent every 60 s)
 
 ```json
 { "temperature": 4.7 }
@@ -293,45 +307,46 @@ previous stored reading of the machine are dropped (in memory of one backend ins
 ## 6. Error Code Catalog
 
 Catalog status: `AGREED` (backend and firmware signed off) or `PROPOSED`. A code becomes `AGREED` only after the firmware
-owner confirms it in the discussion of issue #49. Every code below is `PROPOSED` until that confirmation: the firmware does
-not send `reason`, `FAULT` or `BOOT` yet (today a rejection carries only the controller `state`).
+owner confirms it in the discussion of issue #49. Every code below is `PROPOSED` until that confirmation. Firmware 0.4.0
+already sends the codes marked "sent by firmware 0.4.0"; the others are not sent by any firmware yet.
 
 ### 6.1 `details.reason` on `*_REJECTED` / `*_ABORTED`
 
 | Reason | Catalog | When | Backend action (issue) |
 | --- | --- | --- | --- |
-| `BUSY` | PROPOSED — awaiting firmware sign-off | another command is running | keep the command open and resend (implemented) |
-| `CONTROLLER_FAULT` | PROPOSED — awaiting firmware sign-off | controller in FAULT | REJECTED: bowl returned, machine MAINTENANCE (implemented #52); HARDWARE_FAULT alert for the failed command (#58) |
-| `INVALID_COMMAND_ID` | PROPOSED — awaiting firmware sign-off | commandId empty, too long or bad characters | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
-| `INVALID_COLUMN` | PROPOSED — awaiting firmware sign-off | columnCode not A/B | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
-| `UNSUPPORTED_SCHEMA` | PROPOSED — awaiting firmware sign-off | unknown schemaVersion | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
-| `MANUAL_STOP` | PROPOSED — awaiting firmware sign-off | technician STOP over Serial | ABORTED: command FAILED, bowl DISPENSE_FAILED, machine MAINTENANCE (implemented #52) |
-| `NO_BOWL_DETECTED` | PROPOSED — awaiting firmware sign-off | cycle done, IR counted 0 bowls | ABORTED: FAILED; order DISPENSE_FAILED; machine MAINTENANCE (implemented #52) |
-| `MULTIPLE_BOWLS_DETECTED` | PROPOSED — awaiting firmware sign-off | IR counted more than 1 bowl | COMPLETED: SUCCESS for this bowl; machine MAINTENANCE (implemented #52); CRITICAL HARDWARE_FAULT alert `MULTIPLE_BOWLS_DETECTED` (#58); staff reconciles stock |
+| `BUSY` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | another command is running | keep the command open and resend (implemented) |
+| `CONTROLLER_FAULT` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | controller in FAULT | REJECTED: bowl returned, machine MAINTENANCE (implemented #52); HARDWARE_FAULT alert for the failed command (#58) |
+| `INVALID_COMMAND_ID` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | commandId empty, too long or bad characters | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
+| `INVALID_COLUMN` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | columnCode not A/B | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
+| `UNSUPPORTED_SCHEMA` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | unknown schemaVersion | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
+| `MANUAL_STOP` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | technician STOP over Serial | ABORTED: command FAILED, bowl DISPENSE_FAILED, machine MAINTENANCE (implemented #52) |
+| `NO_BOWL_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | cycle done, drop sensor counted 0 bowls | ABORTED: FAILED; order DISPENSE_FAILED; machine MAINTENANCE (implemented #52) |
+| `MULTIPLE_BOWLS_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | drop sensor counted more than 1 bowl | COMPLETED: SUCCESS for this bowl; machine MAINTENANCE (implemented #52); CRITICAL HARDWARE_FAULT alert `MULTIPLE_BOWLS_DETECTED` (#58); staff reconciles stock |
 | `INTERRUPTED_BY_REBOOT` | PROPOSED — awaiting firmware sign-off | reboot during a command (from NVS) | ABORTED: unsafe failure, never resent (implemented #52) |
+| `COLUMN_OPEN` | PROPOSED — awaiting firmware sign-off (#91) | a column is open; only `MAINTENANCE_CLOSE_COLUMN` and `RESET` run | REJECTED: maintenance command FAILED (`COLUMN_OPEN`), never resent; DISPENSE: safe failure (bowl returned) and machine MAINTENANCE (implemented #91) |
 
 ### 6.2 `FAULT` event `details.code`
 
 | Code | Catalog | Severity | When | Backend action |
 | --- | --- | --- | --- | --- |
-| `SERVO_INIT_FAILED` | PROPOSED — awaiting firmware sign-off | CRITICAL | servo driver failed at boot; firmware enters FAULT | machine MAINTENANCE + alert |
+| `SERVO_INIT_FAILED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | CRITICAL | servo driver failed at boot; firmware enters FAULT | machine MAINTENANCE + alert |
 | `GATE_POSITION_UNKNOWN` | PROPOSED — awaiting firmware sign-off | CRITICAL | a gate may not be closed after an abort | machine MAINTENANCE + alert |
-| `CONTROLLER_FAULT` | PROPOSED — awaiting firmware sign-off | CRITICAL | controller entered FAULT (`details.state`) | machine MAINTENANCE + alert |
+| `CONTROLLER_FAULT` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | CRITICAL | controller entered FAULT (`details.state`) | machine MAINTENANCE + alert |
 | `IR_SENSOR_STUCK` | PROPOSED — awaiting firmware sign-off | WARNING | IR active longer than the threshold | alert; block sales until checked |
 | `IR_SENSOR_DISCONNECTED` | PROPOSED — awaiting firmware sign-off | WARNING | no IR pulse over several dispense cycles | alert; block sales until checked |
 | `UNEXPECTED_BOWL_DETECTED` | PROPOSED — awaiting firmware sign-off | WARNING | IR triggered while idle | alert; stock reconciliation |
-| `TEMP_SENSOR_ERROR` | PROPOSED — awaiting firmware sign-off | WARNING | temperature sensor unreadable | alert; skip temperature evaluation |
+| `TEMP_SENSOR_ERROR` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | WARNING | temperature sensor unreadable | alert; skip temperature evaluation |
 
 ### 6.3 `BOOT` event `details.resetReason`
 
 | Reset reason | Catalog | Backend action |
 | --- | --- | --- |
-| `POWERON` | PROPOSED — awaiting firmware sign-off | none |
-| `SOFTWARE` | PROPOSED — awaiting firmware sign-off | none |
-| `WATCHDOG` | PROPOSED — awaiting firmware sign-off | WARNING HARDWARE_FAULT alert `REBOOT_WATCHDOG` (#58) |
-| `PANIC` | PROPOSED — awaiting firmware sign-off | WARNING HARDWARE_FAULT alert `REBOOT_PANIC` (#58) |
-| `BROWNOUT` | PROPOSED — awaiting firmware sign-off | WARNING HARDWARE_FAULT alert `REBOOT_BROWNOUT` (#58) |
-| `UNKNOWN` | PROPOSED — awaiting firmware sign-off | none |
+| `POWERON` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | none |
+| `SOFTWARE` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | none |
+| `WATCHDOG` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | WARNING HARDWARE_FAULT alert `REBOOT_WATCHDOG` (#58) |
+| `PANIC` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | WARNING HARDWARE_FAULT alert `REBOOT_PANIC` (#58) |
+| `BROWNOUT` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | WARNING HARDWARE_FAULT alert `REBOOT_BROWNOUT` (#58) |
+| `UNKNOWN` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | none |
 
 The values map from the ESP32 `esp_reset_reason()` result; every other value is reported as `UNKNOWN`.
 
@@ -356,10 +371,10 @@ Wi-Fi / MQTT connection loss → inferred by the backend (no message for 180 s, 
 | Dispense pending timeout | 120 s (`DISPENSE_PENDING_TIMEOUT`) after creation without any delivery → FAILED `NOT_DELIVERED`, bowl AVAILABLE again, order DISPENSE_FAILED |
 | Maintenance timeouts | ACCEPTED within 30 s, COMPLETED within 90 s (4.2) |
 | One command per machine | firmware runs one command and rejects others; the backend publishes a command only when no other command of the machine is SENT/ACKNOWLEDGED, under a per-machine advisory lock (implemented #52) |
-| Duplicate commands | the firmware never runs a commandId twice: last 8 IDs in RAM today; persisting done IDs in **NVS** is FIRMWARE_PENDING |
+| Duplicate commands | the firmware never runs a commandId twice: last 16 IDs in RAM (firmware 0.4.0); persisting done IDs in **NVS** is FIRMWARE_PENDING |
 | Duplicate events | the backend processes events idempotently by commandId + state (`DUPLICATE`) |
 | Late `DISPENSE_COMPLETED` after FAILED/TIMEOUT | implemented (#52), only while the bowl is still DISPENSE_FAILED: order DISPENSE_FAILED → SUCCESS, bowl SOLD, order COMPLETED, machine stays MAINTENANCE; order REFUNDED → bowl SOLD, order stays REFUNDED, audit `DISPENSE_SUCCESS_AFTER_REFUND`; otherwise (bowl returned, removed or sold) nothing changes, audit `DISPENSE_LATE_RESULT_CONFLICT` |
-| Success confirmation | `DISPENSE_COMPLETED` only when the IR sensor counted exactly one bowl (FIRMWARE_PENDING) |
+| Success confirmation | `DISPENSE_COMPLETED` only when the drop sensor counted at least one bowl; exactly one gives `bowlCount` 1, none gives `DISPENSE_ABORTED` NO_BOWL_DETECTED, more than one adds MULTIPLE_BOWLS_DETECTED (firmware 0.4.0) |
 | Heartbeat interval | 30 s |
 | Connectivity (derived, never stored, #53) | no message yet NEVER_SEEN; Last Will after the last message OFFLINE; silent > 180 s (`MACHINE_OFFLINE_AFTER`) OFFLINE; silent > 60 s (`MACHINE_WARNING_AFTER`) WARNING; otherwise ONLINE |
 | `last_seen_at` | updated by the backend on every accepted message except the OFFLINE Last Will, forward-only (implemented) |
@@ -411,15 +426,16 @@ Backend tests parse every example on each build; the firmware team may use them 
 
 | File | Message | Status |
 | --- | --- | --- |
-| `command-dispense.json` | DISPENSE with `columnCode` | IMPLEMENTED (`columnCode` FIRMWARE_PENDING) |
-| `command-maintenance-remove-item.json` | MAINTENANCE_REMOVE_ITEM | FIRMWARE_PENDING (backend implemented #64) |
+| `command-dispense.json` | DISPENSE with `columnCode` | IMPLEMENTED |
+| `command-maintenance-remove-item.json` | MAINTENANCE_REMOVE_ITEM | IMPLEMENTED |
 | `event-dispense-accepted.json` | DISPENSE_ACCEPTED | IMPLEMENTED |
 | `event-dispense-completed.json` | DISPENSE_COMPLETED | IMPLEMENTED |
-| `event-dispense-aborted-no-bowl.json` | DISPENSE_ABORTED with reason NO_BOWL_DETECTED | IMPLEMENTED (reason PLANNED) |
-| `event-dispense-rejected-busy.json` | DISPENSE_REJECTED with reason BUSY | IMPLEMENTED (reason PLANNED) |
-| `event-fault-servo-init-failed.json` | FAULT SERVO_INIT_FAILED | FIRMWARE_PENDING (backend implemented #58) |
-| `event-boot.json` | BOOT | FIRMWARE_PENDING (backend implemented #58) |
+| `event-dispense-aborted-no-bowl.json` | DISPENSE_ABORTED with reason NO_BOWL_DETECTED | IMPLEMENTED |
+| `event-dispense-rejected-busy.json` | DISPENSE_REJECTED with reason BUSY | IMPLEMENTED |
+| `event-fault-servo-init-failed.json` | FAULT SERVO_INIT_FAILED | IMPLEMENTED |
+| `event-boot.json` | BOOT | IMPLEMENTED |
+| `event-maintenance-close-column-completed.json` | MAINTENANCE_CLOSE_COLUMN_COMPLETED with `bowlCount` (#91) | backend IMPLEMENTED; FIRMWARE_PENDING |
 | `status-online.json` | status ONLINE | IMPLEMENTED |
 | `status-offline-lwt.json` | status OFFLINE (Last Will) | IMPLEMENTED |
-| `heartbeat.json` | heartbeat | FIRMWARE_PENDING (backend implemented) |
-| `telemetry.json` | telemetry | FIRMWARE_PENDING (backend implemented) |
+| `heartbeat.json` | heartbeat | IMPLEMENTED |
+| `telemetry.json` | telemetry | IMPLEMENTED |

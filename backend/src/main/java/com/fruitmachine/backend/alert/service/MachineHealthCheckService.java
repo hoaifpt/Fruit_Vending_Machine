@@ -38,6 +38,7 @@ public class MachineHealthCheckService {
     private final HealthCheckProperties properties;
     private final MachineHealthProperties health;
     private final OrderProperties orders;
+    private final com.fruitmachine.backend.maintenance.service.MaintenanceCommandService maintenance;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void checkMachine(UUID machineId, Instant now) {
@@ -46,6 +47,8 @@ public class MachineHealthCheckService {
         offline(machine, now);
         environment(machine, now);
         slots(machine, now);
+        // Issue #91: a column left open too long is reminded once; it is never closed automatically.
+        maintenance.remindOpenColumns(machine.getId(), now);
     }
 
     private void offline(Machine machine, Instant now) {

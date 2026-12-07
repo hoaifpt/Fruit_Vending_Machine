@@ -102,6 +102,7 @@ public class DispenseService {
     private final AuditLogRepository audits;
     private final MachineCommandGateway gateway;
     private final MaintenanceCommandRepository maintenanceCommands;
+    private final com.fruitmachine.backend.machine.repository.MachineSlotRepository machineSlots;
     private final ApplicationEventPublisher events;
     private final DispenseProperties properties;
     private final Clock clock;
@@ -233,6 +234,11 @@ public class DispenseService {
             log.debug("Dispense command {} waits: machine {} has an unfinished maintenance command", command.getCommandCode(), machine.getCode());
             return;
         }
+        if (machineSlots.existsByMachineIdAndColumnOpenTrue(machine.getId())) {
+            // Issue #91 (defence in depth): nothing is dispensed while a column of the machine is open.
+            log.debug("Dispense command {} waits: machine {} has an open column", command.getCommandCode(), machine.getCode());
+            return;
+        }
         if (commands.existsOtherByMachineIdAndStatusIn(machine.getId(), IN_FLIGHT, command.getId())) {
             log.debug("Dispense command {} waits: machine {} is running another command", command.getCommandCode(), machine.getCode());
             return;
@@ -325,7 +331,8 @@ public class DispenseService {
             failUnsafe(command, order, now, DispenseStatus.FAILED, reason);
         } else {
             failSafe(command, order, now, reason);
-            if (DispenseFailureReason.CONTROLLER_FAULT.equals(reason)) {
+            if (DispenseFailureReason.CONTROLLER_FAULT.equals(reason) || DispenseFailureReason.COLUMN_OPEN.equals(reason)) {
+                // Issue #91: a column open on the machine also stops sales until Staff closes it.
                 machineService.enterMaintenanceBySystem(command.getMachineId(), reason);
             } else {
                 log.error("Machine {} rejected dispense command {} as {}: the backend sent a command this firmware cannot run",

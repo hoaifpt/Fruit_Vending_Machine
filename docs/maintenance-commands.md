@@ -18,7 +18,8 @@ Hợp đồng MQTT (payload, chu trình cổng, event): [api-contract/mqtt-contr
 | `operation` | Máy làm | Khi COMPLETED |
 | --- | --- | --- |
 | `REMOVE_ITEM` | mở cổng dưới ~1,2 s → đóng → mở cổng trên (hộp kế tiếp xuống) → đóng | **chỉ** hộp đầu cột lúc tạo lệnh → `REMOVED`, một lịch sử `REMOVE`; nếu đầu cột đã đổi → không bỏ gì, `NEEDS_RECONCILIATION` (`HEAD_CHANGED`) |
-| `EMPTY_COLUMN` | mở cổng dưới ~5 s → đóng (cổng trên không mở) | mọi hộp `AVAILABLE`/`EXPIRED`/`DISPENSE_FAILED` của cột → `REMOVED`, `removedCount` |
+| `EMPTY_COLUMN` (#91) | mở cổng dưới → mở cổng trên → dừng, **cả hai giữ mở** | `columnOpen = true`; **không đổi tồn kho** |
+| `CLOSE_COLUMN` (#91) | đóng cổng trên → đóng cổng dưới → dừng; báo `bowlCount` | mọi hộp `AVAILABLE`/`EXPIRED`/`DISPENSE_FAILED` của cột → `REMOVED` (lý do/ghi chú lấy từ EMPTY_COLUMN), `removedCount`, `bowlCount`; `columnOpen = false`, `refillGateOpen = false` |
 | `OPEN_REFILL` | mở cổng trên và giữ mở | `refillGateOpen = true`: cột không bán, không thể đặt ACTIVE |
 | `CLOSE_REFILL` | đóng cổng trên | `refillGateOpen = false` |
 | `RESET` (Admin) | xóa FAULT (firmware chưa có) | không đổi gì; `FAULT_CLEARED` đóng cảnh báo CONTROLLER_FAULT; máy vẫn MAINTENANCE |
@@ -26,8 +27,35 @@ Hợp đồng MQTT (payload, chu trình cổng, event): [api-contract/mqtt-contr
 Không bao giờ: xóa hộp, giảm số lượng lô, đổi trạng thái máy/cột, đổi đơn hàng hay hoàn tiền (bỏ hộp `DISPENSE_FAILED` không động
 vào đơn). LOW_STOCK / PRODUCT_EXPIRED được health check (#58) tính lại ở lần chạy sau.
 
-> Cần firmware xác nhận: `EMPTY_COLUMN` không mở cổng trên, nên các hộp nằm trên cổng trên có thể không rơi. Khi cần xả cả cột,
-> Staff chạy `OPEN_REFILL` trước.
+## Xả cột hai bước (issue #91)
+
+```text
+Staff "Xả cột"           → EMPTY_COLUMN (reason bắt buộc): mở dưới → mở trên, giữ mở → COMPLETED → columnOpen = true (tồn kho chưa đổi)
+Staff lấy hết tô, kiểm tra cột
+Staff "Hoàn thành xả tô" → CLOSE_COLUMN (không gửi reason/note): đóng trên → đóng dưới → COMPLETED (+ bowlCount)
+                           → mọi hộp vật lý của cột REMOVED (reference = lệnh CLOSE_COLUMN), columnOpen = false
+```
+
+- `CLOSE_COLUMN` có `parentCommandId` = EMPTY_COLUMN mà nó kết thúc; `reason`, `note` thừa hưởng từ lệnh đó (gửi kèm → 400). Nếu cột
+  chỉ được BOOT báo đang mở mà không có EMPTY_COLUMN nào → `reason` bắt buộc, `parentCommandId = null`.
+- Được tạo khi cột đang mở, hoặc để **đóng an toàn** sau một EMPTY_COLUMN đã ACCEPTED nhưng kết quả không chắc (ABORTED, quá giờ,
+  đối soát NOT_DONE) mà chưa có CLOSE_COLUMN nào thành công; ngoài ra → 409 `COLUMN_NOT_OPEN`.
+- `bowlCount` ≠ `removedCount` → `bowlCountMismatch = true` trên lệnh (hiện ở màn duyệt work order), **không chặn** (tô chồng có thể
+  qua cảm biến như một).
+- Trong khi **bất kỳ cột nào** của máy đang mở (dùng chung cảm biến): mọi lệnh khác (cả cột kia) → 409 `COLUMN_OPEN`; cột không bán
+  (catalog, chọn đầu cột); không kích hoạt được cột hay máy (409 `COLUMN_OPEN`); nộp work order → 409 `COLUMN_OPEN`; hủy work order
+  được nhưng response có `columnOpen: ["A"]` (cảnh báo); dispense không được gửi. Firmware cũng từ chối với lý do `COLUMN_OPEN`
+  (lệnh bảo trì → FAILED, không gửi lại; DISPENSE → thất bại an toàn, máy MAINTENANCE).
+- Không bao giờ tự đóng. Cột mở quá `COLUMN_OPEN_REMINDER_AFTER` (PT15M) → health check gửi **một** thông báo cho người được giao
+  work order của EMPTY_COLUMN và người có `WORK_ORDER_MANAGE` (`machine_slots.column_open_reminded_at` đánh dấu).
+- `BOOT` có `details.openColumns`: cột được liệt kê mà backend coi là đóng → mở (WARN, lịch sử máy `BACKEND_COLUMN_OPEN_AT_BOOT`);
+  cột backend coi là mở mà máy báo đóng → vẫn mở (chỉ kết quả CLOSE_COLUMN mới đóng); firmware cũ không có trường → không đổi gì.
+
+| Kết quả không chắc | Xử lý |
+| --- | --- |
+| EMPTY_COLUMN ABORTED / quá giờ sau ACCEPTED | `NEEDS_RECONCILIATION`, `columnOpen` giữ nguyên; DONE → cột mở; NOT_DONE → giữ nguyên; CLOSE_COLUMN vẫn được |
+| CLOSE_COLUMN ABORTED / quá giờ sau ACCEPTED | `NEEDS_RECONCILIATION`, cột vẫn tính là mở; DONE → áp dụng hiệu ứng đóng (bỏ tồn kho); NOT_DONE → vẫn mở; gửi CLOSE_COLUMN lại được |
+| COMPLETED trùng / muộn | áp dụng một lần (khóa hàng lệnh); EMPTY_COLUMN COMPLETED muộn sau khi cột đã đóng không mở lại cột |
 
 ## Điều kiện tạo lệnh (kiểm tra dưới khóa)
 
@@ -41,12 +69,14 @@ Thứ tự khóa: khóa lệnh của máy (chung với dispense) → Machine →
 | Máy ONLINE (#53) | 409 `MACHINE_OFFLINE` |
 | Cột không có hộp `RESERVED` | 409 `SLOT_HAS_RESERVED_ITEM` |
 | `REMOVE_ITEM`: có đầu cột; đầu cột là `AVAILABLE`/`EXPIRED`/`DISPENSE_FAILED`; `inventoryItemId` (nếu gửi) = đầu cột; cổng nạp đóng | 409 `SLOT_EMPTY` / `HEAD_NOT_REMOVABLE` / `NOT_HEAD_ITEM` / `REFILL_GATE_OPEN` |
+| Mọi thao tác trừ `CLOSE_COLUMN`: không cột nào của máy đang mở (#91) | 409 `COLUMN_OPEN` |
 | `EMPTY_COLUMN`: cột có hộp; cổng nạp đóng | 409 `SLOT_EMPTY` / `REFILL_GATE_OPEN` |
+| `CLOSE_COLUMN`: cột đang mở, hoặc EMPTY_COLUMN gần nhất đã ACCEPTED mà kết quả không chắc (#91) | 409 `COLUMN_NOT_OPEN` |
 | `OPEN_REFILL`: cổng nạp đang đóng | 409 `REFILL_GATE_OPEN` |
 | `CLOSE_REFILL`: luôn được (để khôi phục) | — |
 
-Thông báo 409 bắt đầu bằng mã (`MACHINE_OFFLINE: …`). `reason` bắt buộc khi bỏ hộp (`EXPIRED`, `DAMAGED`, `DISPENSE_FAILED`,
-`RESTOCK`, `INSPECTION`, `OTHER` + `note`), không dùng cho thao tác khác.
+Thông báo 409 bắt đầu bằng mã (`MACHINE_OFFLINE: …`). `reason` bắt buộc cho `REMOVE_ITEM` và `EMPTY_COLUMN` (`EXPIRED`, `DAMAGED`,
+`DISPENSE_FAILED`, `RESTOCK`, `INSPECTION`, `OTHER` + `note`); `CLOSE_COLUMN` thừa hưởng từ EMPTY_COLUMN; không dùng cho thao tác khác.
 
 Header `Idempotency-Key` bắt buộc (8–64 ký tự `[A-Za-z0-9_-]`): cùng key + cùng body → 200 với lệnh cũ; cùng key, body khác → 409
 `IDEMPOTENCY_KEY_REUSED`.
@@ -70,7 +100,9 @@ PENDING ──gửi──> SENT ──ACCEPTED──> ACCEPTED ──COMPLETED�
 - COMPLETED muộn (sau FAILED / NEEDS_RECONCILIATION) → áp dụng một lần, `COMPLETED`.
 - COMPLETED lặp lại, event sai loại lệnh (ví dụ `EMPTY_COLUMN_COMPLETED` cho lệnh REMOVE_ITEM), mã lạ, máy khác → bỏ qua (vẫn
   ghi lịch sử máy #56).
-- Cấu hình: `MAINT_CMD_RESEND` (PT5S), `MAINT_CMD_ACCEPT_TIMEOUT` (PT30S), `MAINT_CMD_COMPLETE_TIMEOUT` (PT90S); dispatcher 1 s.
+- REJECTED `COLUMN_OPEN` (#91) → FAILED (`COLUMN_OPEN`), không gửi lại, log WARN.
+- Cấu hình: `MAINT_CMD_RESEND` (PT5S), `MAINT_CMD_ACCEPT_TIMEOUT` (PT30S), `MAINT_CMD_COMPLETE_TIMEOUT` (PT90S),
+  `COLUMN_OPEN_REMINDER_AFTER` (PT15M, #91); dispatcher 1 s.
 
 ## Đối soát
 
@@ -92,12 +124,13 @@ PENDING ──gửi──> SENT ──ACCEPTED──> ACCEPTED ──COMPLETED�
 | `POST` | `/api/v1/maintenance-commands/{id}/reconcile` | `MAINTENANCE_COMMAND_EXECUTE` (chỉ STAFF, #89) |
 
 Response 201 trả lệnh ở `PENDING`; lệnh được gửi ngay sau commit (theo dõi `status` qua GET). Response của slot có thêm
-`refillGateOpen`. Swagger tag `Maintenance Commands`, hợp đồng `api-contract/api.yaml`.
+`refillGateOpen` và `columnOpen` (#91); response của lệnh có thêm `parentCommandId`, `bowlCount`, `bowlCountMismatch` (#91). Swagger tag `Maintenance Commands`, hợp đồng `api-contract/api.yaml`.
 
-## Database (V19)
+## Database (V19, V31)
 
 `maintenance_commands` (một lệnh chưa xong mỗi máy bằng partial unique index), `machine_slots.refill_gate_open`, quyền
-`MAINTENANCE_COMMAND_READ`, `MAINTENANCE_COMMAND_EXECUTE`, `MACHINE_RESET`. Chi tiết: [database-migration.md](database-migration.md).
+`MAINTENANCE_COMMAND_READ`, `MAINTENANCE_COMMAND_EXECUTE`, `MACHINE_RESET`. V31 (#91): `machine_slots.column_open`,
+`column_opened_at`, `column_open_reminded_at`; `maintenance_commands.parent_command_id`, `bowl_count`; operation thêm `CLOSE_COLUMN`. Chi tiết: [database-migration.md](database-migration.md).
 
 ## Kiểm thử
 
@@ -106,7 +139,7 @@ idempotency, quyền, vòng đời, hết giờ, hiệu ứng, dispense chờ, �
 
 ## Chỉ Staff, theo work order được giao (issue #89)
 
-Thao tác vật lý trên cột (REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL, rút hộp bằng tay `POST /api/v1/inventory/{id}/remove`,
+Thao tác vật lý trên cột (REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN, OPEN_REFILL, CLOSE_REFILL, rút hộp bằng tay `POST /api/v1/inventory/{id}/remove`,
 đối soát) là việc của Staff: chỉ **người được giao** một work order **IN_PROGRESS** của chính máy đó mới làm được. Admin lập và giao
 work order nhưng không thao tác cột qua bất kỳ đường nào (V30 bỏ `MAINTENANCE_COMMAND_EXECUTE` khỏi ADMIN; API quản lý quyền từ chối
 cấp `MAINTENANCE_COMMAND_EXECUTE` / `INVENTORY_REMOVE_EXECUTE` cho role ADMIN → 400 `ADMIN_CANNOT_OPERATE_MACHINE`). RESET vẫn là của

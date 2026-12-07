@@ -175,6 +175,8 @@ app:
     resend-interval: ${MAINT_CMD_RESEND:PT5S}
     accept-timeout: ${MAINT_CMD_ACCEPT_TIMEOUT:PT30S}
     complete-timeout: ${MAINT_CMD_COMPLETE_TIMEOUT:PT90S}
+    # Issue #91: a column left open longer than this is reminded once (assignee and work order managers); never closed automatically.
+    column-open-reminder-after: ${COLUMN_OPEN_REMINDER_AFTER:PT15M}
     dispatcher:
       enabled: ${MAINT_CMD_DISPATCHER_ENABLED:true}
       interval: ${MAINT_CMD_DISPATCHER_INTERVAL:PT1S}

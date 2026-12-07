@@ -8,7 +8,9 @@ public final class MachineErrorCode {
     /** {@code details.reason} on {@code *_REJECTED} / {@code *_ABORTED}. */
     public enum Reason {
         BUSY, CONTROLLER_FAULT, INVALID_COMMAND_ID, INVALID_COLUMN, UNSUPPORTED_SCHEMA, MANUAL_STOP, NO_BOWL_DETECTED,
-        MULTIPLE_BOWLS_DETECTED, INTERRUPTED_BY_REBOOT
+        MULTIPLE_BOWLS_DETECTED, INTERRUPTED_BY_REBOOT,
+        /** Issue #91: a column is open; only MAINTENANCE_CLOSE_COLUMN and RESET run. */
+        COLUMN_OPEN
     }
 
     public enum Severity { WARNING, CRITICAL }
