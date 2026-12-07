@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V31 hiện có (37 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V32 hiện có (39 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -370,6 +370,7 @@ erDiagram
         varchar review_note "nullable (V28)"
         int rejection_count "V28, >= 0"
         timestamptz review_reminded_at "nullable (V28)"
+        boolean legacy_column_scope "V32, started before tasks"
         bigint version
         timestamptz created_at
         timestamptz updated_at
@@ -389,6 +390,31 @@ erDiagram
         varchar note "nullable"
         jsonb details "nullable"
         timestamptz created_at
+    }
+    work_order_tasks {
+        uuid id PK "V32"
+        uuid work_order_id FK
+        uuid machine_id FK "(slot_id, machine_id)"
+        uuid slot_id FK "UK (work_order_id, slot_id, type)"
+        varchar type "REMOVE_EXPIRED, REMOVE_JAMMED, REMOVE_DAMAGED, EMPTY_COLUMN, GATE_SERVICE"
+        varchar status "OPEN, DONE, SKIPPED"
+        varchar instructions "nullable"
+        int removed_count ">= 0"
+        varchar skip_reason "iff SKIPPED"
+        timestamptz done_at "iff DONE"
+        uuid done_by FK "nullable = automatic"
+        uuid created_by FK "nullable = system"
+        bigint version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    maintenance_plan_task_templates {
+        uuid id PK "V32"
+        uuid plan_id FK "cascade"
+        uuid machine_id FK "(slot_id, machine_id)"
+        uuid slot_id FK "UK (plan_id, slot_id, type)"
+        varchar type
+        varchar instructions "nullable"
     }
     work_order_checklist_items {
         uuid id PK "V28"
@@ -443,6 +469,7 @@ erDiagram
         int removed_count "nullable"
         uuid parent_command_id FK "nullable, CLOSE_COLUMN only (V31)"
         int bowl_count "nullable, >= 0 (V31)"
+        uuid task_id FK "nullable (V32)"
         uuid reconciled_by FK "nullable"
         timestamptz reconciled_at "nullable"
         varchar reconciliation_outcome "DONE, NOT_DONE"
@@ -582,6 +609,11 @@ erDiagram
     alerts ||--o{ work_order_alerts : "handled by"
     work_orders ||--o{ work_order_events : "history"
     work_orders ||--o{ work_order_checklist_items : "checklist (V28)"
+    work_orders ||--o{ work_order_tasks : "tasks (V32)"
+    machine_slots ||--o{ work_order_tasks : "slot"
+    work_order_tasks |o--o{ maintenance_commands : "task_id (V32)"
+    maintenance_plans ||--o{ maintenance_plan_task_templates : "task templates (V32)"
+    machine_slots ||--o{ maintenance_plan_task_templates : "slot"
     work_orders ||--o{ work_order_attachments : "evidence (V28)"
     work_order_checklist_items |o--o{ work_order_attachments : "checklist photo (V28)"
     media_files ||--o| work_order_attachments : "media_id (V28)"
@@ -716,6 +748,7 @@ và FK checks của terminal/released rows. JSONB chưa có GIN vì chưa có pr
 | V15 | machines: last_heartbeat_at, last_offline_at, firmware_version, uptime_seconds, wifi_rssi, free_heap_bytes + CHECK (issue #53, [machine-health.md](machine-health.md)) |
 | V16 | machine_events.source, message_id + CHECK, partial UNIQUE (machine_id, message_id), index (machine_id, event_type, created_at DESC); quyền AUDIT_LOG_READ → ADMIN (issue #56, [machine-event-logging.md](machine-event-logging.md)) |
 | V17 | alerts: slot_id (FK ghép), error_code, dedupe_key (backfill `LEGACY:{id}`) + partial UNIQUE khi chưa RESOLVED, acknowledged_at/by, resolution_note, loại HARDWARE_FAULT; bảng notifications; quyền ALERT_READ, ALERT_MANAGE → ADMIN, STAFF, ALERT_NOTIFY → ADMIN (issue #58, [alerts.md](alerts.md)) |
+| V32 | Việc theo cột của work order (issue #93): work_order_tasks (+ FK ghép slot, UK (work order, slot, loại), CHECK loại / trạng thái / done / skip), maintenance_commands.task_id, work_orders.legacy_column_scope (TRUE cho work order chưa xong lúc migrate), loại sự kiện TASK_*, maintenance_plan_task_templates ([work-orders.md](work-orders.md)) |
 | V31 | Xả cột hai bước (issue #91): machine_slots.column_open, column_opened_at, column_open_reminded_at (+ CHECK); maintenance_commands.parent_command_id (FK tự tham chiếu, chỉ CLOSE_COLUMN), bowl_count (≥ 0), operation thêm CLOSE_COLUMN, reason bắt buộc cho CLOSE_COLUMN, index parent ([maintenance-commands.md](maintenance-commands.md)) |
 | V30 | Thao tác cột chỉ cho Staff (issue #89): quyền `INVENTORY_REMOVE_EXECUTE` (…0044) → STAFF; thu hồi `MAINTENANCE_COMMAND_EXECUTE` khỏi ADMIN; cập nhật mô tả `MAINTENANCE_COMMAND_EXECUTE`, `INVENTORY_WRITE`. Không đổi bảng |
 | V29 | Chỉ theo dõi nhiệt độ (issue #87): xóa cảnh báo của chỉ số môi trường đã bỏ (kèm notifications, liên kết work_order_alerts; work order giữ lại) và loại nó khỏi CHECK `alerts.type`; xóa bản ghi `sensor_readings` không có nhiệt độ, bỏ cột của chỉ số đó, `temperature` NOT NULL; bỏ khoảng ngưỡng của chỉ số đó trên `machines` |

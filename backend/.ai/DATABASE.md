@@ -558,3 +558,20 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Effect moved: EMPTY_COLUMN changes no inventory; CLOSE_COLUMN removes every AVAILABLE / EXPIRED / DISPENSE_FAILED bowl of the slot
   (REMOVE history reference_id = CLOSE_COLUMN id) and clears refill_gate_open.
 
+## 35. Issue #93 — V32 work order tasks
+
+- `work_order_tasks`: per-slot job of a work order (type REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED / EMPTY_COLUMN / GATE_SERVICE, status
+  OPEN / DONE / SKIPPED, instructions, removed_count >= 0, skip_reason iff SKIPPED, done_at iff DONE, done_by NULL = met automatically,
+  created_by NULL = system, version). Composite FK (slot_id, machine_id) → machine_slots; UNIQUE (work_order_id, slot_id, type);
+  indexes on work_order_id and on slot_id WHERE status = 'OPEN'. Deviation from the issue: created_by is nullable (no system user exists;
+  work_orders.created_by uses NULL for the system too).
+- `maintenance_commands.task_id` FK → work_order_tasks (partial index). Manual removals of a task store the task id in
+  inventory_transactions.reference_id (no FK, as before).
+- `work_orders.legacy_column_scope` BOOLEAN NOT NULL DEFAULT FALSE, set TRUE for every unfinished work order when V32 ran: those keep the
+  V30 rule (any slot, reason chosen by the Staff).
+- `work_order_events.type` adds TASK_ADDED, TASK_REMOVED, TASK_DONE, TASK_SKIPPED, TASK_REOPENED (instruction edits are UPDATED).
+- `maintenance_plan_task_templates` (plan_id FK cascade, composite slot FK, type, instructions; UNIQUE (plan_id, slot_id, type)), copied
+  into generated work orders.
+- Progress runs in the stock-changing transaction (lock order Slot, InventoryItems, tasks): removed_count += n once per applied command or
+  manual removal; the slot's OPEN tasks of IN_PROGRESS work orders whose condition holds become DONE.
+

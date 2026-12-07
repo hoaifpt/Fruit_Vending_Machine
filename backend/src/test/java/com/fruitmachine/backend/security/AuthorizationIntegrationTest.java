@@ -338,6 +338,8 @@ class AuthorizationIntegrationTest {
                 "/api/v1/work-orders/{id}/attachments", "/api/v1/work-orders/{id}/attachments/{attachmentId}", "/api/v1/work-orders/{id}/checklist",
                 "/api/v1/work-orders/{id}/checklist/{itemId}/check", "/api/v1/work-orders/{id}/approve", "/api/v1/work-orders/{id}/reject",
                 "/api/v1/work-orders/{id}/review", "/api/v1/maintenance-plans/{id}/checklist",
+                "/api/v1/maintenance-plans/{id}/tasks", "/api/v1/work-orders/{id}/tasks", "/api/v1/work-orders/{id}/tasks/{taskId}",
+                "/api/v1/work-orders/{id}/tasks/{taskId}/done", "/api/v1/work-orders/{id}/tasks/{taskId}/skip", "/api/v1/work-orders/{id}/tasks/{taskId}/reopen",
                 "/api/v1/maintenance-plans", "/api/v1/maintenance-plans/upcoming", "/api/v1/maintenance-plans/{id}",
                 "/api/v1/maintenance-plans/{id}/work-orders", "/api/v1/maintenance-plans/{id}/activate", "/api/v1/maintenance-plans/{id}/deactivate",
                 "/api/v1/maintenance-plans/{id}/generate-now", "/api/v1/payments/{paymentId}/refund", "/api/v1/refunds",

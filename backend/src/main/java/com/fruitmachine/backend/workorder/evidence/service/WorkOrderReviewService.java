@@ -35,6 +35,7 @@ public class WorkOrderReviewService {
     private final EvidenceRules rules;
     private final MachineActivityQueries activity;
     private final Clock clock;
+    private final org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService> tasks;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
@@ -50,7 +51,8 @@ public class WorkOrderReviewService {
         List<WorkOrderEvent> events = history.findByWorkOrder(id);
         List<WorkOrderReviewResponse.Rejection> rejections = events.stream().filter(e -> e.getType() == WorkOrderEventType.REJECTED)
                 .map(e -> new WorkOrderReviewResponse.Rejection(WorkOrderService.user(e.getActor()), e.getNote(), e.getCreatedAt())).toList();
-        return new WorkOrderReviewResponse(view, checklist, groups, rules.missing(order), machineActivity(order, events), rejections);
+        return new WorkOrderReviewResponse(view, checklist, groups, rules.missing(order), machineActivity(order, events), rejections,
+                tasks.getObject().listFor(order));
     }
 
     /**

@@ -62,4 +62,8 @@ public interface MaintenanceCommandRepository extends JpaRepository<MaintenanceC
                    or (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.RECONCILED
                        and c.reconciliationOutcome = com.fruitmachine.backend.maintenance.enums.ReconciliationOutcome.DONE))""")
     boolean existsClosedChild(@Param("parentId") UUID parentId);
+
+    /** Issue #93: commands done for these tasks, oldest first. */
+    @Query("select c from MaintenanceCommand c where c.taskId in :taskIds order by c.createdAt, c.id")
+    List<MaintenanceCommand> findByTaskIds(@Param("taskIds") Collection<UUID> taskIds);
 }

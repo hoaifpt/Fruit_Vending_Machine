@@ -5,14 +5,24 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
 import java.util.UUID;
 
-@Schema(description = "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. The reason "
-        + "is stored on the append-only per-item history, the work order as its reference. Actor is server-controlled.",
+@Schema(description = "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: "
+        + "the removal belongs to an OPEN task of that work order on the bowl's slot (REMOVE_EXPIRED: an expired bowl; REMOVE_JAMMED: a "
+        + "DISPENSE_FAILED bowl; EMPTY_COLUMN, REMOVE_DAMAGED: any), else 409 OPERATION_NOT_IN_TASKS; the task gives the reason and is the history "
+        + "reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled.",
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record RemoveInventoryRequest(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The IN_PROGRESS work order of the bowl's machine assigned to the caller "
                 + "(missing: 400 WORK_ORDER_REQUIRED).", format = "uuid") UUID workOrderId,
-        @NotBlank @Size(min = 1, max = 500)
-        @Schema(description = "Nonblank reason, stripped, maximum 500 characters.", example = "Expired fruit removed during maintenance") String reason) {
-    public RemoveInventoryRequest { reason = reason == null ? null : reason.strip(); }
+        @Size(min = 1, max = 500)
+        @Schema(types = {"string", "null"}, description = "Issue #93: optional; when sent it must equal the task's reason (EXPIRED, DISPENSE_FAILED, "
+                + "DAMAGED, RESTOCK, INSPECTION), else 400 REASON_MISMATCH. Required (nonblank, at most 500 characters) under a work order started "
+                + "before tasks existed.", example = "EXPIRED") String reason,
+        @Schema(types = {"string", "null"}, format = "uuid", description = "Issue #93, optional: the task the removal is for when several fit.") UUID taskId,
+        @Size(max = 450) @Schema(types = {"string", "null"}, maxLength = 450, description = "Issue #93: what was found; required for a REMOVE_DAMAGED "
+                + "task (400 NOTE_REQUIRED). Stored after the reason in the history.") String note) {
+    public RemoveInventoryRequest {
+        reason = reason == null || reason.isBlank() ? null : reason.strip();
+        note = note == null || note.isBlank() ? null : note.strip();
+    }
     @JsonAnySetter public void rejectUnknown(String field, Object value) { throw new IllegalArgumentException("Unknown request field"); }
 }

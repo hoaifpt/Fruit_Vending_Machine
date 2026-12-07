@@ -46,7 +46,7 @@ public class MaintenanceCommandController {
             + "overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. "
             + "409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, "
             + "SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, "
-            + "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN; a missing workOrderId is 400 WORK_ORDER_REQUIRED.";
+            + "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED.";
     private static final String IDEMPOTENCY = "Idempotency-Key";
 
     private final MaintenanceCommandService service;
@@ -56,7 +56,11 @@ public class MaintenanceCommandController {
     @Operation(operationId = "createMaintenanceCommand", summary = "Send a maintenance command to one column",
             description = "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that "
                     + "IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 "
-                    + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
+                    + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task "
+                    + "of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; "
+                    + "GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; "
+                    + "the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the "
+                    + "previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
                     + "no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. "
                     + "REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and "
                     + "EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). "

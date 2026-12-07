@@ -53,7 +53,10 @@ public class InventoryController {
                     + "machine (workOrderId missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not "
                     + "IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. "
                     + "Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, "
-                    + "the work order as reference and before/after status snapshots. No deletion or arbitrary status changes.")
+                    + "the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN "
+                    + "task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs "
+                    + "a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free "
+                    + "reason and the work order as reference.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Item retained as REMOVED"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failure or WORK_ORDER_REQUIRED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

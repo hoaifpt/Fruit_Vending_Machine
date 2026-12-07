@@ -38,9 +38,20 @@ public class MaintenanceEffectApplier {
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
     private final com.fruitmachine.backend.maintenance.repository.MaintenanceCommandRepository commands;
+    private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Result apply(MaintenanceCommand command, Instant now) {
+        Result result = effect(command, now);
+        // Issue #93: the removal counts once on the command's task; the slot's OPEN tasks may now be met.
+        if (result == Result.APPLIED && command.getSlotId() != null) {
+            if (command.getRemovedCount() != null) taskProgress.removed(command.getTaskId(), command.getRemovedCount());
+            taskProgress.slotChanged(command.getSlotId(), now);
+        }
+        return result;
+    }
+
+    private Result effect(MaintenanceCommand command, Instant now) {
         return switch (command.getOperation()) {
             case REMOVE_ITEM -> removeHead(command, lockSlot(command), now);
             case EMPTY_COLUMN -> openColumn(command, lockSlot(command), now);

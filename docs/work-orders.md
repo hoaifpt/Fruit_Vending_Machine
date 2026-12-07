@@ -140,3 +140,50 @@ Xem [maintenance-plans.md](maintenance-plans.md).
 Work order INCIDENT nguồn `CUSTOMER_REPORT` được tạo từ phản ánh công khai (`createBySystem`), hoặc nhận thêm phản ánh qua sự kiện NOTE
 hệ thống (`recordSystemNote`, actor null). Response có `linkedReports` (mã, loại, verdict, trạng thái; không có liên hệ).
 Xem [customer-reports.md](customer-reports.md).
+
+## Việc theo cột (issue #93)
+
+Mỗi work order liệt kê **chính xác việc nào trên cột nào** Staff được làm. Admin thêm task khi lập (hoặc trước khi nộp duyệt);
+Staff thấy danh sách task kèm tiến độ và chỉ các nút sẽ thành công; mọi thao tác cột phải thuộc một task của đúng cột đó, và lý do
+bỏ tô lấy từ task.
+
+| Task | Phạm vi | Cho phép | Lý do ghi | Tự DONE khi |
+| --- | --- | --- | --- | --- |
+| `REMOVE_EXPIRED` | tô hết hạn (EXPIRED, hoặc AVAILABLE quá hạn lô) | `REMOVE_ITEM` khi đầu cột hết hạn; rút tay tô hết hạn | `EXPIRED` | cột không còn tô hết hạn |
+| `REMOVE_JAMMED` | tô DISPENSE_FAILED | `REMOVE_ITEM` khi đầu cột DISPENSE_FAILED; rút tay | `DISPENSE_FAILED` | không còn tô DISPENSE_FAILED |
+| `REMOVE_DAMAGED` | tô Staff thấy hỏng | `REMOVE_ITEM` (đầu cột bất kỳ trừ RESERVED); rút tay; **bắt buộc note** | `DAMAGED` | không tự động, Staff bấm xong |
+| `EMPTY_COLUMN` | mọi tô vật lý | `EMPTY_COLUMN` + `CLOSE_COLUMN`; rút tay tô bất kỳ | `RESTOCK` (work order RESTOCK) / `INSPECTION` | cột rỗng và đã đóng |
+| `GATE_SERVICE` | không đổi tồn kho | `OPEN_REFILL`, `CLOSE_REFILL` | — | Staff bấm xong khi cổng đã đóng |
+
+- Luôn được (an toàn, không cần task): `CLOSE_COLUMN` khi cột đang mở, `CLOSE_REFILL`. Dòng nạp hàng (RESTOCK line) trên một cột cũng
+  cho phép `OPEN_REFILL` / `CLOSE_REFILL` của cột đó.
+- Không có task phù hợp → 409 `OPERATION_NOT_IN_TASKS` (thông báo liệt kê các task của cột). Gửi `reason` khác lý do của task → 400
+  `REASON_MISMATCH`; `REMOVE_DAMAGED` thiếu note → 400 `NOTE_REQUIRED`. Khi nhiều task phù hợp có thể gửi `taskId`.
+- Lệnh và lần rút tay gắn task (`maintenance_commands.task_id`; lịch sử rút tay `reference_id` = task). Tô bỏ được cộng vào
+  `removedCount` của task đúng một lần; sau mọi thay đổi tồn kho / cột / cổng của một cột, task OPEN của cột đó (work order
+  IN_PROGRESS) đạt điều kiện thì tự DONE (`doneBy = null`, sự kiện `TASK_DONE` không có người làm).
+- Work order **đã tồn tại trước #93** (chưa xong lúc chạy V32) có `legacyColumnScope = true`: giữ luật cũ (#89), không cần task, Staff tự
+  chọn lý do.
+
+| Method | Endpoint | Quyền / luật |
+| --- | --- | --- |
+| `GET` | `/api/v1/work-orders/{id}/tasks` | xem work order; mỗi task có `removedCount`, `remaining`, `headStatus`, `requiresEmptyColumn`, `allowedOperations`, `blockedReason`, `commands` |
+| `POST` | `/api/v1/work-orders/{id}/tasks` | `WORK_ORDER_MANAGE`; `{ slotId, type, instructions? }`; trùng (cột, loại) → 409 `TASK_DUPLICATE`; work order IN_PROGRESS → báo người được giao; `requiresEmptyColumn` cảnh báo tô hết hạn / kẹt nằm sau tô tốt |
+| `PATCH` | `/api/v1/work-orders/{id}/tasks/{taskId}` | `WORK_ORDER_MANAGE`; `{ instructions, version }` |
+| `DELETE` | `/api/v1/work-orders/{id}/tasks/{taskId}` | `WORK_ORDER_MANAGE`; chỉ khi chưa bỏ tô và chưa có lệnh/rút tay nào gắn (409 `TASK_IN_USE`) |
+| `POST` | `/api/v1/work-orders/{id}/tasks/{taskId}/done` | người được giao, IN_PROGRESS; REMOVE_DAMAGED luôn được, GATE_SERVICE khi cổng đóng, loại khác khi đạt điều kiện (409 `TASK_CONDITION_NOT_MET`) |
+| `POST` | `/api/v1/work-orders/{id}/tasks/{taskId}/skip` | người được giao; `{ reason }` (lý do chênh lệch người duyệt thấy) |
+| `POST` | `/api/v1/work-orders/{id}/tasks/{taskId}/reopen` | người được giao; task SKIPPED hoặc DONE bằng tay → OPEN (tự DONE: 409 `TASK_NOT_REOPENABLE`) |
+| `POST` | `/api/v1/work-orders` | thêm `"tasks": [...]` |
+| `PUT` | `/api/v1/maintenance-plans/{id}/tasks` | `MAINTENANCE_PLAN_MANAGE`; task mẫu, chép vào work order sinh ra |
+
+- Nộp duyệt cần mọi task DONE hoặc SKIPPED → 409 `TASKS_INCOMPLETE` (liệt kê task mở và số tô còn lại). Màn duyệt có danh sách task;
+  `WorkOrderResponse` có `taskSummary` (open / done / skipped) và `legacyColumnScope`.
+- Work order có task chỉ giao được cho người có `MAINTENANCE_COMMAND_EXECUTE` → 400 `ASSIGNEE_CANNOT_OPERATE` (giao cho Admin, tạo có
+  assignee Admin, hoặc thêm task khi đang giao cho Admin). Kế hoạch có task mẫu mà người nhận mặc định không thao tác được → work order
+  sinh ra không giao.
+- Task mặc định: tạo từ cảnh báo `PRODUCT_EXPIRED` của cột → `REMOVE_EXPIRED` (+ `EMPTY_COLUMN` nếu `requiresEmptyColumn`);
+  `DISPENSE_FAILED` → `REMOVE_JAMMED` (cả work order hệ thống tự tạo/gom cảnh báo); `HARDWARE_FAULT` và phản ánh của khách → không;
+  nạp hàng từ gợi ý `EMPTY_THEN_LOAD` → `EMPTY_COLUMN`; kế hoạch bảo trì → task mẫu.
+- Database V32: `work_order_tasks`, `maintenance_commands.task_id`, `work_orders.legacy_column_scope` (backfill), loại sự kiện
+  `TASK_ADDED`, `TASK_REMOVED`, `TASK_DONE`, `TASK_SKIPPED`, `TASK_REOPENED`, `maintenance_plan_task_templates`.

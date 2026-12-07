@@ -44,6 +44,8 @@ public class InventoryService {
     private final InventoryMapper mapper;
     private final InventoryLoader loader;
     private final com.fruitmachine.backend.workorder.service.ColumnOperationGuard columnGuard;
+    private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
+    private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
@@ -88,11 +90,29 @@ public class InventoryService {
         InventoryStatus before = item.getStatus();
         if (!MANUALLY_REMOVABLE.contains(before))
             throw new ConflictException("Only AVAILABLE, EXPIRED or DISPENSE_FAILED items may be removed by hand (item is " + before + ")");
+        // Issue #93: the removal belongs to a task of the work order on this slot, which gives the reason; the task is the reference.
+        // Work orders started before tasks existed keep the V30 rule (free reason, the work order as reference).
+        UUID reference;
+        String reason;
+        UUID task = null;
+        if (workOrder.isLegacyColumnScope()) {
+            if (request.taskId() != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
+            if (request.reason() == null) throw new BadRequestException("reason is required");
+            reference = workOrder.getId();
+            reason = request.reason();
+        } else {
+            var decision = taskScope.forManualRemoval(workOrder, slot, item, request.taskId(), request.reason(), request.note());
+            task = decision.task().getId();
+            reference = task;
+            reason = decision.reason().name() + (request.note() == null ? "" : ": " + request.note());
+        }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
         append(item, machineId, slotId, InventoryTransactionType.REMOVE,
-                workOrder.getId(), actor, request.reason(), before, InventoryStatus.REMOVED);
+                reference, actor, reason.length() > 500 ? reason.substring(0, 500) : reason, before, InventoryStatus.REMOVED);
         items.flush(); history.flush();
+        if (task != null) taskProgress.removed(task, 1);
+        taskProgress.slotChanged(slotId, now);
         return mapper.item(item, now, discountWindow(now));
     }
     private User actor() {

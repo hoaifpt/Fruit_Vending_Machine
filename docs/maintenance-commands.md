@@ -160,3 +160,11 @@ Sau đó là các kiểm tra cũ (máy MAINTENANCE, online, slot, tô đầu c�
 khác → 404, trạng thái khác → 409 `WORK_ORDER_NOT_IN_PROGRESS`). Lệnh cũ không có work order, hoặc work order đã DONE / CANCELLED (lệnh
 chưa xong vẫn chạy tiếp khi work order bị hủy): bất kỳ ai có `MAINTENANCE_COMMAND_EXECUTE`. Dùng khi xả tô cũ trong lúc nạp hàng;
 số tô đã bỏ hiện trong `GET /api/v1/work-orders/{id}/restock` ([restock.md](restock.md)).
+
+## Theo task của work order (issue #93)
+
+Từ #93 mọi lệnh cột (trừ `CLOSE_COLUMN` khi cột đang mở và `CLOSE_REFILL`) phải thuộc một task OPEN của work order trên đúng cột
+(409 `OPERATION_NOT_IN_TASKS`); `reason` được suy ra từ task (gửi khác → 400 `REASON_MISMATCH`; `REMOVE_DAMAGED` cần `note`),
+`taskId` tùy chọn khi nhiều task phù hợp; response có `taskId`. Work order có trước #93 giữ luật cũ. Chi tiết:
+[work-orders.md](work-orders.md#việc-theo-cột-issue-93).
+

@@ -33,6 +33,8 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true) ReconciliationOutcome reconciliationOutcome,
         @Schema(nullable = true) MaintenanceActor reconciledBy,
         @Schema(nullable = true) Instant reconciledAt,
+        @Schema(nullable = true, description = "Issue #93: the work order task the command was done for; null under a work order started before "
+                + "tasks existed, or for a safety command (CLOSE_COLUMN, CLOSE_REFILL) or a restock-line OPEN_REFILL without a task.", format = "uuid") UUID taskId,
         @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when "
                 + "the column was reported open at BOOT without an EMPTY_COLUMN.", format = "uuid") UUID parentCommandId,
         @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open "

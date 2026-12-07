@@ -15,7 +15,9 @@ public record WorkOrderReviewResponse(
         AttachmentGroups attachments,
         @Schema(description = "Evidence rules not met now (code -> what is missing); empty when a submit would pass them.") Map<String, String> missingEvidence,
         MachineActivity machineActivity,
-        @Schema(description = "Earlier rejections, oldest first.") List<Rejection> previousRejections) {
+        @Schema(description = "Earlier rejections, oldest first.") List<Rejection> previousRejections,
+        @Schema(description = "Issue #93: the tasks with their progress, skip reasons and commands (summary in workOrder.taskSummary).")
+        List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskResponse> tasks) {
 
     public record ReviewChecklistItem(WorkOrderChecklistItemResponse item, List<WorkOrderAttachmentResponse> photos) { }
 

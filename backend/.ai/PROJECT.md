@@ -67,7 +67,8 @@ Responsible for operational activities such as:
 - monitoring temperature
 - handling operational alerts
 
-Physical column operations (issue #89) are STAFF only, and only by the assignee of an IN_PROGRESS work order of that machine:
+Physical column operations (issue #89) are STAFF only, and only by the assignee of an IN_PROGRESS work order of that machine; since issue #93 each operation must also belong to an OPEN task of that work order on that slot (work orders
+started before #93 keep the old rule):
 
 | Operation | Permission | ADMIN | STAFF |
 | --- | --- | :-: | :-: |

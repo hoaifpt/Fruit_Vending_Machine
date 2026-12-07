@@ -142,6 +142,7 @@ public class MaintenanceCommandService {
     private final jakarta.persistence.EntityManager entityManager;
     private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
     private final ColumnOperationGuard columnGuard;
+    private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
     private final com.fruitmachine.backend.machine.service.MachineEventRecorder machineEvents;
     private final com.fruitmachine.backend.notification.repository.NotificationRepository notifications;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
@@ -154,24 +155,25 @@ public class MaintenanceCommandService {
     @PreAuthorize(Permissions.HAS_MAINTENANCE_COMMAND_EXECUTE)
     public Created create(UUID machineId, UUID slotId, String idempotencyKey, @Valid CreateMaintenanceCommandRequest request) {
         if (request.operation() == MaintenanceOperation.RESET) throw new BadRequestException("RESET is sent with POST /api/v1/machines/{machineId}/reset");
-        if (request.operation().needsReason() && request.reason() == null) throw new BadRequestException("reason is required for " + request.operation());
+        // Issue #93: the reason of REMOVE_ITEM / EMPTY_COLUMN is derived from the work order task (required only under the legacy scope).
         // CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (checked once the parent is known).
         if (!request.operation().needsReason() && request.operation() != MaintenanceOperation.CLOSE_COLUMN && request.reason() != null)
             throw new BadRequestException("reason is only used when bowls are removed");
         if (request.operation() != MaintenanceOperation.REMOVE_ITEM && request.inventoryItemId() != null)
             throw new BadRequestException("inventoryItemId is only used with REMOVE_ITEM");
         if (request.reason() == MaintenanceReason.OTHER && request.note() == null) throw new BadRequestException("note is required when reason is OTHER");
-        return createCommand(machineId, slotId, idempotencyKey, request.operation(), request.reason(), request.note(), request.inventoryItemId(), request.workOrderId());
+        return createCommand(machineId, slotId, idempotencyKey, request.operation(), request.reason(), request.note(), request.inventoryItemId(), request.workOrderId(),
+                request.taskId());
     }
 
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_RESET)
     public Created reset(UUID machineId, String idempotencyKey, @Valid ResetMachineRequest request) {
-        return createCommand(machineId, null, idempotencyKey, MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null);
+        return createCommand(machineId, null, idempotencyKey, MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null);
     }
 
     private Created createCommand(UUID machineId, UUID slotId, String idempotencyKey, MaintenanceOperation operation, MaintenanceReason reason,
-            String note, UUID inventoryItemId, UUID workOrderId) {
+            String note, UUID inventoryItemId, UUID workOrderId, UUID taskId) {
         if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches())
             throw new BadRequestException("Idempotency-Key header is required: 8 to 64 characters of A-Z, a-z, 0-9, _ or -");
         User actor = actor();
@@ -180,8 +182,13 @@ public class MaintenanceCommandService {
         if (existing.isPresent()) {
             MaintenanceCommand command = existing.get();
             boolean inherited = command.getParentCommandId() != null;
+            // Issue #93: a reason derived from the task may be left out of the retry.
+            boolean derived = !inherited && command.getTaskId() != null && command.getReason() != null;
             boolean same = command.getMachineId().equals(machineId) && Objects.equals(command.getSlotId(), slotId) && command.getOperation() == operation
-                    && (inherited ? reason == null && note == null : command.getReason() == reason && Objects.equals(command.getNote(), note))
+                    && (inherited ? reason == null && note == null
+                        : derived ? (reason == null || command.getReason() == reason) && Objects.equals(command.getNote(), note)
+                        : command.getReason() == reason && Objects.equals(command.getNote(), note))
+                    && (taskId == null || taskId.equals(command.getTaskId()))
                     && (inventoryItemId == null || inventoryItemId.equals(command.getTargetInventoryItemId()))
                     && Objects.equals(command.getWorkOrderId(), workOrderId);
             if (!same) throw conflict(IDEMPOTENCY_KEY_REUSED, "this Idempotency-Key was already used for a different command");
@@ -191,7 +198,7 @@ public class MaintenanceCommandService {
         MachineSlot slot = slotId == null ? null
                 : slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(() -> new ResourceNotFoundException("Slot not found in specified machine"));
         // Issue #89: every column operation is done by the assignee of an IN_PROGRESS work order of this machine (RESET is ADMIN's).
-        if (operation != MaintenanceOperation.RESET) columnGuard.require(workOrderId, machineId, actor.getId());
+        var workOrder = operation == MaintenanceOperation.RESET ? null : columnGuard.require(workOrderId, machineId, actor.getId());
         if (machine.getStatus() != MachineStatus.MAINTENANCE)
             throw conflict(MACHINE_NOT_IN_MAINTENANCE, "maintenance commands need the machine in MAINTENANCE (sales stopped)");
         // Issue #91: while a column is open the machine runs nothing but CLOSE_COLUMN and RESET (the bowl sensor is shared).
@@ -247,6 +254,21 @@ public class MaintenanceCommandService {
             }
         }
 
+        // Issue #93: the operation must belong to an OPEN task of this work order on this slot (safety operations excepted); the task
+        // gives the reason. Work orders started before tasks existed keep the V30 rule.
+        UUID task = null;
+        if (workOrder != null) {
+            if (workOrder.isLegacyColumnScope()) {
+                if (taskId != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
+                if (operation.needsReason() && reason == null) throw new BadRequestException("reason is required for " + operation);
+            } else {
+                var decision = taskScope.forCommand(workOrder, slot, operation, target, parent, taskId,
+                        operation == MaintenanceOperation.CLOSE_COLUMN ? null : reason, note);
+                task = decision.task() == null ? null : decision.task().getId();
+                if (operation.needsReason()) reason = decision.reason();
+            }
+        }
+
         var command = new MaintenanceCommand();
         command.setCommandCode(newCode());
         command.setMachineId(machineId);
@@ -259,6 +281,7 @@ public class MaintenanceCommandService {
         command.setIdempotencyKey(idempotencyKey);
         command.setWorkOrderId(workOrderId);
         command.setParentCommandId(parent == null ? null : parent.getId());
+        command.setTaskId(task);
         commands.saveAndFlush(command);
         // The read-only machine/slot/target associations of a new entity are only populated by a reload.
         entityManager.refresh(command);
@@ -614,7 +637,7 @@ public class MaintenanceCommandService {
                 c.getSlot() == null ? null : c.getSlot().getSlotCode(), c.getOperation(), c.getStatus(), c.getReason(), c.getNote(), target,
                 actor(c.getRequestedBy()), c.getWorkOrderId(), c.getAttemptCount(), c.getCreatedAt(), c.getSentAt(), c.getAcceptedAt(), c.getFinishedAt(),
                 c.getFailureReason(), c.getRemovedCount(), c.getReconciliationOutcome(), actor(c.getReconciledBy()), c.getReconciledAt(),
-                c.getParentCommandId(), c.getBowlCount(), c.getBowlCount() != null && c.getRemovedCount() != null && !c.getBowlCount().equals(c.getRemovedCount()));
+                c.getTaskId(), c.getParentCommandId(), c.getBowlCount(), c.getBowlCount() != null && c.getRemovedCount() != null && !c.getBowlCount().equals(c.getRemovedCount()));
     }
 
     private static MaintenanceCommandResponse.MaintenanceActor actor(User user) {

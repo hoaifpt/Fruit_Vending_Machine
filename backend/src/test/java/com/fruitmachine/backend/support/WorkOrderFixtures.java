@@ -12,9 +12,25 @@ public final class WorkOrderFixtures {
     private WorkOrderFixtures() {
     }
 
-    /** A MAINTENANCE work order of the machine, IN_PROGRESS and assigned to the user. */
+    /**
+     * A MAINTENANCE work order of the machine, IN_PROGRESS and assigned to the user, started before tasks existed (issue #93
+     * legacy_column_scope): column operations need no task, as in the tests written for #64 / #89 / #91.
+     */
     public static UUID inProgress(JdbcTemplate jdbc, UUID machineId, UUID assigneeId) {
+        UUID id = insert(jdbc, machineId, assigneeId, "IN_PROGRESS");
+        jdbc.update("UPDATE work_orders SET legacy_column_scope = TRUE WHERE id = ?", id);
+        return id;
+    }
+
+    /** Issue #93: an IN_PROGRESS work order assigned to the user whose column operations are scoped by its tasks. */
+    public static UUID scoped(JdbcTemplate jdbc, UUID machineId, UUID assigneeId) {
         return insert(jdbc, machineId, assigneeId, "IN_PROGRESS");
+    }
+
+    /** Issue #93: an OPEN task of the work order on a slot. */
+    public static UUID task(JdbcTemplate jdbc, UUID workOrderId, UUID slotId, String type) {
+        return jdbc.queryForObject("INSERT INTO work_order_tasks (work_order_id, machine_id, slot_id, type) "
+                + "SELECT ?, machine_id, id, ? FROM machine_slots WHERE id = ? RETURNING id", UUID.class, workOrderId, type, slotId);
     }
 
     /** A work order in another status (OPEN has no assignee; DONE and CANCELLED get their required fields). */

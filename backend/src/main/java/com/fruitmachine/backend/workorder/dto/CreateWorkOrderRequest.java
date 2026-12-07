@@ -21,7 +21,10 @@ public record CreateWorkOrderRequest(
         @Schema(types = {"string", "null"}, description = "Default NORMAL.", example = "HIGH") WorkOrderPriority priority,
         @Schema(types = {"string", "null"}, format = "uuid", description = "Optional: an ACTIVE user holding WORK_ORDER_EXECUTE.") UUID assigneeId,
         @Schema(types = {"string", "null"}, format = "date-time", description = "Optional; not in the past.") Instant dueAt,
-        @Valid @Schema(description = "Issue #68, RESTOCK only (needs RESTOCK_PLAN): planned lines; other types must leave it out.") List<RestockLineInput> restockLines) {
+        @Valid @Schema(description = "Issue #68, RESTOCK only (needs RESTOCK_PLAN): planned lines; other types must leave it out.") List<RestockLineInput> restockLines,
+        @Valid @jakarta.validation.constraints.Size(max = 20) @Schema(types = {"array", "null"}, description = "Issue #93, optional (at most 20): per-slot tasks "
+                + "of the work order (slots of its machine; one per slot and type). With tasks the assignee must hold MAINTENANCE_COMMAND_EXECUTE "
+                + "(400 ASSIGNEE_CANNOT_OPERATE).") List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks) {
     public CreateWorkOrderRequest {
         title = title == null ? null : title.strip();
         description = description == null || description.isBlank() ? null : description.strip();
