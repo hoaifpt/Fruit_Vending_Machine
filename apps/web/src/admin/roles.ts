@@ -9,6 +9,8 @@ const ROLE_LABELS: Readonly<Record<string, string>> = { ADMIN: 'Quản trị vi�
 
 /** RolePermissionService of #48: the ADMIN role must always keep these two (else 409), so nobody gets locked out. */
 export const ADMIN_REQUIRED: readonly string[] = ['PERMISSION_MANAGE', 'USER_WRITE']
+/** #89 (V30): column work is STAFF work; the role API refuses these two for ADMIN (400 ADMIN_CANNOT_OPERATE_MACHINE). */
+export const ADMIN_FORBIDDEN: readonly string[] = ['MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']
 
 export interface PermissionGroupDef { key: string; label: string; codes: readonly string[]; prefixes: readonly string[] }
 
@@ -21,7 +23,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroupDef[] = [
   { key: 'products', label: 'Sản phẩm & giá', codes: ['PRODUCT_READ', 'PRODUCT_WRITE', 'PRICING_READ', 'PRICING_MANAGE'], prefixes: ['PRODUCT', 'PRICING'] },
   { key: 'machines', label: 'Máy, ngăn & khóa kiosk', codes: ['MACHINE_READ', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'KIOSK_PAIRING_MANAGE', 'MACHINE_REPORT_LINK_MANAGE'], prefixes: ['MACHINE', 'SLOT', 'KIOSK'] },
   { key: 'batches', label: 'Lô hàng', codes: ['BATCH_READ', 'BATCH_CREATE'], prefixes: ['BATCH'] },
-  { key: 'inventory', label: 'Tồn kho', codes: ['INVENTORY_READ', 'INVENTORY_WRITE', 'INVENTORY_LOAD_DIRECT'], prefixes: ['INVENTORY'] },
+  { key: 'inventory', label: 'Tồn kho', codes: ['INVENTORY_READ', 'INVENTORY_WRITE', 'INVENTORY_LOAD_DIRECT', 'INVENTORY_REMOVE_EXECUTE'], prefixes: ['INVENTORY'] },
   { key: 'alerts', label: 'Cảnh báo & tổng quan', codes: ['ALERT_READ', 'ALERT_MANAGE', 'ALERT_NOTIFY', 'DASHBOARD_READ'], prefixes: ['ALERT', 'DASHBOARD'] },
   { key: 'operations', label: 'Phiếu công việc, nạp hàng & bảo trì', codes: ['WORK_ORDER_READ_ALL', 'WORK_ORDER_READ_ASSIGNED', 'WORK_ORDER_MANAGE', 'WORK_ORDER_EXECUTE', 'WORK_ORDER_REVIEW', 'RESTOCK_PLAN', 'RESTOCK_EXECUTE', 'MAINTENANCE_COMMAND_READ', 'MAINTENANCE_COMMAND_EXECUTE', 'MACHINE_RESET', 'MAINTENANCE_PLAN_READ', 'MAINTENANCE_PLAN_MANAGE'], prefixes: ['WORK', 'RESTOCK', 'MAINTENANCE'] },
   { key: 'orders', label: 'Đơn hàng & báo cáo khách', codes: ['ORDER_READ', 'CUSTOMER_REPORT_READ', 'CUSTOMER_REPORT_MANAGE'], prefixes: ['ORDER', 'CUSTOMER'] },
@@ -43,7 +45,8 @@ export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   BATCH_READ: 'Xem lô hàng',
   BATCH_CREATE: 'Tạo lô hàng',
   INVENTORY_READ: 'Xem tồn kho, tóm tắt và lịch sử',
-  INVENTORY_WRITE: 'Nạp hộp vào ngăn, rút hộp',
+  INVENTORY_WRITE: 'Ghi tồn kho (quyền cũ, không còn chức năng riêng)',
+  INVENTORY_REMOVE_EXECUTE: 'Rút hộp bằng tay theo phiếu được giao (chỉ nhân viên)',
   ORDER_READ: 'Xem đơn hàng',
   PAYMENT_READ: 'Xem thanh toán',
   PAYMENT_WEBHOOK_LOG_READ: 'Xem nhật ký webhook thanh toán',
@@ -54,7 +57,7 @@ export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
   PRICING_READ: 'Xem cài đặt giảm giá cận hạn',
   PRICING_MANAGE: 'Đổi cài đặt giảm giá cận hạn',
   MAINTENANCE_COMMAND_READ: 'Xem lệnh bảo trì máy',
-  MAINTENANCE_COMMAND_EXECUTE: 'Gửi và đối soát lệnh bảo trì máy',
+  MAINTENANCE_COMMAND_EXECUTE: 'Gửi và đối soát lệnh cột theo phiếu được giao (chỉ nhân viên)',
   MACHINE_RESET: 'Khởi động lại bộ điều khiển máy (RESET)',
   WORK_ORDER_READ_ALL: 'Xem mọi phiếu công việc',
   WORK_ORDER_READ_ASSIGNED: 'Xem phiếu công việc được giao cho mình',
@@ -152,7 +155,10 @@ export function toggleGrant(grants: Grants, roleId: string, code: string, on: bo
  * A required code ADMIN does not hold (should not happen) stays tickable so the user can repair it.
  */
 export function lockReason(roleName: string | undefined, code: string, granted: boolean): string | undefined {
-  if (roleName !== 'ADMIN' || !granted || !ADMIN_REQUIRED.includes(code)) return undefined
+  if (roleName !== 'ADMIN') return undefined
+  // #89: ADMIN may not get column work (a stray grant, which should not happen, can still be unticked).
+  if (!granted && ADMIN_FORBIDDEN.includes(code)) return 'Quản trị viên chỉ giao việc: thao tác cột tại máy là việc của nhân viên được giao phiếu.'
+  if (!granted || !ADMIN_REQUIRED.includes(code)) return undefined
   return 'Quản trị viên luôn giữ quyền này để không ai mất quyền quản trị.'
 }
 
@@ -219,6 +225,7 @@ export const ROLE_SAVE_TEXT = {
   invalid: 'Dữ liệu gửi lên chưa hợp lệ. Hãy tải lại dữ liệu rồi thử lại.',
   notFound: 'Vai trò này không còn trên máy chủ. Hãy tải lại dữ liệu.',
   conflict: 'Máy chủ từ chối vì quyền của vai trò này xung đột với dữ liệu hiện tại. Hãy tải lại dữ liệu rồi thử lại.',
+  adminCannotOperate: 'Vai trò Quản trị viên không được cấp quyền thao tác cột (gửi lệnh cột, rút hộp bằng tay): việc này do nhân viên làm theo phiếu được giao. Hãy bỏ chọn rồi lưu.',
   stale: 'Quyền của vai trò này vừa được thay đổi ở nơi khác sau khi bạn mở trang. Hãy tải lại dữ liệu để xem bản mới nhất rồi chọn lại; thay đổi của bạn chưa được lưu.',
 } as const
 
@@ -231,6 +238,7 @@ export function describeSaveError(error: unknown, roleName: string): string {
     if (error.status === 404) return `${role}: ${ROLE_SAVE_TEXT.notFound}`
     if (error.status === 400) {
       const field = error.fieldErrors.permissions
+      if (/ADMIN_CANNOT_OPERATE_MACHINE/.test(`${error.message} ${field ?? ''}`)) return ROLE_SAVE_TEXT.adminCannotOperate
       if (field?.startsWith('Unknown')) return `${role}: ${ROLE_SAVE_TEXT.unknown(codesInFieldError(field))}`
       if (field?.startsWith('Duplicate')) return `${role}: ${ROLE_SAVE_TEXT.duplicate}`
       return `${role}: ${ROLE_SAVE_TEXT.invalid}`

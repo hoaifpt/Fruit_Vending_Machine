@@ -152,8 +152,12 @@ const TO_MARGIN_MS = 60_000
 export const EVENT_TYPES = [
   'FAULT', 'FAULT_CLEARED', 'BOOT', 'DISPENSE_ACCEPTED', 'DISPENSE_REJECTED', 'DISPENSE_COMPLETED', 'DISPENSE_ABORTED', 'BOWL_SENSOR_TRIGGERED',
   'LIMIT_SWITCH_TRIGGERED', 'RESET_ACCEPTED', 'RESET_REJECTED', 'MAINTENANCE_REJECTED', 'ERROR',
+  // #91 (mqtt-contract 1.9.0): two-step column emptying.
+  'MAINTENANCE_EMPTY_COLUMN_ACCEPTED', 'MAINTENANCE_EMPTY_COLUMN_REJECTED', 'MAINTENANCE_EMPTY_COLUMN_COMPLETED', 'MAINTENANCE_EMPTY_COLUMN_ABORTED',
+  'MAINTENANCE_CLOSE_COLUMN_ACCEPTED', 'MAINTENANCE_CLOSE_COLUMN_REJECTED', 'MAINTENANCE_CLOSE_COLUMN_COMPLETED', 'MAINTENANCE_CLOSE_COLUMN_ABORTED',
   'STATUS_ONLINE', 'STATUS_OFFLINE',
   'BACKEND_DISPENSE_FAILED', 'BACKEND_DISPENSE_LATE_SUCCESS', 'BACKEND_DISPENSE_MULTIPLE_BOWLS', 'BACKEND_MAINTENANCE_ENTERED', 'BACKEND_REBOOT_DETECTED',
+  'BACKEND_COLUMN_OPEN_AT_BOOT',
 ] as const
 export const EVENT_LABELS: Readonly<Record<string, string>> = {
   FAULT: 'Lỗi phần cứng (FAULT)',
@@ -168,6 +172,14 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   RESET_ACCEPTED: 'Máy nhận lệnh RESET',
   RESET_REJECTED: 'Máy từ chối lệnh RESET',
   MAINTENANCE_REJECTED: 'Máy từ chối lệnh bảo trì không hợp lệ',
+  MAINTENANCE_EMPTY_COLUMN_ACCEPTED: 'Máy nhận lệnh mở cột để xả',
+  MAINTENANCE_EMPTY_COLUMN_REJECTED: 'Máy từ chối lệnh mở cột để xả',
+  MAINTENANCE_EMPTY_COLUMN_COMPLETED: 'Cột đã mở để xả',
+  MAINTENANCE_EMPTY_COLUMN_ABORTED: 'Mở cột để xả bị dừng giữa chừng',
+  MAINTENANCE_CLOSE_COLUMN_ACCEPTED: 'Máy nhận lệnh đóng cột',
+  MAINTENANCE_CLOSE_COLUMN_REJECTED: 'Máy từ chối lệnh đóng cột',
+  MAINTENANCE_CLOSE_COLUMN_COMPLETED: 'Cột đã đóng, xả xong',
+  MAINTENANCE_CLOSE_COLUMN_ABORTED: 'Đóng cột bị dừng giữa chừng',
   ERROR: 'Máy báo lỗi',
   STATUS_ONLINE: 'Máy kết nối',
   STATUS_OFFLINE: 'Máy báo ngắt kết nối',
@@ -176,7 +188,10 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   BACKEND_DISPENSE_MULTIPLE_BOWLS: 'Hệ thống ghi máy nhả nhiều hộp',
   BACKEND_MAINTENANCE_ENTERED: 'Hệ thống chuyển máy sang bảo trì',
   BACKEND_REBOOT_DETECTED: 'Hệ thống phát hiện máy khởi động lại',
+  BACKEND_COLUMN_OPEN_AT_BOOT: 'Hệ thống ghi cột đang mở khi máy khởi động',
 }
+/** #91: the firmware refuses everything but CLOSE_COLUMN and RESET while a column is open. */
+const columnOpenReason = (reason: string | null) => reason === 'COLUMN_OPEN' ? ' vì một cột đang mở để xả (chỉ đóng cột hoặc RESET được)' : reason ? `, lý do ${reason}` : ''
 export const EVENT_SOURCES = ['MACHINE', 'BACKEND'] as const
 export type EventSource = (typeof EVENT_SOURCES)[number]
 export const EVENT_SOURCE_LABELS: Record<EventSource, string> = { MACHINE: 'Máy gửi', BACKEND: 'Hệ thống ghi' }
@@ -310,6 +325,7 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
     case 'DISPENSE_REJECTED': {
       const state = payloadField(payload, 'state')
       if (state === 'FAULT' || reason === 'CONTROLLER_FAULT') return view('fault', `Máy đang ở trạng thái FAULT nên không nhả hàng${of}. Cần kiểm tra và RESET máy.`)
+      if (reason === 'COLUMN_OPEN') return view('warning', `Máy không nhả hàng${columnOpenReason(reason)}${of}; hộp được trả lại và máy chuyển sang bảo trì.`)
       return view('warning', `Máy đang bận${state ? ` (${state})` : ''}${reason ? `, lý do ${reason}` : ''}; lệnh được gửi lại cho tới khi hết giờ${of}.`)
     }
     case 'DISPENSE_ABORTED': return view('warning', `Hộp chưa được nhả${reason ? ` (lý do ${reason})` : ''}${of}; hộp bị đánh dấu nhả lỗi và máy chuyển sang bảo trì.`)
@@ -320,6 +336,22 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
     case 'MAINTENANCE_REJECTED': {
       const operation = payloadField(payload, 'operation')
       return view('warning', `Máy không hiểu thao tác bảo trì${operation ? ` ${operation}` : ''}${of}.`)
+    }
+    case 'MAINTENANCE_EMPTY_COLUMN_REJECTED': case 'MAINTENANCE_CLOSE_COLUMN_REJECTED':
+      return view('warning', `Máy không chạy lệnh${columnOpenReason(reason)}${of}.`)
+    case 'MAINTENANCE_EMPTY_COLUMN_ABORTED': case 'MAINTENANCE_CLOSE_COLUMN_ABORTED':
+      return view('warning', `Lệnh dừng giữa chừng${reason ? ` (lý do ${reason})` : ''}${of}; kiểm tra cửa cột tại máy.`)
+    case 'MAINTENANCE_EMPTY_COLUMN_COMPLETED': {
+      const column = payloadField(payload, 'columnCode')
+      return view('warning', `Cột${column ? ` ${column}` : ''} đang mở: máy không bán và không chạy lệnh nào khác cho tới khi đóng cột${of}.`)
+    }
+    case 'MAINTENANCE_CLOSE_COLUMN_COMPLETED': {
+      const count = numberField(payload, 'bowlCount')
+      return view('normal', `Cột đã đóng${count !== null ? `, cảm biến đếm ${count} hộp rơi ra` : ''}${of}.`)
+    }
+    case 'BACKEND_COLUMN_OPEN_AT_BOOT': {
+      const slot = payloadField(payload, 'slotCode') ?? payloadField(payload, 'columnCode')
+      return view('warning', `Máy khởi động lại khi cột${slot ? ` ${slot}` : ''} đang mở: cột được ghi là đang mở. Đóng cột (bước 2) ở thẻ Bảo trì.`)
     }
     case 'ERROR': {
       const code = payloadField(payload, 'errorCode')
@@ -336,7 +368,10 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
       const resetReason = payloadField(payload, 'resetReason')
       const firmware = payloadField(payload, 'firmwareVersion')
       const bad = resetReason === 'WATCHDOG' || resetReason === 'PANIC' || resetReason === 'BROWNOUT'
-      return view(bad ? 'warning' : 'normal', `${resetReason ? `Lý do khởi động: ${resetReason}.` : ''}${firmware ? ` Firmware ${firmware}.` : ''}`.trim())
+      const record = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {}
+      const details = record.details && typeof record.details === 'object' ? record.details as Record<string, unknown> : record
+      const open = Array.isArray(details.openColumns) ? details.openColumns.filter((code): code is string => typeof code === 'string') : []
+      return view(bad || open.length ? 'warning' : 'normal', `${resetReason ? `Lý do khởi động: ${resetReason}.` : ''}${firmware ? ` Firmware ${firmware}.` : ''}${open.length ? ` Cột đang mở: ${open.join(', ')}.` : ''}`.trim())
     }
     case 'BACKEND_DISPENSE_FAILED': {
       const slot = payloadField(payload, 'slotCode')

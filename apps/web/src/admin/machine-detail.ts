@@ -6,7 +6,7 @@
 // MachineSlotService, KioskCredentialService, V2/V10 migrations; rules: docs/machine-management.md,
 // docs/machine-slot-management.md.
 import { ApiError } from '../api/client.ts'
-import { ValidationError } from './form-error.ts'
+import { ValidationError, errorCode } from './form-error.ts'
 import type { components } from '../api/schema'
 import { formatSort, oneOf, parseSort } from '../lib/table-query.ts'
 import type { SortRule, SortState } from '../lib/table-query.ts'
@@ -226,6 +226,10 @@ export const STATUS_CONFLICT = 'Máy chủ từ chối vì máy vừa được t
 /** PATCH status errors in Vietnamese: 409 (backend generic English "Request conflicts with existing data"), 404, 400. */
 export function describeStatusError(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error
+  const code = errorCode(error)
+  // #91 / #66: activation refused while a column is open or a work order of the machine is in progress.
+  if (error.status === 409 && code === 'COLUMN_OPEN') return new ApiError(409, 'Một cột của máy đang mở để xả nên chưa bật máy được. Nhân viên đóng cột (bước 2 “Đóng cột, hoàn tất xả”) theo phiếu của máy rồi thử lại.')
+  if (error.status === 409 && code === 'WORK_ORDER_IN_PROGRESS') return new ApiError(409, 'Máy còn phiếu công việc đang thực hiện hoặc chờ duyệt nên chưa bật được. Duyệt hoặc hủy phiếu đó rồi thử lại.')
   if (error.status === 409) return new ApiError(409, STATUS_CONFLICT)
   if (error.status === 404) return new ApiError(404, MACHINE_GONE)
   if (error.status === 400) return new ApiError(400, /unknown request field/i.test(error.message) ? UNKNOWN_FIELD : 'Trạng thái gửi lên không hợp lệ. Hãy tải lại trang rồi thử lại.')
@@ -235,6 +239,8 @@ export function describeStatusError(error: unknown): unknown {
 /** PATCH slot status errors in Vietnamese. */
 export function describeSlotStatusError(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error
+  if (error.status === 409 && errorCode(error) === 'COLUMN_OPEN') return new ApiError(409, 'Một cột của máy đang mở để xả nên chưa bật ngăn được. Đóng cột (bước 2) rồi thử lại.')
+  if (error.status === 409 && errorCode(error) === 'REFILL_GATE_OPEN') return new ApiError(409, 'Cổng nạp của ngăn đang mở nên chưa bật ngăn được. Đóng cổng nạp ở thẻ Bảo trì rồi thử lại.')
   if (error.status === 409) return new ApiError(409, SLOT_CONFLICT)
   if (error.status === 404) return new ApiError(404, SLOT_GONE)
   if (error.status === 400) return new ApiError(400, /unknown request field/i.test(error.message) ? UNKNOWN_FIELD : 'Trạng thái gửi lên không hợp lệ. Hãy tải lại trang rồi thử lại.')

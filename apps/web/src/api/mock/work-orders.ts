@@ -10,6 +10,7 @@ import type { MockAlert, MockItem, MockStore, MockUser } from './seed.ts'
 import type { components } from '../schema'
 import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
 import { copyPlanChecklist, planChecklistView, requireEvidence, reviewFields, submitOrder } from './work-order-evidence.ts'
+import { addTasks, alertTasks, commandTaskScope, copyPlanTasks, planTaskViews, requireOperator, requireTasksDone, settleTasks, taskFields } from './work-order-tasks.ts'
 
 type S = components['schemas']
 type Status = NonNullable<S['WorkOrderResponse']['status']>
@@ -34,6 +35,8 @@ export interface MockWorkOrder {
   reviewNote?: string | null; rejectionCount?: number; attemptStartedAt?: string | null
   /** resolveLinkedAlerts of the submission, applied on approval. */
   resolveLinkedAlerts?: boolean
+  /** #93: started before tasks existed (the seeded ones): column operations need no task, the Staff picks the reason. */
+  legacyColumnScope?: boolean
 }
 export type MockWorkOrderEvent = S['WorkOrderEventResponse'] & { id: string; workOrderId: string; createdAt: string }
 export interface MockRestockLine {
@@ -45,6 +48,8 @@ export interface MockMaintenanceCommand {
   reason: Reason | null; note: string | null; targetItemId: string | null; requestedById: string; workOrderId: string | null
   attemptCount: number; createdAt: string; sentAt: string | null; acceptedAt: string | null; finishedAt: string | null
   failureReason: string | null; removedCount: number | null; reconciliationOutcome: 'DONE' | 'NOT_DONE' | null
+  /** #91: CLOSE_COLUMN → the EMPTY_COLUMN it finishes; bowls counted by the sensor. #93: the task it was done for. */
+  parentCommandId?: string | null; bowlCount?: number | null; taskId?: string | null
   reconciledById: string | null; reconciledAt: string | null
   /** Idempotency-Key and the request it came with (same key + same request → the same command). */
   idempotencyKey: string; signature: string
@@ -61,8 +66,8 @@ const TYPES: readonly WorkOrderType[] = ['RESTOCK', 'MAINTENANCE', 'INCIDENT']
 const SOURCES: readonly Source[] = ['MANUAL', 'ALERT', 'SCHEDULE', 'CUSTOMER_REPORT']
 const PRIORITIES: readonly Priority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT']
 const PRIORITY_RANK: Record<Priority, number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 }
-const OPERATIONS: readonly Operation[] = ['REMOVE_ITEM', 'EMPTY_COLUMN', 'OPEN_REFILL', 'CLOSE_REFILL', 'RESET']
-const COLUMN_OPERATIONS: readonly Operation[] = ['REMOVE_ITEM', 'EMPTY_COLUMN', 'OPEN_REFILL', 'CLOSE_REFILL']
+const OPERATIONS: readonly Operation[] = ['REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN', 'OPEN_REFILL', 'CLOSE_REFILL', 'RESET']
+const COLUMN_OPERATIONS: readonly Operation[] = ['REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN', 'OPEN_REFILL', 'CLOSE_REFILL']
 const COMMAND_STATUSES: readonly CommandStatus[] = ['PENDING', 'SENT', 'ACCEPTED', 'COMPLETED', 'FAILED', 'NEEDS_RECONCILIATION', 'RECONCILED']
 const REASONS: readonly Reason[] = ['EXPIRED', 'DAMAGED', 'DISPENSE_FAILED', 'RESTOCK', 'INSPECTION', 'OTHER']
 const UNFINISHED_COMMAND: readonly CommandStatus[] = ['PENDING', 'SENT', 'ACCEPTED']
@@ -146,6 +151,7 @@ export function workOrderView(store: MockStore, order: MockWorkOrder, now: numbe
     } : null,
     maintenancePlan: plan ? { id: plan.id, title: plan.title } : null, scheduledFor: order.scheduledFor,
     ...reviewFields(store, order),
+    ...taskFields(store, order),
     version: order.version, createdAt: order.createdAt, updatedAt: order.updatedAt,
   }
 }
@@ -306,6 +312,8 @@ export function workOrderFromAlert(ctx: HandlerContext, alert: MockAlert): Reply
     priority: priority ?? (alert.severity === 'CRITICAL' ? 'URGENT' : alert.severity === 'WARNING' ? 'HIGH' : 'NORMAL'),
     assigneeId: assignee?.id ?? null, dueAt: dueAt ?? null, createdById: ctx.user!.id, alertIds: [alert.id!],
   }, ctx.now)
+  // #93: default tasks of the alert's column.
+  alertTasks(ctx, order, alert)
   if (alert.status === 'OPEN') Object.assign(alert, { status: 'ACKNOWLEDGED', acknowledgedAt: iso(ctx.now), acknowledgedBy: ctx.user!.email })
   return created(workOrderView(ctx.store, order, ctx.now))
 }
@@ -440,6 +448,10 @@ function completeOrder(ctx: HandlerContext): Reply {
     if (missing.length) throw conflict(`RESTOCK_VARIANCE_REASON_REQUIRED: lines ${missing.map(line => line.slotCode).join(', ')} differ from the plan without a reason`)
     if (store.slots.some(slot => slot.machineId === order.machineId && slot.refillGateOpen)) throw conflict('REFILL_GATE_OPEN: a refill gate of the machine is open')
   }
+  // #91: no submission while a column of the machine is open; #93: every task DONE or SKIPPED.
+  const open = store.slots.filter(slot => slot.machineId === order.machineId && slot.columnOpen)
+  if (open.length) throw conflict(`COLUMN_OPEN: column ${open.map(slot => slot.slotCode).join(', ')} of the machine is open`)
+  requireTasksDone(store, order)
   // Backend #82: the evidence rules (409 EVIDENCE_INCOMPLETE), then PENDING_REVIEW, or DONE for an assignee who reviews.
   requireEvidence(store, order)
   if (order.type === 'RESTOCK') {
@@ -476,6 +488,8 @@ function commandView(store: MockStore, command: MockMaintenanceCommand) {
     requestedBy: person(store, command.requestedById), workOrderId: command.workOrderId, attemptCount: command.attemptCount, createdAt: command.createdAt,
     sentAt: command.sentAt, acceptedAt: command.acceptedAt, finishedAt: command.finishedAt, failureReason: command.failureReason, removedCount: command.removedCount,
     reconciliationOutcome: command.reconciliationOutcome, reconciledBy: person(store, command.reconciledById), reconciledAt: command.reconciledAt,
+    taskId: command.taskId ?? null, parentCommandId: command.parentCommandId ?? null, bowlCount: command.bowlCount ?? null,
+    bowlCountMismatch: typeof command.bowlCount === 'number' && typeof command.removedCount === 'number' && command.bowlCount !== command.removedCount,
   }
 }
 
@@ -513,32 +527,53 @@ function newCommand(ctx: HandlerContext, fields: Pick<MockMaintenanceCommand, 'm
 function createColumnCommand(ctx: HandlerContext): Reply {
   const { store } = ctx
   const key = idempotencyKey(ctx)
-  const form = new Form(ctx.body, ['operation', 'reason', 'note', 'inventoryItemId', 'workOrderId'])
+  const form = new Form(ctx.body, ['operation', 'reason', 'note', 'inventoryItemId', 'workOrderId', 'taskId'])
   const data = ctx.body as Record<string, unknown>
   const operation = form.oneOf('operation', COLUMN_OPERATIONS)
   const removal = operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN'
-  const reason = data.reason === undefined || data.reason === null ? null : form.oneOf('reason', REASONS)
-  const note = form.optionalText('note', 500)
-  if (removal && !reason) form.reject('reason', 'must not be null when bowls are taken out')
-  if (!removal && reason) form.reject('reason', `must be null for ${operation}`)
+  let reason = data.reason === undefined || data.reason === null ? null : form.oneOf('reason', REASONS)
+  let note = form.optionalText('note', 500)
+  if (!removal && operation !== 'CLOSE_COLUMN' && reason) form.reject('reason', `must be null for ${operation}`)
   if (reason === 'OTHER' && !note) form.reject('note', 'must not be blank when the reason is OTHER')
   const itemId = data.inventoryItemId
   if (itemId !== undefined && itemId !== null && (operation !== 'REMOVE_ITEM' || typeof itemId !== 'string' || !UUID.test(itemId))) form.reject('inventoryItemId', operation === 'REMOVE_ITEM' ? 'Must be a valid UUID' : `must be null for ${operation}`)
   const workOrderId = data.workOrderId
   if (workOrderId !== undefined && workOrderId !== null && (typeof workOrderId !== 'string' || !UUID.test(workOrderId))) form.reject('workOrderId', 'Must be a valid UUID')
+  const taskId = typeof data.taskId === 'string' ? data.taskId : null
   form.done()
-  const signature = JSON.stringify([ctx.params.machineId, ctx.params.slotId, operation, reason, note, itemId ?? null, workOrderId ?? null])
+  // #89: column commands only under the caller's IN_PROGRESS work order of the machine.
+  if (typeof workOrderId !== 'string') throw new MockHttpError(400, 'WORK_ORDER_REQUIRED: a column command needs the IN_PROGRESS work order it is done for')
+  const signature = JSON.stringify([ctx.params.machineId, ctx.params.slotId, operation, reason, note, itemId ?? null, workOrderId, taskId])
   const again = replay(ctx, key, signature)
   if (again) return again
   const machine = store.machines.find(candidate => candidate.id === decode(ctx.params.machineId))
   if (!machine) throw notFound('Machine not found')
   const slot = store.slots.find(candidate => candidate.id === decode(ctx.params.slotId) && candidate.machineId === machine.id)
   if (!slot) throw notFound('Slot not found in specified machine')
-  let order: MockWorkOrder | undefined
-  if (typeof workOrderId === 'string') {
-    order = findExecutable(ctx, workOrderId)
-    if (order.machineId !== machine.id) throw conflict(`WORK_ORDER_OTHER_MACHINE: work order ${order.code} belongs to another machine`)
-    if (order.status !== 'IN_PROGRESS') throw conflict(`WORK_ORDER_NOT_IN_PROGRESS: work order ${order.code} is ${order.status}`)
+  const order = findExecutable(ctx, workOrderId)
+  if (order.assigneeId !== ctx.user!.id) throw notFound('Work order not found')
+  if (order.machineId !== machine.id) throw conflict(`WORK_ORDER_OTHER_MACHINE: work order ${order.code} belongs to another machine`)
+  if (order.status !== 'IN_PROGRESS') throw conflict(`WORK_ORDER_NOT_IN_PROGRESS: work order ${order.code} is ${order.status}`)
+  // #93: the operation must belong to an OPEN task of the column (legacy work orders keep the free reason).
+  const scope = commandTaskScope(ctx, order, slot, operation, taskId)
+  if (scope.reason) {
+    if (reason && reason !== scope.reason) throw new MockHttpError(400, `REASON_MISMATCH: the task records ${scope.reason}`)
+    reason = scope.reason
+  }
+  if (scope.noteRequired && !note) throw new MockHttpError(400, 'NOTE_REQUIRED: a REMOVE_DAMAGED task needs a note')
+  if (removal && !reason) form.reject('reason', 'must not be null when bowls are taken out')
+  if (reason === 'OTHER' && !note) form.reject('note', 'must not be blank when the reason is OTHER')
+  form.done()
+  // #91: while a column of the machine is open only CLOSE_COLUMN runs.
+  const open = store.slots.filter(candidate => candidate.machineId === machine.id && candidate.columnOpen)
+  if (operation !== 'CLOSE_COLUMN' && open.length) throw conflict(`COLUMN_OPEN: column ${open.map(candidate => candidate.slotCode).join(', ')} of machine ${machine.code} is open`)
+  let parent: MockMaintenanceCommand | undefined
+  if (operation === 'CLOSE_COLUMN') {
+    if (!slot.columnOpen) throw conflict(`COLUMN_NOT_OPEN: column ${slot.slotCode} is not open`)
+    parent = [...store.maintenanceCommands].reverse().find(command => command.slotId === slot.id && command.operation === 'EMPTY_COLUMN')
+    if (parent && (reason || note)) form.reject('reason', 'CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN')
+    form.done()
+    reason = parent?.reason ?? reason; note = parent?.note ?? note
   }
   machineReady(ctx, machine)
   const present = presentItems(store, slot.id!)
@@ -554,7 +589,9 @@ function createColumnCommand(ctx: HandlerContext): Reply {
     if (!present.length) throw conflict(`SLOT_EMPTY: slot ${slot.slotCode} is empty`)
     if (slot.refillGateOpen) throw conflict(`REFILL_GATE_OPEN: the refill gate of slot ${slot.slotCode} is open`)
   } else if (operation === 'OPEN_REFILL' && slot.refillGateOpen) throw conflict(`REFILL_GATE_OPEN: the refill gate of slot ${slot.slotCode} is already open`)
-  const command = newCommand(ctx, { machineId: machine.id!, slotId: slot.id!, operation, reason, note, targetItemId: target?.id ?? null, workOrderId: order?.id ?? null, idempotencyKey: key, signature })
+  const command = newCommand(ctx, { machineId: machine.id!, slotId: slot.id!, operation, reason, note, targetItemId: target?.id ?? null, workOrderId: order.id, idempotencyKey: key, signature })
+  command.taskId = scope.task?.id ?? parent?.taskId ?? null
+  command.parentCommandId = parent?.id ?? null
   return created(commandView(store, command))
 }
 
@@ -586,12 +623,23 @@ function applyEffect(store: MockStore, command: MockMaintenanceCommand, now: num
       history(store, item, 'REMOVE', now, { referenceId: command.id, performedBy: command.requestedById, reason: `${reason} (${command.commandCode})`, statusBefore: before, statusAfter: 'REMOVED' })
     }
     command.removedCount = items.length
+    const task = store.workOrderTasks.find(candidate => candidate.id === command.taskId)
+    if (task) task.removedCount += items.length
   }
   if (command.operation === 'REMOVE_ITEM') {
     const head = slot ? headOf(store, slot.id!) : undefined
     if (!head || head.id !== command.targetItemId || !REMOVABLE.includes(head.status)) return false
     take([head])
-  } else if (command.operation === 'EMPTY_COLUMN' && slot) take(presentItems(store, slot.id!).filter(item => REMOVABLE.includes(item.status)))
+  } else if (command.operation === 'EMPTY_COLUMN' && slot) {
+    // #91: opens the column, no stock change.
+    slot.columnOpen = true
+  } else if (command.operation === 'CLOSE_COLUMN' && slot) {
+    const items = presentItems(store, slot.id!).filter(item => REMOVABLE.includes(item.status))
+    take(items)
+    command.bowlCount = items.length
+    slot.columnOpen = false
+    slot.refillGateOpen = false
+  }
   else if (command.operation === 'OPEN_REFILL' && slot) slot.refillGateOpen = true
   else if (command.operation === 'CLOSE_REFILL' && slot) slot.refillGateOpen = false
   else if (command.operation === 'RESET') {
@@ -601,6 +649,7 @@ function applyEffect(store: MockStore, command: MockMaintenanceCommand, now: num
       store.machineEvents.push({ id: newId(), machineId: command.machineId, eventType: 'FAULT_CLEARED', source: 'MACHINE', messageId: `mock-${randomCode(8)}`, payload: { eventType: 'FAULT_CLEARED', details: {} }, createdAt: iso(now) })
     }
   }
+  if (slot) settleTasks(store, slot.id!, now)
   return true
 }
 
@@ -664,18 +713,23 @@ export function planView(store: MockStore, plan: MockPlan, now: number) {
     intervalDays: plan.intervalDays, leadDays: plan.leadDays, dueTime: plan.dueTime, priority: plan.priority, defaultAssignee: person(store, plan.defaultAssigneeId),
     nextDueDate: plan.nextDueDate, active: plan.active, overdue: plan.active && plan.nextDueDate < today(now) && !current,
     currentWorkOrder: current ? { id: current.id, code: current.code, status: current.status } : null, lastCompletedAt: plan.lastCompletedAt,
-    createdBy: person(store, plan.createdById), checklist: planChecklistView(store, plan.id), version: plan.version, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
+    createdBy: person(store, plan.createdById), checklist: planChecklistView(store, plan.id), tasks: planTaskViews(store, plan.id), version: plan.version, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
   }
 }
 /** The work order of the plan's current occurrence, given to the default assignee when they may still execute. */
 function generate(store: MockStore, plan: MockPlan, now: number): MockWorkOrder {
-  const assignee = store.users.find(user => user.id === plan.defaultAssigneeId && user.status === 'ACTIVE' && permissionsOfUser(store, user).includes('WORK_ORDER_EXECUTE'))
+  // #93: a plan with task templates is not given to a default assignee who cannot operate columns.
+  const templates = store.planTasks.some(task => task.planId === plan.id)
+  const assignee = store.users.find(user => user.id === plan.defaultAssigneeId && user.status === 'ACTIVE' && permissionsOfUser(store, user).includes('WORK_ORDER_EXECUTE')
+    && (!templates || permissionsOfUser(store, user).includes('MAINTENANCE_COMMAND_EXECUTE')))
   const order = createWorkOrder(store, {
     type: 'MAINTENANCE', source: 'SCHEDULE', machineId: plan.machineId, title: plan.title, description: plan.instructions, priority: plan.priority,
     assigneeId: assignee?.id ?? null, dueAt: dueAtOf(plan.nextDueDate, plan.dueTime), createdById: null, maintenancePlanId: plan.id, scheduledFor: plan.nextDueDate,
   }, now)
   // Backend #82: a copy of the plan's checklist template.
   copyPlanChecklist(store, plan.id, order.id)
+  // #93: and of its task templates.
+  copyPlanTasks(store, plan, order, now)
   return order
 }
 /** The hourly job of #70, played when plans are read or written: due plans (nextDueDate − leadDays ≤ today) get their work order. */
@@ -736,7 +790,7 @@ export const workOrderRoutes: Route[] = [
   route('POST', '/work-orders', { permission: 'WORK_ORDER_MANAGE' }, ctx => {
     const { store, now } = ctx
     const data = ctx.body as Record<string, unknown>
-    const form = new Form(ctx.body, ['type', 'machineId', 'title', 'description', 'priority', 'assigneeId', 'dueAt', 'restockLines'])
+    const form = new Form(ctx.body, ['type', 'machineId', 'title', 'description', 'priority', 'assigneeId', 'dueAt', 'restockLines', 'tasks'])
     const type = form.oneOf('type', TYPES)
     const title = form.text('title', 200), description = form.optionalText('description', 2000)
     const priority = data.priority === undefined || data.priority === null ? null : form.oneOf('priority', PRIORITIES)
@@ -753,6 +807,12 @@ export const workOrderRoutes: Route[] = [
     const planned: MockRestockLine[] = []
     if (Array.isArray(lines)) lines.forEach((line, index) => planned.push(checkLine(ctx, draft, line, planned, `restockLines[${index}]`)))
     const order = createWorkOrder(store, { type, source: 'MANUAL', machineId, title, description, priority, assigneeId: assignee?.id ?? null, dueAt: dueAt ?? null, createdById: ctx.user!.id }, now)
+    try { addTasks(ctx, order, data.tasks, ctx.user!.id) } catch (error) {
+      store.workOrders = store.workOrders.filter(candidate => candidate.id !== order.id)
+      store.workOrderEvents = store.workOrderEvents.filter(event => event.workOrderId !== order.id)
+      store.workOrderTasks = store.workOrderTasks.filter(task => task.workOrderId !== order.id)
+      throw error
+    }
     for (const line of planned) store.restockLines.push({ ...line, workOrderId: order.id })
     return created(workOrderView(store, order, now))
   }),
@@ -788,6 +848,7 @@ export const workOrderRoutes: Route[] = [
     const order = findWorkOrder(ctx)
     transition(order, ['OPEN', 'ASSIGNED', 'IN_PROGRESS'], 'assign')
     checkVersion(order, version)
+    requireOperator(ctx.store, order, assignee!.id)
     const before = order.status
     Object.assign(order, { assigneeId: assignee!.id, status: before === 'IN_PROGRESS' ? 'IN_PROGRESS' : 'ASSIGNED' })
     touch(order, ctx.now)
@@ -855,7 +916,9 @@ export const workOrderRoutes: Route[] = [
     touch(order, ctx.now)
     recordEvent(ctx.store, order, 'CANCELLED', ctx.user!.id, ctx.now, { before, note: reason })
     afterClosed(ctx, order)
-    return ok(workOrderView(ctx.store, order, ctx.now))
+    // #91: the cancel succeeds; open columns of the machine come back as a warning.
+    const open = ctx.store.slots.filter(slot => slot.machineId === order.machineId && slot.columnOpen).map(slot => slot.slotCode!)
+    return ok({ ...workOrderView(ctx.store, order, ctx.now), columnOpen: open.length ? open : null })
   }),
   route('POST', '/work-orders/:id/alerts', { permission: 'WORK_ORDER_MANAGE' }, ctx => {
     const form = new Form(ctx.body, ['alertId'])

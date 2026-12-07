@@ -22,16 +22,17 @@ const M2 = '20000000-0000-0000-0000-000000000002'
 
 // ---- who does field work
 
-test('ADMIN only assigns field work: the screens drop restock, box removal and maintenance commands; the grant is unchanged', () => {
+test('ADMIN only assigns field work: the screens drop restock, box removal and maintenance commands; #89 the backend no longer grants column work', () => {
   for (const code of FIELD_WORK_PERMISSIONS) {
-    assert.equal(can(['ADMIN'], code), true, `backend still grants ${code}`)
+    const columnWork = code === 'MAINTENANCE_COMMAND_EXECUTE' || code === 'INVENTORY_REMOVE_EXECUTE'
+    assert.equal(can(['ADMIN'], code), !columnWork, columnWork ? `#89: ADMIN never holds ${code}` : `backend still grants ${code}`)
     assert.equal(screenPermissions(['ADMIN']).has(code), false, `no ${code} on the ADMIN screens`)
   }
   assert.ok(FIELD_WORK_PERMISSIONS.includes('RESTOCK_EXECUTE') && FIELD_WORK_PERMISSIONS.includes('INVENTORY_LOAD_DIRECT'), 'restock is field work too')
   assert.equal(screenPermissions(['ADMIN']).has('WORK_ORDER_MANAGE'), true, 'assigning stays')
   assert.equal(screenPermissions(['ADMIN']).has('WORK_ORDER_REVIEW'), true, 'reviewing stays')
   assert.equal(screenPermissions(['ADMIN']).has('MACHINE_RESET'), true)
-  for (const code of ['WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE']) assert.equal(screenPermissions(['STAFF']).has(code), true, code)
+  for (const code of ['WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']) assert.equal(screenPermissions(['STAFF']).has(code), true, code)
   assert.equal(assignsOnly(['ADMIN']), true)
   assert.equal(assignsOnly({ roles: ['STAFF'], permissions: ['WORK_ORDER_EXECUTE'] }), false)
   assert.equal(doesFieldWork(['STAFF']), true)

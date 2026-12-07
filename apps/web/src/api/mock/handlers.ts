@@ -13,6 +13,8 @@ import { dashboardRoutes } from './dashboard.ts'
 import { activeWorkOrderOf, workOrderFromAlert, workOrderRoutes } from './work-orders.ts'
 import { kioskPairingRoutes } from './kiosk-pairing.ts'
 import { workOrderEvidenceRoutes } from './work-order-evidence.ts'
+import { removalTaskScope, settleTasks, workOrderTaskRoutes } from './work-order-tasks.ts'
+import { findWorkOrder } from './work-orders.ts'
 import { mediaRoutes, syncProductImage } from './media.ts'
 import { currentOrderOf, identityExtras, openPendingOrder, orderInProgressError, revokeOwnKey } from './kiosk-session.ts'
 
@@ -437,7 +439,11 @@ export const routes: Route[] = [
   }),
   route('PATCH', '/machines/:machineId/status', 'admin', ctx => {
     const machine = findMachine(ctx)
-    Object.assign(machine, { status: statusForm(ctx, MACHINE_STATUSES), updatedAt: iso(ctx.now) })
+    const status = statusForm(ctx, MACHINE_STATUSES)
+    // #91: no activation while a column of the machine is open.
+    const open = ctx.store.slots.filter(slot => slot.machineId === machine.id && slot.columnOpen)
+    if (status === 'ACTIVE' && open.length) throw conflict(`COLUMN_OPEN: column ${open.map(slot => slot.slotCode).join(', ')} of machine ${machine.code} is open`)
+    Object.assign(machine, { status, updatedAt: iso(ctx.now) })
     return ok(machineView(ctx.store, machine, ctx.now))
   }),
 
@@ -454,7 +460,7 @@ export const routes: Route[] = [
     form.done()
     if (ctx.store.slots.some(slot => slot.machineId === machine.id && slot.slotCode === slotCode)) throw conflict('Slot code is already in use for this machine') // MachineSlotService, English as the backend sends it
     const at = iso(ctx.now)
-    const slot = { id: newId(), machineId: machine.id, slotCode, capacity, status: 'ACTIVE' as const, refillGateOpen: false, createdAt: at, updatedAt: at }
+    const slot = { id: newId(), machineId: machine.id, slotCode, capacity, status: 'ACTIVE' as const, refillGateOpen: false, columnOpen: false, createdAt: at, updatedAt: at }
     ctx.store.slots.push(slot)
     return created(slot)
   }),
@@ -605,18 +611,35 @@ export const routes: Route[] = [
     }
     return created({ operationId, quantity, items: items.map(item => itemView(item, now, store)) })
   }),
-  route('POST', '/inventory/:id/remove', 'any', ctx => {
+  route('POST', '/inventory/:id/remove', { permission: 'INVENTORY_REMOVE_EXECUTE' }, ctx => {
     const { store, now } = ctx
     const item = byId(store.items, ctx.params.id, 'Không tìm thấy hộp hàng.')
-    const form = new Form(ctx.body, ['reason'])
-    const reason = form.text('reason', 500)
+    // #89: under the caller's IN_PROGRESS work order of the machine; #93: in an OPEN task of the slot (legacy: free reason).
+    const form = new Form(ctx.body, ['workOrderId', 'reason', 'taskId', 'note'])
+    const data = ctx.body as Record<string, unknown>
+    const given = data.reason === undefined || data.reason === null ? null : form.text('reason', 500)
+    const note = form.optionalText('note', 450)
     form.done()
+    if (typeof data.workOrderId !== 'string') throw new MockHttpError(400, 'WORK_ORDER_REQUIRED: a removal needs the IN_PROGRESS work order it is done for')
+    const order = findWorkOrder(ctx, data.workOrderId)
+    if (order.assigneeId !== ctx.user!.id) throw notFound('Work order not found')
+    if (order.machineId !== item.machineId) throw conflict(`WORK_ORDER_OTHER_MACHINE: work order ${order.code} belongs to another machine`)
+    if (order.status !== 'IN_PROGRESS') throw conflict(`WORK_ORDER_NOT_IN_PROGRESS: work order ${order.code} is ${order.status}`)
+    const open = store.slots.filter(slot => slot.machineId === item.machineId && slot.columnOpen)
+    if (open.length) throw conflict(`COLUMN_OPEN: column ${open.map(slot => slot.slotCode).join(', ')} of the machine is open`)
+    const scope = removalTaskScope(ctx, order, item, typeof data.taskId === 'string' ? data.taskId : null)
+    if (scope.reason && given && given !== scope.reason) throw new MockHttpError(400, `REASON_MISMATCH: the task records ${scope.reason}`)
+    if (scope.noteRequired && !note) throw new MockHttpError(400, 'NOTE_REQUIRED: a REMOVE_DAMAGED task needs a note')
+    if (!scope.reason && !given) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { reason: 'Không được để trống.' })
+    const reason = [scope.reason ?? given, note].filter(Boolean).join(' · ')
     if (item.status !== 'AVAILABLE' && item.status !== 'EXPIRED') throw conflict('Chỉ gỡ được hộp đang sẵn sàng hoặc đã hết hạn.')
     const before = item.status
     setItemStatus(item, 'REMOVED', now)
     item.removedAt = iso(now)
     // Like InventoryService.remove: a fresh random reference per removal, shared with no other row.
     history(store, item, 'REMOVE', now, { referenceId: newId(), performedBy: ctx.user!.id, reason, statusBefore: before, statusAfter: 'REMOVED' })
+    if (scope.task) scope.task.removedCount += 1
+    settleTasks(store, item.slotId, now)
     return ok(itemView(item, now, store))
   }),
 
@@ -815,6 +838,7 @@ export const routes: Route[] = [
   ...kioskPairingRoutes,
   // ---- work order evidence and review (backend #82), product / machine images (backend #80)
   ...workOrderEvidenceRoutes,
+  ...workOrderTaskRoutes,
   ...mediaRoutes,
 ]
 

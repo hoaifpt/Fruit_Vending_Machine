@@ -11,6 +11,7 @@ import type { MockPricing } from './pricing.ts'
 import { seedMaintenanceCommands, seedPlans, seedWorkOrders } from './work-orders.ts'
 import { seedEvidence } from './work-order-evidence.ts'
 import type { MockAttachment, MockChecklistItem, MockPlanChecklistItem } from './work-order-evidence.ts'
+import type { MockPlanTask, MockTask } from './work-order-tasks.ts'
 import type { MockCatalogImage } from './media.ts'
 import type { MockMaintenanceCommand, MockPlan, MockRestockLine, MockWorkOrder, MockWorkOrderEvent } from './work-orders.ts'
 
@@ -81,6 +82,9 @@ export interface MockStore {
   workOrderEvents: MockWorkOrderEvent[]
   restockLines: MockRestockLine[]
   maintenancePlans: MockPlan[]
+  /** Backend #93: per-column tasks of work orders and the task templates of plans. */
+  workOrderTasks: MockTask[]
+  planTasks: MockPlanTask[]
   /** Backend #82: photos (soft-deleted ones kept), checklists of work orders, checklist templates of plans, upload times per user (429). */
   workOrderAttachments: MockAttachment[]
   workOrderChecklist: MockChecklistItem[]
@@ -159,12 +163,14 @@ export const SEED_PERMISSIONS: readonly MockPermission[] = [
   { code: 'WORK_ORDER_READ_ALL', description: "List and view every work order" },
   { code: 'WORK_ORDER_READ_ASSIGNED', description: "View the work orders assigned to me" },
   { code: 'WORK_ORDER_REVIEW', description: "Review submitted work orders: approve (DONE) or reject (back to IN_PROGRESS)" },
+  { code: 'INVENTORY_REMOVE_EXECUTE', description: "Record a bowl taken out by hand under an assigned work order (Staff)" },
 ]
 /** V8 role ids (fixed in every environment); V13 maps ADMIN to every permission and STAFF to the operations ones. */
 export const SEED_ROLE_IDS = { ADMIN: '10000000-0000-0000-0000-000000000001', STAFF: '10000000-0000-0000-0000-000000000002' } as const
-export const SEED_STAFF_PERMISSIONS = ['ALERT_MANAGE', 'ALERT_READ', 'BATCH_CREATE', 'BATCH_READ', 'CUSTOMER_REPORT_READ', 'DASHBOARD_READ', 'INVENTORY_READ', 'INVENTORY_WRITE', 'MACHINE_READ', 'MAINTENANCE_COMMAND_EXECUTE', 'MAINTENANCE_COMMAND_READ', 'MAINTENANCE_PLAN_READ', 'ORDER_READ', 'PRICING_READ', 'PRODUCT_READ', 'RESTOCK_EXECUTE', 'WORK_ORDER_EXECUTE', 'WORK_ORDER_READ_ASSIGNED'] as const
+export const SEED_STAFF_PERMISSIONS = ['ALERT_MANAGE', 'ALERT_READ', 'BATCH_CREATE', 'BATCH_READ', 'CUSTOMER_REPORT_READ', 'DASHBOARD_READ', 'INVENTORY_READ', 'INVENTORY_REMOVE_EXECUTE', 'INVENTORY_WRITE', 'MACHINE_READ', 'MAINTENANCE_COMMAND_EXECUTE', 'MAINTENANCE_COMMAND_READ', 'MAINTENANCE_PLAN_READ', 'ORDER_READ', 'PRICING_READ', 'PRODUCT_READ', 'RESTOCK_EXECUTE', 'WORK_ORDER_EXECUTE', 'WORK_ORDER_READ_ASSIGNED'] as const
 const seedRoles = (): MockRole[] => [
-  { id: SEED_ROLE_IDS.ADMIN, name: 'ADMIN', description: 'System administrator', permissions: SEED_PERMISSIONS.map(permission => permission.code) },
+  // V30 (#89): column work is STAFF only.
+  { id: SEED_ROLE_IDS.ADMIN, name: 'ADMIN', description: 'System administrator', permissions: SEED_PERMISSIONS.map(permission => permission.code).filter(code => code !== 'MAINTENANCE_COMMAND_EXECUTE' && code !== 'INVENTORY_REMOVE_EXECUTE') },
   { id: SEED_ROLE_IDS.STAFF, name: 'STAFF', description: 'Machine operations and inventory staff', permissions: [...SEED_STAFF_PERMISSIONS] },
 ]
 
@@ -207,7 +213,7 @@ export function createStore(nowMs: number): MockStore {
   const slot = (n: number, machineIndex: number, slotCode: string, capacity: number): S['MachineSlotResponse'] =>
     // The real backend only allows slot codes A and B (one per column); the mock keeps its older multi-slot layout so the
     // sample stock stays rich, hence the cast.
-    ({ id: uuid('30000000', n), machineId: machines[machineIndex].id, slotCode: slotCode as S['MachineSlotResponse']['slotCode'], capacity, status: 'ACTIVE', refillGateOpen: false, ...stamp })
+    ({ id: uuid('30000000', n), machineId: machines[machineIndex].id, slotCode: slotCode as S['MachineSlotResponse']['slotCode'], capacity, status: 'ACTIVE', refillGateOpen: false, columnOpen: false, ...stamp })
   const slots = [slot(1, 0, 'A1', 10), slot(2, 0, 'A2', 10), slot(3, 0, 'B1', 10), slot(4, 1, 'A1', 8), slot(5, 1, 'A2', 8)]
 
   const product = (n: number, sku: string, name: string, price: number, status: S['ProductResponse']['status'] = 'ACTIVE'): S['ProductResponse'] =>
@@ -411,10 +417,13 @@ export function createStore(nowMs: number): MockStore {
   const { workOrders, workOrderEvents, restockLines, doneAt } = seedWorkOrders(nowMs, { machines, users, alerts, slots, products })
   const maintenancePlans = seedPlans(nowMs, { machines, users }, doneAt)
   const evidence = seedEvidence(nowMs, { machines, users, workOrders, workOrderEvents, maintenancePlans })
+  const legacy = (orders: MockWorkOrder[]) => { for (const order of orders) order.legacyColumnScope = true; return orders }
   const pricing: MockPricing = { enabled: true, percent: 50, version: 3, updatedAt: iso(-30 * DAY), updatedById: adminId }
 
   return {
-    users, products, machines, slots, credentials, batches, items, transactions, orders, payments, alerts, workOrders, workOrderEvents, restockLines, maintenancePlans,
+    users, products, machines, slots, credentials, batches, items, transactions, orders, payments, alerts,
+    // #93: the seeded work orders predate tasks (legacyColumnScope).
+    workOrders: legacy(workOrders), workOrderEvents, restockLines, maintenancePlans, workOrderTasks: [], planTasks: [],
     ...evidence, evidenceUploadLog: {}, catalogImages: {},
     pricing, webhookLogs, heartbeats, readings, machineEvents, maintenanceCommands: seedMaintenanceCommands(nowMs, { machines, users, slots, items }),
     refunds: seedRefunds(payments, users[0]), exportLog: [],

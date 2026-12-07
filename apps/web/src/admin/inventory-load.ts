@@ -11,7 +11,7 @@ import type { Batch, Machine, Slot } from '../api/resources.ts'
 import type { components } from '../api/schema'
 import { formatDateTime } from '../lib/format.ts'
 import { ValidationError } from './form-error.ts'
-import { describeRemoveError } from './inventory-map.ts'
+import { REMOVE_INVALID, describeRemoveError } from './inventory-map.ts'
 
 type S = components['schemas']
 export type LoadBody = S['LoadInventoryRequest']
@@ -285,11 +285,14 @@ export function reasonProblem(raw: string): string {
   return text.length > REASON_MAX ? REASON_TOO_LONG : ''
 }
 
-/** POST /inventory/{id}/remove body: exactly { reason }, trimmed. */
-export function removeBody(raw: string): RemoveBody {
+/**
+ * POST /inventory/{id}/remove body under a work order started before tasks existed (#89): { workOrderId, reason },
+ * trimmed. Under tasks see work-order-tasks.ts manualRemoveBody.
+ */
+export function removeBody(raw: string, workOrderId: string): RemoveBody {
   const problem = reasonProblem(raw)
   if (problem) throw new ValidationError({ reason: problem })
-  return { reason: raw.trim() }
+  return { workOrderId, reason: raw.trim() }
 }
 
 /**
@@ -300,6 +303,8 @@ export function describeRemoveFailure(error: unknown): { error: unknown; stale: 
   if (error instanceof ApiError && error.status === 400) {
     const reason = error.fieldErrors.reason
     if (reason) return { error: new ValidationError({ reason: /size|500|max/i.test(reason) ? REASON_TOO_LONG : /blank|null|empty|required/i.test(reason) ? REASON_REQUIRED : reason }), stale: false }
+    const code = /^([A-Z][A-Z0-9_]{2,}):/.exec(error.message)?.[1]
+    if (code && REMOVE_INVALID[code]) return { error: new ApiError(400, REMOVE_INVALID[code]), stale: code === 'REASON_MISMATCH' }
     return { error: new ApiError(400, 'Máy chủ từ chối lý do rút hộp. Kiểm tra lý do (1–500 ký tự) rồi thử lại.'), stale: false }
   }
   return describeRemoveError(error)

@@ -110,8 +110,14 @@ export const inventoryApi = {
   list: (query: Query<'listInventory'>, signal?: AbortSignal) => list<InventoryItem>('/inventory', query, signal),
   history: (query: Query<'listInventoryTransactions'>, signal?: AbortSignal) => list<InventoryTransaction>('/inventory/transactions', query, signal),
   load: (body: S['LoadInventoryRequest']) => api.post<S['InventoryLoadResponse']>('/inventory/load', body),
-  remove: (itemId: string, reason: string) => api.post<InventoryItem>(`/inventory/${id(itemId)}/remove`, { reason }),
+  /**
+   * #89/#93: a bowl taken out by hand, by the STAFF assignee of an IN_PROGRESS work order of its machine
+   * (INVENTORY_REMOVE_EXECUTE). Under tasks the reason comes from the task (optional, must match); the free reason only
+   * under a work order started before tasks existed (legacyColumnScope).
+   */
+  remove: (itemId: string, body: RemoveInventoryBody) => api.post<InventoryItem>(`/inventory/${id(itemId)}/remove`, body),
 }
+export type RemoveInventoryBody = S['RemoveInventoryRequest']
 
 export const ordersApi = {
   list: (query: Query<'listOrders'>, signal?: AbortSignal) => list<OrderSummary>('/orders', query, signal),
@@ -257,6 +263,32 @@ export const workOrdersApi = {
   linkAlert: (workOrderId: string, alertId: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/alerts`, { alertId }),
 }
 
+// Work order tasks (backend #93, docs/work-orders.md "Việc theo cột"): what may be done on which column. Anyone who may
+// read the work order lists them (with allowedOperations / blockedReason computed now); WORK_ORDER_MANAGE adds, edits
+// (with version) and deletes (only while unused); the assignee marks done, skips with a reason or reopens.
+export type WorkOrderTask = S['WorkOrderTaskResponse']
+export type WorkOrderTaskType = NonNullable<WorkOrderTask['type']>
+export type WorkOrderTaskStatus = NonNullable<WorkOrderTask['status']>
+export type WorkOrderTaskInput = S['WorkOrderTaskInput']
+export type WorkOrderTaskAdded = S['WorkOrderTaskAddedResponse']
+export type WorkOrderTaskSummary = S['WorkOrderTaskSummary']
+export type TaskCommand = S['TaskCommand']
+export type PlanTask = S['PlanTaskResponse']
+
+export const workOrderTasksApi = {
+  list: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderTask[]>(`/work-orders/${id(workOrderId)}/tasks`, undefined, signal),
+  /** 409 TASK_DUPLICATE (same slot and type); 400 ASSIGNEE_CANNOT_OPERATE when assigned to someone who may not operate columns. */
+  add: (workOrderId: string, body: WorkOrderTaskInput) => api.post<WorkOrderTaskAdded>(`/work-orders/${id(workOrderId)}/tasks`, body),
+  update: (workOrderId: string, taskId: string, body: S['UpdateWorkOrderTaskRequest']) => api.patch<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}`, body),
+  /** Only while nothing was removed or commanded for it (409 TASK_IN_USE). */
+  remove: (workOrderId: string, taskId: string) => api.delete<void>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}`),
+  /** 409 TASK_CONDITION_NOT_MET while the column still holds bowls in scope (or the refill gate is open). */
+  done: (workOrderId: string, taskId: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/done`),
+  skip: (workOrderId: string, taskId: string, reason: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/skip`, { reason }),
+  /** SKIPPED or DONE by hand → OPEN (met automatically: 409 TASK_NOT_REOPENABLE). */
+  reopen: (workOrderId: string, taskId: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/reopen`),
+}
+
 // Work order evidence (backend #82, docs/work-order-evidence.md). WORK_ORDER_EXECUTE (assignee or Admin) uploads photos
 // and ticks the checklist while IN_PROGRESS; WORK_ORDER_MANAGE replaces the checklist while OPEN/ASSIGNED (with version);
 // WORK_ORDER_REVIEW (ADMIN) reads the review and approves (→ DONE) or rejects (→ IN_PROGRESS) a PENDING_REVIEW work order.
@@ -360,6 +392,8 @@ export const maintenancePlansApi = {
   workOrders: (planId: string, signal?: AbortSignal) => api.get<PlanWorkOrder[]>(`/maintenance-plans/${id(planId)}/work-orders`, undefined, signal),
   /** MAINTENANCE_PLAN_MANAGE (backend #82): replaces the checklist template (0..30 items); generated work orders keep theirs. */
   replaceChecklist: (planId: string, body: S['ReplacePlanChecklistRequest']) => api.put<MaintenancePlan>(`/maintenance-plans/${id(planId)}/checklist`, body),
+  /** MAINTENANCE_PLAN_MANAGE (backend #93): replaces the task templates (0..20) copied into every generated work order. */
+  replaceTasks: (planId: string, body: S['ReplacePlanTasksRequest']) => api.put<MaintenancePlan>(`/maintenance-plans/${id(planId)}/tasks`, body),
 }
 
 // Maintenance commands (tab "Bảo trì" of C3, FE 7.4; also the restock of FE 7.2): api.yaml (backend #64, #68).

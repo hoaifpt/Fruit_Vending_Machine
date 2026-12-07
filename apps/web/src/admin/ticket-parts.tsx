@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError } from '../api/client.ts'
-import { restockApi, workOrdersApi } from '../api/resources.ts'
+import { restockApi, slotsApi, workOrdersApi } from '../api/resources.ts'
 import type { SlotSuggestion, WorkOrder, WorkOrderEvent } from '../api/resources.ts'
 import { Button } from '../components/ui/button.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
@@ -25,6 +25,8 @@ import {
 import type { EditValues, TicketAction, TicketScreen, TicketValues, TicketViewer } from './tickets.ts'
 import { EvidenceIncompleteError, completeLabel, evidenceIncompleteLines, isEvidenceIncomplete, submitsForReview } from './work-order-evidence.ts'
 import { useEvidenceViewer } from './work-order-evidence-hooks.ts'
+import { TASK_LIMIT, TASK_TYPES, TASK_TYPE_HELP, TASK_TYPE_LABELS, cancelColumnWarning, operateWarning, taskErrorText } from './work-order-tasks.ts'
+import type { WorkOrderTaskInput } from '../api/resources.ts'
 
 const summary = (ticket: WorkOrder) => `${ticket.code ?? ticketTypeLabel(ticket.type)} · máy ${ticket.machineCode}`
 const TOUCH = 'max-sm:h-11'
@@ -107,10 +109,13 @@ export function AssignSheet(props: ActionProps) {
     description={`Nhân viên được chọn nhận thông báo và thấy phiếu trong “Phiếu công việc” của mình.${ticket.status === 'IN_PROGRESS' ? ' Phiếu đang thực hiện vẫn giữ trạng thái, người mới làm tiếp.' : ''}`}
     onSubmit={async () => {
       if (!form.values.assigneeId) form.fail({ assigneeId: 'Chọn nhân viên phụ trách.' })
+      // #93: a work order with column tasks only goes to someone who operates the machine (400 ASSIGNEE_CANNOT_OPERATE).
       if (form.values.assigneeId === ticket.assignee?.id) form.fail({ assigneeId: 'Đây đã là người phụ trách hiện tại. Chọn người khác.' })
       await act(props, 'assign', () => workOrdersApi.assign(ticket.id!, { assigneeId: form.values.assigneeId, version: ticket.version ?? 0 }))
     }}>
     <TicketFacts ticket={ticket} />
+    {(ticket.taskSummary?.open ?? 0) + (ticket.taskSummary?.done ?? 0) + (ticket.taskSummary?.skipped ?? 0) > 0 && <p className="mb-3 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">Phiếu có việc theo cột: chỉ giao được cho nhân viên thao tác máy (Quản trị viên không thao tác cột).</p>}
+    {operateWarning(ticket) && <p role="alert" className="mb-3 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">{operateWarning(ticket)}</p>}
     <FormField label="Nhân viên phụ trách" required error={form.errors.assigneeId} className="mb-2"
       hint={staffHint(canUsers, staff, 'Chưa có tài khoản nhân viên đang hoạt động. Tạo ở màn Tài khoản.')}>
       <NativeSelect value={form.values.assigneeId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('assigneeId')(event.target.value)}>
@@ -214,7 +219,12 @@ export function CancelSheet(props: ActionProps) {
     onSubmit={async () => {
       const { body, error } = cancelBody(reason, ticket.version)
       if (!body) form.fail({ reason: error ?? 'Nhập lý do hủy.' })
-      await act(props, 'cancel', () => workOrdersApi.cancel(ticket.id!, body!))
+      await act(props, 'cancel', async () => {
+        const cancelled = await workOrdersApi.cancel(ticket.id!, body!)
+        // #91: the cancel succeeded but a column of the machine is still open (no one can close it under this ticket now).
+        const warning = cancelColumnWarning(cancelled.columnOpen)
+        if (warning) toast.warning('Cột của máy vẫn đang mở', { description: warning, duration: 20_000 })
+      })
     }}>
     <TicketFacts ticket={ticket} />
     <FormField label="Lý do hủy" required error={form.errors.reason} className="mb-2"
@@ -299,6 +309,7 @@ function createError(error: unknown): unknown {
   if (ticketsAvailability(error) === 'missing' && error instanceof ApiError && error.status !== 404) return new ApiError(error.status, TICKETS_MISSING)
   const code = errorCode(error)
   if (code === 'MACHINE_INACTIVE') return new ApiError(409, 'Máy đang Ngừng hoạt động nên không tạo phiếu được. Bật máy (Hoạt động hoặc Bảo trì) trước.')
+  if (code === 'ASSIGNEE_CANNOT_OPERATE' || code === 'TASK_DUPLICATE') return new ApiError(error instanceof ApiError ? error.status : 400, taskErrorText(code))
   if (code === 'NOTHING_TO_RESTOCK') return new ApiError(409, 'Máy không có ngăn nào cần nạp theo gợi ý (các ngăn còn đủ hàng hoặc chưa biết sản phẩm). Không có phiếu nào được tạo.')
   if (error instanceof ApiError && error.status === 400 && !Object.keys(error.fieldErrors).length && /assignee/i.test(error.message)) {
     return new ApiError(400, 'Người được chọn không nhận phiếu được (không hoạt động hoặc thiếu quyền thực hiện phiếu). Chọn người khác.')
@@ -338,6 +349,8 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
   const { values, errors } = form
   const [now] = useState(() => Date.now())
   const fromSuggestions = values.type === 'RESTOCK' && canPlan
+  // #93: column tasks of the new work order (not for one created from the restock suggestions: those get theirs).
+  const [tasks, setTasks] = useState<WorkOrderTaskInput[]>([])
   return <FormSheet title="Tạo phiếu công việc" submitLabel="Tạo phiếu" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã tạo phiếu công việc" successDescription={values.title.trim() || null}
     description="Phiếu giao một việc tại máy cho nhân viên. Chọn người phụ trách ngay hoặc phân công sau; phiếu không xóa được, chỉ hủy kèm lý do."
@@ -346,7 +359,8 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
       if (Object.keys(problems).length) form.fail(problems)
       let ticket: WorkOrder
       try {
-        ticket = fromSuggestions ? await restockApi.createFromSuggestions(values.machineId, restockFromSuggestionsBody(values)) : await workOrdersApi.create(createTicketBody(values))
+        ticket = fromSuggestions ? await restockApi.createFromSuggestions(values.machineId, restockFromSuggestionsBody(values))
+          : await workOrdersApi.create(createTicketBody(values, tasks.filter(task => task.slotId && task.type)))
       } catch (error) { throw createError(error) }
       created(ticket)
     }}>
@@ -358,7 +372,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
         </NativeSelect>
       </FormField>
       <FormField label="Máy" required error={errors.machineId} className="mb-4" hint={machines.length ? undefined : 'Đang tải danh sách máy…'}>
-        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('machineId')(event.target.value)}>
+        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]) }}>
           <option value="">Chọn máy…</option>
           {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
@@ -383,6 +397,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
         <Input type="datetime-local" value={values.dueAt} min={localMinute(now)} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueAt')(event.target.value)} />
       </FormField>
     </div>
+    {!fromSuggestions && values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} />}
     <FormField label="Người phụ trách (không bắt buộc)" error={errors.assigneeId} className="mb-4"
       hint={!canUsers ? 'Tài khoản này không có quyền xem danh sách nhân viên; phiếu ở trạng thái Chưa phân công, phân công sau.' : staff.error ? 'Không tải được danh sách nhân viên; có thể phân công sau.' : staff.loading ? 'Đang tải danh sách nhân viên…' : 'Để trống thì phiếu ở trạng thái Chưa phân công.'}>
       <NativeSelect value={values.assigneeId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('assigneeId')(event.target.value)}>
@@ -391,6 +406,38 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
       </NativeSelect>
     </FormField>
   </FormSheet>
+}
+
+/**
+ * "Việc theo cột" rows: column + type (at most 20, no column twice with the same type). For a new work order, and as the
+ * templates of a maintenance plan (`hint` replaces the help line).
+ */
+export function TaskRows({ machineId, tasks, setTasks, hint }: { machineId: string; tasks: WorkOrderTaskInput[]; setTasks: (tasks: WorkOrderTaskInput[]) => void; hint?: string }) {
+  const slots = useApi(signal => slotsApi.list(machineId, { page: 0, size: 100 }, signal), `${machineId}|create-task-slots`)
+  const options = slots.data?.content ?? []
+  const set = (index: number, patch: Partial<WorkOrderTaskInput>) => setTasks(tasks.map((task, at) => at === index ? { ...task, ...patch } : task))
+  const taken = (index: number, slotId: string, type: string) => tasks.some((task, at) => at !== index && task.slotId === slotId && task.type === type)
+  return <fieldset className="mb-4 grid gap-2 rounded-lg border px-3.5 py-3">
+    <legend className="px-1 text-[13px] font-medium">Việc theo cột (không bắt buộc)</legend>
+    <p className="text-[13px] text-muted-foreground">{hint ?? 'Nhân viên chỉ rút hộp, xả cột, mở cổng nạp được trên ngăn và theo loại việc có ở đây. Phiếu có việc chỉ giao được cho nhân viên thao tác máy. Thêm, sửa việc sau ở trang chi tiết phiếu.'}</p>
+    {slots.error && <p role="alert" className="text-[13px] text-destructive">Không tải được danh sách ngăn: {errorMessage(slots.error)}</p>}
+    {tasks.map((task, index) => <div key={index} className="grid gap-2 sm:grid-cols-[8.5rem_1fr_auto] sm:items-start">
+      <NativeSelect aria-label={`Ngăn của việc ${index + 1}`} value={task.slotId} className="max-sm:h-11 max-sm:text-base" onChange={event => set(index, { slotId: event.target.value })}>
+        <option value="">Chọn ngăn</option>
+        {options.map(slot => <option key={slot.id} value={slot.id}>Ngăn {slot.slotCode}</option>)}
+      </NativeSelect>
+      <span className="grid gap-1">
+        <NativeSelect aria-label={`Loại việc ${index + 1}`} value={task.type} className="max-sm:h-11 max-sm:text-base" onChange={event => set(index, { type: event.target.value as WorkOrderTaskInput['type'] })}>
+          <option value="">Chọn loại việc</option>
+          {TASK_TYPES.map(type => <option key={type} value={type} disabled={taken(index, task.slotId, type)}>{TASK_TYPE_LABELS[type]}</option>)}
+        </NativeSelect>
+        {task.type && <span className="text-xs text-muted-foreground">{TASK_TYPE_HELP[task.type]}</span>}
+      </span>
+      <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-label={`Bỏ việc ${index + 1}`} onClick={() => setTasks(tasks.filter((_, at) => at !== index))}>Bỏ</Button>
+    </div>)}
+    <Button type="button" variant="outline" size="sm" className="justify-self-start max-sm:h-11" disabled={tasks.length >= TASK_LIMIT}
+      onClick={() => setTasks([...tasks, { slotId: '', type: '' as WorkOrderTaskInput['type'] }])}>Thêm việc</Button>
+  </fieldset>
 }
 
 /** `min` of the due time input: now, as Vietnam local `YYYY-MM-DDTHH:mm`. */

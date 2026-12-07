@@ -9,6 +9,9 @@
 // with lineVariances. RESTOCK_PLAN (Admin) also plans the lines here (add, change, take out while nothing was loaded).
 // The step always follows server data (work order, lines, the machine's slots and running command: restock.ts), so a
 // reload lands on the right step. Nothing is deleted: bowls taken out stay in the history as REMOVED.
+// Backend #89/#91/#93: commands go under this work order by its assignee (STAFF); emptying a column takes two steps
+// (EMPTY_COLUMN opens it, CLOSE_COLUMN takes the bowls out) and nothing else runs while it is open; a work order with
+// tasks allows only the operations of its OPEN tasks, with the task's reason (a legacy one keeps the reason picker).
 // Backend #82: a RESTOCK needs a photo at the machine and one after; the "Bằng chứng" block (and the checklist, if any)
 // sits under the steps while IN_PROGRESS, the last step is "Gửi duyệt" (or "Hoàn tất" for an assignee who may review),
 // 409 EVIDENCE_INCOMPLETE lists what is missing, and a PENDING_REVIEW work order shows as sent for review.
@@ -17,8 +20,8 @@ import type { Ref } from 'react'
 import { Check, Lock as LockIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { ApiError } from '../../api/client.ts'
-import { batchesApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrdersApi } from '../../api/resources.ts'
-import type { Batch, InventorySummary, LinkedMaintenanceCommand, Machine, MaintenanceCommand, MaintenanceReason, RestockLine, RestockView, Slot, WorkOrder } from '../../api/resources.ts'
+import { batchesApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrderTasksApi, workOrdersApi } from '../../api/resources.ts'
+import type { Batch, InventorySummary, LinkedMaintenanceCommand, Machine, MaintenanceCommand, MaintenanceReason, RestockLine, RestockView, Slot, WorkOrder, WorkOrderTask } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../../components/ui/input.tsx'
@@ -34,9 +37,10 @@ import type { FitConflict, LoadRoom, Reload } from '../inventory-load.ts'
 import { ConfirmDialog, ErrorState, Link, Loading, PageHead, useForm } from '../kit.tsx'
 import {
   COMMAND_INFO, MAINTENANCE_IDLE_POLL_MS, MAINTENANCE_POLL_MS, REASON_OPTIONS, commandLabel, commandStatusLabel, commandStatusText, createAttempts,
-  isMaintenanceMissing, machineLock, needsRefresh, reasonLabel, runningCommand, sendMaintenanceCommand, slotPlan,
+  isMaintenanceMissing, machineLock, needsRefresh, openColumns, reasonLabel, runningCommand, sendMaintenanceCommand, slotPlan,
 } from '../maintenance-commands.ts'
-import type { ColumnOperation, Lock } from '../maintenance-commands.ts'
+import type { ColumnOperation, CommandInput, Lock } from '../maintenance-commands.ts'
+import { blockedText, commandScope, isLegacy, taskProgressText, taskTypeLabel, tasksOfSlot } from '../work-order-tasks.ts'
 import { ReconcileDialog } from '../maintenance-parts.tsx'
 import { ChecklistPanel, EvidencePanel, RejectionBanner } from '../work-order-evidence-parts.tsx'
 import { useAttachments, useEvidenceViewer } from '../work-order-evidence-hooks.ts'
@@ -166,8 +170,12 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
     lastRunning.current = running?.id
   }, [running])
 
+  // #93: the tasks of the work order (none for a legacy one), read again with everything else.
+  const withTasks = !isLegacy(ticket)
+  const tasks = useApi(signal => (withTasks ? workOrderTasksApi.list(ticketId, signal) : Promise.resolve(undefined)), `restock-tasks|${ticketId}|${withTasks}|${tick}|${ticket.version}`)
   const gates = openGates(slots.data?.content)
-  const derived = restockStep({ status: pendingReview ? 'DONE' : ticket.status, lines, gatesOpen: gates.length, running })
+  const columnsOpen = openColumns(slots.data?.content)
+  const derived = restockStep({ status: pendingReview ? 'DONE' : ticket.status, lines, gatesOpen: gates.length, running, columnsOpen: columnsOpen.length })
   const [chosen, setChosen] = useState<RestockStepKey | null>(null)
   const step = shownStep(derived, chosen, gates.length)
   const executes = mayExecute(ticket, viewer) && !!ticket.assignee?.id
@@ -209,12 +217,12 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
     } finally { setBusy(null) }
   }
   /** One column command linked to this work order (old bowls out, refill gate). Returns whether it was sent. */
-  async function send(operation: ColumnOperation, slot: { id?: string; slotCode?: string }, reason?: MaintenanceReason, note?: string): Promise<boolean> {
+  async function send(operation: ColumnOperation, slot: { id?: string; slotCode?: string }, input: CommandInput = {}): Promise<boolean> {
     if (busy) return false
     if (lock) { lockRef.current?.focus(); return false }
     setBusy(`${operation}|${slot.id}`); setFailure('')
     try {
-      const command = await sendMaintenanceCommand(attempts, machineId, slot.id!, operation, { reason, note, workOrderId: ticketId })
+      const command = await sendMaintenanceCommand(attempts, machineId, slot.id!, operation, { ...input, workOrderId: ticketId })
       focusWait.current = true; setSent(command); commands.reload()
       toast.success(`Đã gửi lệnh “${COMMAND_INFO[operation].label}”`, { description: `Ngăn ${slot.slotCode}. Chờ máy báo xong.` })
       return true
@@ -227,7 +235,8 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   const go = (next: RestockStepKey) => setChosen(next)
   const progress = stepProgress(step)
   const attention = linkedAttention(view.data?.maintenanceCommands)
-  const commandBlock = { lock, lockRef, reloadMachine: machine.reload, running, waitRef, attention, reconcile: setReconciling }
+  const commandBlock = { lock, lockRef, reloadMachine: machine.reload, running, waitRef, attention, reconcile: setReconciling, columnsOpen }
+  const scopeOf = { ticket, tasks: withTasks ? tasks.data : undefined, withTasks }
 
   const readOnly = !executes
   return <>
@@ -253,7 +262,7 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
           {failure && <p role="alert" className={cn(ERROR_BOX, 'my-3')}>{failure}</p>}
           {step === 'start' && <StartStep ticket={ticket} viewer={viewer} lines={lines} executes={executes} busy={busy} start={start} />}
           {step === 'remove' && <RemoveStep lines={lines} view={view.data} slots={slots.data?.content} summaries={summaries} readOnly={readOnly} busy={busy}
-            send={send} next={() => go('load')} block={commandBlock} />}
+            send={send} next={() => go('load')} block={commandBlock} scope={scopeOf} />}
           {step === 'load' && <LoadStep ticketId={ticketId} lines={lines} slots={slots.data?.content} summaries={summaries} batches={batches} readOnly={!canLoad} busy={busy}
             send={send} block={commandBlock} changed={() => { setChosen('load'); refresh(); reloadTicket() }} refreshFigures={refresh}
             back={() => go('remove')} next={() => go('close')} />}
@@ -302,8 +311,12 @@ function StepBar({ step, progress }: { step: RestockStep; progress: { index: num
 interface CommandBlock {
   lock: Lock | null; lockRef: Ref<HTMLDivElement>; reloadMachine: () => void; running?: Pick<MaintenanceCommand, 'operation' | 'status' | 'slotCode'>
   waitRef: Ref<HTMLParagraphElement>; attention?: LinkedMaintenanceCommand; reconcile: (command: LinkedMaintenanceCommand) => void
+  /** #91: codes of the machine's columns open for emptying. */
+  columnsOpen: readonly string[]
 }
-type Send = (operation: ColumnOperation, slot: { id?: string; slotCode?: string }, reason?: MaintenanceReason, note?: string) => Promise<boolean>
+type Send = (operation: ColumnOperation, slot: { id?: string; slotCode?: string }, input?: CommandInput) => Promise<boolean>
+/** #93: the work order and its tasks (undefined while loading; withTasks false for a legacy work order). */
+interface TaskScope { ticket: WorkOrder; tasks?: WorkOrderTask[]; withTasks: boolean }
 
 /** What blocks the commands now (lock with the next step), the command the machine is running, and a linked one in trouble. */
 function CommandState({ block, readOnly }: { block: CommandBlock; readOnly: boolean }) {
@@ -357,12 +370,14 @@ function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: W
 }
 
 /** Step 2: per column, what is there now and the two ways to take bowls out (linked to the work order). */
-function RemoveStep({ lines, view, slots, summaries, readOnly, busy, send, next, block }: {
+function RemoveStep({ lines, view, slots, summaries, readOnly, busy, send, next, block, scope }: {
   lines: readonly RestockLine[]; view: RestockView; slots?: readonly Slot[]; summaries: ApiState<Record<string, InventorySummary>>; readOnly: boolean; busy: string | null
-  send: Send; next: () => void; block: CommandBlock
+  send: Send; next: () => void; block: CommandBlock; scope: TaskScope
 }) {
-  const columns = unique(lines.map(line => line.slotId ?? '')).filter(Boolean)
-  const [asking, setAsking] = useState<{ slotId: string; slotCode: string; count: number; reason: MaintenanceReason } | null>(null)
+  // Columns of the lines, plus those with a task (#93) and any column left open (#91).
+  const columns = unique([...lines.map(line => line.slotId ?? ''), ...(scope.tasks ?? []).map(task => task.slotId ?? ''),
+    ...(slots ?? []).filter(slot => slot.columnOpen).map(slot => slot.id ?? '')]).filter(Boolean)
+  const [asking, setAsking] = useState<{ slotId: string; slotCode: string; count: number; reason?: MaintenanceReason; taskId?: string } | null>(null)
   if (summaries.error && !summaries.data) return <ErrorState error={summaries.error} retry={summaries.reload} />
   if (!summaries.data) return <Loading label="Đang đọc các hộp trong ngăn…" rows={3} />
   return <div className="grid gap-4 text-[14px]">
@@ -371,41 +386,76 @@ function RemoveStep({ lines, view, slots, summaries, readOnly, busy, send, next,
     {columns.map(slotId => {
       const slot = slots?.find(candidate => candidate.id === slotId)
       const slotCode = slot?.slotCode ?? lines.find(line => line.slotId === slotId)?.slotCode ?? ''
-      return <RemoveCard key={slotId} slotId={slotId} slotCode={slotCode} gateOpen={!!slot?.refillGateOpen} summary={summaries.data?.[slotId]} readOnly={readOnly}
-        busy={busy} locked={!!block.lock || !!block.running} send={send} askEmpty={setAsking} />
+      return <RemoveCard key={slotId} slotId={slotId} slotCode={slotCode} gateOpen={!!slot?.refillGateOpen} columnOpen={!!slot?.columnOpen} openColumns={block.columnsOpen}
+        summary={summaries.data?.[slotId]} readOnly={readOnly} busy={busy} locked={!!block.lock || !!block.running} send={send} askEmpty={setAsking} scope={scope} />
     })}
     <p className={NOTE_BOX}>{removedText(view.removedByReason)}</p>
-    {!readOnly && <Button type="button" className={BIG} disabled={!!block.running} onClick={next}>Tiếp tục: Nạp theo dòng</Button>}
-    {asking && <ConfirmDialog title={`Xả cả ngăn ${asking.slotCode}?`} confirmLabel="Xả cả ngăn" danger close={() => setAsking(null)}
-      successMessage="Đã gửi lệnh xả ngăn" successDescription={`Ngăn ${asking.slotCode} · ${reasonLabel(asking.reason)}`}
-      message={<p>{COMMAND_INFO.EMPTY_COLUMN.does} Ngăn đang có {bowls(asking.count)}. Lý do ghi lại: “{reasonLabel(asking.reason)}”.</p>}
-      onConfirm={async () => { if (!(await send('EMPTY_COLUMN', { id: asking.slotId, slotCode: asking.slotCode }, asking.reason))) throw new Error('Chưa gửi được lệnh. Xem thông báo phía trên rồi thử lại.') }} />}
+    {!readOnly && <Button type="button" className={BIG} disabled={!!block.running || block.columnsOpen.length > 0} onClick={next}>Tiếp tục: Nạp theo dòng</Button>}
+    {!readOnly && block.columnsOpen.length > 0 && <p className="text-[13px] text-muted-foreground">Đóng cột {block.columnsOpen.join(', ')} (bước 2) trước khi nạp: máy không nhận lệnh nào khác khi có cột đang mở.</p>}
+    {asking && <ConfirmDialog title={`Mở cột ${asking.slotCode} để xả?`} confirmLabel="Mở cột (bước 1)" close={() => setAsking(null)}
+      successMessage="Đã gửi lệnh mở cột" successDescription={`Ngăn ${asking.slotCode}${asking.reason ? ` · ${reasonLabel(asking.reason)}` : ''}`}
+      message={<div className="grid gap-2"><p>{COMMAND_INFO.EMPTY_COLUMN.does} Ngăn đang có {bowls(asking.count)}.{asking.reason ? ` Lý do ghi lại: “${reasonLabel(asking.reason)}”.` : ''}</p>
+        <p className="font-medium">Khi cột mở, lấy hết hộp ra rồi bấm “Đóng cột ngăn {asking.slotCode}” (bước 2). Trong lúc đó máy không bán và không nhận lệnh nào khác.</p></div>}
+      onConfirm={async () => { if (!(await send('EMPTY_COLUMN', { id: asking.slotId, slotCode: asking.slotCode }, { reason: asking.reason, taskId: asking.taskId }))) throw new Error('Chưa gửi được lệnh. Xem thông báo phía trên rồi thử lại.') }} />}
   </div>
 }
 
-function RemoveCard({ slotId, slotCode, gateOpen, summary, readOnly, busy, locked, send, askEmpty }: {
-  slotId: string; slotCode: string; gateOpen: boolean; summary?: InventorySummary; readOnly: boolean; busy: string | null; locked: boolean
-  send: Send; askEmpty: (target: { slotId: string; slotCode: string; count: number; reason: MaintenanceReason }) => void
+function RemoveCard({ slotId, slotCode, gateOpen, columnOpen, openColumns: machineOpen, summary, readOnly, busy, locked, send, askEmpty, scope }: {
+  slotId: string; slotCode: string; gateOpen: boolean; columnOpen: boolean; openColumns: readonly string[]; summary?: InventorySummary; readOnly: boolean
+  busy: string | null; locked: boolean; send: Send; askEmpty: (target: { slotId: string; slotCode: string; count: number; reason?: MaintenanceReason; taskId?: string }) => void
+  scope: TaskScope
 }) {
   const state = columnState(summary)
   const reasonId = useId()
+  const noteId = useId()
   const [reason, setReason] = useState<MaintenanceReason | ''>('')
+  const [note, setNote] = useState('')
   const chosen: MaintenanceReason = reason || (state?.toRemove ? 'EXPIRED' : 'RESTOCK')
-  const head = slotPlan('REMOVE_ITEM', summary, gateOpen), all = slotPlan('EMPTY_COLUMN', summary, gateOpen)
+  const gates = { refillGateOpen: gateOpen, columnOpen, machineOpenColumns: machineOpen }
+  const headScope = commandScope(scope.ticket, scope.tasks, slotId, 'REMOVE_ITEM')
+  const emptyScope = commandScope(scope.ticket, scope.tasks, slotId, 'EMPTY_COLUMN')
+  const plan = (operation: ColumnOperation, allowed: { allowed: boolean; blocked?: string }) => {
+    const machine = slotPlan(operation, summary, gates)
+    return { count: machine.count, blocked: machine.blocked ?? (allowed.allowed ? undefined : allowed.blocked) }
+  }
+  const head = plan('REMOVE_ITEM', headScope), all = plan('EMPTY_COLUMN', emptyScope)
+  const slotTasks = tasksOfSlot(scope.tasks, slotId)
+  const noteRequired = headScope.noteRequired
   return <section aria-labelledby={`remove-${slotId}`} className={CARD}>
     <h3 id={`remove-${slotId}`} tabIndex={-1} className={HEADING}>Ngăn {slotCode}</h3>
     <p className="text-[13px] text-muted-foreground">{columnText(state)}</p>
-    {!readOnly && state && state.present > 0 && <>
-      <FormField label="Lý do rút" hint="Ghi vào lịch sử hộp.">
+    {scope.withTasks && (slotTasks.length
+      ? <ul className="grid gap-1 text-[13px]" aria-label={`Việc của ngăn ${slotCode}`}>
+        {slotTasks.map(task => <li key={task.id} className="rounded-md bg-muted/40 px-2.5 py-1.5">
+          <span className="font-medium">{taskTypeLabel(task.type)}</span> · {task.status === 'OPEN' ? 'đang mở' : task.status === 'DONE' ? 'đã xong' : 'bỏ qua'}
+          {taskProgressText(task) ? <> · {taskProgressText(task)}</> : null}
+          {task.status === 'OPEN' && task.blockedReason ? <span className="block text-muted-foreground">{blockedText(task.blockedReason)}</span> : null}
+          {task.instructions ? <span className="block text-muted-foreground">Hướng dẫn: {task.instructions}</span> : null}
+        </li>)}
+      </ul>
+      : scope.tasks && <p className="text-[13px] text-muted-foreground">Phiếu không có việc rút hộp cho ngăn này: chỉ mở/đóng cổng nạp theo dòng nạp.</p>)}
+    {columnOpen && <div role="status" className="grid gap-2 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
+      <p><strong className="font-semibold">Cột đang mở để xả.</strong> Lấy hết hộp ra khỏi cột rồi đóng cột: khi đóng, mọi hộp của ngăn được ghi Đã rút (lý do theo lệnh mở cột) và máy đếm số hộp rơi qua cảm biến.</p>
+      {!readOnly && <CommandButton label={`Đóng cột ngăn ${slotCode} (bước 2)`} variant="destructive" pending={busy === `CLOSE_COLUMN|${slotId}`} locked={locked}
+        onClick={() => void send('CLOSE_COLUMN', { id: slotId, slotCode })} />}
+    </div>}
+    {!readOnly && !columnOpen && state && state.present > 0 && <>
+      {!scope.withTasks && <FormField label="Lý do rút" hint="Ghi vào lịch sử hộp.">
         <NativeSelect id={reasonId} value={chosen} className="h-11 text-base sm:text-sm" onChange={event => setReason(event.target.value as MaintenanceReason)}>
           {REASON_OPTIONS.filter(option => option.value !== 'OTHER').map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
-      </FormField>
+      </FormField>}
+      {scope.withTasks && headScope.allowed && headScope.reason && <p className="text-[13px]">Lý do ghi theo việc: <strong className="font-medium">{reasonLabel(headScope.reason)}</strong>.</p>}
+      {noteRequired && headScope.allowed && <FormField label="Ghi chú hộp hỏng" required hint="Bắt buộc với việc rút hộp hỏng.">
+        <Textarea id={noteId} value={note} rows={2} className="text-base sm:text-sm" onChange={event => setNote(event.target.value)} />
+      </FormField>}
       <div className="grid gap-2 sm:flex sm:flex-wrap">
         <CommandButton label={`Rút hộp đáy ngăn ${slotCode}`} pending={busy === `REMOVE_ITEM|${slotId}`} blocked={head.blocked} locked={locked}
-          onClick={() => void send('REMOVE_ITEM', { id: slotId, slotCode }, chosen)} />
-        <CommandButton label={`Xả cả ngăn ${slotCode}`} pending={busy === `EMPTY_COLUMN|${slotId}`} blocked={all.blocked} locked={locked} variant="destructive"
-          onClick={() => askEmpty({ slotId, slotCode, count: all.count, reason: chosen })} />
+          onClick={() => void send('REMOVE_ITEM', { id: slotId, slotCode }, scope.withTasks
+            ? { reason: headScope.reason, taskId: headScope.task?.id, note, noteRequired }
+            : { reason: chosen })} />
+        <CommandButton label={`Mở cột ${slotCode} để xả (bước 1)`} pending={busy === `EMPTY_COLUMN|${slotId}`} blocked={all.blocked} locked={locked}
+          onClick={() => askEmpty({ slotId, slotCode, count: all.count, reason: scope.withTasks ? emptyScope.reason : chosen, taskId: emptyScope.task?.id })} />
       </div>
     </>}
   </section>

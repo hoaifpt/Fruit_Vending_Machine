@@ -306,7 +306,10 @@ function SlotsTab({ machine, canWrite, canKeys, canInventory, jumpTo }: { machin
     { head: 'Sức chứa', sortKey: 'capacity', nowrap: true, cell: slot => <span className="tabular-nums">{slot.capacity} hộp</span> },
     // The inventory summary is an inventory endpoint (INVENTORY_READ), not a machine one.
     ...(canInventory ? [{ head: 'Tồn kho', cell: (slot: Slot) => <SlotSummary machineId={machineId} slot={slot} /> }] : []),
-    { head: 'Trạng thái', sortKey: 'status', cell: slot => <StatusBadge domain="slot" value={slot.status} /> },
+    { head: 'Trạng thái', sortKey: 'status', cell: slot => <span className="grid justify-items-start gap-1"><StatusBadge domain="slot" value={slot.status} />
+      {/* #91: an open column (EMPTY_COLUMN done) does not sell until CLOSE_COLUMN; an open refill gate neither. */}
+      {slot.columnOpen && <span className="text-xs font-medium text-status-warning-foreground">Cột đang mở để xả (chờ đóng cột)</span>}
+      {!slot.columnOpen && slot.refillGateOpen && <span className="text-xs text-muted-foreground">Cổng nạp đang mở</span>}</span> },
     { head: 'Cập nhật', secondary: true, nowrap: true, cell: slot => formatDateTime(slot.updatedAt) },
     ...(canWrite || canInventory ? [{ head: 'Thao tác', cell: (slot: Slot) => <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:justify-start">
       {canWrite && <>

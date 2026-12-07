@@ -8,6 +8,10 @@
 // Staff. Commands need the machine in MAINTENANCE and online, one unfinished command per machine; stock only changes on
 // COMPLETED (or a reconciliation DONE). Every POST carries an Idempotency-Key: a new one per click, the same one when
 // retrying that click after a network error. Nothing is ever deleted.
+// #89: column commands are STAFF work under an assigned IN_PROGRESS work order of the machine (workOrderId required).
+// #91: emptying a column takes two commands: EMPTY_COLUMN opens both gates (no stock change), CLOSE_COLUMN closes them
+// and takes every bowl of the column out; while any column of the machine is open only CLOSE_COLUMN runs (409 COLUMN_OPEN).
+// #93: under a work order with tasks the operation must belong to an OPEN task of the column and the reason is the task's.
 import { ApiError } from '../api/client.ts'
 import { maintenanceCommandsApi } from '../api/resources.ts'
 import type {
@@ -21,12 +25,15 @@ import type { MachineStatus } from './machines.ts'
 import { errorCode } from './form-error.ts'
 
 export type ColumnOperation = Exclude<MaintenanceOperation, 'RESET'>
-export const MAINTENANCE_OPERATIONS = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'RESET'] as const satisfies readonly MaintenanceOperation[]
+export const MAINTENANCE_OPERATIONS = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN', 'RESET'] as const satisfies readonly MaintenanceOperation[]
 /** Operations on one column (POST .../slots/{slotId}/maintenance-commands); RESET has its own endpoint. */
-export const COLUMN_OPERATIONS = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN'] as const satisfies readonly ColumnOperation[]
-/** Operations that take bowls out: a reason is required (and only allowed) for them. */
+export const COLUMN_OPERATIONS = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN'] as const satisfies readonly ColumnOperation[]
+/** Operations that need a reason (and are the only ones allowed one): REMOVE_ITEM and the opening of a column to empty it. */
 export const REMOVAL_OPERATIONS: readonly MaintenanceOperation[] = ['REMOVE_ITEM', 'EMPTY_COLUMN']
 export const isRemoval = (operation: MaintenanceOperation) => REMOVAL_OPERATIONS.includes(operation)
+/** Operations whose completion takes bowls out of stock (removedCount): REMOVE_ITEM, and CLOSE_COLUMN since #91. */
+export const TAKES_OUT: readonly MaintenanceOperation[] = ['REMOVE_ITEM', 'CLOSE_COLUMN']
+export const takesOut = (operation: MaintenanceOperation | undefined) => !!operation && TAKES_OUT.includes(operation)
 export const NOTE_MAX = 500
 
 export const REASONS = ['EXPIRED', 'DAMAGED', 'DISPENSE_FAILED', 'RESTOCK', 'INSPECTION', 'OTHER'] as const satisfies readonly MaintenanceReason[]
@@ -61,8 +68,12 @@ export const COMMAND_INFO: Readonly<Record<MaintenanceOperation, CommandInfo>> =
     does: 'Máy mở cổng dưới khoảng 1 giây để hộp ở đáy ngăn (hộp sẽ bán tiếp theo) rơi ra, rồi cho hộp kế tiếp xuống. Khi máy báo xong, chỉ hộp đáy lúc gửi lệnh chuyển Đã rút.',
   },
   EMPTY_COLUMN: {
-    label: 'Xả cả ngăn', confirm: true, danger: true,
-    does: 'Máy mở cổng dưới khoảng 5 giây để xả cả ngăn. Khi máy báo xong, mọi hộp Sẵn sàng, Hết hạn, Nhả hàng thất bại của ngăn chuyển Đã rút và không bán lại được.',
+    label: 'Mở cột để xả (bước 1)', confirm: true, danger: false,
+    does: 'Máy mở cổng dưới rồi cổng trên của ngăn và giữ cả hai mở để lấy hết hộp ra. Tồn kho chưa đổi. Trong lúc cột mở, máy không bán và không chạy lệnh nào khác; lấy hết hộp ra rồi gửi “Đóng cột, hoàn tất xả” (bước 2).',
+  },
+  CLOSE_COLUMN: {
+    label: 'Đóng cột, hoàn tất xả (bước 2)', confirm: true, danger: true,
+    does: 'Máy đóng cổng trên rồi cổng dưới của ngăn. Khi máy báo xong, mọi hộp Sẵn sàng, Hết hạn, Nhả hàng thất bại của ngăn chuyển Đã rút (lý do lấy từ bước 1) và máy hết tình trạng mở cột.',
   },
   RESET: {
     label: 'Khởi động lại bộ điều khiển', confirm: true, danger: false,
@@ -89,6 +100,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   HEAD_CHANGED: 'Hộp ở đáy ngăn đã đổi so với lúc gửi lệnh nên hệ thống không tự rút hộp nào.',
   ACCEPTED_AFTER_TIMEOUT: 'Máy nhận lệnh sau khi đã quá giờ, có thể máy vẫn đã làm.',
   CONTROLLER_FAULT: 'Bộ điều khiển đang lỗi FAULT nên từ chối lệnh. Khởi động lại bộ điều khiển rồi gửi lại.',
+  COLUMN_OPEN: 'Máy báo đang có cột mở nên từ chối lệnh. Đóng cột (bước 2 của xả cột) rồi gửi lại.',
 }
 export function failureText(code: string | null | undefined): string {
   if (!code) return 'Máy không gửi lý do.'
@@ -104,7 +116,10 @@ export function commandDetail(command: MaintenanceCommand): string {
   if (command.targetItem?.productName) parts.push(`hộp ${command.targetItem.productName}${command.targetItem.batchCode ? ` (lô ${command.targetItem.batchCode})` : ''}`)
   if (command.reason) parts.push(reasonLabel(command.reason))
   const applied = command.status === 'COMPLETED' || (command.status === 'RECONCILED' && command.reconciliationOutcome === 'DONE')
-  if (applied && typeof command.removedCount === 'number' && isRemoval(command.operation!)) parts.push(`đã rút ${command.removedCount} hộp`)
+  if (applied && command.operation === 'EMPTY_COLUMN') parts.push('cột đã mở, chờ bước 2')
+  if (applied && typeof command.removedCount === 'number' && takesOut(command.operation)) parts.push(`đã rút ${command.removedCount} hộp`)
+  if (typeof command.bowlCount === 'number') parts.push(`máy đếm ${command.bowlCount} hộp rơi qua cảm biến`)
+  if (command.bowlCountMismatch) parts.push('số máy đếm khác số hộp đã rút (không chặn, người duyệt sẽ xem)')
   if (command.status === 'FAILED' || command.status === 'NEEDS_RECONCILIATION') parts.push(failureText(command.failureReason))
   if (command.status === 'RECONCILED') parts.push(command.reconciliationOutcome === 'DONE' ? 'đối soát: máy đã làm' : 'đối soát: máy chưa làm, không đổi tồn kho')
   return parts.join(' · ')
@@ -115,9 +130,17 @@ export function gateText(open: boolean | undefined): string {
   return open ? 'Cổng nạp đang mở: ngăn không bán.' : 'Cổng nạp đang đóng.'
 }
 
+/** #91: both gates of the column open (EMPTY_COLUMN completed, CLOSE_COLUMN not yet). */
+export function columnOpenText(open: boolean | undefined): string {
+  return open ? 'Cột đang mở để xả: máy không bán và không chạy lệnh nào khác cho tới khi đóng cột (bước 2).' : ''
+}
+/** Codes of the open columns of a machine (slot.columnOpen). */
+export const openColumns = (slots: readonly { slotCode?: string; columnOpen?: boolean }[] | undefined): string[] =>
+  (slots ?? []).filter(slot => slot.columnOpen).map(slot => slot.slotCode ?? '?')
+
 // ---- when the buttons are locked, and why
 
-export type LockCode = 'missing' | 'permission' | 'status' | 'offline' | 'running' | 'gate' | 'reserved'
+export type LockCode = 'missing' | 'permission' | 'workOrder' | 'status' | 'offline' | 'running' | 'gate' | 'reserved' | 'column' | 'task'
 export interface Lock { code: LockCode; reason: string; next: string }
 export interface LockInput {
   /** An ADMIN: assigns field work instead of doing it (permissions.ts FIELD_WORK_PERMISSIONS). */
@@ -133,6 +156,17 @@ export interface LockInput {
   running?: Pick<MaintenanceCommand, 'operation' | 'status' | 'createdAt'>
   /** The backend does not have the endpoints (404/501 on the list). */
   missing?: boolean
+  /**
+   * #89: whether the account works under an IN_PROGRESS work order of this machine assigned to it. `false` locks every
+   * column command (400 WORK_ORDER_REQUIRED otherwise); undefined: not checked here (still loading, or RESET only).
+   */
+  hasWorkOrder?: boolean
+}
+
+export const NO_WORK_ORDER: Lock = {
+  code: 'workOrder',
+  reason: 'Lệnh cột chỉ gửi được khi bạn đang thực hiện một phiếu (nạp hàng, bảo trì hoặc sự cố) của máy này được giao cho bạn.',
+  next: 'Mở Việc của tôi, bắt đầu phiếu của máy này (máy tự chuyển sang Bảo trì) rồi quay lại. Chưa có phiếu thì báo Quản trị viên giao việc.',
 }
 
 export const NOT_MAINTENANCE_NEXT_ADMIN = 'Chuyển máy sang Bảo trì ở thẻ Tổng quan (nút “Chuyển sang Bảo trì”), hoặc bắt đầu một phiếu nạp hàng / bảo trì của máy (máy tự chuyển sang Bảo trì).'
@@ -143,6 +177,7 @@ export function machineLock(input: LockInput): Lock | null {
   if (input.missing) return { code: 'missing', reason: 'Máy chủ chưa hỗ trợ lệnh bảo trì nên chưa gửi được lệnh nào.', next: 'Trong thời gian này, thao tác trực tiếp tại máy.' }
   if (!input.canMaintain && input.assignsOnly) return { code: 'permission', reason: 'Quản trị viên chỉ giao việc: lệnh bảo trì (mở cổng nạp, rút hộp) do nhân viên gửi khi làm phiếu tại máy.', next: 'Tạo hoặc phân công phiếu Bảo trì / Nạp hàng cho máy này ở mục Phiếu công việc.' }
   if (!input.canMaintain) return { code: 'permission', reason: 'Tài khoản của bạn chưa có quyền gửi lệnh bảo trì.', next: 'Nhờ Quản trị viên cấp quyền rồi đăng nhập lại.' }
+  if (input.hasWorkOrder === false) return NO_WORK_ORDER
   if (input.machineStatus !== 'MAINTENANCE') {
     return {
       code: 'status',
@@ -168,10 +203,18 @@ export function machineLock(input: LockInput): Lock | null {
   return null
 }
 
-/** Bowls a column command would take out, or why it cannot run on this column (from the slot's summary and gate). */
+/** Bowls a column command would take out, or why it cannot run on this column (from the slot's summary and gates). */
 export interface SlotPlan { count: number; blocked?: string }
 type Summary = Pick<InventorySummary, 'occupiedCount' | 'reservedCount' | 'headStatus'>
-export function slotPlan(operation: ColumnOperation, summary: Summary | undefined, refillGateOpen = false): SlotPlan {
+/** Gates of the column and the open columns of its machine (#91). A boolean is the refill gate alone (older callers). */
+export interface SlotGates { refillGateOpen?: boolean; columnOpen?: boolean; machineOpenColumns?: readonly string[] }
+export function slotPlan(operation: ColumnOperation, summary: Summary | undefined, gates: boolean | SlotGates = false): SlotPlan {
+  const { refillGateOpen = false, columnOpen = false, machineOpenColumns = [] } = typeof gates === 'boolean' ? { refillGateOpen: gates } : gates
+  if (operation === 'CLOSE_COLUMN') {
+    if (!columnOpen) return { count: 0, blocked: 'Cột đang đóng: chỉ đóng cột sau bước 1 “Mở cột để xả”.' }
+    return { count: summary?.occupiedCount ?? 0 }
+  }
+  if (machineOpenColumns.length) return { count: 0, blocked: `Cột ${machineOpenColumns.join(', ')} của máy đang mở để xả: máy chỉ nhận lệnh đóng cột. Đóng cột trước.` }
   if (operation === 'CLOSE_REFILL') return { count: 0 }
   if (!summary) return { count: 0, blocked: 'Chọn ngăn trước.' }
   const occupied = summary.occupiedCount ?? 0
@@ -189,31 +232,47 @@ export function slotPlan(operation: ColumnOperation, summary: Summary | undefine
 
 // ---- request body, validation, idempotency, errors
 
-export interface CommandInput { reason?: MaintenanceReason | ''; note?: string; inventoryItemId?: string; workOrderId?: string }
+export interface CommandInput {
+  reason?: MaintenanceReason | ''
+  note?: string
+  inventoryItemId?: string
+  /** #89: the caller's IN_PROGRESS work order of the machine (required). */
+  workOrderId?: string
+  /** #93: the task of that work order the command is for (optional; picks one when several fit). */
+  taskId?: string
+  /** #93: a REMOVE_DAMAGED task needs a note (400 NOTE_REQUIRED). */
+  noteRequired?: boolean
+}
 
-/** Client checks before sending: a reason for removals (with a note for OTHER), the note length. */
+/** Client checks before sending: the work order, a reason for removals (with a note for OTHER), the note length. */
 export function validateCommand(operation: MaintenanceOperation, input: CommandInput): Record<string, string> {
   const errors: Record<string, string> = {}
   const note = (input.note ?? '').trim()
+  if (operation !== 'RESET' && !input.workOrderId) errors.workOrderId = 'Chọn phiếu bạn đang thực hiện cho máy này.'
   if (isRemoval(operation)) {
     if (!input.reason) errors.reason = 'Chọn lý do rút hộp.'
     else if (input.reason === 'OTHER' && !note) errors.note = 'Ghi rõ lý do khác.'
   }
+  if (input.noteRequired && !note) errors.note = 'Ghi rõ hộp hỏng thế nào (bắt buộc với việc rút hộp hỏng).'
   if (note.length > NOTE_MAX) errors.note = `Tối đa ${NOTE_MAX} ký tự.`
   return errors
 }
 
 /**
- * Body of a column command: only fields of CreateMaintenanceCommandRequest. `reason` for removals only, inventoryItemId
- * for REMOVE_ITEM only (when given), note only when not blank, workOrderId only when given.
+ * Body of a column command: only fields of CreateMaintenanceCommandRequest. workOrderId always (#89); `reason` for
+ * REMOVE_ITEM / EMPTY_COLUMN, and for CLOSE_COLUMN only when given (it inherits reason and note from its EMPTY_COLUMN:
+ * sending them is a 400, except for a column reported open at BOOT); inventoryItemId for REMOVE_ITEM only (when given);
+ * note only when not blank (and allowed); taskId only when given (#93).
  */
 export function maintenanceCommandBody(operation: ColumnOperation, input: CommandInput = {}): CreateMaintenanceCommandBody {
-  const body: CreateMaintenanceCommandBody = { operation }
-  if (isRemoval(operation) && input.reason) body.reason = input.reason
-  const note = input.note?.trim()
-  if (note) body.note = note
-  if (operation === 'REMOVE_ITEM' && input.inventoryItemId) body.inventoryItemId = input.inventoryItemId
+  const body = { operation } as CreateMaintenanceCommandBody
   if (input.workOrderId) body.workOrderId = input.workOrderId
+  const inherits = operation === 'CLOSE_COLUMN' && !input.reason
+  if ((isRemoval(operation) || operation === 'CLOSE_COLUMN') && input.reason) body.reason = input.reason
+  const note = input.note?.trim()
+  if (note && !inherits) body.note = note
+  if (operation === 'REMOVE_ITEM' && input.inventoryItemId) body.inventoryItemId = input.inventoryItemId
+  if (input.taskId) body.taskId = input.taskId
   return body
 }
 
@@ -272,8 +331,17 @@ const CONFLICTS: Readonly<Record<string, string>> = {
   IDEMPOTENCY_KEY_REUSED: 'Lần gửi lại khác nội dung lần trước. Trang đã tải lại; bấm lại nút để gửi lệnh mới.',
   WORK_ORDER_NOT_IN_PROGRESS: 'Phiếu không còn ở trạng thái đang thực hiện (có thể đã hoàn tất hoặc bị hủy). Trang đã tải lại.',
   WORK_ORDER_OTHER_MACHINE: 'Phiếu này thuộc máy khác nên không gắn được với lệnh. Trang đã tải lại.',
+  COLUMN_OPEN: 'Một cột của máy đang mở để xả: máy chỉ nhận lệnh “Đóng cột, hoàn tất xả”. Đóng cột trước rồi gửi lại.',
+  COLUMN_NOT_OPEN: 'Cột đang đóng nên không cần đóng cột. Trang đã tải lại; nếu vẫn cần xả cột, gửi bước 1 “Mở cột để xả”.',
+  OPERATION_NOT_IN_TASKS: 'Phiếu không có việc nào cho phép thao tác này trên ngăn này. Xem danh sách việc của phiếu, hoặc nhờ Quản trị viên thêm việc.',
   NOT_RECONCILABLE: 'Lệnh này đã được đối soát hoặc không cần đối soát nữa. Lịch sử đã được tải lại.',
   EFFECT_NOT_POSSIBLE: 'Không áp dụng được “máy đã làm”: hộp ở đáy ngăn không còn là hộp của lệnh. Chọn “Máy chưa làm” hoặc kiểm tra lại tại máy.',
+}
+
+const INVALID: Readonly<Record<string, string>> = {
+  WORK_ORDER_REQUIRED: 'Lệnh cột phải gắn với phiếu bạn đang thực hiện. Chọn phiếu rồi gửi lại.',
+  REASON_MISMATCH: 'Lý do không khớp với việc của phiếu (lý do lấy theo việc được giao). Trang đã tải lại; gửi lại không chọn lý do khác.',
+  NOTE_REQUIRED: 'Việc rút hộp hỏng cần ghi chú hộp hỏng thế nào. Thêm ghi chú rồi gửi lại.',
 }
 
 /** POST errors in Vietnamese with the next step; 400 keeps its fieldErrors. */
@@ -289,13 +357,16 @@ export function describeMaintenanceError(error: unknown): unknown {
   if (error.status === 404) return new ApiError(404, MAINTENANCE_TARGET_GONE)
   if (error.status === 403) return new ApiError(403, 'Tài khoản của bạn không có quyền gửi lệnh này. Nhờ Quản trị viên cấp quyền rồi đăng nhập lại.')
   if (error.status === 501 || error.status === 405) return new ApiError(error.status, MAINTENANCE_MISSING)
-  if (error.status === 400) return new ApiError(400, 'Lệnh gửi lên chưa hợp lệ. Kiểm tra lý do và ghi chú rồi gửi lại.', error.fieldErrors)
+  if (error.status === 400) {
+    const code = errorCode(error)
+    return new ApiError(400, (code && INVALID[code]) || 'Lệnh gửi lên chưa hợp lệ. Kiểm tra lý do và ghi chú rồi gửi lại.', error.fieldErrors)
+  }
   return error
 }
 
 /** After a 404/409 the screen reloads the machine, its history and the slot counts behind the message. */
 export function needsRefresh(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 404 || error.status === 409)
+  return error instanceof ApiError && (error.status === 404 || error.status === 409 || (error.status === 400 && errorCode(error) === 'REASON_MISMATCH'))
 }
 
 /**
@@ -357,10 +428,11 @@ export const MAINTENANCE_PAGE_SIZE = 10
  * machineLock first (API, permission, MAINTENANCE, online, no running command), then the column: refill gate closed,
  * no box held for an order. The backend checks all of it again (409 with the code).
  */
-export interface HeadRemoveInput extends LockInput { refillGateOpen?: boolean; reservedInSlot?: number }
+export interface HeadRemoveInput extends LockInput { refillGateOpen?: boolean; reservedInSlot?: number; machineOpenColumns?: readonly string[] }
 export function headRemoveLock(input: HeadRemoveInput): Lock | null {
   const machine = machineLock(input)
   if (machine) return machine
+  if (input.machineOpenColumns?.length) return { code: 'column', reason: `Cột ${input.machineOpenColumns.join(', ')} của máy đang mở để xả nên máy không nhận lệnh rút hộp.`, next: 'Gửi “Đóng cột, hoàn tất xả” ở thẻ Bảo trì của máy rồi rút hộp.' }
   if (input.refillGateOpen) return { code: 'gate', reason: 'Cổng nạp của ngăn đang mở nên máy không rút hộp.', next: 'Gửi “Đóng cổng nạp” ở thẻ Bảo trì của máy rồi rút hộp.' }
   if ((input.reservedInSlot ?? 0) > 0) return { code: 'reserved', reason: 'Có hộp trong ngăn đang được giữ cho một đơn chưa xong.', next: 'Chờ đơn kết thúc (hoặc hết giờ giữ) rồi rút hộp.' }
   return null

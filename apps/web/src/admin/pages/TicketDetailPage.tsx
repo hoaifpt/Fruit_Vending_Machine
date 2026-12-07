@@ -31,6 +31,7 @@ import { ChecklistPanel, EvidencePanel, RejectionBanner, ReviewPanel } from '../
 import { useAttachments, useEvidenceViewer } from '../work-order-evidence-hooks.ts'
 import { evidenceNextStep, mayReview } from '../work-order-evidence.ts'
 import { customerReportPath, verdictLabel } from '../customer-reports.ts'
+import { TasksPanel } from '../work-order-tasks-parts.tsx'
 
 const BACK = { to: TICKETS_PATH, label: 'Danh sách phiếu công việc' }
 
@@ -103,6 +104,8 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
           : !events.data ? <Loading label="Đang tải lịch sử phiếu…" rows={3} />
           : <TicketHistory events={events.data} />}
       </section>
+      {/* Backend #93: the per-column tasks (Admin plans them, the assignee works them). */}
+      <div className="min-w-0 empty:hidden lg:col-span-2"><TasksPanel ticket={ticket} viewer={viewer} changed={changed} /></div>
       {reviewing
         ? <div className="min-w-0 lg:col-span-2"><ReviewPanel ticket={ticket} changed={changed} /></div>
         : <>

@@ -165,8 +165,8 @@ test('remove: reason required, trimmed, at most 500; quick reasons fit; body is 
   assert.equal(reasonProblem('x'.repeat(REASON_MAX)), '')
   assert.equal(reasonProblem(` ${'x'.repeat(REASON_MAX)} `), '', 'outer spaces are stripped like the backend')
   assert.equal(reasonProblem('x'.repeat(REASON_MAX + 1)), REASON_TOO_LONG)
-  assert.deepEqual(removeBody('  Hộp hết hạn '), { reason: 'Hộp hết hạn' })
-  assert.throws(() => removeBody(''), error => fieldsOf(error).reason === REASON_REQUIRED)
+  assert.deepEqual(removeBody('  Hộp hết hạn ', 'wo-1'), { workOrderId: 'wo-1', reason: 'Hộp hết hạn' })
+  assert.throws(() => removeBody('', 'wo-1'), error => fieldsOf(error).reason === REASON_REQUIRED)
   for (const text of QUICK_REASONS) {
     assert.equal(reasonProblem(text), '')
     assert.doesNotMatch(text, /rút hộp/i, 'quick reasons never read like the submit button')

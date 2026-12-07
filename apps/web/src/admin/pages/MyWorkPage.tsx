@@ -112,11 +112,11 @@ function TaskCard({ task }: { task: WorkOrder }) {
 /** One machine of my work orders: its slots with a jammed head or expired boxes, each with the action that fixes it. */
 function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: number }) {
   const { can } = useSession()
-  const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE'), canRemove = can('INVENTORY_WRITE')
+  const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE'), canRemove = can('INVENTORY_REMOVE_EXECUTE')
   const state = useApi(signal => loadMachineMap(machine.machineId, signal), `my-work-map|${machine.machineId}|${refresh}`, { pollMs: MY_WORK_POLL_MS })
   const data = state.data?.machine.id === machine.machineId ? state.data : undefined
   const chores = data ? slotChores(mapColumns(data)) : []
-  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && chores.some(chore => chore.kind === 'jammed'), state.reload, data?.asOf)
+  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && chores.some(chore => chore.kind === 'jammed'), state.reload, data?.asOf, data?.slots)
   const [clearing, setClearing] = useState<{ slotCode: string; items: InventoryItem[] } | null>(null)
   const label = `${machine.code} · ${machine.name}`
 

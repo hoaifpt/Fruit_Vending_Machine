@@ -9,7 +9,7 @@
 import { ApiError } from '../api/client.ts'
 import type {
   Alert, CancelWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
-  WorkOrderListQuery, WorkOrderPriority, WorkOrderSource, WorkOrderStatus, WorkOrderType,
+  WorkOrderListQuery, WorkOrderPriority, WorkOrderTaskInput, WorkOrderSource, WorkOrderStatus, WorkOrderType,
 } from '../api/resources.ts'
 import { formatDateTime, localDateTimeToInstant } from '../lib/format.ts'
 import { statusMeta } from '../lib/status.ts'
@@ -17,6 +17,7 @@ import { oneOf, uuidParam } from '../lib/table-query.ts'
 import { errorCode } from './form-error.ts'
 import { alertTypeHint, alertTypeLabel } from './alerts.ts'
 import { reportTypeLabel } from '../features/incident/incident.ts'
+import { taskTypeLabel } from './work-order-tasks.ts'
 
 /** Same order as the `ticket` domain of STATUS_CATALOG (and the lifecycle). */
 export const TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED'] as const satisfies readonly WorkOrderStatus[]
@@ -252,6 +253,17 @@ const EVENT_LABELS: Readonly<Record<NonNullable<WorkOrderEvent['type']>, string>
   ATTACHMENT_ADDED: 'Thêm ảnh bằng chứng', ATTACHMENT_REMOVED: 'Gỡ ảnh bằng chứng', CHECKLIST_CHECKED: 'Đánh dấu mục kiểm tra',
   CHECKLIST_UNCHECKED: 'Bỏ đánh dấu mục kiểm tra', SUBMITTED: 'Nộp chờ duyệt', APPROVED: 'Duyệt phiếu', REJECTED: 'Trả lại phiếu',
   REVIEW_REMINDER: 'Nhắc duyệt phiếu',
+  // backend #93 (việc theo cột)
+  TASK_ADDED: 'Thêm việc theo cột', TASK_REMOVED: 'Bỏ việc theo cột', TASK_DONE: 'Xong việc theo cột', TASK_SKIPPED: 'Bỏ qua việc theo cột',
+  TASK_REOPENED: 'Mở lại việc theo cột',
+}
+/** "Rút hộp hết hạn · ngăn A1" from the details of a TASK_* event. */
+function taskEventText(event: WorkOrderEvent): string | undefined {
+  if (!event.type?.startsWith('TASK_')) return undefined
+  const details = (event.details ?? {}) as Record<string, unknown>
+  const type = typeof details.type === 'string' ? taskTypeLabel(details.type) : ''
+  const slot = typeof details.slotCode === 'string' && details.slotCode ? `ngăn ${details.slotCode}` : ''
+  return [type, slot].filter(Boolean).join(' · ') || undefined
 }
 export interface TicketStep { key: string; label: string; at: string; by: string; note?: string }
 
@@ -262,7 +274,7 @@ export function ticketSteps(events: readonly WorkOrderEvent[]): TicketStep[] {
     label: EVENT_LABELS[event.type as keyof typeof EVENT_LABELS] ?? event.type ?? 'Sự kiện',
     at: formatDateTime(event.createdAt),
     by: event.actor?.id ? person(event.actor) : 'Hệ thống',
-    note: event.note?.trim() || undefined,
+    note: [taskEventText(event), event.note?.trim()].filter(Boolean).join(': ') || undefined,
   }))
 }
 
@@ -325,7 +337,7 @@ export function validateTicket(values: TicketValues, now = Date.now(), fromSugge
 }
 
 /** Body of POST /work-orders: required fields, and each optional field only when it is filled in. */
-export function createTicketBody(values: TicketValues): CreateWorkOrderBody {
+export function createTicketBody(values: TicketValues, tasks: readonly WorkOrderTaskInput[] = []): CreateWorkOrderBody {
   const body: CreateWorkOrderBody = { type: values.type as TicketType, machineId: values.machineId, title: values.title.trim() }
   const description = values.description.trim()
   if (description) body.description = description
@@ -333,6 +345,9 @@ export function createTicketBody(values: TicketValues): CreateWorkOrderBody {
   const dueAt = values.dueAt ? localDateTimeToInstant(values.dueAt) : undefined
   if (dueAt) body.dueAt = dueAt
   if (uuidParam(values.assigneeId)) body.assigneeId = values.assigneeId
+  // #93: only complete rows, without empty instructions.
+  const rows = tasks.filter(task => task.slotId && task.type).map(task => task.instructions?.trim() ? { slotId: task.slotId, type: task.type, instructions: task.instructions.trim() } : { slotId: task.slotId, type: task.type })
+  if (rows.length) body.tasks = rows
   return body
 }
 
@@ -441,6 +456,9 @@ const BLOCKERS: Readonly<Record<string, string>> = {
   REFILL_GATE_OPEN: 'Còn ngăn đang mở cổng nạp. Đóng hết cổng nạp ở màn Thực hiện nạp hàng rồi hoàn tất.',
   EVIDENCE_LIMIT_REACHED: 'Phiếu đã đủ 15 ảnh. Gỡ bớt ảnh không cần rồi tải lại.',
   RESTOCK_VARIANCE_REASON_REQUIRED: 'Có dòng nạp khác kế hoạch mà chưa có lý do. Ghi lý do cho từng dòng lệch ở màn Thực hiện nạp hàng.',
+  // backend #91 / #93
+  COLUMN_OPEN: 'Một cột của máy đang mở để xả. Đóng cột (bước 2 “Đóng cột, hoàn tất xả”) ở thẻ Bảo trì của máy rồi gửi lại.',
+  TASKS_INCOMPLETE: 'Phiếu còn việc theo cột chưa xong. Làm xong hoặc bỏ qua (kèm lý do) từng việc ở mục “Việc theo cột” rồi gửi lại.',
 }
 /**
  * Codes of 409 EVIDENCE_INCOMPLETE (fieldErrors: code → what is missing, docs/work-order-evidence.md), in the order a
@@ -480,6 +498,9 @@ export function ticketActionError(error: unknown, action: TicketAction, screen: 
   if (error.status === 409 && code === 'STALE_VERSION') return new ApiError(409, `${STALE_TEXT}. Xem nội dung mới nhất rồi thao tác lại.`, error.fieldErrors)
   if (error.status === 409) return new ApiError(409, `${CONFLICT_TEXT[action]} ${RELOADED[screen]}; xem trạng thái mới nhất.`, error.fieldErrors)
   if ((error.status === 404 || error.status === 403) && (action === 'start' || action === 'complete' || action === 'note')) return new ApiError(error.status, NOT_YOURS, error.fieldErrors)
+  if (error.status === 400 && action === 'assign' && code === 'ASSIGNEE_CANNOT_OPERATE') {
+    return new ApiError(400, 'Phiếu có việc theo cột chỉ giao được cho nhân viên thao tác máy (Quản trị viên không thao tác cột). Chọn một nhân viên.', error.fieldErrors)
+  }
   if (error.status === 400 && action === 'assign' && Object.keys(error.fieldErrors).length === 0) {
     return new ApiError(400, 'Người được chọn không nhận phiếu được (tài khoản không hoạt động hoặc thiếu quyền thực hiện phiếu). Chọn người khác.', error.fieldErrors)
   }

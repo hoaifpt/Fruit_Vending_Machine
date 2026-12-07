@@ -175,9 +175,12 @@ test('Tiêu chí xong (mock): staff carry out the RESTOCK work order end to end;
   assert.equal(started.status, 'IN_PROGRESS')
   assert.equal((await machinesApi.get(MACHINE_1)).status, 'MAINTENANCE')
 
-  // Old bowls: the two expired mango bowls of B1 come out with EMPTY_COLUMN linked to the work order.
-  const emptied = await run(state, 'EMPTY_COLUMN', B1, 'EXPIRED')
-  assert.deepEqual([emptied.status, emptied.removedCount, emptied.workOrderId], ['COMPLETED', 2, WO_RESTOCK])
+  // Old bowls: the two expired mango bowls of B1 come out in two steps (#91), EMPTY_COLUMN opens the column and
+  // CLOSE_COLUMN takes them out, both linked to the work order.
+  const opened = await run(state, 'EMPTY_COLUMN', B1, 'EXPIRED')
+  assert.deepEqual([opened.status, opened.workOrderId], ['COMPLETED', WO_RESTOCK])
+  const emptied = await run(state, 'CLOSE_COLUMN', B1)
+  assert.deepEqual([emptied.status, emptied.removedCount, emptied.workOrderId, emptied.reason], ['COMPLETED', 2, WO_RESTOCK, 'EXPIRED'])
   assert.deepEqual((await restockApi.view(WO_RESTOCK)).removedByReason, { EXPIRED: 2 })
 
   // Refill gate of B1 opened, 6 mixed bowls loaded against its line; A2 gets only 3 of its 4 watermelon bowls.
@@ -205,7 +208,7 @@ test('Tiêu chí xong (mock): staff carry out the RESTOCK work order end to end;
   assert.deepEqual([done.status, done.restockSummary.loadedTotal, done.restockSummary.varianceLines], ['DONE', 9, 1])
   const view = await restockApi.view(WO_RESTOCK)
   assert.equal(view.lines.find(row => row.id === LINE_A2).varianceReason, 'Lô dưa hấu chỉ mang theo 3 hộp')
-  assert.equal(view.maintenanceCommands.length, 3)
+  assert.equal(view.maintenanceCommands.length, 4)
   assert.equal((await alertsApi.get(ALERT_LOW_A2)).status, 'RESOLVED', 'linked alert resolved by the completion')
   assert.deepEqual([(await alertsApi.get(ALERT_EXPIRED_B1)).status, (await alertsApi.get(ALERT_EXPIRED_B1)).resolvedBy], ['RESOLVED', 'system'], 'health check after the restock')
   assert.equal((await machinesApi.get(MACHINE_1)).status, 'MAINTENANCE', 'the admin turns the machine back on')

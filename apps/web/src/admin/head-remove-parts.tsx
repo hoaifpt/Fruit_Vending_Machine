@@ -5,7 +5,9 @@
 // COMPLETED reloads the map (the next box becomes the head), FAILED says why and allows a new try (new Idempotency-Key),
 // NEEDS_RECONCILIATION asks Staff what happened at the machine (ReconcileDialog). The button is always shown; while a
 // rule is not met (machine not in MAINTENANCE, offline, another command running, refill gate open, a box held for an
-// order, no MAINTENANCE_COMMAND_EXECUTE) it is locked with why and what to do. Rules: ./maintenance-commands.ts.
+// order, no MAINTENANCE_COMMAND_EXECUTE) it is locked with why and what to do. #89: the command goes under the caller's
+// IN_PROGRESS work order of the machine; #93: an OPEN task of the column must allow it (REMOVE_JAMMED, reason
+// DISPENSE_FAILED); #91: no command while a column of the machine is open. Rules: ./maintenance-commands.ts, ./work-order-tasks.ts.
 import { useEffect, useId, useRef, useState } from 'react'
 import { PackageMinus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -21,6 +23,9 @@ import {
 } from './maintenance-commands.ts'
 import type { HeadCommandEnv } from './head-remove.ts'
 import { ReconcileDialog } from './maintenance-parts.tsx'
+import { MyWorkLink, WorkOrderBar } from './machine-work-parts.tsx'
+import { commandScope } from './work-order-tasks.ts'
+import type { CommandScope } from './work-order-tasks.ts'
 import { errorMessage } from './useApi.ts'
 import { useSession } from './useSession.ts'
 import { useReturnFocus } from './return-focus.ts'
@@ -49,11 +54,17 @@ export function HeadRemoveCommand({ env, slot, item, reservedInSlot, describedBy
   useEffect(() => () => watch.current?.abort(), [])
 
   const watching = phase.kind === 'watching'
-  const lock = watching ? null : headRemoveLock({
+  const work = env.work
+  const scope = commandScope(work.selected, work.tasks, slot.id, 'REMOVE_ITEM')
+  const machineRules = headRemoveLock({
     canMaintain: can('MAINTENANCE_COMMAND_EXECUTE'), canChangeStatus: can('MACHINE_WRITE'), machineStatus: env.machine.status!,
     connection: env.connection.shown, neverConnected: env.connection.never, running: env.running, missing: env.missing,
-    refillGateOpen: slot.refillGateOpen, reservedInSlot,
+    refillGateOpen: slot.refillGateOpen, reservedInSlot, hasWorkOrder: work.hasWorkOrder, machineOpenColumns: env.openColumns,
   })
+  const taskLock = machineRules ? null
+    : work.loading || work.error ? { code: 'task' as const, reason: work.loading ? 'Đang tìm phiếu bạn đang thực hiện cho máy này…' : 'Không tải được phiếu bạn đang làm.', next: work.error ? 'Tải lại trang rồi thử lại.' : '' }
+    : work.selected && !scope.allowed ? { code: 'task' as const, reason: scope.blocked ?? '', next: '' } : null
+  const lock = watching ? null : machineRules ?? taskLock
 
   async function follow(command: MaintenanceCommand) {
     watch.current?.abort()
@@ -89,9 +100,11 @@ export function HeadRemoveCommand({ env, slot, item, reservedInSlot, describedBy
       onClick={event => { if (lock || watching) { event.preventDefault(); return } setAsking(true) }}>
       <PackageMinus aria-hidden="true" />{watching ? 'Đang rút hộp…' : 'Rút hộp'}
     </Button>
+    {!lock && work.selected && <WorkOrderBar work={work} />}
     {lock && <p id={lockId} className="text-xs text-muted-foreground">{lock.reason} {lock.next}
-      {lock.code === 'status' || lock.code === 'gate' || lock.code === 'running'
-        ? <> <Link to={machinePath} className="font-medium">Mở thẻ Bảo trì của máy</Link></> : null}</p>}
+      {lock.code === 'status' || lock.code === 'gate' || lock.code === 'running' || lock.code === 'column'
+        ? <> <Link to={machinePath} className="font-medium">Mở thẻ Bảo trì của máy</Link></> : null}
+      {lock.code === 'workOrder' ? <> <MyWorkLink /></> : null}</p>}
     <div id={statusId} role="status" aria-live="polite" className="text-xs">
       {phase.kind === 'watching' && <p className="text-muted-foreground">{progressText(phase.command.status)}</p>}
       {phase.kind === 'failed' && <p className={ERROR_BOX}>
@@ -109,15 +122,15 @@ export function HeadRemoveCommand({ env, slot, item, reservedInSlot, describedBy
       </div>}
       {phase.kind === 'timeout' && <p className="text-muted-foreground">{WATCH_TIMEOUT}</p>}
     </div>
-    {asking && <ConfirmRemove env={env} slot={slot} item={item} close={() => setAsking(false)} sent={follow} />}
+    {asking && <ConfirmRemove env={env} slot={slot} item={item} scope={scope} close={() => setAsking(false)} sent={follow} />}
     {reconciling && phase.kind === 'reconcile' && <ReconcileDialog command={{ ...phase.command, slotCode: phase.command.slotCode ?? slot.slotCode }}
       close={() => setReconciling(false)} done={() => { setPhase({ kind: 'idle' }); env.refresh() }} />}
   </div>
 }
 
 /** "Cửa dưới của ngăn … sẽ mở": the warning, an optional note, then POST REMOVE_ITEM with the click's Idempotency-Key. */
-function ConfirmRemove({ env, slot, item, close, sent }: {
-  env: HeadCommandEnv; slot: Slot; item: InventoryItem; close: () => void; sent: (command: MaintenanceCommand) => void
+function ConfirmRemove({ env, slot, item, scope, close, sent }: {
+  env: HeadCommandEnv; slot: Slot; item: InventoryItem; scope: CommandScope; close: () => void; sent: (command: MaintenanceCommand) => void
 }) {
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
@@ -128,7 +141,9 @@ function ConfirmRemove({ env, slot, item, close, sent }: {
     if (pending) return
     setPending(true); setFailure(''); setNoteError('')
     try {
-      const command = await sendMaintenanceCommand(env.attempts, env.machine.id, slot.id, 'REMOVE_ITEM', { reason: 'DISPENSE_FAILED', inventoryItemId: item.id, note })
+      const command = await sendMaintenanceCommand(env.attempts, env.machine.id, slot.id, 'REMOVE_ITEM', {
+        reason: scope.reason ?? 'DISPENSE_FAILED', inventoryItemId: item.id, note, workOrderId: env.work.selected?.id, taskId: scope.task?.id, noteRequired: scope.noteRequired,
+      })
       close()
       sent(command)
     } catch (error) {
@@ -145,7 +160,8 @@ function ConfirmRemove({ env, slot, item, close, sent }: {
         <p className="font-medium text-foreground">{headRemoveWarning(slot.slotCode)}</p>
         <p>Hộp {item.productName ?? ''}{item.batchCode ? ` (lô ${item.batchCode})` : ''} nhả hàng thất bại. Khi máy báo xong, hộp chuyển Đã rút và ngăn bán tiếp từ hộp kế tiếp. Nếu máy không rút được, tồn kho không đổi.</p>
       </div></AlertDialogDescription>
-      <FormField label="Ghi chú (không bắt buộc)" error={noteError || undefined} hint={`Ví dụ: đã kiểm tra tại máy. Tối đa ${NOTE_MAX} ký tự.`}>
+      <FormField label={scope.noteRequired ? 'Ghi chú' : 'Ghi chú (không bắt buộc)'} required={scope.noteRequired} error={noteError || undefined}
+        hint={scope.noteRequired ? `Ghi rõ hộp hỏng thế nào (bắt buộc với việc rút hộp hỏng). Tối đa ${NOTE_MAX} ký tự.` : `Ví dụ: đã kiểm tra tại máy. Tối đa ${NOTE_MAX} ký tự.`}>
         <Textarea value={note} rows={2} disabled={pending} onChange={event => setNote(event.target.value)} />
       </FormField>
       {failure && <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive" role="alert">{failure}</p>}

@@ -1,5 +1,5 @@
 // The single place that decides what the web shows to whom. Pages, navigation and route guards ask `can()`;
-// none of them compare roles directly. Permission codes are the backend's (V13, V16–V28 of
+// none of them compare roles directly. Permission codes are the backend's (V13, V16–V30 of
 // backend/src/main/resources/db/migration): UPPER_SNAKE, one per endpoint group, read and write kept apart exactly as the
 // backend's @PreAuthorize checks them.
 //
@@ -34,17 +34,26 @@ export const PERMISSIONS = [
   'KIOSK_PAIRING_MANAGE',
   // V28 work order evidence (#82), ADMIN only: approve / reject submitted work orders
   'WORK_ORDER_REVIEW',
+  // V30 staff column operations (#89), STAFF only: take a bowl out by hand under an assigned work order
+  'INVENTORY_REMOVE_EXECUTE',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
 
 export const ROLES: readonly Role[] = ['ADMIN', 'STAFF']
 
 /**
+ * Column work (#89, V30): sending column commands, reconciling them and taking bowls out by hand belong to STAFF under an
+ * assigned work order. The backend never grants them to ADMIN (400 ADMIN_CANNOT_OPERATE_MACHINE on the role API).
+ */
+export const STAFF_ONLY_PERMISSIONS: readonly Permission[] = ['MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']
+
+/**
  * Role → permission seed of the migrations (the backend grants each code separately; a write code does not imply its
- * read code). ADMIN: every permission. STAFF: operations on site, never payments, refunds, users, roles or sales figures.
+ * read code). ADMIN: every permission but the column work of STAFF (V30). STAFF: operations on site, never payments,
+ * refunds, users, roles or sales figures.
  */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
-  ADMIN: PERMISSIONS,
+  ADMIN: PERMISSIONS.filter(code => !STAFF_ONLY_PERMISSIONS.includes(code)),
   STAFF: [
     'PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'BATCH_CREATE', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ', // V13
     'ALERT_READ', 'ALERT_MANAGE', // V17
@@ -55,6 +64,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'MAINTENANCE_PLAN_READ', // V22
     'CUSTOMER_REPORT_READ', // V24 (only reports of their own work orders, server-side)
     'DASHBOARD_READ', // V25
+    'INVENTORY_REMOVE_EXECUTE', // V30
   ],
 }
 const KNOWN: readonly string[] = PERMISSIONS
@@ -87,7 +97,7 @@ export function rolesWith(permission: Permission): Role[] {
  * these actions to an ADMIN account and point to the work orders instead.
  */
 export const FIELD_WORK_PERMISSIONS: readonly Permission[] = [
-  'WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_LOAD_DIRECT', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE',
+  'WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_LOAD_DIRECT', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE',
 ]
 const rolesOf = (subject: Subject | readonly Role[]) => Array.isArray(subject) ? subject as readonly Role[] : (subject as Subject).roles
 /** Whether this account only assigns field work (ADMIN) instead of doing it. */

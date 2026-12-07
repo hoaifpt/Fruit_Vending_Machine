@@ -5,6 +5,8 @@
 // `leadDays` before the due day and moves the due day after it is done; PATCH carries the version (stale → 409, reload).
 // Checklist template (backend #82): edited in the same sheet and saved with PUT /maintenance-plans/{id}/checklist after
 // the plan itself (create / PATCH); every work order generated afterwards gets a copy. The list shows its item count.
+// Column task templates (backend #93): same way, PUT /maintenance-plans/{id}/tasks after the checklist; a plan with
+// templates only goes to a default assignee who operates the machine (else its work orders are created unassigned).
 import { ArrowDown, ArrowUp, CalendarPlus, ListPlus, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
@@ -33,8 +35,10 @@ import type { ChecklistDraftItem, DueState, ScheduleValues } from '../maintenanc
 import { useMachineOptions, useStaffOptions } from '../options.ts'
 import { LINK } from '../payment-parts.tsx'
 import { PRIORITY_OPTIONS, priorityLabel, ticketPath } from '../tickets.ts'
+import { TaskRows } from '../ticket-parts.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
+import { describePlanTaskError, planTaskBody, planTaskDraft, planTasksChanged } from '../work-order-tasks.ts'
 
 const isMissing = (error: unknown) => schedulesAvailability(error) === 'missing'
 const TOUCH = 'max-sm:h-11'
@@ -178,13 +182,15 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
   const form = useForm<ScheduleValues>(plan ? scheduleValues(plan) : newScheduleValues())
   const { values, errors } = form
   const [checklist, setChecklist] = useState<ChecklistDraftItem[]>(() => checklistDraft(plan?.checklist))
+  const [tasks, setTasks] = useState(() => planTaskDraft(plan?.tasks))
   // The plan as saved by this sheet when its checklist then failed: a retry PATCHes from it (its version) and only
   // sends what is still different, so nothing is created twice.
   const [stored, setStored] = useState<MaintenancePlan | null>(null)
   const base = stored ?? plan
   const preview = base ? undefined : previewFirstDue(values, now)
   const pendingChecklist = !!stored && checklistChanged(stored.checklist, checklist)
-  return <FormSheet title={editing ? 'Sửa lịch bảo trì' : 'Tạo lịch bảo trì'} submitLabel={pendingChecklist ? 'Lưu checklist' : base ? 'Lưu thay đổi' : 'Tạo lịch'} close={close}
+  const pendingTasks = !!stored && planTasksChanged(stored.tasks, tasks)
+  return <FormSheet title={editing ? 'Sửa lịch bảo trì' : 'Tạo lịch bảo trì'} submitLabel={pendingChecklist ? 'Lưu checklist' : pendingTasks ? 'Lưu việc theo cột' : base ? 'Lưu thay đổi' : 'Tạo lịch'} close={close}
     onFieldErrors={form.setErrors}
     successMessage={editing ? 'Đã lưu lịch bảo trì' : 'Đã tạo lịch bảo trì'} successDescription={values.title.trim() || null}
     description="Hệ thống tạo phiếu bảo trì trước ngày đến hạn theo số ngày bạn chọn và giao cho người nhận mặc định. Ngày giờ theo giờ Việt Nam. Lịch không xóa được, chỉ tắt."
@@ -196,7 +202,7 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
       try {
         if (base) {
           const body = updateScheduleBody(base, values)
-          if (!body && !checklistChanged(base.checklist, checklist)) throw new Error('Chưa có thay đổi nào để lưu. Sửa một ô hoặc checklist rồi bấm “Lưu thay đổi”, hoặc bấm Hủy.')
+          if (!body && !checklistChanged(base.checklist, checklist) && !planTasksChanged(base.tasks, tasks)) throw new Error('Chưa có thay đổi nào để lưu. Sửa một ô hoặc checklist rồi bấm “Lưu thay đổi”, hoặc bấm Hủy.')
           result = body ? await maintenancePlansApi.update(base.id!, body) : base
         } else result = await maintenancePlansApi.create(createScheduleBody(values))
       } catch (error) {
@@ -210,14 +216,23 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
           throw describeChecklistError(error)
         }
       }
+      if (planTasksChanged(result.tasks, tasks)) {
+        try { result = await maintenancePlansApi.replaceTasks(result.id!, planTaskBody(tasks)) } catch (error) {
+          setStored(result); reload()
+          throw describePlanTaskError(error)
+        }
+      }
       saved(result, editing ? 'updated' : 'created')
     }}>
     {pendingChecklist && <p role="status" className="mb-4 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
       Lịch “{stored.title}” đã được {editing ? 'lưu' : 'tạo'}, nhưng checklist chưa lưu được. Kiểm tra checklist rồi bấm “Lưu checklist”; bấm Hủy thì lịch vẫn giữ checklist cũ.
     </p>}
+    {pendingTasks && !pendingChecklist && <p role="status" className="mb-4 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
+      Lịch “{stored.title}” đã được {editing ? 'lưu' : 'tạo'}, nhưng việc theo cột chưa lưu được. Kiểm tra rồi bấm “Lưu việc theo cột”; bấm Hủy thì lịch vẫn giữ việc cũ.
+    </p>}
     <FormField label="Máy" required error={errors.machineId} className="mb-4" disabled={!!base}
       hint={editing ? 'Không đổi được máy. Muốn chuyển sang máy khác, hãy tắt lịch này và tạo lịch mới.' : machines.length ? undefined : 'Đang tải danh sách máy…'}>
-      <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('machineId')(event.target.value)}>
+      <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]) }}>
         <option value="">Chọn máy…</option>
         {base?.machineId && !machines.some(option => option.value === base.machineId) && <option value={base.machineId}>{base.machineCode}</option>}
         {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -266,6 +281,8 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
     </FormField>
     <ChecklistEditor items={checklist} errors={errors}
       onChange={(next, row) => { setChecklist(next); form.setErrors(previous => clearChecklistErrors(previous, row)) }} />
+    {values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks}
+      hint="Mỗi phiếu tạo từ lịch nhận một bản các việc này. Lịch có việc theo cột chỉ giao phiếu tự động cho người nhận mặc định là nhân viên thao tác máy; nếu không, phiếu được tạo chưa giao." />}
   </FormSheet>
 }
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Lịch đã thay đổi.')

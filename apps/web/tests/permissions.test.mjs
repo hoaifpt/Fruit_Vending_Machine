@@ -24,7 +24,7 @@ function backendSeed() {
 }
 
 test('the codes are the UPPER_SNAKE permission codes of the backend migrations, STAFF grants included', () => {
-  assert.equal(PERMISSIONS.length, 43)
+  assert.equal(PERMISSIONS.length, 44, 'V30 adds INVENTORY_REMOVE_EXECUTE (#89)')
   for (const code of PERMISSIONS) assert.match(code, /^[A-Z][A-Z0-9_]{2,63}$/)
   for (const code of [...ADMIN_ONLY_ACTIONS, ...STAFF_ACTIONS]) assert.ok(PERMISSIONS.includes(code), code)
   const seed = backendSeed()

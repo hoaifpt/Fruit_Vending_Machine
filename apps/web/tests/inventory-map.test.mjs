@@ -209,6 +209,9 @@ test('summary: failure marks the column only; disagreement with the box list is 
   assert.equal(emptyOk.outOfSync, false)
 })
 
+// #89: staff's IN_PROGRESS work order of machine 01 (seeded before #93: free reason).
+const WO3 = '61000000-0000-0000-0000-000000000003'
+
 test('loadMachineMap on the mock: expired head blocks B1, failed dispense and held heads on the maintenance machine', async () => {
   let token = null
   const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
@@ -224,7 +227,7 @@ test('loadMachineMap on the mock: expired head blocks B1, failed dispense and he
   assert.deepEqual(b1.state, { kind: 'blocked', reason: 'expired', removable: true })
 
   // Removing the expired head: the next box is expired too, so B1 stays blocked with one box.
-  await inventoryApi.remove(b1.head.id, 'Hộp hết hạn')
+  await inventoryApi.remove(b1.head.id, { workOrderId: WO3, reason: 'Hộp hết hạn' })
   const reloaded = await loadMachineMap(MACHINE)
   const after = mapColumns(reloaded)
   assert.equal(after[2].occupied, 1)
@@ -253,7 +256,7 @@ test('loadMachineMap on the mock: expired head blocks B1, failed dispense and he
   // RESERVE and LOAD rows carry no reason, like the backend.
   assert.ok(failedHistory.content.filter(row => row.type !== 'ADJUSTMENT').every(row => row.reason == null))
   // The remove API refuses the failed dispense, as the locked button says.
-  await assert.rejects(inventoryApi.remove(m1.head.id, 'Thử'), error => error.status === 409)
+  await assert.rejects(inventoryApi.remove(m1.head.id, { workOrderId: WO3, reason: 'Thử' }), error => error.status === 409)
 
   await assert.rejects(loadMachineMap('20000000-0000-0000-0000-0000000000ff'), error => error.status === 404)
 })

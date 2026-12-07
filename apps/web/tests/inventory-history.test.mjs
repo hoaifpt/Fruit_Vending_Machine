@@ -131,7 +131,8 @@ test('mock: machine 02 history has the RESERVE and ADJUSTMENT rows of the held /
     assert.deepEqual(order.content.map(row => row.type).sort(), ['ADJUSTMENT', 'RESERVE'])
     // Removing a box writes REMOVE with a fresh reference of its own, like InventoryService.remove.
     const removable = (await inventoryApi.list({ machineId: MACHINE_1, status: 'AVAILABLE', page: 0, size: 1 })).content[0]
-    await inventoryApi.remove(removable.id, 'Hộp móp')
+    // #89: under staff's IN_PROGRESS work order of machine 01 (seeded before #93: free reason).
+    await inventoryApi.remove(removable.id, { workOrderId: '61000000-0000-0000-0000-000000000003', reason: 'Hộp móp' })
     const removed = (await inventoryApi.history(historyQuery(read(`?inventoryItemId=${removable.id}&type=REMOVE`).filters, 20))).content
     assert.equal(removed.length, 1)
     assert.match(removed[0].referenceId, /^[0-9a-f-]{36}$/)

@@ -1,0 +1,253 @@
+// Work order tasks (backend #93, docs/work-orders.md "Việc theo cột") and the column work of STAFF under a work order
+// (#89). Pure and unit-tested (tests/work-order-tasks.test.mjs).
+// - A work order lists exactly which job may be done on which column: REMOVE_EXPIRED, REMOVE_JAMMED, REMOVE_DAMAGED,
+//   EMPTY_COLUMN, GATE_SERVICE. Every column command (but CLOSE_COLUMN of an open column and CLOSE_REFILL) and every bowl
+//   taken out by hand must belong to an OPEN task of that column (409 OPERATION_NOT_IN_TASKS); the reason is the task's
+//   (400 REASON_MISMATCH), REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED).
+// - A work order started before tasks existed (legacyColumnScope) keeps the #89 rule: no task needed, free reason.
+// - The task list (GET /work-orders/{id}/tasks) says, computed now, which operations the command endpoint would accept for
+//   each task (allowedOperations) or why none (blockedReason); the screens follow it and the backend checks again.
+import { ApiError } from '../api/client.ts'
+import type {
+  InventoryItem, MaintenanceOperation, MaintenanceReason, RemoveInventoryBody, WorkOrder, WorkOrderTask, WorkOrderTaskInput, WorkOrderTaskStatus,
+  WorkOrderTaskSummary, WorkOrderTaskType, WorkOrderType,
+} from '../api/resources.ts'
+import { errorCode } from './form-error.ts'
+
+export const TASK_TYPES = ['REMOVE_EXPIRED', 'REMOVE_JAMMED', 'REMOVE_DAMAGED', 'EMPTY_COLUMN', 'GATE_SERVICE'] as const satisfies readonly WorkOrderTaskType[]
+export const TASK_LIMIT = 20
+export const TASK_TEXT_MAX = 500
+/** The note of a bowl taken out by hand under a task (RemoveInventoryRequest.note). */
+export const REMOVE_NOTE_MAX = 450
+
+export const TASK_TYPE_LABELS: Readonly<Record<WorkOrderTaskType, string>> = {
+  REMOVE_EXPIRED: 'Rút hộp hết hạn',
+  REMOVE_JAMMED: 'Rút hộp kẹt (nhả hàng thất bại)',
+  REMOVE_DAMAGED: 'Rút hộp hỏng',
+  EMPTY_COLUMN: 'Xả cả cột',
+  GATE_SERVICE: 'Kiểm tra cổng nạp',
+}
+/** What the task allows, for the Admin choosing it and the Staff doing it. */
+export const TASK_TYPE_HELP: Readonly<Record<WorkOrderTaskType, string>> = {
+  REMOVE_EXPIRED: 'Rút hộp đáy khi hộp đó hết hạn, hoặc rút tay hộp hết hạn. Tự xong khi ngăn hết hộp hết hạn.',
+  REMOVE_JAMMED: 'Rút hộp đáy khi hộp đó nhả hàng thất bại, hoặc rút tay hộp đó. Tự xong khi ngăn hết hộp nhả hàng thất bại.',
+  REMOVE_DAMAGED: 'Rút hộp đáy bất kỳ (trừ hộp đang giữ cho đơn), hoặc rút tay; luôn phải ghi chú hộp hỏng thế nào. Nhân viên tự bấm xong.',
+  EMPTY_COLUMN: 'Xả cột hai bước (mở cột, lấy hết hộp, đóng cột), hoặc rút tay hộp bất kỳ. Tự xong khi ngăn trống và cột đã đóng.',
+  GATE_SERVICE: 'Mở và đóng cổng nạp để kiểm tra, không đổi tồn kho. Nhân viên bấm xong khi cổng đã đóng.',
+}
+export const taskTypeLabel = (type: string | undefined) => TASK_TYPE_LABELS[type as WorkOrderTaskType] ?? type ?? '—'
+
+export const TASK_STATUS_LABELS: Readonly<Record<WorkOrderTaskStatus, string>> = { OPEN: 'Đang mở', DONE: 'Đã xong', SKIPPED: 'Bỏ qua' }
+export const taskStatusLabel = (status: string | undefined) => TASK_STATUS_LABELS[status as WorkOrderTaskStatus] ?? status ?? '—'
+
+/** blockedReason of a task in words (why no button works right now). */
+const BLOCKED: Readonly<Record<string, string>> = {
+  TASK_CLOSED: 'Việc đã xong hoặc đã bỏ qua.',
+  WORK_ORDER_NOT_IN_PROGRESS: 'Phiếu chưa ở trạng thái đang thực hiện.',
+  MACHINE_NOT_IN_MAINTENANCE: 'Máy chưa ở trạng thái Bảo trì.',
+  MACHINE_OFFLINE: 'Máy đang mất kết nối.',
+  MACHINE_COMMAND_IN_PROGRESS: 'Máy đang chạy một lệnh khác.',
+  COLUMN_OPEN: 'Một cột của máy đang mở để xả: chỉ đóng cột được.',
+  REFILL_GATE_OPEN: 'Cổng nạp của ngăn đang mở: đóng cổng nạp trước.',
+  SLOT_HAS_RESERVED_ITEM: 'Ngăn có hộp đang giữ cho một đơn chưa xong.',
+  SLOT_EMPTY: 'Ngăn đang trống.',
+  HEAD_NOT_IN_SCOPE: 'Hộp ở đáy ngăn không thuộc việc này nên không rút bằng lệnh được (cần xả cột hoặc rút tay).',
+}
+export function blockedText(code: string | null | undefined): string {
+  if (!code) return ''
+  return BLOCKED[code] ?? `Máy chủ báo ${code}.`
+}
+
+/**
+ * The reason the backend records for a task (and accepts when sent): REMOVE_EXPIRED → EXPIRED, REMOVE_JAMMED →
+ * DISPENSE_FAILED, REMOVE_DAMAGED → DAMAGED, EMPTY_COLUMN → RESTOCK in a RESTOCK work order, else INSPECTION.
+ * GATE_SERVICE takes nothing out.
+ */
+export function taskReason(type: WorkOrderTaskType | undefined, workOrderType: WorkOrderType | undefined): MaintenanceReason | undefined {
+  switch (type) {
+    case 'REMOVE_EXPIRED': return 'EXPIRED'
+    case 'REMOVE_JAMMED': return 'DISPENSE_FAILED'
+    case 'REMOVE_DAMAGED': return 'DAMAGED'
+    case 'EMPTY_COLUMN': return workOrderType === 'RESTOCK' ? 'RESTOCK' : 'INSPECTION'
+    default: return undefined
+  }
+}
+
+/** The tasks of one column, OPEN first, then in the list order. */
+export function tasksOfSlot(tasks: readonly WorkOrderTask[] | undefined, slotId: string | undefined): WorkOrderTask[] {
+  const mine = (tasks ?? []).filter(task => task.slotId === slotId)
+  return [...mine.filter(task => task.status === 'OPEN'), ...mine.filter(task => task.status !== 'OPEN')]
+}
+
+export const isLegacy = (workOrder: Pick<WorkOrder, 'legacyColumnScope'> | undefined) => !!workOrder?.legacyColumnScope
+
+/** Operations always allowed under a work order, without a task (safety): CLOSE_COLUMN of an open column, CLOSE_REFILL. */
+export const SAFETY_OPERATIONS: readonly MaintenanceOperation[] = ['CLOSE_COLUMN', 'CLOSE_REFILL']
+
+/** How a column command would be sent under the work order: allowed or not (why), with which task and reason. */
+export interface CommandScope {
+  allowed: boolean
+  /** Why it is not allowed (a sentence with the next step). */
+  blocked?: string
+  task?: WorkOrderTask
+  /** The reason to send: the task's; undefined when the Staff chooses it (legacy) or none is needed. */
+  reason?: MaintenanceReason
+  /** The Staff picks the reason (work order without tasks). */
+  chooseReason: boolean
+  /** A REMOVE_DAMAGED task: the note is required. */
+  noteRequired: boolean
+}
+
+/**
+ * Scope of `operation` on `slotId` under the work order. Legacy work orders allow everything (free reason). Otherwise
+ * CLOSE_COLUMN / CLOSE_REFILL are always allowed, OPEN_REFILL also on a RESTOCK work order (its lines allow it), and every
+ * other operation needs an OPEN task of the column that lists it in allowedOperations right now. When several fit, the
+ * first is used (REMOVE_EXPIRED / REMOVE_JAMMED before REMOVE_DAMAGED: the list order of the backend).
+ */
+export function commandScope(workOrder: Pick<WorkOrder, 'type' | 'legacyColumnScope'> | undefined, tasks: readonly WorkOrderTask[] | undefined,
+  slotId: string | undefined, operation: MaintenanceOperation): CommandScope {
+  const base = { chooseReason: false, noteRequired: false }
+  if (!workOrder) return { ...base, allowed: false, blocked: 'Chưa chọn phiếu.' }
+  if (isLegacy(workOrder)) return { ...base, allowed: true, chooseReason: operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' }
+  if (SAFETY_OPERATIONS.includes(operation)) return { ...base, allowed: true }
+  const open = tasksOfSlot(tasks, slotId).filter(task => task.status === 'OPEN')
+  const fit = open.filter(task => task.allowedOperations?.includes(operation))
+  const preferred = fit.find(task => task.type !== 'REMOVE_DAMAGED') ?? fit[0]
+  if (preferred) {
+    const reason = taskReason(preferred.type, workOrder.type)
+    return { ...base, allowed: true, task: preferred, reason: operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' ? reason : undefined, noteRequired: preferred.type === 'REMOVE_DAMAGED' }
+  }
+  if (operation === 'OPEN_REFILL' && workOrder.type === 'RESTOCK') return { ...base, allowed: true }
+  if (!tasks) return { ...base, allowed: false, blocked: 'Đang tải danh sách việc của phiếu…' }
+  if (!open.length) return { ...base, allowed: false, blocked: 'Phiếu không có việc nào đang mở cho ngăn này. Nhờ Quản trị viên thêm việc vào phiếu nếu cần.' }
+  const why = open.map(task => blockedText(task.blockedReason)).find(Boolean)
+  return { ...base, allowed: false, blocked: why || `Việc của ngăn này (${open.map(task => taskTypeLabel(task.type).toLowerCase()).join(', ')}) không gồm thao tác này.` }
+}
+
+/** Whether a bowl falls in a task's scope for a removal by hand (EXPIRED also when past the batch expiry). */
+export function inTaskScope(type: WorkOrderTaskType | undefined, item: Pick<InventoryItem, 'status' | 'expiresAt'>, now = Date.now()): boolean {
+  if (item.status === 'RESERVED' || item.status === 'SOLD' || item.status === 'REMOVED') return false
+  const expired = item.status === 'EXPIRED' || (item.status === 'AVAILABLE' && !!item.expiresAt && Date.parse(item.expiresAt) <= now)
+  switch (type) {
+    case 'REMOVE_EXPIRED': return expired
+    case 'REMOVE_JAMMED': return item.status === 'DISPENSE_FAILED'
+    case 'REMOVE_DAMAGED': case 'EMPTY_COLUMN': return true
+    default: return false
+  }
+}
+
+/** The OPEN tasks of the bowl's column that allow taking it out by hand, most specific first. */
+export function removalTasks(tasks: readonly WorkOrderTask[] | undefined, slotId: string | undefined, item: Pick<InventoryItem, 'status' | 'expiresAt'>, now = Date.now()): WorkOrderTask[] {
+  const rank: Record<string, number> = { REMOVE_EXPIRED: 0, REMOVE_JAMMED: 0, EMPTY_COLUMN: 1, REMOVE_DAMAGED: 2 }
+  return tasksOfSlot(tasks, slotId).filter(task => task.status === 'OPEN' && inTaskScope(task.type, item, now))
+    .sort((a, b) => (rank[a.type ?? ''] ?? 9) - (rank[b.type ?? ''] ?? 9))
+}
+
+/**
+ * Body of POST /inventory/{id}/remove (#89/#93). Legacy work order: { workOrderId, reason } with the Staff's text
+ * (1–500). Under a task: { workOrderId, taskId, reason (the task's), note? } where the Staff's text goes in the note
+ * (at most 450; required for REMOVE_DAMAGED).
+ */
+export function manualRemoveBody(workOrder: Pick<WorkOrder, 'id' | 'type' | 'legacyColumnScope'>, task: WorkOrderTask | undefined, text: string): { body?: RemoveInventoryBody; error?: string } {
+  const note = text.trim()
+  if (isLegacy(workOrder)) {
+    if (!note) return { error: 'Nhập lý do rút hộp.' }
+    if (note.length > TASK_TEXT_MAX) return { error: `Tối đa ${TASK_TEXT_MAX} ký tự.` }
+    return { body: { workOrderId: workOrder.id!, reason: note } }
+  }
+  if (!task) return { error: 'Phiếu không có việc nào cho phép rút hộp này.' }
+  if (task.type === 'REMOVE_DAMAGED' && !note) return { error: 'Ghi rõ hộp hỏng thế nào (bắt buộc với việc rút hộp hỏng).' }
+  if (note.length > REMOVE_NOTE_MAX) return { error: `Tối đa ${REMOVE_NOTE_MAX} ký tự.` }
+  const body: RemoveInventoryBody = { workOrderId: workOrder.id!, taskId: task.id }
+  const reason = taskReason(task.type, workOrder.type)
+  if (reason) body.reason = reason
+  if (note) body.note = note
+  return { body }
+}
+
+/** One line of progress under a task. */
+export function taskProgressText(task: WorkOrderTask): string {
+  const parts: string[] = []
+  if (typeof task.removedCount === 'number' && task.type !== 'GATE_SERVICE') parts.push(`đã rút ${task.removedCount} hộp`)
+  if (typeof task.remaining === 'number') parts.push(task.remaining ? `còn ${task.remaining} hộp cần xử lý` : 'ngăn không còn hộp cần xử lý')
+  if (task.requiresEmptyColumn) parts.push('có hộp cần xử lý nằm sau hộp tốt: cần thêm việc xả cả cột')
+  return parts.join(' · ')
+}
+
+/** "2 việc mở · 1 xong · 0 bỏ qua", or '' when the work order has no task. */
+export function taskSummaryText(summary: WorkOrderTaskSummary | undefined): string {
+  const open = summary?.open ?? 0, done = summary?.done ?? 0, skipped = summary?.skipped ?? 0
+  if (!open && !done && !skipped) return ''
+  return `${open} việc đang mở · ${done} đã xong · ${skipped} bỏ qua`
+}
+export const hasOpenTasks = (workOrder: Pick<WorkOrder, 'taskSummary'> | undefined) => (workOrder?.taskSummary?.open ?? 0) > 0
+
+/** Client checks of a new task (slot and type required, instructions at most 500) and its body (contract fields only). */
+export function taskInputBody(values: { slotId: string; type: string; instructions: string }): { body?: WorkOrderTaskInput; errors?: Record<string, string> } {
+  const errors: Record<string, string> = {}
+  if (!values.slotId) errors.slotId = 'Chọn ngăn.'
+  if (!TASK_TYPES.includes(values.type as WorkOrderTaskType)) errors.type = 'Chọn loại việc.'
+  const instructions = values.instructions.trim()
+  if (instructions.length > TASK_TEXT_MAX) errors.instructions = `Tối đa ${TASK_TEXT_MAX} ký tự.`
+  if (Object.keys(errors).length) return { errors }
+  const body: WorkOrderTaskInput = { slotId: values.slotId, type: values.type as WorkOrderTaskType }
+  if (instructions) body.instructions = instructions
+  return { body }
+}
+
+/** Whether the same column already has a task of that type (409 TASK_DUPLICATE). */
+export const duplicateTask = (tasks: readonly Pick<WorkOrderTask, 'slotId' | 'type'>[] | undefined, slotId: string, type: string) =>
+  (tasks ?? []).some(task => task.slotId === slotId && task.type === type)
+
+const TASK_ERRORS: Readonly<Record<string, string>> = {
+  TASK_DUPLICATE: 'Ngăn này đã có việc cùng loại. Sửa hướng dẫn của việc đó thay vì thêm việc mới.',
+  TASK_IN_USE: 'Việc đã có hộp được rút hoặc lệnh được gửi nên không xóa được. Nếu không làm nữa, nhân viên bấm “Bỏ qua” kèm lý do.',
+  TASK_CONDITION_NOT_MET: 'Việc chưa đạt điều kiện xong (ngăn còn hộp cần xử lý, hoặc cổng nạp/cột còn mở). Làm tiếp, hoặc “Bỏ qua” kèm lý do.',
+  TASK_NOT_REOPENABLE: 'Việc được hệ thống tự đánh dấu xong nên không mở lại được.',
+  TASKS_INCOMPLETE: 'Phiếu còn việc chưa xong. Làm xong hoặc bỏ qua (kèm lý do) từng việc trong mục Việc theo cột rồi gửi lại.',
+  ASSIGNEE_CANNOT_OPERATE: 'Phiếu có việc theo cột chỉ giao được cho nhân viên thao tác máy (Quản trị viên không thao tác cột). Giao phiếu cho nhân viên trước.',
+  WORK_ORDER_NOT_IN_PROGRESS: 'Phiếu không còn ở trạng thái đang thực hiện. Trang đã tải lại.',
+  STALE_VERSION: 'Việc vừa được sửa ở nơi khác. Trang đã tải lại; xem bản mới rồi sửa lại.',
+  COLUMN_OPEN: 'Một cột của máy đang mở để xả. Đóng cột (bước 2) rồi thử lại.',
+}
+/** Task API errors (and TASKS_INCOMPLETE / ASSIGNEE_CANNOT_OPERATE of other endpoints) in Vietnamese. */
+export function describeTaskError(error: unknown): unknown {
+  if (!(error instanceof ApiError)) return error
+  const code = errorCode(error)
+  if (code && TASK_ERRORS[code]) return new ApiError(error.status, TASK_ERRORS[code], error.fieldErrors)
+  if (error.status === 404) return new ApiError(404, 'Không tìm thấy việc hoặc phiếu này nữa (có thể vừa bị xóa hoặc phiếu không còn giao cho bạn). Trang đã tải lại.')
+  if (error.status === 409) return new ApiError(409, 'Máy chủ từ chối vì phiếu hoặc việc vừa thay đổi. Trang đã tải lại; kiểm tra rồi thử lại.')
+  return error
+}
+export const taskErrorText = (code: string) => TASK_ERRORS[code]
+
+/** Plan templates (PlanTaskResponse) → rows of the editor; and whether the rows differ from the saved templates. */
+export function planTaskDraft(tasks: readonly { slotId?: string; type?: string; instructions?: string | null }[] | undefined): WorkOrderTaskInput[] {
+  return (tasks ?? []).map(task => ({ slotId: task.slotId ?? '', type: task.type as WorkOrderTaskType, ...(task.instructions ? { instructions: task.instructions } : {}) }))
+}
+export function planTaskBody(rows: readonly WorkOrderTaskInput[]): { tasks: WorkOrderTaskInput[] } {
+  return { tasks: rows.filter(row => row.slotId && row.type).map(row => row.instructions?.trim() ? { slotId: row.slotId, type: row.type, instructions: row.instructions.trim() } : { slotId: row.slotId, type: row.type }) }
+}
+export function planTasksChanged(saved: Parameters<typeof planTaskDraft>[0], rows: readonly WorkOrderTaskInput[]): boolean {
+  return JSON.stringify(planTaskBody(planTaskDraft(saved)).tasks) !== JSON.stringify(planTaskBody(rows).tasks)
+}
+/** PUT /maintenance-plans/{id}/tasks failure in Vietnamese (the plan itself is saved). */
+export function describePlanTaskError(error: unknown): Error {
+  const code = errorCode(error)
+  const text = code && TASK_ERRORS[code] ? TASK_ERRORS[code]
+    : error instanceof ApiError && error.status === 400 ? 'Việc theo cột chưa hợp lệ (ngăn không thuộc máy, hoặc quá 20 việc). Kiểm tra lại rồi lưu.'
+    : error instanceof Error ? error.message : 'Không lưu được việc theo cột.'
+  return new Error(`Lịch đã lưu nhưng việc theo cột chưa lưu được: ${text}`)
+}
+
+/** #89 canOperateMachine of a work order: a warning when its assignee may not do column work. */
+export function operateWarning(workOrder: Pick<WorkOrder, 'canOperateMachine' | 'assignee'>): string {
+  if (workOrder.canOperateMachine !== false) return ''
+  return `${workOrder.assignee?.fullName ?? 'Người phụ trách'} không có quyền thao tác cột (rút hộp, xả cột, cổng nạp, đối soát lệnh), nên không làm được phần việc tại máy của phiếu này. Giao phiếu cho một nhân viên thao tác máy.`
+}
+
+/** #91 columnOpen of the cancel response: columns left open (the cancel succeeded). */
+export function cancelColumnWarning(columns: readonly string[] | null | undefined): string {
+  if (!columns?.length) return ''
+  return `Phiếu đã hủy nhưng cột ${columns.join(', ')} của máy vẫn đang mở để xả: máy không bán cho tới khi có người đóng cột (bước 2) theo một phiếu khác.`
+}

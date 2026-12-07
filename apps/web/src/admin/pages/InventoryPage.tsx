@@ -3,7 +3,7 @@
 // "Đang chặn ngăn" and, when the API allows it, offers "Rút hộp". `?view=list` keeps the list of boxes with its filters.
 // INVENTORY_LOAD_DIRECT (ADMIN, backend #68): load N boxes without a work order in a Sheet (from the page header, or
 // "Nạp hộp" on a slot column with machine and slot filled in) showing the free places and what the batch can still take;
-// STAFF load through a restock work order. INVENTORY_WRITE: take a box out in a Sheet with a required reason. A box whose
+// STAFF load through a restock work order. INVENTORY_REMOVE_EXECUTE (STAFF, #89): take a box out in a Sheet, under their work order of the machine. A box whose
 // batch expires today carries "Giảm giá hôm nay" (discountEligibleToday, backend #61); the setting is shown above. Rules: ../inventory-map.ts (map), ../inventory-load.ts (load/remove). Each slot links to its history and a
 // blocking head to the history of that box (screen I4, ./InventoryHistoryPage.tsx).
 // Connectivity (FE 6.4): the machine picker and the map header show "Trực tuyến" / "Mất kết nối (OFFLINE)" (180 s rule of
@@ -50,6 +50,7 @@ import { HeadRemoveCommand } from '../head-remove-parts.tsx'
 import { RemoveSheet } from '../inventory-remove-parts.tsx'
 import type { RemoveTarget } from '../inventory-remove-parts.tsx'
 import { useHeadCommandEnv } from '../head-remove.ts'
+import { columnOpenText } from '../maintenance-commands.ts'
 import { ASSIGN_REMOVE, ASSIGN_WORK } from '../my-work.ts'
 import { assignsOnly } from '../permissions.ts'
 import { TICKETS_PATH } from '../tickets.ts'
@@ -93,7 +94,7 @@ function InventoryPage() {
   const { params, update } = useQueryParams()
   const { view, machineId, slotId } = readMapQuery(params)
   const { can } = useSession()
-  const canWrite = can('INVENTORY_WRITE'), canLoad = can('INVENTORY_LOAD_DIRECT')
+  const canWrite = can('INVENTORY_REMOVE_EXECUTE'), canLoad = can('INVENTORY_LOAD_DIRECT')
   const assigns = assignsOnly(useSession().roles)
   const [load, setLoad] = useState<LoadPrefill | null>(null)
   const [changes, setChanges] = useState(0)
@@ -149,7 +150,7 @@ function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
   // A dispense-failed head is taken out by the machine (REMOVE_ITEM), so the map follows the machine and its commands.
   const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
   const failedHead = !!data && mapColumns(data).some(column => column.state.kind === 'blocked' && column.state.reason === 'dispenseFailed')
-  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && failedHead, state.reload, data?.asOf)
+  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && failedHead, state.reload, data?.asOf, data?.slots)
   // After a load or a removal the button used may disappear with the new data: focus goes to the slot, not <body>.
   useEffect(() => {
     if (state.loading) return
@@ -316,6 +317,7 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
         </span>
       </div>
       {inactive && <StatusBadge domain="slot" value={slot.status} />}
+      {slot.columnOpen && <p className="flex items-start gap-1.5 text-[13px] font-medium text-status-warning-foreground"><CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{columnOpenText(true)}</p>}
       <p className={cn('flex items-start gap-1.5 text-[13px]', inactive ? 'text-muted-foreground' : SALE_TONE[column.state.kind], column.state.kind === 'ready' && !column.selling && 'font-medium text-foreground')}>
         {column.state.kind === 'blocked' && !inactive && <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}
         {column.state.kind === 'reserved' && !inactive && <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}

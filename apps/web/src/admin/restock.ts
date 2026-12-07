@@ -17,6 +17,7 @@ import { LOAD_MAX_PER_REQUEST, QUANTITY_INVALID, fitConflictText, loadMax, parse
 import type { FitConflict } from './inventory-load.ts'
 import { REASON_LABELS } from './maintenance-commands.ts'
 import { TICKETS_PATH, TICKET_LIMITS, hasRestockLines } from './tickets.ts'
+import { taskErrorText } from './work-order-tasks.ts'
 
 const count = new Intl.NumberFormat('vi-VN')
 const n = (value: number) => count.format(value)
@@ -48,6 +49,8 @@ export interface StepInput {
   gatesOpen: number
   /** The machine's unfinished maintenance command, if any (only its operation matters). */
   running?: { operation?: MaintenanceOperation | string }
+  /** #91: columns of the machine open for emptying (EMPTY_COLUMN done, CLOSE_COLUMN not yet): the work stays on "Rút hộp cũ". */
+  columnsOpen?: number
 }
 
 const loadedOf = (line: Pick<RestockLine, 'loadedQuantity'>) => line.loadedQuantity ?? 0
@@ -64,7 +67,7 @@ export function restockStep(input: StepInput): RestockStep {
   if (input.status === 'DONE' || input.status === 'CANCELLED') return 'done'
   if (input.status !== 'IN_PROGRESS') return 'start'
   const operation = input.running?.operation
-  if (operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN') return 'remove'
+  if (operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' || operation === 'CLOSE_COLUMN' || (input.columnsOpen ?? 0) > 0) return 'remove'
   if (operation === 'OPEN_REFILL') return 'load'
   if (operation === 'CLOSE_REFILL') return 'close'
   const full = input.lines.length > 0 && input.lines.every(line => loadedOf(line) >= plannedOf(line))
@@ -286,6 +289,8 @@ export function describeCompleteError(error: unknown, rows: readonly ReconcileRo
     return { error: new ValidationError(Object.fromEntries(rows.filter(row => row.difference !== 0 && !row.savedReason).map(row => [varianceField(row.lineId), VARIANCE_REQUIRED]))), stale: false }
   }
   if (code === 'REFILL_GATE_OPEN') return { error: new ApiError(409, 'Còn ngăn đang mở cổng nạp. Quay lại bước “Đóng cổng nạp” rồi hoàn tất.'), stale: true }
+  if (code === 'COLUMN_OPEN') return { error: new ApiError(409, 'Một cột của máy còn đang mở để xả. Quay lại bước “Rút hộp cũ”, gửi “Đóng cột, hoàn tất xả” rồi gửi lại.'), stale: true }
+  if (code === 'TASKS_INCOMPLETE') return { error: new ApiError(409, taskErrorText('TASKS_INCOMPLETE')), stale: true }
   if (code === 'MACHINE_COMMAND_IN_PROGRESS') return { error: new ApiError(409, 'Còn lệnh bảo trì chưa xong hoặc chờ đối soát. Chờ lệnh xong (hoặc đối soát ở thẻ Bảo trì của máy) rồi hoàn tất.'), stale: true }
   if (error.status === 409) return { error: new ApiError(409, RESTOCK_STALE), stale: true }
   if (error.status === 404 || error.status === 403) return { error: new ApiError(error.status, RESTOCK_NOT_ASSIGNEE), stale: true }

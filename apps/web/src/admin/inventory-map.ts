@@ -419,7 +419,20 @@ export const REMOVE_GONE = 'Không tìm thấy hộp này nữa (có thể đã 
  * 409/404 of POST /inventory/{id}/remove mean the map is out of date: Vietnamese text (shown as a form-level message,
  * hence status 409) and `stale` so the caller reloads. Anything else is returned unchanged.
  */
+const REMOVE_CONFLICTS: Readonly<Record<string, string>> = {
+  OPERATION_NOT_IN_TASKS: 'Phiếu không có việc nào cho phép rút hộp này ở ngăn này (ví dụ hộp chưa hết hạn mà việc chỉ là rút hộp hết hạn). Dữ liệu đã tải lại.',
+  WORK_ORDER_NOT_IN_PROGRESS: 'Phiếu không còn ở trạng thái đang thực hiện. Dữ liệu đã tải lại.',
+  WORK_ORDER_OTHER_MACHINE: 'Phiếu đã chọn thuộc máy khác. Dữ liệu đã tải lại.',
+}
+/** 400 of the removal (#89/#93) that are not about a field. */
+export const REMOVE_INVALID: Readonly<Record<string, string>> = {
+  WORK_ORDER_REQUIRED: 'Rút hộp phải gắn với phiếu bạn đang thực hiện cho máy này.',
+  REASON_MISMATCH: 'Lý do không khớp với việc của phiếu. Dữ liệu đã tải lại; thử lại.',
+  NOTE_REQUIRED: 'Việc rút hộp hỏng cần ghi chú hộp hỏng thế nào.',
+}
 export function describeRemoveError(error: unknown): { error: unknown; stale: boolean } {
+  const code = error instanceof ApiError ? /^([A-Z][A-Z0-9_]{2,}):/.exec(error.message)?.[1] : undefined
+  if (error instanceof ApiError && error.status === 409 && code && REMOVE_CONFLICTS[code]) return { error: new ApiError(409, REMOVE_CONFLICTS[code]), stale: true }
   if (error instanceof ApiError && error.status === 409) return { error: new ApiError(409, REMOVE_STALE), stale: true }
   if (error instanceof ApiError && error.status === 404) return { error: new ApiError(409, REMOVE_GONE), stale: true }
   return { error, stale: false }
