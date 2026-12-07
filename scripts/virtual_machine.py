@@ -30,11 +30,12 @@ import time
 
 FIRMWARE = "0.3.0-sim"
 DISPENSE_REASONS_ABORT = ["MANUAL_STOP", "NO_BOWL_DETECTED", "INTERRUPTED_BY_REBOOT"]
-REJECT_REASONS = ["BUSY", "CONTROLLER_FAULT", "INVALID_COMMAND_ID", "INVALID_COLUMN", "UNSUPPORTED_SCHEMA"]
+REJECT_REASONS = ["BUSY", "CONTROLLER_FAULT", "INVALID_COMMAND_ID", "INVALID_COLUMN", "UNSUPPORTED_SCHEMA", "COLUMN_OPEN"]
 FAULT_CODES = ["SERVO_INIT_FAILED", "GATE_POSITION_UNKNOWN", "CONTROLLER_FAULT", "IR_SENSOR_STUCK", "IR_SENSOR_DISCONNECTED",
                "UNEXPECTED_BOWL_DETECTED", "TEMP_SENSOR_ERROR"]
 BOOT_REASONS = ["POWERON", "SOFTWARE", "WATCHDOG", "PANIC", "BROWNOUT", "UNKNOWN"]
-MAINTENANCE = ["MAINTENANCE_REMOVE_ITEM", "MAINTENANCE_EMPTY_COLUMN", "MAINTENANCE_OPEN_REFILL", "MAINTENANCE_CLOSE_REFILL"]
+MAINTENANCE = ["MAINTENANCE_REMOVE_ITEM", "MAINTENANCE_EMPTY_COLUMN", "MAINTENANCE_CLOSE_COLUMN", "MAINTENANCE_OPEN_REFILL",
+               "MAINTENANCE_CLOSE_REFILL"]
 
 
 # ---------------------------------------------------------------- minimal MQTT 3.1.1 client (QoS 0/1, no TLS)
@@ -222,7 +223,9 @@ class VirtualMachine:
         self.maintenance_mode = ("ok", None)
         self.controller_fault = False
         self.running = None                 # commandId currently running
-        self.results = {}                   # last results by commandId (firmware keeps 8)
+        self.results = {}                   # last results by commandId (firmware keeps 16)
+        self.open_columns = set()           # issue #91: columns left open by EMPTY_COLUMN (the firmware keeps them in NVS)
+        self.bowls_counted = {}             # bowls "seen" by the sensor per open column
         self.client = None
         self.commands = queue.Queue()
 
@@ -342,6 +345,10 @@ class VirtualMachine:
         if self.running:
             self.event(prefix + "REJECTED", commandId=command_id, columnCode=column, state="BUSY", reason="BUSY")
             return
+        if self.open_columns and command_type != "MAINTENANCE_CLOSE_COLUMN":
+            # Issue #91: while a column is open only CLOSE_COLUMN (and RESET) run.
+            self.event(prefix + "REJECTED", commandId=command_id, columnCode=column, state="IDLE", reason="COLUMN_OPEN")
+            return
         if command_type == "DISPENSE":
             self.dispense(command_id, column)
         else:
@@ -392,9 +399,24 @@ class VirtualMachine:
             self.running = None
             self.results[command_id] = None
             return
-        time.sleep({"MAINTENANCE_REMOVE_ITEM": 2, "MAINTENANCE_EMPTY_COLUMN": 5}.get(command_type, 1))
+        time.sleep({"MAINTENANCE_REMOVE_ITEM": 2, "MAINTENANCE_EMPTY_COLUMN": 2, "MAINTENANCE_CLOSE_COLUMN": 2}.get(command_type, 1))
         self.running = None
-        result = (command_type + "_ABORTED", dict(details, reason=reason)) if mode == "abort" else (command_type + "_COMPLETED", details)
+        if mode == "abort":
+            result = (command_type + "_ABORTED", dict(details, reason=reason))
+        elif command_type == "MAINTENANCE_EMPTY_COLUMN":
+            # Issue #91: lower then upper gate open and STAY open; the bowls fall out while the Staff empties the column.
+            self.open_columns.add(column)
+            self.bowls_counted[column] = 0
+            say(f"  column {column} is OPEN (both gates); every command but CLOSE_COLUMN is rejected with COLUMN_OPEN. "
+                f"'bowls {column} <n>' simulates the sensor count")
+            result = (command_type + "_COMPLETED", details)
+        elif command_type == "MAINTENANCE_CLOSE_COLUMN":
+            # Upper then lower gate close; accepted even if the column was not open.
+            self.open_columns.discard(column)
+            result = (command_type + "_COMPLETED", dict(details, bowlCount=self.bowls_counted.pop(column, 0)))
+            say(f"  column {column} closed")
+        else:
+            result = (command_type + "_COMPLETED", details)
         self.remember(command_id, *result)
         self.event(result[0], **result[1])
 
@@ -411,7 +433,7 @@ class VirtualMachine:
 
     def remember(self, command_id, event_type, details):
         self.results[command_id] = (event_type, details)
-        while len(self.results) > 8:
+        while len(self.results) > 16:
             self.results.pop(next(iter(self.results)))
 
     # -- console
@@ -431,8 +453,9 @@ class VirtualMachine:
   telemetry                      send a reading now
   sensor off|on                  sensor unreadable (FAULT TEMP_SENSOR_ERROR, no telemetry) / back
   fault <CODE>                   FAULT event (CONTROLLER_FAULT also blocks commands until RESET)
-  boot [REASON]                  BOOT event (WATCHDOG, PANIC, BROWNOUT raise alerts), uptime restarts
+  boot [REASON]                  BOOT event (WATCHDOG, PANIC, BROWNOUT raise alerts) with openColumns, uptime restarts
   sensor-pass                    BOWL_SENSOR_TRIGGERED event
+  bowls <A|B> <n>                bowls the sensor counts in an open column (reported by CLOSE_COLUMN as bowlCount)
   quiet | loud                   stop / resume heartbeats (WARNING after 60 s, OFFLINE after 180 s of silence)
   offline                        drop the connection without DISCONNECT -> broker sends the Last Will OFFLINE
   online                         reconnect (status ONLINE + heartbeat)
@@ -460,7 +483,8 @@ class VirtualMachine:
             say(f"machine {self.code} connected={bool(self.client and self.client.connected)} uptime={self.uptime()}s "
                 f"dispense={self.dispense_mode} next={self.next_mode} maintenance={self.maintenance_mode} cycle={self.cycle}s "
                 f"temp={self.temperature} sensor={'ok' if self.sensor_ok else 'off'} "
-                f"heartbeats={'on' if self.heartbeats else 'off'} controllerFault={self.controller_fault} running={self.running}")
+                f"heartbeats={'on' if self.heartbeats else 'off'} controllerFault={self.controller_fault} running={self.running} "
+                f"openColumns={sorted(self.open_columns)}")
         elif cmd in ("mode", "next"):
             mode = (rest[0].lower() if rest else "ok")
             defaults = {"abort": "NO_BOWL_DETECTED", "reject": "BUSY"}
@@ -503,8 +527,14 @@ class VirtualMachine:
             self.started = time.time()
             self.boot_id = secrets.token_hex(4)
             self.sequence = 0
-            self.event("BOOT", resetReason=arg or "POWERON", firmwareVersion=FIRMWARE)
+            self.event("BOOT", resetReason=arg or "POWERON", firmwareVersion=FIRMWARE, openColumns=sorted(self.open_columns))
             self.heartbeat(quiet=False)
+        elif cmd == "bowls":
+            if len(rest) != 2 or rest[0].upper() not in self.open_columns or not rest[1].isdigit():
+                say("usage: bowls <open column> <count>")
+            else:
+                self.bowls_counted[rest[0].upper()] = int(rest[1])
+                say(f"column {rest[0].upper()}: {rest[1]} bowl(s) counted")
         elif cmd == "sensor-pass":
             self.event("BOWL_SENSOR_TRIGGERED", dispenseState="IDLE")
         elif cmd == "quiet":

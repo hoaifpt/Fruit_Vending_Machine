@@ -148,10 +148,13 @@ Mẹo: để không phải chờ 5 phút, chạy backend với `ALERT_ENVIRONMEN
 
 1. Máy phải **MAINTENANCE** và online (sau 3.2 thì đã như vậy, hoặc Admin chuyển trạng thái).
 2. STAFF / ADMIN gửi `POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands` với `REMOVE_ITEM` (gỡ tô kẹt),
-   `EMPTY_COLUMN`, `OPEN_REFILL`, `CLOSE_REFILL`.
+   `EMPTY_COLUMN`, `CLOSE_COLUMN`, `OPEN_REFILL`, `CLOSE_REFILL` (chỉ Staff được giao work order IN_PROGRESS, #89).
 3. Máy ảo trả `…_ACCEPTED` rồi `…_COMPLETED` → tồn kho đổi đúng một lần (tô kẹt thành REMOVED).
 4. Thử lỗi: `mmode abort` hoặc `mmode silent` → lệnh **NEEDS_RECONCILIATION**, Staff đối soát
    (`POST /api/v1/maintenance-commands/{id}/reconcile`).
+   Xả cột hai bước (#91): `EMPTY_COLUMN` → máy ảo để cột **mở** (mọi lệnh khác bị từ chối `COLUMN_OPEN`); `bowls A 6` giả lập
+   số tô cảm biến đếm; `CLOSE_COLUMN` → máy ảo đóng cột, trả `bowlCount` → backend bỏ mọi tô của cột khỏi tồn kho. `boot` gửi
+   `openColumns` của các cột đang mở.
 5. Lỗi bộ điều khiển: `fault CONTROLLER_FAULT` (máy từ chối mọi lệnh với `CONTROLLER_FAULT`) → Admin
    `POST /api/v1/machines/{machineId}/reset` → máy ảo trả `RESET_ACCEPTED` và `FAULT_CLEARED` → cảnh báo CONTROLLER_FAULT tự đóng;
    máy vẫn MAINTENANCE cho tới khi Admin kích hoạt.

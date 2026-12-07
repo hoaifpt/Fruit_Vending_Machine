@@ -41,7 +41,7 @@ class MqttContractExamplesIntegrationTest extends AbstractCoreIntegrationTest {
     @Test
     void everyInboundExampleIsAcceptedWithoutChangingOrdersOrInventory() throws Exception {
         List<Path> examples = inboundExamples();
-        assertThat(examples).hasSize(10);
+        assertThat(examples).hasSize(11);
         long orders = jdbc.queryForObject("SELECT count(*) FROM orders", Long.class);
         long history = jdbc.queryForObject("SELECT count(*) FROM inventory_transactions", Long.class);
         for (Path example : examples) {

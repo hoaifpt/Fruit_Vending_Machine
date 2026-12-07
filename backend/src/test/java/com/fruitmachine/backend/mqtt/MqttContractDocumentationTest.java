@@ -141,7 +141,7 @@ class MqttContractDocumentationTest {
     @Test
     void everyExampleIsAValidEnvelopeListedInTheContract() throws IOException {
         var examples = examples();
-        assertThat(examples).hasSize(12);
+        assertThat(examples).hasSize(13);
         assertThat(rows(section(contract(), "## 9. Examples")).keySet()).containsExactlyInAnyOrderElementsOf(examples.keySet());
         Set<String> reasons = new TreeSet<>(names(MachineErrorCode.Reason.class));
         Set<String> faults = new TreeSet<>(names(MachineErrorCode.Fault.class));

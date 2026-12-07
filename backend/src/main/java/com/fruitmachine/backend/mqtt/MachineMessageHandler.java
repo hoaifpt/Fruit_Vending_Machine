@@ -104,9 +104,11 @@ public class MachineMessageHandler {
         } else if (eventType.startsWith(MAINTENANCE_PREFIX) || eventType.startsWith(RESET_PREFIX)) {
             // Maintenance commands (issue #64): own transaction; a failure is logged and never reaches the MQTT callback.
             try {
-                JsonNode reason = details.path(MachineEventType.REASON_FIELD), state = details.path(STATE_FIELD);
+                JsonNode reason = details.path(MachineEventType.REASON_FIELD), state = details.path(STATE_FIELD),
+                        bowlCount = details.path(MachineEventType.BOWL_COUNT_FIELD);
                 var outcome = maintenance.handleMachineEvent(envelope.machineCode(), new MaintenanceReport(eventType, commandId,
-                        reason.isTextual() ? reason.asText() : null, state.isTextual() ? state.asText() : null));
+                        reason.isTextual() ? reason.asText() : null, state.isTextual() ? state.asText() : null,
+                        bowlCount.isIntegralNumber() && bowlCount.canConvertToInt() && bowlCount.asInt() >= 0 ? bowlCount.asInt() : null));
                 log.info("Machine {} reported {} for {}: {}", envelope.machineCode(), eventType, commandId, outcome);
             } catch (RuntimeException ex) {
                 log.error("Machine {} {} for maintenance command {} could not be applied", envelope.machineCode(), eventType, commandId, ex);
@@ -117,6 +119,19 @@ public class MachineMessageHandler {
                 alerts.onMachineEvent(machineId, envelope.machineCode(), eventType, details, now);
             } catch (RuntimeException ex) {
                 log.error("Machine {} {} could not be turned into an alert", envelope.machineCode(), eventType, ex);
+            }
+            if (MachineEventType.BOOT.equals(eventType)) {
+                // Issue #91: the columns the firmware remembers open; a missing field (older firmware) changes nothing.
+                try {
+                    JsonNode open = details.path(MachineEventType.OPEN_COLUMNS_FIELD);
+                    if (open.isArray()) {
+                        var codes = new java.util.ArrayList<String>();
+                        open.forEach(code -> { if (code.isTextual()) codes.add(code.asText()); });
+                        maintenance.onBootOpenColumns(machineId, envelope.machineCode(), codes, now);
+                    }
+                } catch (RuntimeException ex) {
+                    log.error("Machine {} BOOT open columns could not be applied", envelope.machineCode(), ex);
+                }
             }
         }
     }

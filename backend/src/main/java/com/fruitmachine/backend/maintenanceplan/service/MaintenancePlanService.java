@@ -57,6 +57,8 @@ public class MaintenancePlanService {
     private final UserRepository users;
     private final AuditLogRepository audits;
     private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanChecklistItemRepository checklistTemplates;
+    private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanTaskTemplateRepository taskTemplates;
+    private final com.fruitmachine.backend.machine.repository.MachineSlotRepository slots;
     private final BusinessCalendar calendar;
     private final EntityManager entityManager;
 
@@ -155,6 +157,46 @@ public class MaintenancePlanService {
         return response(id);
     }
 
+    /**
+     * Issue #93: replaces the task templates (slots of the plan's machine, one per slot and type); work orders already generated keep
+     * their tasks. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change.
+     */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
+    public MaintenancePlanResponse replaceTasks(UUID id, @Valid com.fruitmachine.backend.workorder.task.dto.ReplacePlanTasksRequest request) {
+        User actor = actor();
+        MaintenancePlan plan = lock(id);
+        var seen = new java.util.HashSet<String>();
+        for (var input : request.tasks()) {
+            if (slots.findByIdAndMachineId(input.slotId(), plan.getMachineId()).isEmpty())
+                throw new BadRequestException("slotId must be a slot of the plan's machine");
+            if (!seen.add(input.slotId() + "/" + input.type())) throw new BadRequestException("one task per slot and type");
+        }
+        var before = tasksSnapshot(id);
+        taskTemplates.deleteByPlan(id);
+        for (var input : request.tasks()) {
+            var template = new com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanTaskTemplate();
+            template.setPlanId(id);
+            template.setMachineId(plan.getMachineId());
+            template.setSlotId(input.slotId());
+            template.setType(input.type());
+            template.setInstructions(input.instructions());
+            taskTemplates.save(template);
+        }
+        taskTemplates.flush();
+        var after = tasksSnapshot(id);
+        if (!after.equals(before)) audit(actor, plan, "MAINTENANCE_PLAN_TASKS_UPDATED", before, after);
+        return response(id);
+    }
+
+    private ObjectNode tasksSnapshot(UUID planId) {
+        ObjectNode node = JsonNodeFactory.instance.objectNode();
+        var items = node.putArray("tasks");
+        for (var t : taskTemplates.findByPlan(planId))
+            items.addObject().put("slotId", t.getSlotId().toString()).put("type", t.getType().name()).put("instructions", t.getInstructions());
+        return node;
+    }
+
     private ObjectNode checklistSnapshot(UUID planId) {
         ObjectNode node = JsonNodeFactory.instance.objectNode();
         var items = node.putArray("checklist");
@@ -217,13 +259,20 @@ public class MaintenancePlanService {
         Map<UUID, List<PlanChecklistItemResponse>> checklists = checklistTemplates.findByPlanIds(page.stream().map(MaintenancePlan::getId).toList()).stream()
                 .collect(Collectors.groupingBy(com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanChecklistItem::getPlanId, Collectors.mapping(
                         i -> new PlanChecklistItemResponse(i.getId(), i.getPosition(), i.getLabel(), i.isRequired(), i.isPhotoRequired()), Collectors.toList())));
+        Map<UUID, String> slotCodes = new java.util.HashMap<>();
+        Map<UUID, List<MaintenancePlanResponse.PlanTaskResponse>> planTasks = taskTemplates.findByPlanIds(page.stream().map(MaintenancePlan::getId).toList()).stream()
+                .collect(Collectors.groupingBy(com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanTaskTemplate::getPlanId, Collectors.mapping(
+                        t -> new MaintenancePlanResponse.PlanTaskResponse(t.getId(), t.getSlotId(),
+                                slotCodes.computeIfAbsent(t.getSlotId(), s -> slots.findById(s).map(x -> x.getSlotCode()).orElse(null)), t.getType(), t.getInstructions()),
+                        Collectors.toList())));
         return page.stream().map(p -> {
             var current = open.get(p.getId());
             return new MaintenancePlanResponse(p.getId(), p.getMachineId(), p.getMachine().getCode(), p.getMachine().getName(), p.getTitle(),
                     p.getInstructions(), p.getIntervalDays(), p.getLeadDays(), p.getDueTime(), p.getPriority(), user(p.getDefaultAssignee()),
                     p.getNextDueDate(), p.isActive(), p.getNextDueDate().isBefore(today) && current == null,
                     current == null ? null : new MaintenancePlanResponse.PlanWorkOrder(current.getId(), current.getCode(), current.getStatus()),
-                    p.getLastCompletedAt(), user(p.getCreatedBy()), checklists.getOrDefault(p.getId(), List.of()), p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
+                    p.getLastCompletedAt(), user(p.getCreatedBy()), checklists.getOrDefault(p.getId(), List.of()),
+                    planTasks.getOrDefault(p.getId(), List.of()), p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
         }).toList();
     }
 

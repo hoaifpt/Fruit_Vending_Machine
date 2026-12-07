@@ -37,12 +37,25 @@ public class MaintenanceEffectApplier {
     private final MachineSlotRepository slots;
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
+    private final com.fruitmachine.backend.maintenance.repository.MaintenanceCommandRepository commands;
+    private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Result apply(MaintenanceCommand command, Instant now) {
+        Result result = effect(command, now);
+        // Issue #93: the removal counts once on the command's task; the slot's OPEN tasks may now be met.
+        if (result == Result.APPLIED && command.getSlotId() != null) {
+            if (command.getRemovedCount() != null) taskProgress.removed(command.getTaskId(), command.getRemovedCount());
+            taskProgress.slotChanged(command.getSlotId(), now);
+        }
+        return result;
+    }
+
+    private Result effect(MaintenanceCommand command, Instant now) {
         return switch (command.getOperation()) {
             case REMOVE_ITEM -> removeHead(command, lockSlot(command), now);
-            case EMPTY_COLUMN -> empty(command, lockSlot(command), now);
+            case EMPTY_COLUMN -> openColumn(command, lockSlot(command), now);
+            case CLOSE_COLUMN -> closeColumn(command, lockSlot(command), now);
             case OPEN_REFILL -> gate(lockSlot(command), true);
             case CLOSE_REFILL -> gate(lockSlot(command), false);
             case RESET -> Result.APPLIED;
@@ -65,10 +78,34 @@ public class MaintenanceEffectApplier {
         return Result.APPLIED;
     }
 
-    private Result empty(MaintenanceCommand command, MachineSlot slot, Instant now) {
+    /**
+     * Issue #91: EMPTY_COLUMN only opens the column (both gates); stock is unchanged until CLOSE_COLUMN. A late report of an
+     * EMPTY_COLUMN that a CLOSE_COLUMN already finished does not reopen the column.
+     */
+    private Result openColumn(MaintenanceCommand command, MachineSlot slot, Instant now) {
+        if (commands.existsClosedChild(command.getId())) return Result.APPLIED;
+        if (!slot.isColumnOpen()) {
+            slot.setColumnOpen(true);
+            slot.setColumnOpenedAt(now);
+            slot.setColumnOpenRemindedAt(null);
+            slots.flush();
+        }
+        return Result.APPLIED;
+    }
+
+    /**
+     * Issue #91: CLOSE_COLUMN closed both gates: every bowl still in stock for the column fell out and is REMOVED (reason and note
+     * inherited from the EMPTY_COLUMN), the column and the refill (upper) gate are closed.
+     */
+    private Result closeColumn(MaintenanceCommand command, MachineSlot slot, Instant now) {
         List<InventoryItem> bowls = items.findForUpdateBySlotIdAndStatusInOrderById(slot.getId(), REMOVABLE);
         for (InventoryItem bowl : bowls) remove(command, slot, bowl, now);
         command.setRemovedCount(bowls.size());
+        slot.setColumnOpen(false);
+        slot.setColumnOpenedAt(null);
+        slot.setColumnOpenRemindedAt(null);
+        slot.setRefillGateOpen(false);
+        slots.flush();
         flush();
         return Result.APPLIED;
     }

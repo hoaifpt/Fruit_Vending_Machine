@@ -31,4 +31,20 @@ public interface MachineSlotRepository extends JpaRepository<MachineSlot, UUID> 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from MachineSlot s where s.id in :ids and s.machineId = :machineId order by s.id")
     List<MachineSlot> findAllForUpdateByIdInAndMachineId(@Param("ids") Collection<UUID> ids, @Param("machineId") UUID machineId);
+
+    /** Issue #91: codes of the machine's slots whose column is open (both gates), in slot-code order. */
+    @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId and s.columnOpen = true order by s.slotCode")
+    List<String> findOpenColumnCodes(@Param("machineId") UUID machineId);
+
+    boolean existsByMachineIdAndColumnOpenTrue(UUID machineId);
+
+    /** Issue #91: slots of the machine locked in id order (BOOT reconciliation). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select s from MachineSlot s where s.machineId = :machineId order by s.id")
+    List<MachineSlot> findAllForUpdateByMachineId(@Param("machineId") UUID machineId);
+
+    /** Issue #91: open columns of the machine opened before {@code openedBefore} whose reminder was not sent yet. */
+    @Query("select s.id from MachineSlot s where s.machineId = :machineId and s.columnOpen = true and s.columnOpenRemindedAt is null "
+            + "and s.columnOpenedAt < :openedBefore order by s.slotCode")
+    List<UUID> findColumnReminderDue(@Param("machineId") UUID machineId, @Param("openedBefore") java.time.Instant openedBefore);
 }

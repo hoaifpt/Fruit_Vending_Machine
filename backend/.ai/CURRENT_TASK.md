@@ -1,23 +1,36 @@
-# Issue #87 — [BE] Remove the second environment metric (Temperature Only)
+# Issue #93 — [BE] Work Order Tasks: Detailed Per-slot Jobs that Scope Column Operations
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/87
-Branch: feature/87-remove-… (git branch --show-current) (from origin/dev 92d6937)
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/93
+Branch: feature/93-work-order-tasks (from origin/dev b26d530)
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge. Ticking verified GitHub checkboxes allowed.
 
 ## Scope
-V29 migration; machine requests/response/entity/service temperature only; telemetry requires temperature (the old field is ignored);
-latest/history responses, event, health check queries, AlertType/AlertTemplates without the removed type; OpenApiConfig, controller
-descriptions, MQTT contract 1.7.0, examples, docs, .ai, AGENTS.md, db/dev and db/verify scripts, scripts/virtual_machine.py,
-scripts/payment_test_data.py, api.yaml.
+V32 (work_order_tasks, maintenance_commands.task_id, work_orders.legacy_column_scope backfill, TASK_* event types,
+maintenance_plan_task_templates); package workorder/task (entity, enums, repository, TaskScope, TaskProgress, TaskConditions,
+WorkOrderTaskService = planning + done/skip/reopen + view + creation extension + completion check + hooks, controller);
+MaintenanceCommandService and manual removal scoped by tasks (reason derived, REASON_MISMATCH, NOTE_REQUIRED, taskId); progress and
+automatic DONE in MaintenanceEffectApplier / InventoryService; WorkOrderService (alert defaults incl. system work orders, assign →
+ASSIGNEE_CANNOT_OPERATE, taskSummary + legacyColumnScope in responses, recordTaskEvent); restock suggestions EMPTY_THEN_LOAD →
+EMPTY_COLUMN task; plan task templates (PUT /maintenance-plans/{id}/tasks, copy on generation, unassigned when the default assignee
+cannot operate); review response + tasks; SecurityConfig; Swagger; api.yaml; docs; authorization matrix.
+
+## Decisions / deviations
+- work_order_tasks.created_by is nullable (NULL = system) instead of a "system user" (none exists; work_orders uses NULL too).
+- Extra CHECKs: done_by only with done_at; non-blank instructions. Extra index on OPEN tasks per slot.
+- Only OPEN tasks allow operations; auto DONE only for tasks of IN_PROGRESS work orders.
+- Task planning is blocked while the work order is PENDING_REVIEW (same as restock lines), not only DONE / CANCELLED.
+- Tasks are the assignee's: done / skip / reopen by a manager who is not the assignee is 404.
+- Work order detail carries taskSummary; the full list is GET /work-orders/{id}/tasks and in the review response.
+- Test fixture WorkOrderFixtures.inProgress now creates a legacy-scope work order (tests of #64/#89/#91 behaviour); scoped() for #93.
 
 ## Non-goals
-Frontend (machine form, detail page, schema.d.ts) and firmware (stop sending the field) — separate owners, same release.
+Frontend, quantities per task, merging restock lines / checklist into tasks, tasks across machines.
 
 ## Status and verification
-Done locally, not committed. See HANDOFF.md for the test result.
-New: TemperatureOnlyMigrationTest (V28 -> latest with legacy data), TemperatureOnlyRepositoryCheckTest (issue §6 grep as a test).
-Adjusted: machine management / health / alerts / dashboard / kiosk pairing / work order / MQTT tests, migration version counts (29).
+Done locally, not committed. `mvn clean verify` 2026-12-08: 943 tests, 0 failures, BUILD SUCCESS. All 23 checkboxes of #93 ticked.
+New tests: WorkOrderTaskIntegrationTest (12), WorkOrderTaskMigrationTest; updated RestockIntegrationTest, InventoryManagementIntegrationTest,
+EntityMappingTest (39 entities), migration counts (32), AuthorizationMatrixIntegrationTest.
 
-Notes:
-- Breaking API change: requests with the removed min/max fields now get 400 (unknown field). Merge with the frontend change.
-- The repository check scans backend/.ai too: do not write the removed word in these files.
+Notes for the frontend owner: the Staff work order screen becomes a task list per column with only allowedOperations as buttons;
+Admin adds tasks when creating the work order; handle OPERATION_NOT_IN_TASKS, REASON_MISMATCH, NOTE_REQUIRED, TASKS_INCOMPLETE,
+ASSIGNEE_CANNOT_OPERATE; regenerate schema.d.ts.

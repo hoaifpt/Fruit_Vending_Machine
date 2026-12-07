@@ -77,12 +77,19 @@ class InventoryManagementIntegrationTest {
     ProductBatch batch;
     Machine machine, otherMachine;
     MachineSlot slot, otherSlot;
+    UUID workOrder;
     @BeforeEach void setup() throws Exception {
         // Append-only history is never erased: unique fixture roots isolate every test.
         doReturn(NOW).when(clock).instant();
         adminToken = login("ADMIN"); staffToken = login("STAFF"); rolelessToken = login("");
         product = product(); batch = batch(product, 12);
         machine = machine(); otherMachine = machine(); slot = slot(machine, 6); otherSlot = slot(otherMachine, 6);
+        // Issue #89: manual removal is Staff work under an IN_PROGRESS work order of the machine assigned to that Staff member.
+        workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine.getId(), staffId);
+    }
+    String removal(String reason) throws Exception { return removal(workOrder, reason); }
+    String removal(UUID workOrderId, String reason) throws Exception {
+        var body = json.createObjectNode(); if (workOrderId != null) body.put("workOrderId", workOrderId.toString()); return body.put("reason", reason).toString();
     }
     String login(String role) throws Exception {
         var user = new User(); user.setEmail(UUID.randomUUID()+"@example.invalid"); user.setFullName("Inventory tester"); user.setPasswordHash(encoder.encode(PASSWORD)); users.saveAndFlush(user);
@@ -199,30 +206,54 @@ class InventoryManagementIntegrationTest {
         jdbc.update("UPDATE products SET status='ACTIVE' WHERE id=?",product.getId());
         jdbc.update("UPDATE machine_slots SET status='ERROR' WHERE id=?",slot.getId()); assertThat(summary().path("sellableCount").asLong()).isZero();
     }
-    @ParameterizedTest @ValueSource(strings={"AVAILABLE","EXPIRED"})
-    void bothRolesRemoveAllowedStatesAndRetainDetailedHistoryAndLocation(String value) throws Exception {
+    @ParameterizedTest @ValueSource(strings={"AVAILABLE","EXPIRED","DISPENSE_FAILED"})
+    void staffRemovesAllowedStatesUnderTheWorkOrderAndRetainsDetailedHistoryAndLocation(String value) throws Exception {
         UUID id=fixture(InventoryStatus.valueOf(value),batch,slot);
-        String token=value.equals("AVAILABLE")?adminToken:staffToken;
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),token).contentType("application/json").content("{\"reason\":\" Maintenance removal \"}"))
+        String token=staffToken;
+        // Issue #89: ADMIN never removes a bowl (INVENTORY_REMOVE_EXECUTE is Staff only).
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),adminToken).contentType("application/json").content(removal(" Maintenance removal "))).andExpect(status().isForbidden());
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),token).contentType("application/json").content(removal(" Maintenance removal ")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REMOVED")).andExpect(jsonPath("$.data.slotId").value(slot.getId().toString())).andExpect(jsonPath("$.data.removedAt").value(NOW.toString()));
         var event=jdbc.queryForMap("SELECT * FROM inventory_transactions WHERE inventory_item_id=?",id);
         assertThat(event.get("reason")).isEqualTo("Maintenance removal"); assertThat(event.get("status_before")).isEqualTo(value); assertThat(event.get("status_after")).isEqualTo("REMOVED");
-        assertThat(event.get("performed_by")).isEqualTo(value.equals("AVAILABLE")?adminId:staffId); assertThat(event.get("slot_id")).isEqualTo(slot.getId()); assertThat(event.get("machine_id")).isEqualTo(machine.getId());
+        assertThat(event.get("performed_by")).isEqualTo(staffId); assertThat(event.get("reference_id")).isEqualTo(workOrder); assertThat(event.get("slot_id")).isEqualTo(slot.getId()); assertThat(event.get("machine_id")).isEqualTo(machine.getId());
         assertThat(summary().path("occupiedCount").asLong()).isZero(); assertThat(summary().path("remainingCapacity").asLong()).isEqualTo(6);
         assertThat(items.findById(id)).isPresent(); assertThat(countItems()).isEqualTo(1); assertThat(batch.getQuantity()).isEqualTo(12);
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),token).contentType("application/json").content("{\"reason\":\"again\"}")).andExpect(status().isConflict()); assertThat(countHistory()).isEqualTo(1);
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),token).contentType("application/json").content(removal("again"))).andExpect(status().isConflict()); assertThat(countHistory()).isEqualTo(1);
     }
-    @ParameterizedTest @ValueSource(strings={"SOLD","REMOVED","RESERVED","DISPENSE_FAILED"})
+    @ParameterizedTest @ValueSource(strings={"SOLD","REMOVED","RESERVED"})
     void forbiddenRemovalStatesDoNotReleaseCapacityOrAppendHistory(String value) throws Exception {
         UUID id=fixture(InventoryStatus.valueOf(value),batch,slot); var before=summary();
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content("{\"reason\":\"test\"}")).andExpect(status().isConflict());
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(removal("test"))).andExpect(status().isConflict());
         assertThat(items.findById(id).orElseThrow().getStatus()).isEqualTo(InventoryStatus.valueOf(value)); assertThat(countHistory()).isZero(); assertThat(summary()).isEqualTo(before);
+    }
+    @Test void manualRemovalIsStaffWorkUnderAnAssignedInProgressWorkOrderOfTheBowlsMachine() throws Exception {
+        UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
+        String path=PATH+"/"+id+"/remove";
+        mvc.perform(auth(post(path),staffToken).contentType("application/json").content(removal(null,"no work order")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_REQUIRED")));
+        UUID firstStaffId=staffId; String otherStaff=login("STAFF"); UUID otherStaffId=staffId; staffId=firstStaffId;
+        UUID theirs=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,machine.getId(),otherStaffId);
+        mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(theirs,"admin"))).andExpect(status().isForbidden());
+        UUID elsewhere=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,otherMachine.getId(),otherStaffId);
+        mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(elsewhere,"other machine")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));
+        for (String state:List.of("ASSIGNED","PENDING_REVIEW","DONE","CANCELLED")) {
+            UUID notRunning=com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc,machine.getId(),otherStaffId,state);
+            mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(notRunning,state)))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_NOT_IN_PROGRESS")));
+        }
+        assertThat(countHistory()).isZero();
+        // The other Staff member's IN_PROGRESS work order is not ours: 404, nothing removed.
+        mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(workOrder,"not mine"))).andExpect(status().isNotFound());
+        mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(theirs,"mine"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT reference_id FROM inventory_transactions WHERE inventory_item_id=?",UUID.class,id)).isEqualTo(theirs);
     }
     @Test void removalReasonRequiredBoundedAndUnknownActorRejected() throws Exception {
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
         for(String body:List.of("{}","{\"reason\":null}","{\"reason\":\" \"}",json.writeValueAsString(Map.of("reason","X".repeat(501))),"{\"reason\":\"test\",\"userId\":\"spoof\"}"))
             mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(body)).andExpect(status().isBadRequest());
-        mvc.perform(auth(post(PATH+"/"+UUID.randomUUID()+"/remove"),staffToken).contentType("application/json").content("{\"reason\":\"test\"}")).andExpect(status().isNotFound());
+        mvc.perform(auth(post(PATH+"/"+UUID.randomUUID()+"/remove"),staffToken).contentType("application/json").content(removal("test"))).andExpect(status().isNotFound());
         assertThat(countHistory()).isZero();
     }
     @Test void failedHistoryWriteRollsBackItemsAndRemovalInSameTransaction() throws Exception {
@@ -230,7 +261,7 @@ class InventoryManagementIntegrationTest {
         mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json").content(body(3).toString())).andExpect(status().isConflict());
         assertThat(countItems()).isZero(); assertThat(countHistory()).isZero();
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content("{\"reason\":\"test\"}")).andExpect(status().isConflict());
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(removal("test"))).andExpect(status().isConflict());
         assertThat(items.findById(id).orElseThrow().getStatus()).isEqualTo(InventoryStatus.AVAILABLE); assertThat(items.findById(id).orElseThrow().getRemovedAt()).isNull(); assertThat(countHistory()).isZero();
     }
     void race(ObjectNode first,ObjectNode second,int expectedItems) throws Exception {
@@ -259,7 +290,7 @@ class InventoryManagementIntegrationTest {
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
         try(var executor=Executors.newFixedThreadPool(2)) {
             var start=new CyclicBarrier(2);
-            java.util.concurrent.Callable<Integer> remove=()->{start.await(); return mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content("{\"reason\":\"confirmed\"}")).andReturn().getResponse().getStatus();};
+            java.util.concurrent.Callable<Integer> remove=()->{start.await(); return mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(removal("confirmed"))).andReturn().getResponse().getStatus();};
             var a=executor.submit(remove); var b=executor.submit(remove); assertThat(List.of(a.get(20,TimeUnit.SECONDS),b.get(20,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
         }
         assertThat(countHistory()).isEqualTo(1); assertThat(countItems()).isEqualTo(1);
@@ -301,9 +332,10 @@ class InventoryManagementIntegrationTest {
         assertThat(summary().path("occupiedCount").asLong()).isZero(); assertThat(summary().path("remainingCapacity").asLong()).isEqualTo(6);
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,null);
         mvc.perform(auth(get(PATH+"/"+id),staffToken)).andExpect(status().isOk()).andExpect(jsonPath("$.data.slotId").doesNotExist()).andExpect(jsonPath("$.data.machineId").doesNotExist());
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content("{\"reason\":\"Stockroom removal\"}")).andExpect(status().isOk());
-        var event=jdbc.queryForMap("SELECT machine_id,slot_id,reason FROM inventory_transactions WHERE inventory_item_id=?",id);
-        assertThat(event.get("machine_id")).isNull(); assertThat(event.get("slot_id")).isNull(); assertThat(event.get("reason")).isEqualTo("Stockroom removal");
+        // Issue #89: a bowl outside any machine has no machine work order to be removed under.
+        mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(removal("Stockroom removal")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE inventory_item_id=?",Long.class,id)).isZero();
     }
     @Test void directServiceRoleGuardsAndRequestValidationRemainEnforced() {
         var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
@@ -316,7 +348,7 @@ class InventoryManagementIntegrationTest {
             context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal,null,principal.getAuthorities()));
             // Issue #68: STAFF no longer loads directly (INVENTORY_LOAD_DIRECT is ADMIN only).
             assertThatThrownBy(()->service.loadInventory(new LoadInventoryRequest(batch.getId(),slot.getId(),0))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(" "))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
+            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x".repeat(501),null,null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
     }
     @Test void capacityIncludesAllPhysicalStatesButNotSoldOrRemovedAndBatchCountsAllRegistrations() throws Exception {

@@ -45,6 +45,8 @@ import org.springframework.validation.annotation.Validated;
 @Validated
 public class RolePermissionService {
     public static final String AUDIT_ACTION = "ROLE_PERMISSIONS_CHANGED";
+    /** Issue #89: MAINTENANCE_COMMAND_EXECUTE and INVENTORY_REMOVE_EXECUTE are never granted to the ADMIN role. */
+    public static final String ADMIN_CANNOT_OPERATE_MACHINE = "ADMIN_CANNOT_OPERATE_MACHINE";
 
     private final RoleRepository roles;
     private final PermissionRepository permissions;
@@ -93,6 +95,11 @@ public class RolePermissionService {
 
         Role role = roles.findForUpdateById(id).orElseThrow(RolePermissionService::missing);
         if (RoleName.ADMIN.name().equals(role.getName())) {
+            List<String> forbidden = Permissions.ADMIN_FORBIDDEN.stream().filter(codes::contains).sorted().toList();
+            if (!forbidden.isEmpty()) {
+                throw new BadRequestException(ADMIN_CANNOT_OPERATE_MACHINE + ": column operations are Staff work under an assigned work order",
+                        Map.of("permissions", "Not allowed for ADMIN: " + String.join(", ", forbidden)));
+            }
             List<String> missingRequired = Permissions.ADMIN_REQUIRED.stream().filter(code -> !codes.contains(code)).sorted().toList();
             if (!missingRequired.isEmpty()) {
                 throw new ConflictException("The ADMIN role must keep " + String.join(" and ", Permissions.ADMIN_REQUIRED)

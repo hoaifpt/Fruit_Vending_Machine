@@ -21,6 +21,8 @@ public final class Permissions {
     public static final String BATCH_CREATE = "BATCH_CREATE";
     public static final String INVENTORY_READ = "INVENTORY_READ";
     public static final String INVENTORY_WRITE = "INVENTORY_WRITE";
+    /** Issue #89: manual removal of a bowl, Staff executing an assigned work order (V30). */
+    public static final String INVENTORY_REMOVE_EXECUTE = "INVENTORY_REMOVE_EXECUTE";
     public static final String ORDER_READ = "ORDER_READ";
     public static final String PRICING_READ = "PRICING_READ";
     public static final String PRICING_MANAGE = "PRICING_MANAGE";
@@ -66,6 +68,7 @@ public final class Permissions {
     public static final String HAS_BATCH_CREATE = "hasAuthority('" + BATCH_CREATE + "')";
     public static final String HAS_INVENTORY_READ = "hasAuthority('" + INVENTORY_READ + "')";
     public static final String HAS_INVENTORY_WRITE = "hasAuthority('" + INVENTORY_WRITE + "')";
+    public static final String HAS_INVENTORY_REMOVE_EXECUTE = "hasAuthority('" + INVENTORY_REMOVE_EXECUTE + "')";
     public static final String HAS_ORDER_READ = "hasAuthority('" + ORDER_READ + "')";
     public static final String HAS_PRICING_READ = "hasAuthority('" + PRICING_READ + "')";
     public static final String HAS_PRICING_MANAGE = "hasAuthority('" + PRICING_MANAGE + "')";
@@ -107,10 +110,13 @@ public final class Permissions {
             WORK_ORDER_EXECUTE, RESTOCK_PLAN, RESTOCK_EXECUTE, INVENTORY_LOAD_DIRECT,
             MAINTENANCE_PLAN_READ, MAINTENANCE_PLAN_MANAGE, PAYMENT_REFUND, REFUND_READ,
             CUSTOMER_REPORT_READ, CUSTOMER_REPORT_MANAGE, MACHINE_REPORT_LINK_MANAGE,
-            DASHBOARD_READ, REPORT_SALES_READ, REPORT_EXPORT, KIOSK_PAIRING_MANAGE, WORK_ORDER_REVIEW);
+            DASHBOARD_READ, REPORT_SALES_READ, REPORT_EXPORT, KIOSK_PAIRING_MANAGE, WORK_ORDER_REVIEW, INVENTORY_REMOVE_EXECUTE);
 
     /** The ADMIN role must always keep these, otherwise nobody could manage users or permissions any more. */
     public static final List<String> ADMIN_REQUIRED = List.of(PERMISSION_MANAGE, USER_WRITE);
+
+    /** Issue #89: physical column operations are Staff work; the ADMIN role can never be granted them. */
+    public static final List<String> ADMIN_FORBIDDEN = List.of(MAINTENANCE_COMMAND_EXECUTE, INVENTORY_REMOVE_EXECUTE);
 
     private Permissions() {
     }

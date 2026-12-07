@@ -24,7 +24,8 @@ Bằng chứng là test ma trận `AuthorizationMatrixIntegrationTest`: mọi op
 | `MACHINE_READ` / `MACHINE_WRITE` | xem / tạo, sửa, đổi trạng thái máy và slot |
 | `KIOSK_CREDENTIAL_MANAGE` | cấp, liệt kê, thu hồi kiosk credential |
 | `BATCH_READ` / `BATCH_CREATE` | xem / tạo lô hàng |
-| `INVENTORY_READ` / `INVENTORY_WRITE` | xem tồn kho, summary, lịch sử / nạp và gỡ bát |
+| `INVENTORY_READ` / `INVENTORY_WRITE` | xem tồn kho, summary, lịch sử / (legacy, không còn endpoint riêng từ #89) |
+| `INVENTORY_REMOVE_EXECUTE` (V30, #89) | `POST /api/v1/inventory/{id}/remove` (chỉ STAFF, người được giao work order IN_PROGRESS của máy) |
 | `ORDER_READ` | `GET /api/v1/orders`, `GET /api/v1/orders/{id}` |
 | `PAYMENT_READ` | `GET /api/v1/payments`, `GET /api/v1/payments/{id}` |
 | `PAYMENT_WEBHOOK_LOG_READ` | `GET /api/v1/payment-webhook-logs`, `/{id}` |
@@ -35,7 +36,7 @@ Bằng chứng là test ma trận `AuthorizationMatrixIntegrationTest`: mọi op
 | `PRICING_READ` (V18, #61) | `GET /api/v1/pricing/near-expiry-discount` |
 | `PRICING_MANAGE` (V18, #61) | `PUT /api/v1/pricing/near-expiry-discount` |
 | `MAINTENANCE_COMMAND_READ` (V19, #64) | `GET /api/v1/maintenance-commands`, `/{id}` |
-| `MAINTENANCE_COMMAND_EXECUTE` (V19, #64) | `POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands`, `POST /api/v1/maintenance-commands/{id}/reconcile` |
+| `MAINTENANCE_COMMAND_EXECUTE` (V19, #64; chỉ STAFF từ V30, #89) | `POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands`, `POST /api/v1/maintenance-commands/{id}/reconcile` (kèm work order được giao) |
 | `MACHINE_RESET` (V19, #64) | `POST /api/v1/machines/{machineId}/reset` (chỉ ADMIN) |
 | `WORK_ORDER_READ_ALL` (V20, #66) | `GET /api/v1/work-orders` |
 | `WORK_ORDER_READ_ASSIGNED` (V20, #66) | `GET /api/v1/work-orders/me`, `/{id}`, `/{id}/events` (không có READ_ALL: chỉ việc của mình, còn lại 404) |
@@ -75,7 +76,8 @@ UUID cố định `20000000-0000-0000-0000-0000000000NN`, giống V8, để mọ
 | `ALERT_NOTIFY` | ✓ | |
 | `PRICING_READ` | ✓ | ✓ |
 | `PRICING_MANAGE` | ✓ | |
-| `MAINTENANCE_COMMAND_READ`, `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
+| `MAINTENANCE_COMMAND_READ` | ✓ | ✓ |
+| `MAINTENANCE_COMMAND_EXECUTE`, `INVENTORY_REMOVE_EXECUTE` (V30, #89) | | ✓ |
 | `MACHINE_RESET` | ✓ | |
 | `WORK_ORDER_READ_ALL`, `WORK_ORDER_MANAGE` | ✓ | |
 | `WORK_ORDER_READ_ASSIGNED`, `WORK_ORDER_EXECUTE` | ✓ | ✓ |
@@ -137,6 +139,8 @@ kiosk key trên API quản trị → `401`; JWT người dùng trên API kiosk �
 
 - Code không tồn tại → `400`, `fieldErrors.permissions` liệt kê các code đó; code trùng → `400`; danh sách rỗng được phép (role không có quyền gì).
 - **Chống tự khóa**: role ADMIN phải luôn giữ `PERMISSION_MANAGE` và `USER_WRITE`; bỏ một trong hai → `409`.
+- **Admin không thao tác cột** (#89): cấp `MAINTENANCE_COMMAND_EXECUTE` hoặc `INVENTORY_REMOVE_EXECUTE` cho role ADMIN → `400`
+  `ADMIN_CANNOT_OPERATE_MACHINE` (`fieldErrors.permissions` nêu code).
 - Role không tồn tại → `404`.
 - Dòng role bị khóa `PESSIMISTIC_WRITE` trong lúc thay, và tập cũ được đọc dưới khóa đó, nên hai lần thay đồng thời không mất cập nhật.
 - Mỗi lần thay ghi một dòng `audit_logs`: action `ROLE_PERMISSIONS_CHANGED`, entity `Role`, `old_value`/`new_value` =

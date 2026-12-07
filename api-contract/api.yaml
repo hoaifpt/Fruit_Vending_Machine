@@ -16,8 +16,8 @@ tags:
     description: "Review of customer incident reports (issue #74). ADMIN sees everything with full contact data; STAFF only reports of work orders assigned to them, contact masked."
   - name: "Dashboard"
     description: "Operations dashboard (issue #76) for ADMIN and STAFF; money only for REPORT_SALES_READ holders."
-  - name: Inventory
-    description: Management of individual physical boxes. ACTIVE ADMIN/STAFF read/load/remove confirmed stock. No order/payment/reservation/dispense workflows.
+  - name: "Inventory"
+    description: "Management of individual physical boxes. ACTIVE ADMIN/STAFF read stock; ADMIN loads directly; STAFF records bowls taken out by hand under an assigned work order (issue #89). No order/payment/reservation/dispense workflows."
   - name: Kiosk
     description: "Kiosk-facing APIs authenticated with the machine-bound X-Kiosk-Key header (not a user JWT). The machine is always derived from the credential."
   - name: Kiosk Credentials
@@ -37,7 +37,7 @@ tags:
   - name: Machines
     description: Machine management. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No public kiosk API.
   - name: "Maintenance Commands"
-    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column, open or close the refill gate (Staff/Admin), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE."
+    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column in two steps (EMPTY_COLUMN opens both gates and leaves them open, CLOSE_COLUMN closes them and removes the column's bowls, issue #91), open or close the refill gate (Staff only, as the assignee of an IN_PROGRESS work order of the machine, issue #89), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when Staff reconciles an uncertain command as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
   - name: "Maintenance Plans"
     description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Approving it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
@@ -69,7 +69,7 @@ tags:
   - name: Users
     description: Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403.
   - name: "Work Orders"
-    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED."
+    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, COLUMN_OPEN."
 paths:
   "/api/v1/inventory/transactions":
     "get":
@@ -1119,11 +1119,10 @@ paths:
       "x-required-permission": "INVENTORY_LOAD_DIRECT"
   "/api/v1/inventory/{id}/remove":
     "post":
-      "x-required-permission": "INVENTORY_WRITE"
       "tags":
         - "Inventory"
-      "summary": "Record confirmed physical removal"
-      "description": "ADMIN or STAFF. AVAILABLE/EXPIRED -> REMOVED only, with removedAt. Reject RESERVED/SOLD/REMOVED/DISPENSE_FAILED; failed dispense requires a separate reconciliation flow. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason and before/after status snapshots. No deletion or arbitrary status changes."
+      "summary": "Record a bowl taken out by hand (Staff, assigned work order)"
+      "description": "Issue #89: STAFF only (INVENTORY_REMOVE_EXECUTE; ADMIN 403), and only by the assignee of an IN_PROGRESS work order of the bowl's machine (workOrderId missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference."
       "operationId": "removeInventory"
       "parameters":
         -
@@ -1155,36 +1154,24 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseInventoryItemResponse"
               "example":
+                "timestamp": "2026-10-10T02:00:00Z"
                 "data":
                   "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
                   "batchCode": "MANGO-20261010-01"
                   "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
-                  "expiresAt": "2026-10-12T01:00:00Z"
                   "productName": "Mango Fruit Box"
-                  "createdAt": "2026-10-10T02:00:00Z"
+                  "expiresAt": "2026-10-12T01:00:00Z"
                   "loadedAt": "2026-10-10T02:00:00Z"
-                  "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "createdAt": "2026-10-10T02:00:00Z"
                   "expired": false
+                  "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                   "removedAt": "2026-10-10T02:00:00Z"
                   "updatedAt": "2026-10-10T02:00:00Z"
-                  "status": "REMOVED"
                   "slotCode": "A"
-                "timestamp": "2026-10-10T02:00:00Z"
+                  "status": "REMOVED"
                 "message": "Inventory removed"
-        "409":
-          "description": "Invalid transition or database conflict"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              "example":
-                "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation"
-                "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Conflict"
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 409
         "400":
           "description": "Invalid parameters, malformed/unknown JSON or validation failure"
           "content":
@@ -1192,11 +1179,47 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Bad Request"
-                "path": "/api/v1/inventory/{id}/remove"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Request body is missing or malformed"
                 "status": 400
+                "path": "/api/v1/inventory/{id}/remove"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/inventory/{id}/remove"
+        "404":
+          "description": "Requested item, batch, machine or scoped slot not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Inventory item not found"
+                "status": 404
+                "path": "/api/v1/inventory/{id}/remove"
+        "409":
+          "description": "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Conflict"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation"
+                "status": 409
+                "path": "/api/v1/inventory/{id}/remove"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -1209,35 +1232,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Unauthorized"
-                "path": "/api/v1/inventory/{id}/remove"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Authentication required or access token invalid"
                 "status": 401
-        "403":
-          "description": "Authenticated account lacks ADMIN/STAFF role"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              "example":
-                "message": "Access denied"
-                "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Forbidden"
                 "path": "/api/v1/inventory/{id}/remove"
-                "status": 403
-        "404":
-          "description": "Requested item, batch, machine or scoped slot not found"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-              "example":
-                "message": "Inventory item not found"
-                "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Not Found"
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 404
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1245,14 +1244,15 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Internal Server Error"
-                "path": "/api/v1/inventory/{id}/remove"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "An unexpected error occurred"
                 "status": 500
+                "path": "/api/v1/inventory/{id}/remove"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "INVENTORY_REMOVE_EXECUTE"
   "/api/v1/product-batches/{id}":
     "get":
       "x-required-permission": "BATCH_READ"
@@ -2154,11 +2154,10 @@ paths:
           "bearerAuth": []
   "/api/v1/machines/{machineId}/slots/{slotId}/status":
     "patch":
-      "x-required-permission": "MACHINE_WRITE"
       "tags":
         - "Machine Slots"
       "summary": "Change slot status"
-      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion."
+      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 REFILL_GATE_OPEN while the refill gate is open; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
       "operationId": "updateMachineSlotStatus"
       "parameters":
         -
@@ -2193,10 +2192,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
@@ -2210,10 +2209,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "403":
           "description": "Authenticated account lacks required role"
@@ -2222,10 +2221,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "404":
           "description": "Machine not found or slot not found in the specified machine"
@@ -2234,10 +2233,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 404
-                "message": "Slot not found in specified machine"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Slot not found in specified machine"
+                "status": 404
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "500":
           "description": "Unexpected server error; no internal details"
@@ -2246,10 +2245,10 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
         "200":
           "description": "Slot with current status"
@@ -2263,19 +2262,20 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineSlotResponse"
               "example":
-                "message": "Machine slot status updated"
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "updatedAt": "2026-10-10T00:00:00Z"
-                  "capacity": 6
                   "slotCode": "A"
+                  "capacity": 6
+                  "updatedAt": "2026-10-10T00:00:00Z"
                   "status": "INACTIVE"
+                "message": "Machine slot status updated"
                 "timestamp": "2026-10-10T00:00:00Z"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
   "/api/v1/machines/{id}":
     "get":
       "tags":
@@ -2820,7 +2820,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Change administrative machine status"
-      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion."
+      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS or PENDING_REVIEW; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
       "operationId": "updateMachineStatus"
       "parameters":
         -
@@ -2852,8 +2852,6 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
-                "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine status updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2873,6 +2871,20 @@ paths:
                   "status": "MAINTENANCE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
+                "message": "Machine status updated"
+                "timestamp": "2026-10-10T00:00:00Z"
+        "409":
+          "description": "WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Conflict"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine code is already in use"
+                "status": 409
+                "path": "/api/v1/machines/{id}/status"
         "404":
           "description": "Machine not found"
           "content":
@@ -2880,11 +2892,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 404
-                "message": "Machine not found"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine not found"
+                "status": 404
+                "path": "/api/v1/machines/{id}/status"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2892,11 +2904,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/machines/{id}/status"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2909,11 +2921,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/machines/{id}/status"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2921,11 +2933,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/machines/{id}/status"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2933,11 +2945,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}/status"
-                "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/machines/{id}/status"
       "security":
         -
           "bearerAuth": []
@@ -7482,7 +7494,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE. Machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; OPEN_REFILL needs it closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -7529,7 +7541,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenanceCommandResponse"
         "404":
-          "description": "Machine or slot not found"
+          "description": "Machine, slot or work order not found (or not assigned to the caller)"
           "content":
             "application/json":
               "schema":
@@ -7684,6 +7696,7 @@ paths:
             "enum":
               - "REMOVE_ITEM"
               - "EMPTY_COLUMN"
+              - "CLOSE_COLUMN"
               - "OPEN_REFILL"
               - "CLOSE_REFILL"
               - "RESET"
@@ -7833,7 +7846,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Reconcile an uncertain maintenance command"
-      "description": "MAINTENANCE_COMMAND_EXECUTE. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403). Issue #89: a command made under a work order is reconciled only by that work order's assignee while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
       "operationId": "reconcileMaintenanceCommand"
       "parameters":
         -
@@ -7858,13 +7871,13 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenanceCommandResponse"
         "404":
-          "description": "Command not found"
+          "description": "Command not found, or made under a work order assigned to someone else"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "409":
-          "description": "Not reconcilable or effect no longer possible"
+          "description": "Not reconcilable, effect no longer possible or WORK_ORDER_NOT_IN_PROGRESS"
           "content":
             "application/json":
               "schema":
@@ -8663,7 +8676,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Submit a work order for review"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
       "operationId": "completeWorkOrder"
       "parameters":
         -
@@ -8732,7 +8745,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Cancel a work order"
-      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed."
+      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning)."
       "operationId": "cancelWorkOrder"
       "parameters":
         -
@@ -13510,7 +13523,556 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_EXECUTE"
-
+  "/api/v1/work-orders/{id}/tasks":
+    "get":
+      "tags":
+        - "Work Orders"
+      "summary": "List the tasks of a work order"
+      "description": "WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, requiresEmptyColumn, the maintenance command operations the command endpoint would accept now (allowedOperations) or why none (blockedReason), and the commands done for it. Ordered by slot code, then type."
+      "operationId": "listWorkOrderTasks"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "Tasks of the work order"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListWorkOrderTaskResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_READ_ASSIGNED"
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Add a task to a work order"
+      "description": "WORK_ORDER_MANAGE. Work order not DONE, CANCELLED or PENDING_REVIEW (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task)."
+      "operationId": "addWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/WorkOrderTaskInput"
+        "required": true
+      "responses":
+        "201":
+          "description": "Task added"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskAddedResponse"
+        "409":
+          "description": "TASK_DUPLICATE or INVALID_WORK_ORDER_TRANSITION (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_MANAGE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}":
+    "delete":
+      "tags":
+        - "Work Orders"
+      "summary": "Remove a task"
+      "description": "WORK_ORDER_MANAGE. Only while no bowl was removed and no command or removal refers to it (409 TASK_IN_USE: skip it instead)."
+      "operationId": "deleteWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "204":
+          "description": "Task removed"
+        "409":
+          "description": "TASK_IN_USE or INVALID_WORK_ORDER_TRANSITION (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_MANAGE"
+    "patch":
+      "tags":
+        - "Work Orders"
+      "summary": "Change the instructions of a task"
+      "description": "WORK_ORDER_MANAGE. Same work order states as adding; the task's version (409 STALE_VERSION when stale)."
+      "operationId": "updateWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/UpdateWorkOrderTaskRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Task after the change"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "STALE_VERSION or INVALID_WORK_ORDER_TRANSITION (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_MANAGE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}/done":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Mark a task done"
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). REMOVE_DAMAGED: always; GATE_SERVICE: refill gate closed; REMOVE_EXPIRED / REMOVE_JAMMED / EMPTY_COLUMN only when their condition holds (no bowl left in scope; EMPTY_COLUMN also closed), else 409 TASK_CONDITION_NOT_MET with the remaining bowls. Those three also complete automatically when their condition is met."
+      "operationId": "completeWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Task DONE"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "TASK_NOT_OPEN, TASK_CONDITION_NOT_MET or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}/skip":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Skip a task with a reason"
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. The reason is the variance explanation the reviewer sees."
+      "operationId": "skipWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/SkipWorkOrderTaskRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Task SKIPPED"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "TASK_NOT_OPEN or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}/reopen":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Reopen a task"
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; a task met automatically cannot be reopened (409 TASK_NOT_REOPENABLE)."
+      "operationId": "reopenWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Task OPEN"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "TASK_NOT_REOPENABLE or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/maintenance-plans/{id}/tasks":
+    "put":
+      "tags":
+        - "Maintenance Plans"
+      "summary": "Set the task templates of a plan"
+      "description": "MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks (and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change."
+      "operationId": "replaceMaintenancePlanTasks"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Plan UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ReplacePlanTasksRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Plan with its task templates"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMaintenancePlanResponse"
+        "404":
+          "description": "Plan not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks MAINTENANCE_PLAN_READ / MAINTENANCE_PLAN_MANAGE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MAINTENANCE_PLAN_MANAGE"
 components:
   securitySchemes:
     bearerAuth:
@@ -13813,16 +14375,35 @@ components:
     "RemoveInventoryRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Confirms physical removal; reason is stored on append-only per-item history. Actor is server-controlled."
+      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (REMOVE_EXPIRED: an expired bowl; REMOVE_JAMMED: a DISPENSE_FAILED bowl; EMPTY_COLUMN, REMOVE_DAMAGED: any), else 409 OPERATION_NOT_IN_TASKS; the task gives the reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled."
       "properties":
-        "reason":
+        "workOrderId":
           "type": "string"
-          "description": "Nonblank reason, stripped, maximum 500 characters."
-          "example": "Expired fruit removed during maintenance"
+          "format": "uuid"
+          "description": "The IN_PROGRESS work order of the bowl's machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED)."
+        "reason":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #93: optional; when sent it must equal the task's reason (EXPIRED, DISPENSE_FAILED, DAMAGED, RESTOCK, INSPECTION), else 400 REASON_MISMATCH. Required (nonblank, at most 500 characters) under a work order started before tasks existed."
+          "example": "EXPIRED"
           "maxLength": 500
           "minLength": 1
+        "taskId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #93, optional: the task the removal is for when several fit."
+        "note":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #93: what was found; required for a REMOVE_DAMAGED task (400 NOTE_REQUIRED). Stored after the reason in the history."
+          "maxLength": 450
+          "minLength": 0
       "required":
-        - "reason"
+        - "workOrderId"
     "ApiResponseProductBatchPageResponse":
       "type": "object"
       "properties":
@@ -13997,6 +14578,9 @@ components:
         "refillGateOpen":
           "type": "boolean"
           "description": "Issue #64: the refill (upper) gate is open; the slot does not sell and cannot be set ACTIVE until CLOSE_REFILL completes."
+        "columnOpen":
+          "type": "boolean"
+          "description": "Issue #91: both gates of the column are open (EMPTY_COLUMN completed); the slot does not sell, the machine runs no other command and no slot or machine can be activated until CLOSE_COLUMN completes."
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -14007,6 +14591,7 @@ components:
           "description": "Modification instant, UTC."
       "required":
         - "capacity"
+        - "columnOpen"
         - "createdAt"
         - "id"
         - "machineId"
@@ -16334,6 +16919,7 @@ components:
           "enum":
             - "REMOVE_ITEM"
             - "EMPTY_COLUMN"
+            - "CLOSE_COLUMN"
             - "OPEN_REFILL"
             - "CLOSE_REFILL"
           "example": "REMOVE_ITEM"
@@ -16341,7 +16927,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Required for REMOVE_ITEM and EMPTY_COLUMN, not allowed otherwise."
+          "description": "REMOVE_ITEM and EMPTY_COLUMN: issue #93, derived from the work order task (EXPIRED, DISPENSE_FAILED, DAMAGED; EMPTY_COLUMN: RESTOCK in a RESTOCK work order, else INSPECTION); optional, a different value is 400 REASON_MISMATCH. Required under a work order started before tasks existed. CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (sending them: 400), except when the column was reported open without one (then required). Not allowed otherwise."
           "enum":
             - "EXPIRED"
             - "DAMAGED"
@@ -16354,7 +16940,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Optional, at most 500 characters; required when reason is OTHER. Blank means none."
+          "description": "Optional, at most 500 characters; required when reason is OTHER and for a REMOVE_DAMAGED task. Blank means none."
           "maxLength": 500
           "minLength": 0
         "inventoryItemId":
@@ -16364,13 +16950,18 @@ components:
           "format": "uuid"
           "description": "REMOVE_ITEM only, optional: must be the current head bowl of the column (409 NOT_HEAD_ITEM otherwise)."
         "workOrderId":
+          "type": "string"
+          "format": "uuid"
+          "description": "Issue #89, required: the IN_PROGRESS work order of this machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS)."
+        "taskId":
           "type":
             - "string"
             - "null"
           "format": "uuid"
-          "description": "Issue #68, optional: the IN_PROGRESS work order of this machine the command serves; the caller must be allowed to execute it."
+          "description": "Issue #93, optional: the task of this work order and slot the operation is for, when several fit (e.g. REMOVE_EXPIRED and REMOVE_DAMAGED). Without it the backend picks one. An operation no OPEN task allows is 409 OPERATION_NOT_IN_TASKS (CLOSE_COLUMN and CLOSE_REFILL are always allowed). REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED)."
       "required":
         - "operation"
+        - "workOrderId"
     "ApiResponseMaintenanceCommandResponse":
       "type": "object"
       "properties":
@@ -16383,7 +16974,7 @@ components:
           "$ref": "#/components/schemas/MaintenanceCommandResponse"
     "MaintenanceCommandResponse":
       "type": "object"
-      "description": "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE."
+      "description": "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #91: EMPTY_COLUMN never changes inventory (it opens the column), CLOSE_COLUMN removes the column's bowls."
       "properties":
         "id":
           "type": "string"
@@ -16412,6 +17003,7 @@ components:
           "enum":
             - "REMOVE_ITEM"
             - "EMPTY_COLUMN"
+            - "CLOSE_COLUMN"
             - "OPEN_REFILL"
             - "CLOSE_REFILL"
             - "RESET"
@@ -16500,6 +17092,29 @@ components:
             - "string"
             - "null"
           "format": "date-time"
+        "taskId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #93: the work order task the command was done for; null under a work order started before tasks existed, or for a safety command (CLOSE_COLUMN, CLOSE_REFILL) or a restock-line OPEN_REFILL without a task."
+        "parentCommandId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when the column was reported open at BOOT without an EMPTY_COLUMN."
+        "bowlCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open (informational; stacked bowls may count as one)."
+        "bowlCountMismatch":
+          "type": "boolean"
+          "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: shown in the work order review."
+      "required":
+        - "bowlCountMismatch"
     "MaintenanceTargetItem":
       "type": "object"
       "properties":
@@ -16670,6 +17285,11 @@ components:
         "assignee":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderUser"
+        "canOperateMachine":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #89: whether the assignee may operate the machine's columns (holds MAINTENANCE_COMMAND_EXECUTE). false warns that column work (remove, empty, refill gate, reconcile) is impossible under this work order, e.g. an ADMIN assignee; null when unassigned."
         "createdBy":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderUser"
@@ -16766,6 +17386,21 @@ components:
           "description": "Issue #82: checklist items in order (empty when the work order has none)."
           "items":
             "$ref": "#/components/schemas/WorkOrderChecklistItemResponse"
+        "taskSummary":
+          "$ref": "#/components/schemas/WorkOrderTaskSummary"
+          "description": "Issue #93: how many tasks are open, done and skipped (all 0 without tasks)."
+        "legacyColumnScope":
+          "type": "boolean"
+          "description": "Issue #93: started before tasks existed; column operations need no task and the Staff chooses the reason."
+        "columnOpen":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); a warning, the cancel succeeded. null otherwise."
+          "example":
+            - "A"
+          "items":
+            "type": "string"
         "version":
           "type": "integer"
           "format": "int64"
@@ -16868,6 +17503,15 @@ components:
           "description": "Issue #68, RESTOCK only (needs RESTOCK_PLAN): planned lines; other types must leave it out."
           "items":
             "$ref": "#/components/schemas/RestockLineInput"
+        "tasks":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #93, optional (at most 20): per-slot tasks of the work order (slots of its machine; one per slot and type). With tasks the assignee must hold MAINTENANCE_COMMAND_EXECUTE (400 ASSIGNEE_CANNOT_OPERATE)."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskInput"
+          "maxItems": 20
+          "minItems": 0
       "required":
         - "machineId"
         - "title"
@@ -16959,6 +17603,11 @@ components:
             - "APPROVED"
             - "REJECTED"
             - "REVIEW_REMINDER"
+            - "TASK_ADDED"
+            - "TASK_REMOVED"
+            - "TASK_DONE"
+            - "TASK_SKIPPED"
+            - "TASK_REOPENED"
         "statusBefore":
           "type":
             - "string"
@@ -17613,6 +18262,11 @@ components:
           "description": "Issue #82: checklist template copied into every generated work order (empty = none)."
           "items":
             "$ref": "#/components/schemas/PlanChecklistItemResponse"
+        "tasks":
+          "type": "array"
+          "description": "Issue #93: task templates copied into every generated work order (empty = none)."
+          "items":
+            "$ref": "#/components/schemas/PlanTaskResponse"
         "version":
           "type": "integer"
           "format": "int64"
@@ -19499,6 +20153,11 @@ components:
           "description": "Earlier rejections, oldest first."
           "items":
             "$ref": "#/components/schemas/Rejection"
+        "tasks":
+          "type": "array"
+          "description": "Issue #93: the tasks with their progress, skip reasons and commands (summary in workOrder.taskSummary)."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskResponse"
     "ReviewChecklistItem":
       "type": "object"
       "properties":
@@ -19602,3 +20261,293 @@ components:
         "rejectedAt":
           "type": "string"
           "format": "date-time"
+    "ApiResponseListWorkOrderTaskResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskResponse"
+    "WorkOrderTaskResponse":
+      "type": "object"
+      "description": "Issue #93: one task of a work order with its progress and, computed now, the column operations that would be accepted."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "workOrderId":
+          "type": "string"
+          "format": "uuid"
+        "slotId":
+          "type": "string"
+          "format": "uuid"
+        "slotCode":
+          "type": "string"
+          "example": "A"
+        "type":
+          "type": "string"
+          "enum":
+            - "REMOVE_EXPIRED"
+            - "REMOVE_JAMMED"
+            - "REMOVE_DAMAGED"
+            - "EMPTY_COLUMN"
+            - "GATE_SERVICE"
+        "status":
+          "type": "string"
+          "enum":
+            - "OPEN"
+            - "DONE"
+            - "SKIPPED"
+        "instructions":
+          "type":
+            - "string"
+            - "null"
+        "removedCount":
+          "type": "integer"
+          "format": "int32"
+          "description": "Bowls removed for this task (commands applied once, manual removals)."
+        "remaining":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int64"
+          "description": "Bowls still in scope (expired / DISPENSE_FAILED / physical); null for REMOVE_DAMAGED and GATE_SERVICE."
+        "headStatus":
+          "type":
+            - "string"
+            - "null"
+          "description": "Status of the head bowl of the column (EXPIRED also when past the batch expiry); null when empty."
+          "enum":
+            - "AVAILABLE"
+            - "RESERVED"
+            - "SOLD"
+            - "EXPIRED"
+            - "REMOVED"
+            - "DISPENSE_FAILED"
+        "requiresEmptyColumn":
+          "type": "boolean"
+          "description": "REMOVE_EXPIRED / REMOVE_JAMMED: an in-scope bowl sits behind a bowl out of scope, so REMOVE_ITEM cannot reach it; add an EMPTY_COLUMN task."
+        "allowedOperations":
+          "type": "array"
+          "description": "Maintenance command operations the command endpoint would accept for this task right now (empty when none)."
+          "items":
+            "type": "string"
+            "enum":
+              - "REMOVE_ITEM"
+              - "EMPTY_COLUMN"
+              - "CLOSE_COLUMN"
+              - "OPEN_REFILL"
+              - "CLOSE_REFILL"
+              - "RESET"
+        "blockedReason":
+          "type":
+            - "string"
+            - "null"
+          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, COLUMN_OPEN, REFILL_GATE_OPEN, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, HEAD_NOT_IN_SCOPE."
+        "commands":
+          "type": "array"
+          "description": "Maintenance commands done for this task, oldest first."
+          "items":
+            "$ref": "#/components/schemas/TaskCommand"
+        "skipReason":
+          "type":
+            - "string"
+            - "null"
+        "doneAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "doneBy":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+          "description": "null with doneAt: met automatically."
+        "createdBy":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+          "description": "null: added by the system."
+        "version":
+          "type": "integer"
+          "format": "int64"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+    "TaskCommand":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "commandCode":
+          "type": "string"
+        "operation":
+          "type": "string"
+          "enum":
+            - "REMOVE_ITEM"
+            - "EMPTY_COLUMN"
+            - "CLOSE_COLUMN"
+            - "OPEN_REFILL"
+            - "CLOSE_REFILL"
+            - "RESET"
+        "status":
+          "type": "string"
+          "enum":
+            - "PENDING"
+            - "SENT"
+            - "ACCEPTED"
+            - "COMPLETED"
+            - "FAILED"
+            - "NEEDS_RECONCILIATION"
+            - "RECONCILED"
+        "removedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+        "finishedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+    "WorkOrderTaskInput":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #93: a per-slot job of a work order (or a task template of a maintenance plan). Unknown fields are rejected."
+      "properties":
+        "slotId":
+          "type": "string"
+          "format": "uuid"
+          "description": "A slot of the work order's machine."
+        "type":
+          "type": "string"
+          "enum":
+            - "REMOVE_EXPIRED"
+            - "REMOVE_JAMMED"
+            - "REMOVE_DAMAGED"
+            - "EMPTY_COLUMN"
+            - "GATE_SERVICE"
+          "example": "REMOVE_EXPIRED"
+        "instructions":
+          "type":
+            - "string"
+            - "null"
+          "description": "Optional instructions for the Staff. Blank means none."
+          "example": "Lấy 2 tô hết hạn ở đáy cột"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "slotId"
+        - "type"
+    "ApiResponseWorkOrderTaskAddedResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderTaskAddedResponse"
+    "WorkOrderTaskAddedResponse":
+      "type": "object"
+      "description": "Issue #93: the added task, with a warning when REMOVE_ITEM cannot reach every in-scope bowl."
+      "properties":
+        "task":
+          "$ref": "#/components/schemas/WorkOrderTaskResponse"
+        "requiresEmptyColumn":
+          "type": "boolean"
+          "description": "Same as task.requiresEmptyColumn: the Admin should add an EMPTY_COLUMN task on this slot."
+    "UpdateWorkOrderTaskRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #93: new instructions of a task (blank or null clears them), with the task's current version."
+      "properties":
+        "instructions":
+          "type":
+            - "string"
+            - "null"
+          "maxLength": 500
+          "minLength": 0
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "The task's version (stale: 409 STALE_VERSION)."
+      "required":
+        - "version"
+    "ApiResponseWorkOrderTaskResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderTaskResponse"
+    "SkipWorkOrderTaskRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #93: why the task is not done (the variance explanation the reviewer sees)."
+      "properties":
+        "reason":
+          "type": "string"
+          "example": "Cột kẹt, cần thợ"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "reason"
+    "ReplacePlanTasksRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #93: the task templates of a maintenance plan (replaces the current ones; empty clears them)."
+      "properties":
+        "tasks":
+          "type": "array"
+          "description": "At most 20 templates."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskInput"
+          "maxItems": 20
+          "minItems": 0
+      "required":
+        - "tasks"
+    "PlanTaskResponse":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "slotId":
+          "type": "string"
+          "format": "uuid"
+        "slotCode":
+          "type": "string"
+        "type":
+          "type": "string"
+          "enum":
+            - "REMOVE_EXPIRED"
+            - "REMOVE_JAMMED"
+            - "REMOVE_DAMAGED"
+            - "EMPTY_COLUMN"
+            - "GATE_SERVICE"
+        "instructions":
+          "type":
+            - "string"
+            - "null"
+    "WorkOrderTaskSummary":
+      "type": "object"
+      "description": "Issue #93: task counts of a work order."
+      "properties":
+        "open":
+          "type": "integer"
+          "format": "int64"
+        "done":
+          "type": "integer"
+          "format": "int64"
+        "skipped":
+          "type": "integer"
+          "format": "int64"

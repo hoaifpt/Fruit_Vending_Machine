@@ -1,0 +1,62 @@
+package com.fruitmachine.backend.support;
+
+import java.security.SecureRandom;
+import java.util.UUID;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Issue #89: column operations need an IN_PROGRESS work order of the machine assigned to the caller; tests insert one directly. */
+public final class WorkOrderFixtures {
+    private static final String CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private WorkOrderFixtures() {
+    }
+
+    /**
+     * A MAINTENANCE work order of the machine, IN_PROGRESS and assigned to the user, started before tasks existed (issue #93
+     * legacy_column_scope): column operations need no task, as in the tests written for #64 / #89 / #91.
+     */
+    public static UUID inProgress(JdbcTemplate jdbc, UUID machineId, UUID assigneeId) {
+        UUID id = insert(jdbc, machineId, assigneeId, "IN_PROGRESS");
+        jdbc.update("UPDATE work_orders SET legacy_column_scope = TRUE WHERE id = ?", id);
+        return id;
+    }
+
+    /** Issue #93: an IN_PROGRESS work order assigned to the user whose column operations are scoped by its tasks. */
+    public static UUID scoped(JdbcTemplate jdbc, UUID machineId, UUID assigneeId) {
+        return insert(jdbc, machineId, assigneeId, "IN_PROGRESS");
+    }
+
+    /** Issue #93: an OPEN task of the work order on a slot. */
+    public static UUID task(JdbcTemplate jdbc, UUID workOrderId, UUID slotId, String type) {
+        return jdbc.queryForObject("INSERT INTO work_order_tasks (work_order_id, machine_id, slot_id, type) "
+                + "SELECT ?, machine_id, id, ? FROM machine_slots WHERE id = ? RETURNING id", UUID.class, workOrderId, type, slotId);
+    }
+
+    /** A work order in another status (OPEN has no assignee; DONE and CANCELLED get their required fields). */
+    public static UUID withStatus(JdbcTemplate jdbc, UUID machineId, UUID assigneeId, String status) {
+        return insert(jdbc, machineId, assigneeId, status);
+    }
+
+    private static UUID insert(JdbcTemplate jdbc, UUID machineId, UUID assigneeId, String status) {
+        UUID id = UUID.randomUUID();
+        StringBuilder code = new StringBuilder("WO-20261207-");
+        for (int i = 0; i < 8; i++) code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
+        boolean started = status.equals("IN_PROGRESS") || status.equals("PENDING_REVIEW") || status.equals("DONE");
+        jdbc.update("""
+                INSERT INTO work_orders (id, code, type, source, machine_id, title, status, assignee_id, created_at, started_at,
+                    submitted_at, submitted_by, result_note, completed_at, completed_by, cancelled_at, cancel_reason)
+                VALUES (?, ?, 'MAINTENANCE', 'MANUAL', ?, 'Column work', ?, ?, now() - interval '1 hour',
+                    CASE WHEN ? THEN now() - interval '30 minutes' END,
+                    CASE WHEN ? IN ('PENDING_REVIEW', 'DONE') THEN now() - interval '10 minutes' END,
+                    CASE WHEN ? IN ('PENDING_REVIEW', 'DONE') THEN ?::uuid END,
+                    CASE WHEN ? IN ('PENDING_REVIEW', 'DONE') THEN 'Done on site' END,
+                    CASE WHEN ? = 'DONE' THEN now() - interval '5 minutes' END,
+                    CASE WHEN ? = 'DONE' THEN ?::uuid END,
+                    CASE WHEN ? = 'CANCELLED' THEN now() - interval '5 minutes' END,
+                    CASE WHEN ? = 'CANCELLED' THEN 'Not needed' END)""",
+                id, code.toString(), machineId, status, status.equals("OPEN") ? null : assigneeId, started,
+                status, status, assigneeId, status, status, status, assigneeId, status, status);
+        return id;
+    }
+}

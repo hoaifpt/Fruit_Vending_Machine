@@ -533,3 +533,45 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `machines`: only `temperature_min` / `temperature_max` (+ `ck_machines_temperature`) remain.
 - V2 / V4 / V17 keep the history; TemperatureOnlyRepositoryCheckTest fails if the removed word appears anywhere else in backend,
   api-contract, docs, scripts or infra. Tests spell legacy names in two parts for that reason.
+
+## 33. Issue #89 — V30 Staff-only column operations
+
+- No table change. New permission `INVENTORY_REMOVE_EXECUTE` (`20000000-…-000000000044`) granted to STAFF only.
+- `MAINTENANCE_COMMAND_EXECUTE` is revoked from ADMIN (STAFF keeps it); descriptions of it and of `INVENTORY_WRITE` (legacy) updated.
+- Catalog now 44 permissions; ADMIN holds every permission except these two (V13 gave ADMIN the whole catalog of that time; later
+  permissions are granted explicitly per migration).
+- `maintenance_commands.work_order_id` (since V21) is now always set for column commands; legacy rows without it stay valid.
+  The REMOVE row of a manual removal stores the work order id in `inventory_transactions.reference_id`.
+
+## 34. Issue #91 — V31 two-step column emptying
+
+- `machine_slots.column_open` BOOLEAN NOT NULL DEFAULT FALSE, `column_opened_at` TIMESTAMPTZ, `column_open_reminded_at` TIMESTAMPTZ;
+  CHECK `ck_machine_slots_column_open`: column_open = (column_opened_at IS NOT NULL) and reminded_at only while open.
+  Set by EMPTY_COLUMN COMPLETED / reconciled DONE (or a BOOT `openColumns` report), cleared only by CLOSE_COLUMN COMPLETED /
+  reconciled DONE. An open column (any slot of the machine) is excluded from the catalog and head selection, blocks every
+  maintenance command but CLOSE_COLUMN (409 COLUMN_OPEN), slot and machine activation, work order submission and dispense publishing.
+- `maintenance_commands.parent_command_id` UUID FK → maintenance_commands(id) ON DELETE RESTRICT (CHECK: only CLOSE_COLUMN has one;
+  null only when the column was reported open without an EMPTY_COLUMN), partial index `ix_maintenance_commands_parent`;
+  `bowl_count` INTEGER (CHECK >= 0, machine-reported, informational; the API flags `bowlCountMismatch` when it differs from removed_count).
+- `ck_maintenance_commands_operation` adds CLOSE_COLUMN; `ck_maintenance_commands_reason_required` now covers REMOVE_ITEM,
+  EMPTY_COLUMN and CLOSE_COLUMN (CLOSE_COLUMN copies reason and note from its EMPTY_COLUMN).
+- Effect moved: EMPTY_COLUMN changes no inventory; CLOSE_COLUMN removes every AVAILABLE / EXPIRED / DISPENSE_FAILED bowl of the slot
+  (REMOVE history reference_id = CLOSE_COLUMN id) and clears refill_gate_open.
+
+## 35. Issue #93 — V32 work order tasks
+
+- `work_order_tasks`: per-slot job of a work order (type REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED / EMPTY_COLUMN / GATE_SERVICE, status
+  OPEN / DONE / SKIPPED, instructions, removed_count >= 0, skip_reason iff SKIPPED, done_at iff DONE, done_by NULL = met automatically,
+  created_by NULL = system, version). Composite FK (slot_id, machine_id) → machine_slots; UNIQUE (work_order_id, slot_id, type);
+  indexes on work_order_id and on slot_id WHERE status = 'OPEN'. Deviation from the issue: created_by is nullable (no system user exists;
+  work_orders.created_by uses NULL for the system too).
+- `maintenance_commands.task_id` FK → work_order_tasks (partial index). Manual removals of a task store the task id in
+  inventory_transactions.reference_id (no FK, as before).
+- `work_orders.legacy_column_scope` BOOLEAN NOT NULL DEFAULT FALSE, set TRUE for every unfinished work order when V32 ran: those keep the
+  V30 rule (any slot, reason chosen by the Staff).
+- `work_order_events.type` adds TASK_ADDED, TASK_REMOVED, TASK_DONE, TASK_SKIPPED, TASK_REOPENED (instruction edits are UPDATED).
+- `maintenance_plan_task_templates` (plan_id FK cascade, composite slot FK, type, instructions; UNIQUE (plan_id, slot_id, type)), copied
+  into generated work orders.
+- Progress runs in the stock-changing transaction (lock order Slot, InventoryItems, tasks): removed_count += n once per applied command or
+  manual removal; the slot's OPEN tasks of IN_PROGRESS work orders whose condition holds become DONE.
+

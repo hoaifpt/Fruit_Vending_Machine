@@ -52,6 +52,7 @@ public class MachineService {
     private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
     private final MediaService media;
     private final MediaAudit mediaAudit;
+    private final com.fruitmachine.backend.machine.repository.MachineSlotRepository slots;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -124,6 +125,11 @@ public class MachineService {
                 && workOrders.existsByMachineIdAndStatusIn(id, java.util.EnumSet.of(com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS,
                         com.fruitmachine.backend.workorder.enums.WorkOrderStatus.PENDING_REVIEW)))
             throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS or PENDING_REVIEW; finish (approve) or cancel it first");
+        if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE) {
+            // Issue #91: a column left open must be closed (CLOSE_COLUMN) before the machine sells again.
+            var open = slots.findOpenColumnCodes(id);
+            if (!open.isEmpty()) throw new ConflictException("COLUMN_OPEN: column " + String.join(", ", open) + " of this machine is open; close it (CLOSE_COLUMN) first");
+        }
         machine.setStatus(request.status());
         machines.flush();
         return mapper.toResponse(machine);

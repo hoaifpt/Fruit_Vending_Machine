@@ -338,6 +338,8 @@ class AuthorizationIntegrationTest {
                 "/api/v1/work-orders/{id}/attachments", "/api/v1/work-orders/{id}/attachments/{attachmentId}", "/api/v1/work-orders/{id}/checklist",
                 "/api/v1/work-orders/{id}/checklist/{itemId}/check", "/api/v1/work-orders/{id}/approve", "/api/v1/work-orders/{id}/reject",
                 "/api/v1/work-orders/{id}/review", "/api/v1/maintenance-plans/{id}/checklist",
+                "/api/v1/maintenance-plans/{id}/tasks", "/api/v1/work-orders/{id}/tasks", "/api/v1/work-orders/{id}/tasks/{taskId}",
+                "/api/v1/work-orders/{id}/tasks/{taskId}/done", "/api/v1/work-orders/{id}/tasks/{taskId}/skip", "/api/v1/work-orders/{id}/tasks/{taskId}/reopen",
                 "/api/v1/maintenance-plans", "/api/v1/maintenance-plans/upcoming", "/api/v1/maintenance-plans/{id}",
                 "/api/v1/maintenance-plans/{id}/work-orders", "/api/v1/maintenance-plans/{id}/activate", "/api/v1/maintenance-plans/{id}/deactivate",
                 "/api/v1/maintenance-plans/{id}/generate-now", "/api/v1/payments/{paymentId}/refund", "/api/v1/refunds",
@@ -365,8 +367,10 @@ class AuthorizationIntegrationTest {
         var permissions = new java.util.TreeSet<String>();
         for (String role : roles) {
             permissions.add("ROLE_" + role);
-            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL
-                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "BATCH_CREATE", "INVENTORY_READ", "INVENTORY_WRITE", "ORDER_READ",
+            // Issue #89 (V30): ADMIN holds everything except the column operations; STAFF has INVENTORY_REMOVE_EXECUTE.
+            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL.stream()
+                    .filter(c -> !com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.contains(c)).toList()
+                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "BATCH_CREATE", "INVENTORY_READ", "INVENTORY_WRITE", "INVENTORY_REMOVE_EXECUTE", "ORDER_READ",
                             "ALERT_READ", "ALERT_MANAGE", "PRICING_READ", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_COMMAND_EXECUTE",
                             "WORK_ORDER_READ_ASSIGNED", "WORK_ORDER_EXECUTE", "RESTOCK_EXECUTE",
                             "MAINTENANCE_PLAN_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ"));

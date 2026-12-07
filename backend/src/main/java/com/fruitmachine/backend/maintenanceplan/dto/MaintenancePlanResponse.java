@@ -20,9 +20,13 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
         @Schema(nullable = true) Instant lastCompletedAt,
         PlanUser createdBy,
         @Schema(description = "Issue #82: checklist template copied into every generated work order (empty = none).") java.util.List<PlanChecklistItemResponse> checklist,
+        @Schema(description = "Issue #93: task templates copied into every generated work order (empty = none).") java.util.List<PlanTaskResponse> tasks,
         long version, Instant createdAt, Instant updatedAt) {
 
     public record PlanUser(UUID id, String fullName) { }
 
     public record PlanWorkOrder(UUID id, String code, String status) { }
+
+    public record PlanTaskResponse(UUID id, UUID slotId, String slotCode, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type,
+            @Schema(nullable = true) String instructions) { }
 }

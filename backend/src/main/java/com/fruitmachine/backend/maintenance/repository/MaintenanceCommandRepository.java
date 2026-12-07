@@ -50,4 +50,20 @@ public interface MaintenanceCommandRepository extends JpaRepository<MaintenanceC
 
     @Query("select c.id from MaintenanceCommand c where c.status in :statuses order by c.createdAt, c.id")
     List<UUID> findIdsByStatusIn(@Param("statuses") Collection<MaintenanceCommandStatus> statuses, Pageable limit);
+
+    /** Issue #91: the slot's latest command of an operation (CLOSE_COLUMN finds the EMPTY_COLUMN it finishes). */
+    Optional<MaintenanceCommand> findFirstBySlotIdAndOperationOrderByCreatedAtDescIdDesc(UUID slotId,
+            com.fruitmachine.backend.maintenance.enums.MaintenanceOperation operation);
+
+    /** Issue #91: a CLOSE_COLUMN of this EMPTY_COLUMN took effect (COMPLETED, or RECONCILED DONE). */
+    @Query("""
+            select count(c) > 0 from MaintenanceCommand c where c.parentCommandId = :parentId
+              and (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.COMPLETED
+                   or (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.RECONCILED
+                       and c.reconciliationOutcome = com.fruitmachine.backend.maintenance.enums.ReconciliationOutcome.DONE))""")
+    boolean existsClosedChild(@Param("parentId") UUID parentId);
+
+    /** Issue #93: commands done for these tasks, oldest first. */
+    @Query("select c from MaintenanceCommand c where c.taskId in :taskIds order by c.createdAt, c.id")
+    List<MaintenanceCommand> findByTaskIds(@Param("taskIds") Collection<UUID> taskIds);
 }

@@ -21,16 +21,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class RolePermissionApiIntegrationTest extends AbstractCoreIntegrationTest {
     static final UUID ADMIN = UUID.fromString("10000000-0000-0000-0000-000000000001");
     static final UUID STAFF = UUID.fromString("10000000-0000-0000-0000-000000000002");
-    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_CREATE", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_WRITE",
+    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_CREATE", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_REMOVE_EXECUTE", "INVENTORY_WRITE",
             "MACHINE_READ", "MAINTENANCE_COMMAND_EXECUTE", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_PLAN_READ", "ORDER_READ", "PRICING_READ", "PRODUCT_READ",
             "RESTOCK_EXECUTE", "WORK_ORDER_EXECUTE", "WORK_ORDER_READ_ASSIGNED");
+
+    /** Issue #89: ADMIN holds every permission except the column operations (Staff work). */
+    static final List<String> ADMIN_CODES = Permissions.ALL.stream().filter(c -> !Permissions.ADMIN_FORBIDDEN.contains(c)).toList();
 
     @org.junit.jupiter.api.BeforeEach
     @AfterEach
     void restoreSeededMapping() {
         jdbc.update("DELETE FROM audit_logs WHERE action = 'ROLE_PERMISSIONS_CHANGED'");
         jdbc.update("DELETE FROM role_permissions");
-        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions", ADMIN);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code <> ALL (?)", ADMIN,
+                com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.toArray(String[]::new));
         jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code = ANY (?)", STAFF,
                 STAFF_CODES.toArray(String[]::new));
     }
@@ -48,7 +52,7 @@ class RolePermissionApiIntegrationTest extends AbstractCoreIntegrationTest {
     @Test
     void adminListsPermissionsAndRoles() throws Exception {
         var permissions = fixtures.api("GET", "/api/v1/permissions", null, admin.token(), 200);
-        assertThat(permissions).hasSize(43);
+        assertThat(permissions).hasSize(44);
         List<String> listed = new ArrayList<>();
         permissions.forEach(p -> { listed.add(p.path("code").asText()); assertThat(p.path("description").asText()).isNotBlank(); });
         assertThat(listed).isSorted().containsExactlyInAnyOrderElementsOf(Permissions.ALL);
@@ -56,7 +60,7 @@ class RolePermissionApiIntegrationTest extends AbstractCoreIntegrationTest {
         var roles = fixtures.api("GET", "/api/v1/roles", null, admin.token(), 200);
         assertThat(roles).hasSize(2);
         assertThat(roles.get(0).path("name").asText()).isEqualTo("ADMIN");
-        assertThat(codes(roles.get(0).path("permissions"))).isSorted().containsExactlyInAnyOrderElementsOf(Permissions.ALL);
+        assertThat(codes(roles.get(0).path("permissions"))).isSorted().containsExactlyInAnyOrderElementsOf(ADMIN_CODES);
         assertThat(roles.get(1).path("name").asText()).isEqualTo("STAFF");
         assertThat(codes(roles.get(1).path("permissions"))).containsExactlyElementsOf(STAFF_CODES);
 
@@ -106,7 +110,7 @@ class RolePermissionApiIntegrationTest extends AbstractCoreIntegrationTest {
 
     @Test
     void adminRoleCannotLoseUserWriteOrPermissionManage() throws Exception {
-        List<String> all = new ArrayList<>(Permissions.ALL);
+        List<String> all = new ArrayList<>(ADMIN_CODES);
         for (String required : Permissions.ADMIN_REQUIRED) {
             List<String> without = new ArrayList<>(all);
             without.remove(required);

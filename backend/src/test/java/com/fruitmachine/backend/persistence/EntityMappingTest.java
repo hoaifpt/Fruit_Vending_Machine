@@ -107,10 +107,10 @@ class EntityMappingTest {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.jpa.generate-ddl")).isEqualTo("false");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(29);
+                .isEqualTo(32);
 
         var entities = entityManagerFactory.getMetamodel().getEntities();
-        assertThat(entities).hasSize(37);
+        assertThat(entities).hasSize(39);
         Set<String> tables = jdbc.queryForList("""
                 SELECT table_name FROM information_schema.tables
                 WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
@@ -138,7 +138,8 @@ class EntityMappingTest {
                 Map.entry("customer_reports", "customerreport"), Map.entry("customer_report_photos", "customerreport"),
                 Map.entry("kiosk_pairing_codes", "machine.kiosk"),
                 Map.entry("media_files", "media"), Map.entry("work_order_checklist_items", "workorder.evidence"),
-                Map.entry("work_order_attachments", "workorder.evidence"), Map.entry("maintenance_plan_checklist_items", "maintenanceplan"));
+                Map.entry("work_order_attachments", "workorder.evidence"), Map.entry("maintenance_plan_checklist_items", "maintenanceplan"),
+                Map.entry("work_order_tasks", "workorder.task"), Map.entry("maintenance_plan_task_templates", "maintenanceplan"));
         for (var entity : entities) {
             String table = entity.getJavaType().getAnnotation(Table.class).name();
             assertThat(entity.getJavaType().getPackageName()).as("Feature owner of %s", table)
@@ -319,7 +320,8 @@ class EntityMappingTest {
         // Issue #48: Role.permissions through the RolePermission join entity (seeded by V13, read only here).
         Role reloadedAdmin = entityManager.find(Role.class, membership.getRole().getId());
         assertThat(reloadedAdmin.getPermissions()).extracting(com.fruitmachine.backend.user.entity.Permission::getCode)
-                .containsExactlyInAnyOrderElementsOf(com.fruitmachine.backend.security.permission.Permissions.ALL);
+                .containsExactlyInAnyOrderElementsOf(com.fruitmachine.backend.security.permission.Permissions.ALL.stream()
+                        .filter(c -> !com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.contains(c)).toList());
         var grant = reloadedAdmin.getPermissionGrants().iterator().next();
         assertThat(grant.getId().getRoleId()).isEqualTo(reloadedAdmin.getId());
         assertThat(grant.getId().getPermissionId()).isEqualTo(grant.getPermission().getId());

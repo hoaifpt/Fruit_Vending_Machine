@@ -127,10 +127,6 @@ POST /api/v1/inventory/load	ADMIN	400
 POST /api/v1/inventory/load	ANONYMOUS	401
 POST /api/v1/inventory/load	KIOSK	401
 POST /api/v1/inventory/load	STAFF	403
-POST /api/v1/inventory/{id}/remove	ADMIN	400
-POST /api/v1/inventory/{id}/remove	ANONYMOUS	401
-POST /api/v1/inventory/{id}/remove	KIOSK	401
-POST /api/v1/inventory/{id}/remove	STAFF	400
 POST /api/v1/kiosk/orders	ADMIN	403
 POST /api/v1/kiosk/orders	ANONYMOUS	401
 POST /api/v1/kiosk/orders	KIOSK	400

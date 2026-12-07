@@ -321,7 +321,10 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         String woId = order.path("id").asText();
         online(rig.machine());
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", rig.machine());
-        var empty = Map.<String, Object>of("operation", "EMPTY_COLUMN", "reason", "EXPIRED", "workOrderId", woId);
+        // Issue #93: the Admin plans the emptying as a task; in a RESTOCK work order its reason is RESTOCK (sending EXPIRED is 400).
+        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201).path("task");
+        assertThat(emptyTask.path("status").asText()).isEqualTo("OPEN");
+        var empty = Map.<String, Object>of("operation", "EMPTY_COLUMN", "workOrderId", woId);
         assertThat(conflictCode(maintenanceCommand(rig, rig.a(), empty, 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         fixtures.api("POST", wo(order, "start"), null, staff.token(), 200);
         var elsewhere = rig(6, 6);
@@ -330,12 +333,27 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(conflictCode(maintenanceCommand(elsewhere, elsewhere.a(), Map.of("operation", "OPEN_REFILL", "workOrderId", woId), 409)))
                 .isEqualTo("WORK_ORDER_OTHER_MACHINE");
 
+        assertThat(maintenanceCommand(rig, rig.a(), Map.of("operation", "EMPTY_COLUMN", "reason", "EXPIRED", "workOrderId", woId), 400)
+                .path("message").asText()).startsWith("REASON_MISMATCH");
         var command = maintenanceCommand(rig, rig.a(), empty, 201).path("data");
         assertThat(command.path("workOrderId").asText()).isEqualTo(woId);
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
+        // Issue #91: the column is open, nothing removed yet, and the work order cannot be submitted until it is closed.
+        assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
+        assertThat(conflictCode(fixtures.response("POST", wo(order, "complete"), Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
+        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_COLUMN", "workOrderId", woId), 201).path("data");
+        assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
+        assertThat(close.path("reason").asText()).isEqualTo("RESTOCK");
+        assertThat(close.path("taskId").asText()).isEqualTo(emptyTask.path("id").asText());
+        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), null, null, 2));
         var view = fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200);
-        assertThat(view.path("removedByReason").path("EXPIRED").asInt()).isEqualTo(2);
-        assertThat(view.path("maintenanceCommands")).hasSize(1);
+        assertThat(view.path("removedByReason").path("RESTOCK").asInt()).isEqualTo(2);
+        // The column is empty and closed: the task was met automatically, counting the removed bowls once.
+        var task = fixtures.api("GET", wo(order, "tasks"), null, staff.token(), 200).get(0);
+        assertThat(task.path("status").asText()).isEqualTo("DONE");
+        assertThat(task.path("removedCount").asInt()).isEqualTo(2);
+        assertThat(task.path("doneBy").isNull()).isTrue();
+        assertThat(view.path("maintenanceCommands")).hasSize(2);
 
         var planned = lines(order);
         var lineA = planned.get(0);
@@ -365,7 +383,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         JsonNode completed = null;
         for (JsonNode event : fixtures.api("GET", wo(order, "events"), null, admin.token(), 200)) if (event.path("type").asText().equals("APPROVED")) completed = event;
         assertThat(completed.at("/details/restock/lines")).hasSize(2);
-        assertThat(completed.at("/details/restock/removedByReason/EXPIRED").asInt()).isEqualTo(2);
+        assertThat(completed.at("/details/restock/removedByReason/RESTOCK").asInt()).isEqualTo(2);
         var alert = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowB);
         assertThat(alert.get("status")).isEqualTo("RESOLVED");
         assertThat(alert.get("resolved_by")).isNull();

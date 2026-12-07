@@ -105,6 +105,11 @@ public class WorkOrderNotifier {
                 message = order.getType() + ", máy " + machine + ", gửi duyệt lúc " + time(order.getSubmittedAt()) + ": " + order.getResultNote();
                 if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
             }
+            case TASK_ADDED -> {
+                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
+                title = order.getCode() + " có công việc mới";
+                message = "Máy " + machine + ": đã thêm việc cần làm ở cột, xem danh sách việc của phiếu.";
+            }
             default -> throw new IllegalStateException("Unknown notice " + notice.kind());
         }
         // The person who acted does not need to be told what they just did.

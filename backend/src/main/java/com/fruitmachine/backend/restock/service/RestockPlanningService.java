@@ -88,15 +88,20 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         RestockSuggestionResponse suggested = suggestions.compute(machineId);
         List<RestockLineInput> planned = new ArrayList<>();
         List<UUID> slotIds = new ArrayList<>();
+        List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks = new ArrayList<>();
         for (var slot : suggested.slots()) {
             if (slot.suggestedAction() == RestockSuggestionResponse.Action.NONE || slot.currentProduct() == null || slot.suggestedLoadQuantity() <= 0) continue;
+            // Issue #93: a column to empty before loading gets its EMPTY_COLUMN task.
+            if (slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD)
+                tasks.add(new com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput(slot.slotId(),
+                        com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.EMPTY_COLUMN, null));
             planned.add(new RestockLineInput(slot.slotId(), slot.currentProduct().id(), slot.suggestedLoadQuantity()));
             slotIds.add(slot.slotId());
         }
         if (planned.isEmpty()) throw conflict(NOTHING_TO_RESTOCK, "no slot of this machine needs restocking (or no product is known for it)");
         String title = request.title() == null || request.title().isBlank() ? "Nạp hàng máy " + machine.getCode() : request.title().strip();
         WorkOrderResponse created = workOrders.create(new CreateWorkOrderRequest(WorkOrderType.RESTOCK, machineId, title, null, request.priority(),
-                request.assigneeId(), request.dueAt(), planned));
+                request.assigneeId(), request.dueAt(), planned, tasks));
         workOrders.linkAlertsQuietly(created.id(), queries.openStockAlerts(machineId, slotIds));
         return workOrders.get(created.id());
     }
