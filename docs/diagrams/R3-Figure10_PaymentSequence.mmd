@@ -1,0 +1,34 @@
+sequenceDiagram
+    actor Customer
+    participant Kiosk as Kiosk App
+    participant Backend
+    participant DB as PostgreSQL
+    participant payOS
+
+    Customer ->> Kiosk : choose one fruit bowl, confirm
+    Kiosk ->>+ Backend : POST /api/v1/kiosk/orders {productId}, X-Kiosk-Key
+    Backend ->> DB : lock slots, reserve head bowl (FEFO between heads), order PENDING_PAYMENT, expires in 5 min
+    Backend -->>- Kiosk : 201 order (orderCode, totalAmount, expiresAt)
+
+    Kiosk ->>+ Backend : POST /api/v1/kiosk/orders/{id}/payments
+    Backend ->> DB : insert payment attempt PENDING
+    Backend ->>+ payOS : create payment request (orderCode, amount, expiredAt, signature)
+    payOS -->>- Backend : qrCode
+    Backend ->> DB : save qrCode
+    Backend -->>- Kiosk : 201 payment (qrCode, expiresAt)
+    Kiosk -->> Customer : show VietQR and countdown
+
+    Customer ->> payOS : pay via banking app
+    payOS ->>+ Backend : POST /api/v1/webhooks/payments/payos (signed body)
+    Backend ->> DB : insert payment_webhook_logs (own transaction)
+    alt signature valid and amount matches
+        Backend ->> DB : lock order, lock payment, payment SUCCESS, order PAID (idempotent)
+        Backend -->> payOS : 200 success
+    else invalid signature
+        Backend -->>- payOS : 401
+    end
+
+    loop every 2-3 s
+        Kiosk ->> Backend : GET /api/v1/kiosk/orders/{id}
+        Backend -->> Kiosk : status PENDING_PAYMENT, PAID or CANCELLED
+    end

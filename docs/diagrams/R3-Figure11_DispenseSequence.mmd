@@ -1,0 +1,44 @@
+sequenceDiagram
+    autonumber
+    participant K as Kiosk tablet (/buy)
+    participant P as payOS
+    participant B as Backend
+    participant M as MQTT broker (TLS 8883)
+    participant E as ESP32-S3 (firmware 0.4.0)
+    participant S as Drop sensor
+    P->>B: POST /api/v1/webhooks/payments/payos (verified)
+    Note over B: BR-58, one transaction: order PAID,<br/>dispense command PENDING with commandId D-(16 hex) and columnCode
+    B->>M: publish vending/{machineCode}/commands DISPENSE {commandId, columnCode} (QoS 1)
+    Note over B: command SENT, resent with the same commandId every 5 s until answered (BR-56)
+    M->>E: deliver DISPENSE
+    alt BR-12: commandId among the last 16 handled (resend)
+        E-->>M: events: remembered result (ACCEPTED, COMPLETED or ABORTED), gates do not move
+    else BR-63: controller busy or in FAULT, or invalid columnCode
+        E-->>M: events: DISPENSE_REJECTED {reason BUSY or CONTROLLER_FAULT or INVALID_COLUMN}
+        M-->>B: DISPENSE_REJECTED
+        Note over B: BUSY: command stays open and is resent<br/>other reasons: command FAILED, bowl AVAILABLE again, order DISPENSE_FAILED
+    else new commandId, controller IDLE
+        E-->>M: events: DISPENSE_ACCEPTED {commandId, columnCode}
+        M-->>B: DISPENSE_ACCEPTED
+        Note over B: command ACKNOWLEDGED, order DISPENSING
+        E->>E: lower gate open, hold, close, upper gate open, hold, close
+        S-->>E: DROP pulses counted while the command is active
+        alt BR-13: exactly one bowl
+            E-->>M: events: DISPENSE_COMPLETED {bowlCount 1}
+            M-->>B: DISPENSE_COMPLETED
+            Note over B: command SUCCESS, bowl SOLD, order COMPLETED
+        else BR-54: no bowl
+            E-->>M: events: DISPENSE_ABORTED {bowlCount 0, reason NO_BOWL_DETECTED} and FAULT CONTROLLER_FAULT
+            M-->>B: DISPENSE_ABORTED
+            Note over B: command FAILED, bowl and order DISPENSE_FAILED, machine MAINTENANCE
+        else BR-13: more than one bowl
+            E-->>M: events: DISPENSE_COMPLETED {bowlCount n, reason MULTIPLE_BOWLS_DETECTED} and FAULT
+            M-->>B: DISPENSE_COMPLETED
+            Note over B: order COMPLETED, machine MAINTENANCE, CRITICAL alert
+        end
+    end
+    loop every 2.5 s
+        K->>B: GET /api/v1/kiosk/orders/{orderId}
+        B-->>K: status PAID, DISPENSING, COMPLETED (K-06) or DISPENSE_FAILED (K-07)
+    end
+    Note over B,E: BR-52: no answer 60 s after the first delivery: TIMEOUT, bowl and order DISPENSE_FAILED, machine MAINTENANCE (BR-54),<br/>not delivered 120 s after creation: FAILED, bowl AVAILABLE again (BR-63). A late DISPENSE_COMPLETED is applied per BR-65 (T13).

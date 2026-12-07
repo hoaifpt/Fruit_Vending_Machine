@@ -1,0 +1,298 @@
+---
+title: FreshVend data model (Crow's Foot) - Flyway V1-V29, 37 tables
+config:
+  layout: elk
+---
+erDiagram
+    alerts {
+        uuid id PK
+        uuid machine_id FK
+        varchar type
+        varchar severity
+        varchar status
+        uuid resolved_by FK
+        uuid slot_id FK
+        uuid acknowledged_by FK
+    }
+    audit_logs {
+        uuid id PK
+        uuid user_id FK
+    }
+    customer_report_photos {
+        uuid id PK
+        uuid report_id FK
+        uuid media_id FK
+    }
+    customer_reports {
+        uuid id PK
+        varchar code UK
+        uuid machine_id FK
+        varchar type
+        uuid order_id FK
+        uuid batch_id FK
+        varchar status
+        uuid work_order_id FK
+        uuid resolved_by FK
+    }
+    dispense_commands {
+        uuid id PK
+        varchar command_code UK
+        uuid order_id FK
+        uuid machine_id FK
+        uuid slot_id FK
+        uuid inventory_item_id FK
+        varchar status
+    }
+    inventory_items {
+        uuid id PK
+        uuid batch_id FK
+        uuid slot_id FK
+        varchar status
+    }
+    inventory_transactions {
+        uuid id PK
+        uuid inventory_item_id FK
+        uuid machine_id FK
+        uuid slot_id FK
+        varchar type
+        uuid performed_by FK
+    }
+    kiosk_credentials {
+        uuid id PK
+        uuid machine_id FK
+        varchar key_prefix UK
+        varchar status
+        uuid created_by FK
+        uuid revoked_by FK
+    }
+    kiosk_pairing_codes {
+        uuid id PK
+        uuid machine_id FK
+        varchar code_hash UK
+        uuid created_by FK
+        uuid used_credential_id FK
+        uuid cancelled_by FK
+    }
+    machine_events {
+        uuid id PK
+        uuid machine_id FK
+        varchar source
+    }
+    machine_slots {
+        uuid id PK
+        uuid machine_id FK
+        varchar status
+    }
+    machines {
+        uuid id PK
+        varchar code UK
+        varchar status
+        varchar report_token UK
+        uuid image_media_id FK
+    }
+    maintenance_commands {
+        uuid id PK
+        varchar command_code UK
+        uuid machine_id FK
+        uuid slot_id FK
+        varchar status
+        uuid target_inventory_item_id FK
+        uuid requested_by FK
+        uuid reconciled_by FK
+        uuid work_order_id FK
+    }
+    maintenance_plan_checklist_items {
+        uuid id PK
+        uuid plan_id FK
+    }
+    maintenance_plans {
+        uuid id PK
+        uuid machine_id FK
+        varchar priority
+        uuid default_assignee_id FK
+        uuid created_by FK
+    }
+    media_files {
+        uuid id PK
+        varchar kind
+        uuid uploaded_by FK
+    }
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        uuid alert_id FK
+        varchar severity
+        uuid work_order_id FK
+    }
+    order_item_allocations {
+        uuid id PK
+        uuid order_item_id FK
+        uuid inventory_item_id FK
+        varchar status
+    }
+    order_items {
+        uuid id PK
+        uuid order_id FK
+        uuid product_id FK
+    }
+    orders {
+        uuid id PK
+        varchar order_code UK
+        uuid machine_id FK
+        varchar status
+    }
+    payment_webhook_logs {
+        uuid id PK
+    }
+    payments {
+        uuid id PK
+        uuid order_id FK
+        varchar status
+        uuid refunded_by FK
+    }
+    permissions {
+        uuid id PK
+        varchar code UK
+    }
+    pricing_settings {
+        uuid id PK
+        uuid updated_by FK
+        boolean singleton UK
+    }
+    product_batches {
+        uuid id PK
+        varchar batch_code UK
+        uuid product_id FK
+        uuid created_by FK
+    }
+    products {
+        uuid id PK
+        varchar sku UK
+        varchar status
+        uuid image_media_id FK
+    }
+    restock_lines {
+        uuid id PK
+        uuid work_order_id FK
+        uuid machine_id FK
+        uuid slot_id FK
+        uuid product_id FK
+    }
+    role_permissions {
+        uuid role_id PK, FK
+        uuid permission_id PK, FK
+    }
+    roles {
+        uuid id PK
+        varchar name UK
+    }
+    sensor_readings {
+        bigint id PK
+        uuid machine_id FK
+    }
+    user_roles {
+        uuid user_id PK, FK
+        uuid role_id PK, FK
+    }
+    users {
+        uuid id PK
+        varchar email UK
+        varchar status
+    }
+    work_order_alerts {
+        uuid work_order_id PK, FK
+        uuid alert_id PK, FK
+    }
+    work_order_attachments {
+        uuid id PK
+        uuid work_order_id FK
+        uuid media_id FK, UK
+        uuid checklist_item_id FK
+        uuid uploaded_by FK
+        uuid duplicate_of_attachment_id FK
+        uuid deleted_by FK
+    }
+    work_order_checklist_items {
+        uuid id PK
+        uuid work_order_id FK
+        uuid checked_by FK
+    }
+    work_order_events {
+        uuid id PK
+        uuid work_order_id FK
+        varchar type
+        uuid actor_id FK
+    }
+    work_orders {
+        uuid id PK
+        varchar code UK
+        varchar type
+        varchar source
+        uuid machine_id FK
+        varchar priority
+        varchar status
+        uuid assignee_id FK
+        uuid created_by FK
+        uuid completed_by FK
+        uuid cancelled_by FK
+        uuid maintenance_plan_id FK
+        uuid submitted_by FK
+        uuid reviewed_by FK
+    }
+    alerts |o--o{ notifications : "alert_id"
+    alerts ||--o{ work_order_alerts : "alert_id"
+    customer_reports ||--o{ customer_report_photos : "report_id"
+    inventory_items ||--o{ dispense_commands : "inventory_item_id"
+    inventory_items ||--o{ inventory_transactions : "inventory_item_id"
+    inventory_items |o--o{ maintenance_commands : "target_inventory_item_id"
+    inventory_items ||--o{ order_item_allocations : "inventory_item_id"
+    kiosk_credentials |o--o{ kiosk_pairing_codes : "used_credential_id"
+    machine_slots |o--o{ alerts : "slot_id"
+    machine_slots ||--o{ dispense_commands : "slot_id"
+    machine_slots |o--o{ inventory_items : "slot_id"
+    machine_slots |o--o{ inventory_transactions : "slot_id, machine_id"
+    machine_slots |o--o{ maintenance_commands : "slot_id"
+    machine_slots ||--o{ restock_lines : "slot_id, machine_id"
+    machines ||--o{ alerts : "machine_id"
+    machines ||--o{ customer_reports : "machine_id"
+    machines ||--o{ kiosk_credentials : "machine_id"
+    machines ||--o{ kiosk_pairing_codes : "machine_id"
+    machines ||--o{ machine_events : "machine_id"
+    machines ||--o{ machine_slots : "machine_id"
+    machines ||--o{ maintenance_commands : "machine_id"
+    machines ||--o{ maintenance_plans : "machine_id"
+    machines ||--o{ orders : "machine_id"
+    machines ||--o{ sensor_readings : "machine_id"
+    machines ||--o{ work_orders : "machine_id"
+    maintenance_plans ||--o{ maintenance_plan_checklist_items : "plan_id"
+    maintenance_plans |o--o{ work_orders : "maintenance_plan_id"
+    media_files |o--o{ customer_report_photos : "media_id"
+    media_files |o--o{ machines : "image_media_id"
+    media_files |o--o{ products : "image_media_id"
+    media_files ||--o{ work_order_attachments : "media_id"
+    order_items ||--o{ order_item_allocations : "order_item_id"
+    orders |o--o{ customer_reports : "order_id"
+    orders ||--o{ dispense_commands : "order_id, machine_id"
+    orders ||--o{ order_items : "order_id"
+    orders ||--o{ payments : "order_id"
+    permissions ||--o{ role_permissions : "permission_id"
+    product_batches |o--o{ customer_reports : "batch_id"
+    product_batches ||--o{ inventory_items : "batch_id"
+    products ||--o{ order_items : "product_id"
+    products ||--o{ product_batches : "product_id"
+    products ||--o{ restock_lines : "product_id"
+    roles ||--o{ role_permissions : "role_id"
+    roles ||--o{ user_roles : "role_id"
+    users |o--o{ audit_logs : "user_id"
+    users ||--o{ notifications : "user_id"
+    users ||--o{ user_roles : "user_id"
+    work_order_attachments |o--o{ work_order_attachments : "duplicate_of_attachment_id"
+    work_order_checklist_items |o--o{ work_order_attachments : "checklist_item_id"
+    work_orders |o--o{ customer_reports : "work_order_id"
+    work_orders |o--o{ maintenance_commands : "work_order_id"
+    work_orders |o--o{ notifications : "work_order_id"
+    work_orders ||--o{ restock_lines : "work_order_id"
+    work_orders ||--o{ work_order_alerts : "work_order_id"
+    work_orders ||--o{ work_order_attachments : "work_order_id"
+    work_orders ||--o{ work_order_checklist_items : "work_order_id"
+    work_orders ||--o{ work_order_events : "work_order_id"

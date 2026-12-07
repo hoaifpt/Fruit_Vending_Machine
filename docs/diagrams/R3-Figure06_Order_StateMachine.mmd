@@ -1,0 +1,31 @@
+stateDiagram-v2
+    [*] --> PENDING_PAYMENT : T1 order confirmed [BR-04, BR-16] / reserve bowl 5 min [BR-06]
+
+    PENDING_PAYMENT --> PAID : T2 verified webhook [BR-11, BR-08] / payment SUCCESS
+    PENDING_PAYMENT --> CANCELLED : T3 kiosk cancel [BR-60]
+    PENDING_PAYMENT --> CANCELLED : T4 reservation expired [BR-08] / release bowl
+
+    PAID --> DISPENSING : T5 command published [BR-16, BR-58] / command SENT
+    PAID --> DISPENSE_FAILED : T6 not delivered within 120 s [BR-52, BR-63] / bowl AVAILABLE, machine stays ACTIVE
+
+    DISPENSING --> COMPLETED : T7 SUCCESS [BR-13] / bowl SOLD
+    DISPENSING --> DISPENSE_FAILED : T8 FAILED or no result in 60 s [BR-52, BR-54]
+
+    DISPENSE_FAILED --> COMPLETED : T13 late SUCCESS, one bowl [BR-65] / bowl SOLD, machine stays MAINTENANCE
+    DISPENSE_FAILED --> REFUNDED : T9 refund recorded [BR-15, BR-59]
+
+    COMPLETED --> REFUNDED : T12 refund recorded (product quality or other) [BR-15, BR-59] / bowl stays SOLD
+
+    CANCELLED --> [*]
+    COMPLETED --> [*]
+    REFUNDED --> [*]
+
+    note right of CANCELLED
+        T10 late verified webhook on CANCELLED:
+        no state change, PAYMENT_LATE anomaly [BR-14].
+    end note
+
+    note right of DISPENSING
+        T11 second payment on PAID, DISPENSING or COMPLETED:
+        no state change, PAYMENT_DUPLICATE anomaly [BR-12, BR-14].
+    end note

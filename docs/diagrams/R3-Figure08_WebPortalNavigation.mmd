@@ -1,0 +1,45 @@
+stateDiagram-v2
+    [*] --> UI_10 : open web portal
+
+    UI_10: UI-10 Login
+    UI_10 --> UI_10 : loginFailed / show MSG06
+    UI_10 --> Authenticated : loginSuccess / load permissions
+
+    state "Authenticated (valid JWT)" as Authenticated {
+        UI_11: UI-11 Dashboard\nDASHBOARD_READ\n(revenue: REPORT_SALES_READ)
+
+        state "Screens that STAFF can open by default" as StaffScreens {
+            UI_12: UI-12 Products\nPRODUCT_READ (view)
+            UI_13: UI-13 Product Batches\nBATCH_READ, BATCH_CREATE
+            UI_14: UI-14 Inventory & Slots\nINVENTORY_READ, INVENTORY_WRITE
+            UI_15: UI-15 Inventory History\nINVENTORY_READ
+            UI_16: UI-16 Machines & Slots\nMACHINE_READ (view)
+            UI_18: UI-18 Machine Monitoring\nMACHINE_READ
+            UI_19: UI-19 Alerts & Faults\nALERT_READ, ALERT_MANAGE
+            UI_20: UI-20 Orders & Payments\nORDER_READ (orders)
+            UI_25: UI-25 My Account\nsigned in
+            UI_26: UI-26 Work Orders\nWORK_ORDER_READ_ASSIGNED, WORK_ORDER_EXECUTE
+            UI_27: UI-27 Maintenance Plans\nMAINTENANCE_PLAN_READ
+        }
+
+        state "Screens only ADMIN opens by default" as AdminScreens {
+            UI_17: UI-17 Kiosk Credentials\nKIOSK_CREDENTIAL_MANAGE, KIOSK_PAIRING_MANAGE
+            UI_21: UI-21 Refunds\nREFUND_READ, PAYMENT_REFUND
+            UI_22: UI-22 Sales Analytics & Export\nREPORT_SALES_READ, REPORT_EXPORT
+            UI_23: UI-23 Users & Roles\nUSER_READ, USER_WRITE
+            UI_24: UI-24 System Configuration\nMACHINE_WRITE, PRICING_MANAGE
+            UI_28: UI-28 Notifications\nALERT_NOTIFY
+            UI_29: UI-29 Role Permissions\nPERMISSION_MANAGE
+        }
+
+        UI_11 --> StaffScreens : selectMenu(item) [hasPermission(item)] / open item
+        UI_11 --> AdminScreens : selectMenu(item) [hasPermission(item)] / open item
+        UI_11 --> UI_11 : selectMenu(item) [else] / show MSG38
+        UI_11 --> UI_28 : clickBell [ALERT_NOTIFY]
+        UI_28 --> UI_19 : openAlert(alertId) / mark as read
+        StaffScreens --> UI_11 : home
+        AdminScreens --> UI_11 : home
+    }
+
+    Authenticated --> UI_10 : sessionExpired / show MSG39
+    Authenticated --> [*] : logout

@@ -1,0 +1,33 @@
+stateDiagram-v2
+    [*] --> UI_01 : kiosk started / load catalogue
+
+    UI_01: UI-01 Product List (K-01)
+    UI_02: UI-02 Product Details (K-02)
+    UI_03: UI-03 Order Confirmation (K-03)
+    UI_04: UI-04 VietQR Payment (K-04)
+    UI_05: UI-05 Dispensing Status (K-05)
+    UI_06: UI-06 Thank You (K-06)
+    UI_07: UI-07 Dispense Failure (K-07)
+    UI_08: UI-08 Out of Order (K-08)
+
+    UI_01 --> UI_08 : catalogue [not acceptingOrders] or backend unreachable
+    UI_08 --> UI_01 : catalogue [acceptingOrders]
+
+    UI_01 --> UI_02 : select product [available > 0]
+    UI_02 --> UI_01 : back
+    UI_02 --> UI_03 : buy
+
+    UI_03 --> UI_01 : back
+    UI_03 --> UI_01 : confirm [no sellable slot head] / show MSG12
+    UI_03 --> UI_04 : confirm [order created] / request payment
+
+    UI_04 --> UI_04 : payment error / show MSG18, retry
+    UI_04 --> UI_01 : cancel / cancel order, show MSG19
+    UI_04 --> UI_01 : poll [status = CANCELLED] / show MSG16
+    UI_04 --> UI_05 : poll [status = PAID] / show MSG15
+
+    UI_05 --> UI_06 : poll [status = COMPLETED] / show MSG21
+    UI_05 --> UI_07 : poll [status = DISPENSE_FAILED] / show MSG22
+
+    UI_06 --> UI_01 : after(10 s)
+    UI_07 --> UI_01 : after(30 s)
