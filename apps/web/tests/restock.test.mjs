@@ -13,10 +13,11 @@ import { MOCK_LOW_STOCK_THRESHOLD } from '../src/api/mock/work-orders.ts'
 import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
 import { addEvidence } from './helpers.mjs'
 import { ValidationError } from '../src/admin/form-error.ts'
+import { createTicketBody } from '../src/admin/tickets.ts'
 import { createAttempts, sendMaintenanceCommand } from '../src/admin/maintenance-commands.ts'
 import {
   NEW_LINE, RESTOCK_NOT_ASSIGNEE, RESTOCK_STALE, VARIANCE_REQUIRED, bowls, columnState, columnText, defaultQuantity, describeCompleteError, describeLineLoadError,
-  describePlanError, differenceText, leftToLoad, lineInputBody, lineLoadBody, linkedAttention, openGates, reconcile, removedText, restockCompleteBody, restockPath,
+  describePlanError, differenceText, leftToLoad, lineInputBody, manualRestockLines, planConflictText, lineLoadBody, linkedAttention, openGates, reconcile, removedText, restockCompleteBody, restockPath,
   restockStep, shownStep, stepProgress, stepState, suggestionText, updateLineBody, validateLine, varianceField,
 } from '../src/admin/restock.ts'
 
@@ -278,4 +279,25 @@ test('mock: suggestions per slot and a RESTOCK work order from them (lines, stoc
   await signIn(state, 'staff')
   await rejects(inventoryApi.load({ batchId: BATCH_MIXED, slotId: A2, quantity: 1 }), 403)
   assert.equal((await slotsApi.list(MACHINE_1, { page: 0, size: 5 })).content.every(slot => slot.refillGateOpen === false), true)
+})
+
+test('restock planned by hand: rows checked (filled, 1..capacity, no duplicate), body with restockLines only for RESTOCK; mock creates it', async () => {
+  const cap = slotId => (slotId === A2 ? 6 : undefined)
+  assert.equal(manualRestockLines([], cap).error, 'Thêm ít nhất một dòng nạp (ngăn, sản phẩm, số hộp).')
+  assert.equal(manualRestockLines([{ ...NEW_LINE, slotId: A2 }], cap).error, 'Dòng 1: Chọn sản phẩm.')
+  assert.match(manualRestockLines([{ slotId: A2, productId: WATERMELON, plannedQuantity: '7' }], cap).error, /^Dòng 1: Tối đa 6/)
+  const row = { slotId: A2, productId: WATERMELON, plannedQuantity: '4' }
+  assert.equal(manualRestockLines([row, { ...row }], cap).error, `Dòng 2: ${planConflictText('DUPLICATE_LINE')}`)
+  const { lines } = manualRestockLines([row], cap)
+  assert.deepEqual(lines, [{ slotId: A2, productId: WATERMELON, plannedQuantity: 4 }])
+  const values = { type: 'RESTOCK', machineId: MACHINE_1, title: 'Nạp ngăn trống', description: '', priority: 'NORMAL', dueAt: '', assigneeId: '' }
+  assert.deepEqual(createTicketBody(values, [], lines).restockLines, lines)
+  assert.equal(createTicketBody({ ...values, type: 'MAINTENANCE' }, [], lines).restockLines, undefined)
+
+  const { state } = setup()
+  await signIn(state, 'admin')
+  const order = await workOrdersApi.create(createTicketBody(values, [], lines))
+  assert.equal(order.type, 'RESTOCK')
+  const view = await restockApi.view(order.id)
+  assert.deepEqual(view.lines.map(l => [l.slotId, l.productId, l.plannedQuantity]), [[A2, WATERMELON, 4]])
 })

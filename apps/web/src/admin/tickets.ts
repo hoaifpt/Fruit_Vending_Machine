@@ -9,7 +9,7 @@
 import { ApiError } from '../api/client.ts'
 import type {
   Alert, CancelWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
-  WorkOrderListQuery, WorkOrderPriority, WorkOrderTaskInput, WorkOrderSource, WorkOrderStatus, WorkOrderType,
+  WorkOrderListQuery, WorkOrderPriority, WorkOrderTaskInput, RestockLineInput, WorkOrderSource, WorkOrderStatus, WorkOrderType,
 } from '../api/resources.ts'
 import { formatDateTime, localDateTimeToInstant } from '../lib/format.ts'
 import { statusMeta } from '../lib/status.ts'
@@ -339,7 +339,7 @@ export function validateTicket(values: TicketValues, now = Date.now(), fromSugge
 }
 
 /** Body of POST /work-orders: required fields, and each optional field only when it is filled in. */
-export function createTicketBody(values: TicketValues, tasks: readonly WorkOrderTaskInput[] = []): CreateWorkOrderBody {
+export function createTicketBody(values: TicketValues, tasks: readonly WorkOrderTaskInput[] = [], restockLines: readonly RestockLineInput[] = []): CreateWorkOrderBody {
   const body: CreateWorkOrderBody = { type: values.type as TicketType, machineId: values.machineId, title: values.title.trim() }
   const description = values.description.trim()
   if (description) body.description = description
@@ -350,6 +350,8 @@ export function createTicketBody(values: TicketValues, tasks: readonly WorkOrder
   // #93: only complete rows, without empty instructions.
   const rows = tasks.filter(task => task.slotId && task.type).map(task => task.instructions?.trim() ? { slotId: task.slotId, type: task.type, instructions: task.instructions.trim() } : { slotId: task.slotId, type: task.type })
   if (rows.length) body.tasks = rows
+  // A RESTOCK planned by hand (RESTOCK_PLAN): its lines, so it can be started.
+  if (values.type === 'RESTOCK' && restockLines.length) body.restockLines = [...restockLines]
   return body
 }
 

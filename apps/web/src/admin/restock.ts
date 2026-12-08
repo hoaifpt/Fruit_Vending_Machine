@@ -346,6 +346,28 @@ const PLAN_CONFLICTS: Readonly<Record<string, string>> = {
   PRODUCT_INACTIVE: 'Sản phẩm đang ngừng bán nên không nạp được. Chọn sản phẩm khác.',
   INVALID_WORK_ORDER_TRANSITION: 'Phiếu đã hoàn tất hoặc đã hủy nên không đổi kế hoạch được nữa.',
 }
+/** Vietnamese text of a planning conflict code (also returned by POST /work-orders with restockLines). */
+export const planConflictText = (code: string | undefined) => (code ? PLAN_CONFLICTS[code] : undefined)
+
+/**
+ * Lines typed in "Tạo phiếu" for a RESTOCK planned by hand (slots without stock have no known product, so the
+ * suggestions skip them): every row filled, 1..capacity, a (slot, product) pair at most once, at least one row.
+ * Returns the body lines, or the problem of the first bad row (1-based) in Vietnamese.
+ */
+export function manualRestockLines(rows: readonly LineValues[], capacityOf: (slotId: string) => number | undefined): { lines?: RestockLineInput[]; error?: string } {
+  if (!rows.length) return { error: 'Thêm ít nhất một dòng nạp (ngăn, sản phẩm, số hộp).' }
+  const seen = new Set<string>()
+  for (const [index, row] of rows.entries()) {
+    const problems = validateLine(row, capacityOf(row.slotId))
+    const first = problems.slotId ?? problems.productId ?? problems.plannedQuantity
+    if (first) return { error: `Dòng ${index + 1}: ${first}` }
+    const key = `${row.slotId}|${row.productId}`
+    if (seen.has(key)) return { error: `Dòng ${index + 1}: ${PLAN_CONFLICTS.DUPLICATE_LINE}` }
+    seen.add(key)
+  }
+  return { lines: rows.map(lineInputBody) }
+}
+
 /** A failed planning call in words; `stale` when the screen must reload. */
 export function describePlanError(error: unknown): { error: unknown; stale: boolean } {
   if (!(error instanceof ApiError)) return { error, stale: false }

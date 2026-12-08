@@ -6,15 +6,16 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError } from '../api/client.ts'
 import { restockApi, slotsApi, workOrdersApi } from '../api/resources.ts'
-import type { SlotSuggestion, WorkOrder, WorkOrderEvent } from '../api/resources.ts'
+import type { Slot, SlotSuggestion, WorkOrder, WorkOrderEvent } from '../api/resources.ts'
 import { Button } from '../components/ui/button.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
 import { formatDateTime } from '../lib/format.ts'
 import { ConfirmDialog, FormSheet, Link, useForm } from './kit.tsx'
-import { useMachineOptions, useStaffOptions } from './options.ts'
-import { restockPath, suggestionText } from './restock.ts'
+import { useMachineOptions, useProductOptions, useStaffOptions } from './options.ts'
+import { NEW_LINE, manualRestockLines, planConflictText, restockPath, suggestionText } from './restock.ts'
+import type { LineValues } from './restock.ts'
 import { errorMessage, useApi } from './useApi.ts'
 import { useSession } from './useSession.ts'
 import {
@@ -310,7 +311,8 @@ function createError(error: unknown): unknown {
   const code = errorCode(error)
   if (code === 'MACHINE_INACTIVE') return new ApiError(409, 'Máy đang Ngừng hoạt động nên không tạo phiếu được. Bật máy (Hoạt động hoặc Bảo trì) trước.')
   if (code === 'ASSIGNEE_CANNOT_OPERATE' || code === 'TASK_DUPLICATE') return new ApiError(error instanceof ApiError ? error.status : 400, taskErrorText(code))
-  if (code === 'NOTHING_TO_RESTOCK') return new ApiError(409, 'Máy không có ngăn nào cần nạp theo gợi ý (các ngăn còn đủ hàng hoặc chưa biết sản phẩm). Không có phiếu nào được tạo.')
+  if (code === 'NOTHING_TO_RESTOCK') return new ApiError(409, 'Máy không có ngăn nào cần nạp theo gợi ý (các ngăn còn đủ hàng hoặc chưa biết sản phẩm). Không có phiếu nào được tạo. Chọn “Tự chọn ngăn và sản phẩm” để lập kế hoạch nạp cho ngăn trống.')
+  if (planConflictText(code)) return new ApiError(error instanceof ApiError ? error.status : 409, planConflictText(code)!)
   if (error instanceof ApiError && error.status === 400 && !Object.keys(error.fieldErrors).length && /assignee/i.test(error.message)) {
     return new ApiError(400, 'Người được chọn không nhận phiếu được (không hoạt động hoặc thiếu quyền thực hiện phiếu). Chọn người khác.')
   }
@@ -328,7 +330,7 @@ function SuggestionPreview({ machineId }: { machineId: string }) {
     <p className="font-medium">Gợi ý nạp hàng của máy {state.data.machineCode}</p>
     {planned.length
       ? <ul className="grid gap-1">{planned.map(slot => <li key={slot.slotId}>{suggestionText(slot)}</li>)}</ul>
-      : <p className="text-muted-foreground">Không có ngăn nào cần nạp: các ngăn còn trên {state.data.lowStockThreshold ?? 2} hộp bán được, đã đầy, hoặc chưa biết sản phẩm. Tạo phiếu sẽ bị từ chối.</p>}
+      : <p className="text-muted-foreground">Không có ngăn nào cần nạp: các ngăn còn trên {state.data.lowStockThreshold ?? 2} hộp bán được, đã đầy, hoặc chưa biết sản phẩm (ngăn trống chưa từng nạp). Tạo phiếu sẽ bị từ chối; chọn “Tự chọn ngăn và sản phẩm” ở trên để tự lập kế hoạch.</p>}
     <p className="text-muted-foreground">Phiếu được tạo với một dòng cho mỗi ngăn trên, số hộp theo gợi ý; cảnh báo hết hàng / hết hạn của các ngăn đó được gắn vào phiếu.</p>
   </div>
 }
@@ -348,7 +350,14 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
   const form = useForm<TicketValues>({ ...initial })
   const { values, errors } = form
   const [now] = useState(() => Date.now())
-  const fromSuggestions = values.type === 'RESTOCK' && canPlan
+  // A RESTOCK by someone who plans restocks: from the suggestions, or by hand (an empty slot has no known product, so
+  // the suggestions skip it; the lines then go in POST /work-orders).
+  const [planMode, setPlanMode] = useState<'suggest' | 'manual'>('suggest')
+  const planning = values.type === 'RESTOCK' && canPlan
+  const fromSuggestions = planning && planMode === 'suggest'
+  const manualPlan = planning && planMode === 'manual'
+  const [lines, setLines] = useState<LineValues[]>([])
+  const [machineSlots, setMachineSlots] = useState<Slot[]>([])
   // #93: column tasks of the new work order (not for one created from the restock suggestions: those get theirs).
   const [tasks, setTasks] = useState<WorkOrderTaskInput[]>([])
   return <FormSheet title="Tạo phiếu công việc" submitLabel="Tạo phiếu" close={close} onFieldErrors={form.setErrors}
@@ -357,10 +366,12 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
     onSubmit={async () => {
       const problems = validateTicket(values, Date.now(), fromSuggestions)
       if (Object.keys(problems).length) form.fail(problems)
+      const planned = manualPlan ? manualRestockLines(lines, slotId => machineSlots.find(slot => slot.id === slotId)?.capacity) : {}
+      if (planned.error) throw new Error(planned.error)
       let ticket: WorkOrder
       try {
         ticket = fromSuggestions ? await restockApi.createFromSuggestions(values.machineId, restockFromSuggestionsBody(values))
-          : await workOrdersApi.create(createTicketBody(values, tasks.filter(task => task.slotId && task.type)))
+          : await workOrdersApi.create(createTicketBody(values, tasks.filter(task => task.slotId && task.type), planned.lines ?? []))
       } catch (error) { throw createError(error) }
       created(ticket)
     }}>
@@ -372,13 +383,25 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
         </NativeSelect>
       </FormField>
       <FormField label="Máy" required error={errors.machineId} className="mb-4" hint={machines.length ? undefined : 'Đang tải danh sách máy…'}>
-        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]) }}>
+        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]); setLines([]) }}>
           <option value="">Chọn máy…</option>
           {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
     </div>
+    {planning && <fieldset className="mb-4 grid gap-1.5">
+      <legend className="mb-1.5 text-[13px] font-medium">Kế hoạch nạp</legend>
+      {([['suggest', 'Theo gợi ý của hệ thống', 'Một dòng cho mỗi ngăn sắp hết hoặc cần xả, sản phẩm theo hộp đang có trong ngăn.'],
+        ['manual', 'Tự chọn ngăn và sản phẩm', 'Cho ngăn trống chưa từng nạp, hoặc khi muốn đổi sản phẩm của ngăn.']] as const).map(([mode, label, help]) =>
+        <label key={mode} className="flex items-start gap-2 text-[14px]">
+          <input type="radio" name="plan-mode" value={mode} checked={planMode === mode} className="mt-1" onChange={() => setPlanMode(mode)} />
+          <span><span className="font-medium">{label}</span><span className="block text-[13px] text-muted-foreground">{help}</span></span>
+        </label>)}
+    </fieldset>}
     {fromSuggestions && <SuggestionPreview machineId={values.machineId} />}
+    {manualPlan && (values.machineId
+      ? <RestockRows machineId={values.machineId} lines={lines} setLines={setLines} onSlots={setMachineSlots} />
+      : <p className="mb-4 text-[13px] text-muted-foreground">Chọn máy để lập các dòng nạp.</p>)}
     {values.type === 'RESTOCK' && !canPlan && <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">Tài khoản này không lập được kế hoạch nạp (thiếu quyền Lập kế hoạch nạp hàng): phiếu được tạo chưa có dòng nạp và chưa bắt đầu được cho tới khi quản trị viên thêm dòng.</p>}
     <FormField label={fromSuggestions ? 'Tiêu đề (không bắt buộc)' : 'Tiêu đề'} required={!fromSuggestions} error={errors.title} className="mb-4"
       hint={fromSuggestions ? 'Để trống: “Nạp hàng máy <mã máy>”.' : `Việc cần làm, ngắn gọn. Tối đa ${TICKET_LIMITS.title} ký tự.`}>
@@ -406,6 +429,37 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
       </NativeSelect>
     </FormField>
   </FormSheet>
+}
+
+/** Lines of a RESTOCK planned by hand: slot, product, planned boxes (≤ capacity). */
+function RestockRows({ machineId, lines, setLines, onSlots }: { machineId: string; lines: LineValues[]; setLines: (lines: LineValues[]) => void; onSlots: (slots: Slot[]) => void }) {
+  const products = useProductOptions(true)
+  const slots = useApi(signal => slotsApi.list(machineId, { page: 0, size: 100 }, signal).then(page => { onSlots(page.content); return page }), `${machineId}|restock-plan-slots`)
+  const usable = (slots.data?.content ?? []).filter(slot => slot.status !== 'INACTIVE')
+  const set = (index: number, patch: Partial<LineValues>) => setLines(lines.map((line, at) => at === index ? { ...line, ...patch } as LineValues : line))
+  return <fieldset className="mb-4 grid gap-2 rounded-lg border px-3.5 py-3">
+    <legend className="px-1 text-[13px] font-medium">Dòng nạp</legend>
+    <p className="text-[13px] text-muted-foreground">Mỗi dòng: ngăn, sản phẩm sẽ nạp và số hộp dự kiến (không vượt sức chứa). Nhân viên nạp theo các dòng này; sửa thêm ở trang Thực hiện nạp hàng trước khi bắt đầu.</p>
+    {slots.error && <p role="alert" className="text-[13px] text-destructive">Không tải được danh sách ngăn: {errorMessage(slots.error)}</p>}
+    {lines.map((line, index) => {
+      const capacity = usable.find(slot => slot.id === line.slotId)?.capacity
+      return <div key={index} className="grid gap-2 sm:grid-cols-[8.5rem_1fr_5.5rem_auto] sm:items-start">
+        <NativeSelect aria-label={`Ngăn của dòng nạp ${index + 1}`} value={line.slotId} className="max-sm:h-11 max-sm:text-base" onChange={event => set(index, { slotId: event.target.value })}>
+          <option value="">Chọn ngăn</option>
+          {usable.map(slot => <option key={slot.id} value={slot.id}>Ngăn {slot.slotCode} ({slot.capacity} hộp)</option>)}
+        </NativeSelect>
+        <NativeSelect aria-label={`Sản phẩm của dòng nạp ${index + 1}`} value={line.productId} className="max-sm:h-11 max-sm:text-base" onChange={event => set(index, { productId: event.target.value })}>
+          <option value="">Chọn sản phẩm</option>
+          {products.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </NativeSelect>
+        <Input aria-label={`Số hộp dự kiến của dòng nạp ${index + 1}`} value={line.plannedQuantity} inputMode="numeric" placeholder={capacity ? `≤ ${capacity}` : 'Số hộp'}
+          className="max-sm:h-11 max-sm:text-base" onChange={event => set(index, { plannedQuantity: event.target.value })} />
+        <Button type="button" variant="outline" size="sm" className="max-sm:h-11" aria-label={`Bỏ dòng nạp ${index + 1}`} onClick={() => setLines(lines.filter((_, at) => at !== index))}>Bỏ</Button>
+      </div>
+    })}
+    <Button type="button" variant="outline" size="sm" className="justify-self-start max-sm:h-11" disabled={lines.length >= 50}
+      onClick={() => setLines([...lines, { ...NEW_LINE }])}>Thêm dòng nạp</Button>
+  </fieldset>
 }
 
 /**
