@@ -1,0 +1,104 @@
+# -*- coding: utf-8 -*-
+# FreshVend - mo phong xuat hang cua may that (firmware 0.4.0): 2 cot FIFO, moi cot 2 cong servo MG996R quay lien tuc,
+# xac nhan to roi bang cong tac hanh trinh V-153-1C25. Chay SAU KHI da dung mo hinh bang FreshVend_May_hoan_chinh.FCMacro
+# (hoac mo file FreshVend_May_hoan_chinh.FCStd roi chay macro nay). Khong con co che iris, khong con cam bien IR.
+import FreeCAD as App, FreeCADGui
+V = App.Vector
+doc = App.ActiveDocument
+if doc is None or not [o for o in doc.Objects if o.Label == "cong_A_duoi"]:
+    from PySide import QtWidgets
+    QtWidgets.QMessageBox.warning(None, "FreshVend", "Hay mo FreshVend_May_hoan_chinh.FCStd (hoac chay FreshVend_May_hoan_chinh.FCMacro) truoc, roi chay lai macro nay.")
+    raise SystemExit
+# ===== Mo phong xuat hang theo firmware 0.4.0 (2 cong servo / cot, FIFO) + dieu khien =====
+import time
+from PySide import QtWidgets, QtCore
+import FreeCADGui
+OBJ = {o.Label: o for o in doc.Objects if o.TypeId == "Part::Feature"}
+ORIG = {n: App.Placement(o.Placement) for n, o in OBJ.items()}   # Part::Feature keeps the translation in Placement
+def rot(names, pivot, axis, deg):
+    R = App.Rotation(V(*axis), deg); p = V(*pivot)
+    pl = App.Placement(p - R.multVec(p), R)
+    for n in names: OBJ[n].Placement = pl.multiply(ORIG[n])
+def move(names, dz):
+    pl = App.Placement(V(0, 0, dz), App.Rotation())
+    for n in names: OBJ[n].Placement = pl.multiply(ORIG[n])
+TOP_DOOR = ["cua_tren", "tay_nam_cua_tren"]; BOT_DOOR = ["tam_duoi", "tay_nam_cua_duoi"]
+def set_top(a): rot(TOP_DOOR, (30, -5, 0), (0, 0, 1), -a)
+def set_bot(a): rot(BOT_DOOR, (0, -5, 300), (1, 0, 0), -a)
+FANS = {"trai": (210.0 + 60, 570 + 60), "phai": (470.0 + 60, 570 + 60)}
+def set_fan(a):
+    for k, (cx, cz) in FANS.items(): rot(["canh_quat_%s_1" % k, "canh_quat_%s_2" % k], (cx, 400, cz), (0, 1, 0), a)
+COLX = {"A": 266.6666666666667, "B": 533.3333333333334}
+def set_tray(c, a): rot(["khay_%s_banh_rang" % c, "khay_%s_dau_danh_dau" % c, "khay_%s_thanh_chua" % c], (COLX[c], 260, 0), (0, 0, 1), a)
+def set_gate(c, w, a): rot(["cong_%s_%s" % (c, w)], (COLX[c], 260 + 105, 0), (0, 0, 1), -a)
+def set_lever(c, a): rot(["V153_" + c], (COLX[c] - 14, 260 - 78, 205), (1, 0, 0), a)
+# Thoi gian theo app_config.h (0.4.0): mo 600 ms, giu 700 ms, dong 700 ms; hai cong khong bao gio mo cung luc
+PH = [("OPENING_LOWER", 0.0, 0.6, "Cong DUOI mo (SERVO 2000 us, 600 ms): to o vi tri xuat roi ra."),
+      ("HOLD_LOWER", 0.6, 1.3, "Cong DUOI giu mo 700 ms: to roi, can gat V-153-1C25 bi day -> 1 xung o chan DROP."),
+      ("CLOSING_LOWER", 1.3, 2.0, "Cong DUOI dong (SERVO 1000 us, 700 ms)."),
+      ("OPENING_UPPER", 2.0, 2.6, "Cong TREN mo 600 ms: chong to phia tren duoc nha."),
+      ("HOLD_UPPER", 2.6, 3.3, "Cong TREN giu mo 700 ms: chong to tut 1 nac (60 mm) xuong vi tri xuat."),
+      ("CLOSING_UPPER", 3.3, 4.0, "Cong TREN dong 700 ms. Xong: DISPENSE_COMPLETED, bowlCount = 1.")]
+def frame(c, t):
+    g = lambda a, b: min(1.0, max(0.0, (t - a) / (b - a)))
+    set_gate(c, "duoi", 100 * (g(0, .6) - g(1.3, 2.0)))
+    set_gate(c, "tren", 100 * (g(2.0, 2.6) - g(3.3, 4.0)))
+    fall = g(.6, 1.3)
+    move(["to_%s_1_duoi" % c], -190 * fall)
+    move(["to_%s_2" % c, "to_%s_3" % c], -60 * g(2.6, 3.3))
+    lv = 25 * math.sin(math.pi * (fall - .35) / .35) if .35 < fall < .7 else 0
+    set_lever(c, lv)
+import math
+class Sim(QtWidgets.QDialog):
+    def __init__(self):
+        super().__init__(FreeCADGui.getMainWindow())
+        self.setWindowTitle("FreshVend - mo phong xuat hang (firmware 0.4.0)")
+        self.setWindowFlags(self.windowFlags() | QtCore.Qt.WindowStaysOnTopHint)
+        self.setMinimumWidth(430)
+        L = QtWidgets.QVBoxLayout(self); self.play = None; self.fan = False; self.fa = 0.0; self.trays = {}
+        L.addWidget(QtWidgets.QLabel("<b>May FreshVend: 2 cot FIFO, moi cot co cong tren + cong duoi (servo MG996R quay lien tuc, dieu khien theo thoi gian). Cong xac nhan to roi: cong tac hanh trinh V-153-1C25.</b>"))
+        row = QtWidgets.QHBoxLayout(); row.addWidget(QtWidgets.QLabel("Cot:")); self.col = QtWidgets.QComboBox(); self.col.addItems(["A", "B"]); row.addWidget(self.col)
+        row.addWidget(QtWidgets.QLabel("Toc do:")); self.spd = QtWidgets.QComboBox(); self.spd.addItems(["x1 (thuc te)", "x0.5 (cham)", "x2"]); row.addWidget(self.spd); L.addLayout(row)
+        b = QtWidgets.QPushButton("Chay ca chu trinh (4,0 s)"); b.clicked.connect(lambda: self.start(0.0, 4.0, True)); L.addWidget(b)
+        for i, (nm, a, e, txt) in enumerate(PH):
+            b = QtWidgets.QPushButton("%d. %s (%d ms)" % (i + 1, nm, round((e - a) * 1000))); b.clicked.connect(lambda _=0, a=a, e=e, i=i: self.start(a, e, False, i)); L.addWidget(b)
+        def slider(txt, mx, cb):
+            L.addWidget(QtWidgets.QLabel(txt)); s = QtWidgets.QSlider(QtCore.Qt.Horizontal); s.setRange(0, mx); s.valueChanged.connect(cb); L.addWidget(s); return s
+        self.s1 = slider("Cua tren (0-110 do)", 110, set_top); self.s2 = slider("Cua duoi (0-80 do)", 80, set_bot)
+        cb = QtWidgets.QCheckBox("Quat 12 cm chay"); cb.toggled.connect(lambda v: setattr(self, "fan", v)); L.addWidget(cb); self.cb = cb
+        row = QtWidgets.QHBoxLayout()
+        for c in "AB":
+            b = QtWidgets.QPushButton("Quay khay %s" % c); b.clicked.connect(lambda _=0, c=c: self.trays.__setitem__(c, time.time())); row.addWidget(b)
+        b = QtWidgets.QPushButton("Dat lai"); b.clicked.connect(self.reset); row.addWidget(b); L.addLayout(row)
+        self.log = QtWidgets.QTextEdit(); self.log.setReadOnly(True); self.log.setMinimumHeight(150); L.addWidget(self.log)
+        self.say("[IDLE] San sang. Hai cong dang DONG (cong tren giu chong to, cong duoi giu to xuat).")
+        self.t = QtCore.QTimer(self); self.t.timeout.connect(self.tick); self.t.start(30)
+    def say(self, m): self.log.append(m)
+    def start(self, a, e, full, idx=None):
+        c = self.col.currentText()
+        if full: self.reset_col(c)
+        self.play = dict(c=c, a=a, e=e, t0=time.time(), done=set(), full=full)
+        if not full: self.say("--> [%s] %s" % (PH[idx][0], PH[idx][3]))
+    def speed(self): return {0: 1.0, 1: 0.5, 2: 2.0}[self.spd.currentIndex()]
+    def reset_col(self, c): frame(c, 0.0)
+    def reset(self):
+        self.play = None; self.trays.clear(); self.s1.setValue(0); self.s2.setValue(0); set_top(0); set_bot(0)
+        for c in "AB": frame(c, 0.0); set_tray(c, 0)
+        self.say("[RESET] Dat lai: hai cong dong, chong to day du.")
+    def tick(self):
+        if self.fan: self.fa = (self.fa + 25) % 360; set_fan(self.fa)
+        for c, t0 in list(self.trays.items()):
+            e = time.time() - t0; set_tray(c, min(360, 120 * e))
+            if e >= 3: set_tray(c, 0); del self.trays[c]
+        p = self.play
+        if p:
+            t = p["a"] + (time.time() - p["t0"]) * self.speed(); end = p["e"]
+            frame(p["c"], min(t, end))
+            if p["full"]:
+                for i, (nm, a, e, txt) in enumerate(PH):
+                    if t >= a and i not in p["done"]: p["done"].add(i); self.say("--> [%s] %s" % (nm, txt))
+            if t >= end:
+                frame(p["c"], end); self.play = None
+                if not p["full"]: self.say("    (xong buoc, trang thai giu nguyen)")
+        FreeCADGui.updateGui()
+SIM = Sim(); SIM.show()
