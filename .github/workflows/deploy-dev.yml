@@ -40,6 +40,9 @@ jobs:
 
             docker compose up -d --build app caddy
 
+            # Caddy is not recreated when only the Caddyfile changes; reload it so routing rules (DF-08) take effect.
+            docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+
             for i in $(seq 1 30); do
               if curl -fsS \
                 http://localhost:8080/actuator/health; then
