@@ -86,8 +86,9 @@ services:
       MEDIA_MIGRATE_REPORT_PHOTOS: ${MEDIA_MIGRATE_REPORT_PHOTOS:-false}
       # Trust X-Forwarded-* from Caddy so generated URLs (Swagger) use the public https origin.
       SERVER_FORWARD_HEADERS_STRATEGY: framework
+    # DF-08: plain HTTP only on the loopback interface (health check, SSH tunnel); the public entry point is Caddy over HTTPS.
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       db:
         condition: service_healthy

@@ -19,6 +19,9 @@ Nạp N hộp tạo N items và N dòng LOAD chung reference_id = operationId do
 LOAD có status_before NULL, status_after AVAILABLE. REMOVE ghi reason, actor, trạng thái
 trước/sau và snapshot vị trí. Actor lấy từ JWT đã xác thực, không nhận từ body.
 operationId không phải idempotency key: gửi lại load có thể tạo thêm hộp nếu giới hạn cho phép.
+Một cột chỉ chứa một sản phẩm (DF-04, Report 3): nạp lô của sản phẩm khác khi cột còn hộp vật lý (AVAILABLE, RESERVED, EXPIRED,
+DISPENSE_FAILED) của sản phẩm cũ → 409 `SLOT_HOLDS_ANOTHER_PRODUCT` (thông báo nêu tên sản phẩm cũ), không ghi gì. Áp dụng cho cả nạp trực
+tiếp và nạp theo work order RESTOCK; hộp đã SOLD / REMOVED không tính. Muốn đổi sản phẩm của cột: xả cột trước (EMPTY_COLUMN rồi CLOSE_COLUMN).
 
 ## API
 

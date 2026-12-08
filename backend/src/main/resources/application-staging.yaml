@@ -2,8 +2,10 @@
 app:
   mqtt:
     require-tls: true
+# DF-08: documentation follows API_DOCS_ENABLED (off by default) like every other profile; even when on, Caddy does not serve it
+# publicly (infra/caddy/Caddyfile), so it is only reachable through an SSH tunnel to the VM.
 springdoc:
   api-docs:
-    enabled: true
+    enabled: ${API_DOCS_ENABLED:false}
   swagger-ui:
-    enabled: true
+    enabled: ${API_DOCS_ENABLED:false}

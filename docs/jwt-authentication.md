@@ -56,6 +56,12 @@ Set `SPRING_PROFILES_ACTIVE=prod` for production: `application-prod.yaml` disabl
 Swagger/OpenAPI even if the local API_DOCS_ENABLED flag is present. Deploy behind HTTPS;
 never deliberately override the production documentation disablement.
 
+Deployed VM (staging, `compose.yaml`): the staging profile no longer forces the documentation on (DF-08 of Report 5); it follows
+`API_DOCS_ENABLED`, which is `false` by default. Even when it is `true`, Caddy (`infra/caddy/Caddyfile`), the only public entry point,
+answers 404 for `/swagger-ui*` and `/v3/api-docs*`, and the backend's plain HTTP port 8080 is bound to `127.0.0.1` only. To use Swagger on
+the VM, set `API_DOCS_ENABLED=true` in its `.env` and open an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <user>@<vm>`, then
+http://localhost:8080/swagger-ui/index.html.
+
 ## Frontend contract and usage
 
 Version-controlled specification: `api-contract/api.yaml` at repository root. Generated

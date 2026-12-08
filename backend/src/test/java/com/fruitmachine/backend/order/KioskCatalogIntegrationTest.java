@@ -40,11 +40,11 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         UUID removedBatch = fixtures.batch(removedProduct, 5, staff.token());
         UUID otherBatch = fixtures.batch(otherOnly, 5, staff.token());
         // Column A bottom to top: 3 sellable bowls, then short-lived, inactive and removed bowls behind them.
-        load(sellableBatch, slot, 3); load(shortBatch, slot, 2); load(inactiveBatch, slot, 1);
+        // Mixed columns cannot be loaded through the API since DF-04: the bowls of other products are written directly (legacy data).
+        load(sellableBatch, slot, 3); loadMixed(shortBatch, slot, 2); loadMixed(inactiveBatch, slot, 1);
         load(inactiveSlotBatch, inactiveSlot, 2); load(otherBatch, otherSlot, 2);
-        load(fixtures.batch(sellable, 5, staff.token()), otherSlot, 4);
-        var removed = fixtures.api("POST", "/api/v1/inventory/load", TestDataFactory.loadBody(removedBatch, slot, 1), admin.token(), 201);
-        UUID removedItem = TestDataFactory.id(removed.path("items").get(0));
+        loadMixed(fixtures.batch(sellable, 5, staff.token()), otherSlot, 4);
+        UUID removedItem = loadMixed(removedBatch, slot, 1).getFirst();
         UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine, staff.id());
         fixtures.api("POST", "/api/v1/inventory/" + removedItem + "/remove", Map.of("workOrderId", workOrder.toString(), "reason", "Catalog removal test"), staff.token(), 200);
         fixtures.api("PATCH", "/api/v1/products/" + inactiveProduct + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
@@ -119,7 +119,7 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         UUID covered = fixtures.machine(admin.token());
         UUID b3 = createSlot(covered, "A", 10), empty = createSlot(covered, "B", 10);
         load(fixtures.batch(otherHead, 1, staff.token()), b3, 1);
-        load(countedBatch, b3, 2);
+        loadMixed(countedBatch, b3, 2);
 
         for (UUID blocked : new UUID[]{m1, m2, m3, m4})
             assertThat(catalog(issueKey(blocked)).path("products")).as("machine %s with a blocked head", blocked).isEmpty();

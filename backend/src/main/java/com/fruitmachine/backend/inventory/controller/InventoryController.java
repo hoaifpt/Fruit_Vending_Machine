@@ -35,13 +35,13 @@ public class InventoryController {
     @PreAuthorize(Permissions.HAS_INVENTORY_LOAD_DIRECT)
     @PostMapping(value = "/api/v1/inventory/load", consumes = "application/json")
     @Operation(operationId = "loadInventory", summary = "Record physically confirmed stock loading",
-            description = "INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required. "
+            description = "INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required; the slot must not still hold bowls of another product (409 SLOT_HOLDS_ANOTHER_PRODUCT, DF-04). "
                     + "Physical occupancy includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED. Total registered batch items include all statuses. "
                     + "Lock order Product/Batch/Machine/Slot serializes state and count checks. Quantity 1..1000 per bounded bulk request, strict JSON integer. "
                     + "Actor is current principal. Operation UUID groups per-item history using reference_id; not an idempotency key. Retries may register more boxes if limits permit. No hardware action.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "N boxes and N per-item history rows registered"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Ineligible product/batch/machine/slot, capacity/batch quantity exceeded or database conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Ineligible product/batch/machine/slot, slot holding another product (SLOT_HOLDS_ANOTHER_PRODUCT), capacity/batch quantity exceeded or database conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<InventoryLoadResponse>> load(@Valid @RequestBody LoadInventoryRequest request) {
         return ResponseEntity.status(201).header("Cache-Control", "no-store").body(ApiResponse.success("Inventory loaded", inventory.loadInventory(request)));

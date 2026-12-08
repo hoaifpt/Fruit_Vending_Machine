@@ -63,7 +63,7 @@ tags:
   - name: "Reports"
     description: "Sales reports (issue #76), ADMIN only. Amounts in whole VND; days and hours in the business zone (Asia/Ho_Chi_Minh). A sale is a delivered order, attributed to completed_at; refunds are attributed to refunded_at; discounts and refunds are shown separately. Definitions: docs/reports.md. Common filters: from, to (inclusive dates, at most 366 days), machineId and productId (repeatable, at most 20; unknown id is 400)."
   - name: "Restock"
-    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, REFILL_GATE_OPEN."
+    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, REFILL_GATE_OPEN."
   - name: Roles & Permissions
     description: "Roles are sets of permissions; every protected endpoint checks a permission. An account with PERMISSION_MANAGE views roles and the catalog and replaces a role's permission set; changes apply on each member's next request. Roles and permissions cannot be created, renamed or deleted here."
   - name: Users
@@ -990,7 +990,7 @@ paths:
       "tags":
         - "Inventory"
       "summary": "Record physically confirmed stock loading"
-      "description": "INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required. Physical occupancy includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED. Total registered batch items include all statuses. Lock order Product/Batch/Machine/Slot serializes state and count checks. Quantity 1..1000 per bounded bulk request, strict JSON integer. Actor is current principal. Operation UUID groups per-item history using reference_id; not an idempotency key. Retries may register more boxes if limits permit. No hardware action."
+      "description": "INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required; the slot must not still hold bowls of another product (409 SLOT_HOLDS_ANOTHER_PRODUCT, DF-04). Physical occupancy includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED. Total registered batch items include all statuses. Lock order Product/Batch/Machine/Slot serializes state and count checks. Quantity 1..1000 per bounded bulk request, strict JSON integer. Actor is current principal. Operation UUID groups per-item history using reference_id; not an idempotency key. Retries may register more boxes if limits permit. No hardware action."
       "operationId": "loadInventory"
       "requestBody":
         "content":
@@ -998,9 +998,9 @@ paths:
             "schema":
               "$ref": "#/components/schemas/LoadInventoryRequest"
             "example":
+              "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
               "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
               "quantity": 1
-              "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
         "required": true
       "responses":
         "201":
@@ -1015,11 +1015,14 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseInventoryLoadResponse"
               "example":
-                "message": "Inventory loaded"
-                "timestamp": "2026-10-10T02:00:00Z"
                 "data":
+                  "operationId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07"
                   "items":
                     -
+                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                      "updatedAt": "2026-10-10T02:00:00Z"
+                      "productName": "Mango Fruit Box"
+                      "expiresAt": "2026-10-12T01:00:00Z"
                       "expired": false
                       "batchCode": "MANGO-20261010-01"
                       "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
@@ -1030,24 +1033,21 @@ paths:
                       "status": "AVAILABLE"
                       "createdAt": "2026-10-10T02:00:00Z"
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
-                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                      "updatedAt": "2026-10-10T02:00:00Z"
-                      "productName": "Mango Fruit Box"
-                      "expiresAt": "2026-10-12T01:00:00Z"
                   "quantity": 1
-                  "operationId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07"
+                "message": "Inventory loaded"
+                "timestamp": "2026-10-10T02:00:00Z"
         "409":
-          "description": "Ineligible product/batch/machine/slot, capacity/batch quantity exceeded or database conflict"
+          "description": "Ineligible product/batch/machine/slot, slot holding another product (SLOT_HOLDS_ANOTHER_PRODUCT), capacity/batch quantity exceeded or database conflict"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 409
-                "path": "/api/v1/inventory/load"
                 "error": "Conflict"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "Slot capacity exceeded"
+                "status": 409
+                "path": "/api/v1/inventory/load"
         "400":
           "description": "Invalid parameters, malformed/unknown JSON or validation failure"
           "content":
@@ -1055,11 +1055,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
-                "path": "/api/v1/inventory/load"
                 "error": "Bad Request"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/inventory/load"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -1072,11 +1072,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
-                "path": "/api/v1/inventory/load"
                 "error": "Unauthorized"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/inventory/load"
         "403":
           "description": "Authenticated account lacks ADMIN/STAFF role"
           "content":
@@ -1084,11 +1084,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
-                "path": "/api/v1/inventory/load"
                 "error": "Forbidden"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/inventory/load"
         "404":
           "description": "Requested item, batch, machine or scoped slot not found"
           "content":
@@ -1096,11 +1096,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 404
-                "path": "/api/v1/inventory/load"
                 "error": "Not Found"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "Inventory item not found"
+                "status": 404
+                "path": "/api/v1/inventory/load"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1108,11 +1108,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
-                "path": "/api/v1/inventory/load"
                 "error": "Internal Server Error"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/inventory/load"
       "security":
         -
           "bearerAuth": []
