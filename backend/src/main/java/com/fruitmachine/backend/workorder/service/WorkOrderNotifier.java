@@ -61,6 +61,9 @@ public class WorkOrderNotifier {
                 recipients.addAll(workOrders.findManagerIds());
                 title = "Công việc mới " + order.getCode() + " chưa được giao";
                 message = order.getType() + " (" + order.getSource() + "), máy " + machine + ": " + order.getTitle();
+                // Issue #101: a scheduled work order is unassigned only when the plan's default assignee is missing or no longer valid.
+                if (order.getSource() == com.fruitmachine.backend.workorder.enums.WorkOrderSource.SCHEDULE)
+                    message += ". Lịch bảo trì chưa có người làm mặc định hoặc người làm mặc định không còn hợp lệ: hãy phân công.";
             }
             case COMPLETED -> {
                 addParticipants(order, recipients);

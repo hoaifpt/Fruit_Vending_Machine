@@ -9573,7 +9573,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Create a maintenance plan"
-      "description": "MAINTENANCE_PLAN_MANAGE. Machine not INACTIVE (409 MACHINE_INACTIVE); interval 1..365, lead 0..30 and below the interval; firstDueDate today or later (default today + interval); default assignee ACTIVE with WORK_ORDER_EXECUTE."
+      "description": "MAINTENANCE_PLAN_MANAGE. Machine not INACTIVE (409 MACHINE_INACTIVE); interval 1..365, lead 0..30 and below the interval; firstDueDate today or later (default today + interval); defaultAssigneeId required (400 DEFAULT_ASSIGNEE_REQUIRED), an ACTIVE user with WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID). Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote."
       "operationId": "createMaintenancePlan"
       "requestBody":
         "content":
@@ -9588,6 +9588,12 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenancePlanResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
         "404":
           "description": "Machine not found"
           "content":
@@ -9596,12 +9602,6 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "409":
           "description": "Machine inactive"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
           "content":
             "application/json":
               "schema":
@@ -9749,7 +9749,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Change a maintenance plan"
-      "description": "MAINTENANCE_PLAN_MANAGE. Partial; version required (stale 409 STALE_VERSION). nextDueDate today or later; changing intervalDays does not move nextDueDate. No change: 200 without an audit row."
+      "description": "MAINTENANCE_PLAN_MANAGE. Partial; version required (stale 409 STALE_VERSION). nextDueDate today or later; changing intervalDays does not move nextDueDate. No change: 200 without an audit row. The default assignee can be changed (400 DEFAULT_ASSIGNEE_NOT_VALID, which includes MAINTENANCE_COMMAND_EXECUTE when the plan has tasks), not cleared (400 DEFAULT_ASSIGNEE_REQUIRED). Generation runs when nextDueDate, leadDays or the default assignee changed. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote."
       "operationId": "updateMaintenancePlan"
       "parameters":
         -
@@ -9773,6 +9773,12 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenancePlanResponse"
+        "400":
+          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
         "404":
           "description": "Plan not found"
           "content":
@@ -9781,12 +9787,6 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "409":
           "description": "Stale version"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
           "content":
             "application/json":
               "schema":
@@ -9875,7 +9875,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Activate a plan"
-      "description": "MAINTENANCE_PLAN_MANAGE. Idempotent."
+      "description": "MAINTENANCE_PLAN_MANAGE. Idempotent. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote."
       "operationId": "activateMaintenancePlan"
       "parameters":
         -
@@ -14015,7 +14015,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Set the task templates of a plan"
-      "description": "MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks (and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change."
+      "description": "MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks (and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change. Issue #101: tasks need a default assignee holding MAINTENANCE_COMMAND_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID)."
       "operationId": "replaceMaintenancePlanTasks"
       "parameters":
         -
@@ -14039,14 +14039,14 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMaintenancePlanResponse"
-        "404":
-          "description": "Plan not found"
+        "400":
+          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid body, interval/lead, dates or paging"
+        "404":
+          "description": "Plan not found"
           "content":
             "application/json":
               "schema":
@@ -18267,6 +18267,36 @@ components:
           "description": "Issue #93: task templates copied into every generated work order (empty = none)."
           "items":
             "$ref": "#/components/schemas/PlanTaskResponse"
+        "needsAssignee":
+          "type": "boolean"
+          "description": "Issue #101: the plan has no default assignee, or the one it has may no longer receive its work orders (inactive, or missing WORK_ORDER_EXECUTE, or MAINTENANCE_COMMAND_EXECUTE when the plan has tasks): its work orders are generated unassigned until it is changed."
+        "generationAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #101: when the next work order will be created: nextDueDate - leadDays at 00:00 in the business zone, or now when the occurrence is already due and has no work order yet; null for an inactive plan or while the occurrence's work order is unfinished."
+        "lastGenerationNote":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED (no work order). Null until the first attempt."
+          "enum":
+            - "GENERATED"
+            - "MACHINE_INACTIVE"
+            - "PLAN_HAS_OPEN_WORK_ORDER"
+            - "OCCURRENCE_ALREADY_GENERATED"
+            - "ASSIGNEE_NOT_VALID"
+        "lastGenerationAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #101: when lastGenerationNote was recorded."
+        "generatedWorkOrder":
+          "type": "null"
+          "$ref": "#/components/schemas/PlanWorkOrder"
+          "description": "Issue #101: the work order this request created (create, update, activate of a due plan); null otherwise and in every read."
         "version":
           "type": "integer"
           "format": "int64"
@@ -18348,19 +18378,18 @@ components:
             - "HIGH"
             - "URGENT"
         "defaultAssigneeId":
-          "type":
-            - "string"
-            - "null"
+          "type": "string"
           "format": "uuid"
-          "description": "An ACTIVE user holding WORK_ORDER_EXECUTE."
+          "description": "Issue #101: required (400 DEFAULT_ASSIGNEE_REQUIRED). The Staff member who receives every generated work order: an ACTIVE user holding WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID)."
         "firstDueDate":
           "type":
             - "string"
             - "null"
           "format": "date"
-          "description": "Today or later; default today + intervalDays."
+          "description": "Today or later; default today + intervalDays (a 7-day plan then creates its first work order in 7 - leadDays days). A plan that is due at once (firstDueDate - leadDays <= today) creates its work order in this request."
           "example": "2026-11-20"
       "required":
+        - "defaultAssigneeId"
         - "intervalDays"
         - "machineId"
         - "title"
@@ -18442,11 +18471,12 @@ components:
             - "string"
             - "null"
           "format": "uuid"
+          "description": "An ACTIVE user holding WORK_ORDER_EXECUTE, and MAINTENANCE_COMMAND_EXECUTE when the plan has tasks (400 DEFAULT_ASSIGNEE_NOT_VALID)."
         "clearDefaultAssignee":
           "type":
             - "boolean"
             - "null"
-          "description": "true: no default assignee."
+          "description": "Issue #101: true is refused (400 DEFAULT_ASSIGNEE_REQUIRED): the default assignee can be changed, not cleared."
         "nextDueDate":
           "type":
             - "string"

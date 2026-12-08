@@ -21,8 +21,10 @@ public record UpdateMaintenancePlanRequest(
         @Min(0) @Max(30) @JsonDeserialize(using = InventoryQuantityDeserializer.class) @Schema(types = {"integer", "null"}, minimum = "0", maximum = "30") Integer leadDays,
         @JsonFormat(pattern = "HH:mm") @Schema(types = {"string", "null"}, pattern = "^[0-2][0-9]:[0-5][0-9]$", example = "17:00") LocalTime dueTime,
         @Schema(types = {"string", "null"}) WorkOrderPriority priority,
-        @Schema(types = {"string", "null"}, format = "uuid") UUID defaultAssigneeId,
-        @Schema(types = {"boolean", "null"}, description = "true: no default assignee.") Boolean clearDefaultAssignee,
+        @Schema(types = {"string", "null"}, format = "uuid", description = "An ACTIVE user holding WORK_ORDER_EXECUTE, and MAINTENANCE_COMMAND_EXECUTE "
+                + "when the plan has tasks (400 DEFAULT_ASSIGNEE_NOT_VALID).") UUID defaultAssigneeId,
+        @Schema(types = {"boolean", "null"}, description = "Issue #101: true is refused (400 DEFAULT_ASSIGNEE_REQUIRED): the default assignee can be "
+                + "changed, not cleared.") Boolean clearDefaultAssignee,
         @Schema(types = {"string", "null"}, format = "date", description = "Today or later.") LocalDate nextDueDate) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {

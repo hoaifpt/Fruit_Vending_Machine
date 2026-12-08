@@ -64,7 +64,7 @@ theo yêu cầu không xây workflow trigger.
 
 ## 2. ERD cuối cùng
 
-ERD vật lý theo đúng các migration V1–V32 hiện có (39 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
+ERD vật lý theo đúng các migration V1–V33 hiện có (39 bảng nghiệp vụ, đủ mọi cột). Ký hiệu
 Crow's Foot: `||` đúng một, `|o` không hoặc một (FK nullable), `o{` không hoặc nhiều.
 `dispense_commands.machine_id` và `inventory_transactions.machine_id` không có FK trực tiếp tới
 `machines`: máy được kiểm qua composite FK tới `orders (id, machine_id)` và
@@ -323,6 +323,9 @@ erDiagram
         date next_due_date "business-zone date"
         boolean active
         timestamptz last_completed_at "nullable"
+        varchar last_generation_note "nullable, V33: GENERATED, MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER, OCCURRENCE_ALREADY_GENERATED, ASSIGNEE_NOT_VALID"
+        timestamptz last_generation_at "nullable, V33, with the note"
+        date last_generation_for "nullable, V33, occurrence of the note"
         uuid created_by FK
         bigint version
         timestamptz created_at

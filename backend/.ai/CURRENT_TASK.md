@@ -1,36 +1,38 @@
-# Issue #93 — [BE] Work Order Tasks: Detailed Per-slot Jobs that Scope Column Operations
+# Issue #101 — [BE] Maintenance Plans: Generate Work Orders Immediately and Always Reach a Staff Member
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/93
-Branch: feature/93-work-order-tasks (from origin/dev b26d530)
-Authorized: implementation and local verification. Commit/push only on request; no PR/merge. Ticking verified GitHub checkboxes allowed.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/101
+Branch: feature/101-maintenance-plan-generation (from origin/dev 1328f20), git worktree ../backend-101 (the main checkout keeps the
+uncommitted #99 work on fix/99-machine-presence).
+Authorized: implementation and local verification. Commit/push only on request; no PR/merge; no issue comments. Ticking verified
+GitHub checkboxes allowed.
 
-## Scope
-V32 (work_order_tasks, maintenance_commands.task_id, work_orders.legacy_column_scope backfill, TASK_* event types,
-maintenance_plan_task_templates); package workorder/task (entity, enums, repository, TaskScope, TaskProgress, TaskConditions,
-WorkOrderTaskService = planning + done/skip/reopen + view + creation extension + completion check + hooks, controller);
-MaintenanceCommandService and manual removal scoped by tasks (reason derived, REASON_MISMATCH, NOTE_REQUIRED, taskId); progress and
-automatic DONE in MaintenanceEffectApplier / InventoryService; WorkOrderService (alert defaults incl. system work orders, assign →
-ASSIGNEE_CANNOT_OPERATE, taskSummary + legacyColumnScope in responses, recordTaskEvent); restock suggestions EMPTY_THEN_LOAD →
-EMPTY_COLUMN task; plan task templates (PUT /maintenance-plans/{id}/tasks, copy on generation, unassigned when the default assignee
-cannot operate); review response + tasks; SecurityConfig; Swagger; api.yaml; docs; authorization matrix.
+## Scope delivered
+- V33: maintenance_plans.last_generation_note (CHECK of the 5 notes), last_generation_at, last_generation_for (+ all-or-none CHECK).
+- MaintenancePlanGenerator: Generation(result, workOrder); records the note of every attempt on a due occurrence (not NOT_DUE, not while
+  the occurrence's own work order is unfinished); ASSIGNEE_NOT_VALID when the default assignee is missing or no longer valid
+  (canReceive: ACTIVE + WORK_ORDER_EXECUTE, + MAINTENANCE_COMMAND_EXECUTE with tasks); PLAN_SKIPPED (MaintenancePlanSkippedEvent →
+  MaintenancePlanNotifier) to WORK_ORDER_MANAGE holders once per occurrence for MACHINE_INACTIVE / PLAN_HAS_OPEN_WORK_ORDER.
+- MaintenancePlanCommands (controller create / update / activate): after the plan change committed, generateIfDue in the same request;
+  response.generatedWorkOrder.
+- MaintenancePlanService: defaultAssigneeId required (DEFAULT_ASSIGNEE_REQUIRED), cannot be cleared; DEFAULT_ASSIGNEE_NOT_VALID on create,
+  update and PUT /tasks; response + needsAssignee, generationAt, lastGenerationNote, lastGenerationAt, generatedWorkOrder.
+- findDueIds includes INACTIVE machines and plans blocked by an earlier occurrence (so the skip is recorded); excludes plans whose
+  current occurrence already has its unfinished work order.
+- WorkOrderNotifier SYSTEM_CREATED of a SCHEDULE work order adds the reason.
+- Swagger, api-contract/api.yaml (plan paths and schemas), docs/maintenance-plans.md, docs/database-migration.md, .ai/DATABASE.md §36.
 
 ## Decisions / deviations
-- work_order_tasks.created_by is nullable (NULL = system) instead of a "system user" (none exists; work_orders uses NULL too).
-- Extra CHECKs: done_by only with done_at; non-blank instructions. Extra index on OPEN tasks per slot.
-- Only OPEN tasks allow operations; auto DONE only for tasks of IN_PROGRESS work orders.
-- Task planning is blocked while the work order is PENDING_REVIEW (same as restock lines), not only DONE / CANCELLED.
-- Tasks are the assignee's: done / skip / reopen by a manager who is not the assignee is 404.
-- Work order detail carries taskSummary; the full list is GET /work-orders/{id}/tasks and in the review response.
-- Test fixture WorkOrderFixtures.inProgress now creates a legacy-scope work order (tests of #64/#89/#91 behaviour); scoped() for #93.
+- Extra column last_generation_for (once-per-occurrence announcement).
+- ASSIGNEE_NOT_VALID is announced through SYSTEM_CREATED with the reason (not a second PLAN_SKIPPED), so managers are told once.
+- PLAN_SKIPPED uses the existing notification row (title/message); the kind/category model belongs to the notifications issue.
+- Existing plans without assignee keep working (needsAssignee true); tests model them through SQL.
 
 ## Non-goals
-Frontend, quantities per task, merging restock lines / checklist into tasks, tasks across machines.
+Notification kinds/categories/audience (separate issue), frontend form changes.
 
 ## Status and verification
-Done locally, not committed. `mvn clean verify` 2026-12-08: 943 tests, 0 failures, BUILD SUCCESS. All 23 checkboxes of #93 ticked.
-New tests: WorkOrderTaskIntegrationTest (12), WorkOrderTaskMigrationTest; updated RestockIntegrationTest, InventoryManagementIntegrationTest,
-EntityMappingTest (39 entities), migration counts (32), AuthorizationMatrixIntegrationTest.
+See HANDOFF.md.
 
-Notes for the frontend owner: the Staff work order screen becomes a task list per column with only allowedOperations as buttons;
-Admin adds tasks when creating the work order; handle OPERATION_NOT_IN_TASKS, REASON_MISMATCH, NOTE_REQUIRED, TASKS_INCOMPLETE,
-ASSIGNEE_CANNOT_OPERATE; regenerate schema.d.ts.
+Verification 2026-12-08: `mvn clean verify` 963 tests, 0 failures, BUILD SUCCESS (first run: 7 failures — 6 migration-count asserts
+bumped to V33, and PermissionRuleConsistencyIntegrationTest caught the command facade reading through the READ-protected get; fixed
+with a repository read + afterChange (MANAGE)). All 12 checkboxes of #101 ticked.

@@ -575,3 +575,11 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Progress runs in the stock-changing transaction (lock order Slot, InventoryItems, tasks): removed_count += n once per applied command or
   manual removal; the slot's OPEN tasks of IN_PROGRESS work orders whose condition holds become DONE.
 
+## 36. Issue #101 — V33 maintenance plan generation state
+
+- `maintenance_plans.last_generation_note` VARCHAR(48) (CHECK: GENERATED, MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER,
+  OCCURRENCE_ALREADY_GENERATED, ASSIGNEE_NOT_VALID), `last_generation_at` TIMESTAMPTZ, `last_generation_for` DATE (the occurrence the note
+  is about); all three NULL or all three set (CHECK). Deviation from the issue: `last_generation_for` added so a skip is announced once
+  per occurrence.
+- Written only by `MaintenancePlanRepository.recordGeneration` (native UPDATE: no version or updated_at change); the entity maps the
+  columns read-only.
