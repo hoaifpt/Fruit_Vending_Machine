@@ -93,6 +93,9 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMaintenancePlanIdAndScheduledFor(UUID maintenancePlanId, java.time.LocalDate scheduledFor);
 
+    /** Issue #101: the occurrence's own work order is still unfinished (generated, being worked on). */
+    boolean existsByMaintenancePlanIdAndScheduledForAndStatusIn(UUID maintenancePlanId, java.time.LocalDate scheduledFor, Collection<WorkOrderStatus> statuses);
+
     @Query("select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId order by w.scheduledFor desc, w.createdAt desc")
     List<WorkOrder> findByPlan(@Param("planId") UUID planId);
 

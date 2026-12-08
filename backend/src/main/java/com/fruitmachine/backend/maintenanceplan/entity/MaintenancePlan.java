@@ -70,6 +70,20 @@ public class MaintenancePlan extends UpdatedEntity {
     @JoinColumn(name = "created_by", nullable = false)
     private User createdBy;
 
+    /**
+     * Issue #101: outcome of the last generation attempt of a due occurrence (V33). Written only by
+     * MaintenancePlanRepository.recordGeneration (no version change), read-only here.
+     */
+    @Column(name = "last_generation_note", length = 48, insertable = false, updatable = false)
+    private String lastGenerationNote;
+
+    @Column(name = "last_generation_at", columnDefinition = "timestamptz", insertable = false, updatable = false)
+    private Instant lastGenerationAt;
+
+    /** The occurrence (next_due_date) the note is about. */
+    @Column(name = "last_generation_for", insertable = false, updatable = false)
+    private LocalDate lastGenerationFor;
+
     @Version
     @Column(name = "version", nullable = false)
     private Long version;

@@ -457,8 +457,9 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(taskTypes(restock)).containsExactly("A EMPTY_COLUMN");
 
         // A plan's task templates are copied into the work order it generates.
+        // Issue #101: a default assignee is required, and a due plan generates at once: due in 5 days, so the tasks are set first.
         var planBody = Map.of("machineId", rig.machine(), "title", "Bảo trì tuần", "intervalDays", 7, "leadDays", 1, "dueTime", "17:00",
-                "firstDueDate", java.time.LocalDate.now(clock).plusDays(1).toString());
+                "firstDueDate", java.time.LocalDate.now(clock).plusDays(5).toString(), "defaultAssigneeId", staff.id());
         UUID plan = UUID.fromString(fixtures.api("POST", "/api/v1/maintenance-plans", planBody, admin.token(), 201).path("id").asText());
         var withTasks = fixtures.api("PUT", "/api/v1/maintenance-plans/" + plan + "/tasks",
                 Map.of("tasks", List.of(Map.of("slotId", rig.b(), "type", "GATE_SERVICE", "instructions", "Tra dầu servo"))), admin.token(), 200);

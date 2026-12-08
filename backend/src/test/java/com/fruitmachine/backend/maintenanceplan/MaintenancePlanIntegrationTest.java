@@ -53,8 +53,17 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         return body;
     }
 
+    /**
+     * A plan through the API. Issue #101: a default assignee is required and a due plan generates its work order at once; a plan
+     * without assignee ({@code assignee == null}) is a plan from before #101: created (not due) with one, then the assignee and the
+     * first due date are set through SQL, so the hourly job generates it.
+     */
     JsonNode plan(UUID machine, int interval, int lead, LocalDate first, UUID assignee) throws Exception {
-        return fixtures.api("POST", BASE, body(machine, interval, lead, first, assignee), admin.token(), 201);
+        if (assignee != null) return fixtures.api("POST", BASE, body(machine, interval, lead, first, assignee), admin.token(), 201);
+        var created = fixtures.api("POST", BASE, body(machine, interval, lead, today().plusDays(interval), staff.id()), admin.token(), 201);
+        jdbc.update("UPDATE maintenance_plans SET default_assignee_id = NULL, next_due_date = ? WHERE id = ?",
+                first == null ? today().plusDays(interval) : first, id(created));
+        return fixtures.api("GET", path(created, null), null, admin.token(), 200);
     }
 
     String path(JsonNode plan, String action) {
@@ -131,12 +140,15 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(plan.path("machineCode").asText()).isNotBlank();
         assertThat(plan(machine, 10, 0, null, null).path("nextDueDate").asText()).isEqualTo(today().plusDays(10).toString());
 
-        var patched = fixtures.api("PATCH", path(plan, null), Map.of("version", plan.path("version").asLong(), "intervalDays", 14, "dueTime", "08:30",
-                "clearDefaultAssignee", true), admin.token(), 200);
+        // Issue #101: the default assignee can be changed, not cleared.
+        assertThat(conflictCode(fixtures.response("PATCH", path(plan, null), Map.of("version", plan.path("version").asLong(), "clearDefaultAssignee", true),
+                admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_REQUIRED");
+        var patched = fixtures.api("PATCH", path(plan, null), Map.of("version", plan.path("version").asLong(), "intervalDays", 14, "dueTime", "08:30"),
+                admin.token(), 200);
         assertThat(patched.path("intervalDays").asInt()).isEqualTo(14);
         assertThat(patched.path("nextDueDate").asText()).isEqualTo(today().plusDays(5).toString());
         assertThat(patched.path("dueTime").asText()).isEqualTo("08:30");
-        assertThat(patched.path("defaultAssignee").isNull()).isTrue();
+        assertThat(patched.path("defaultAssignee").path("id").asText()).isEqualTo(staff.id().toString());
         assertThat(conflictCode(fixtures.response("PATCH", path(plan, null), Map.of("version", plan.path("version").asLong(), "title", "x"), admin.token(), 409)))
                 .isEqualTo("STALE_VERSION");
         fixtures.api("POST", path(plan, "deactivate"), null, admin.token(), 200);
@@ -146,10 +158,10 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
                 .containsExactly("MAINTENANCE_PLAN_CREATED", "MAINTENANCE_PLAN_UPDATED", "MAINTENANCE_PLAN_DEACTIVATED", "MAINTENANCE_PLAN_ACTIVATED");
 
         // Validation.
-        fixtures.response("POST", BASE, body(machine, 0, 0, null, null), admin.token(), 400);
-        fixtures.response("POST", BASE, body(machine, 366, 0, null, null), admin.token(), 400);
-        fixtures.response("POST", BASE, body(machine, 3, 3, null, null), admin.token(), 400);
-        fixtures.response("POST", BASE, body(machine, 7, 0, today().minusDays(1), null), admin.token(), 400);
+        fixtures.response("POST", BASE, body(machine, 0, 0, null, staff.id()), admin.token(), 400);
+        fixtures.response("POST", BASE, body(machine, 366, 0, null, staff.id()), admin.token(), 400);
+        fixtures.response("POST", BASE, body(machine, 3, 3, null, staff.id()), admin.token(), 400);
+        fixtures.response("POST", BASE, body(machine, 7, 0, today().minusDays(1), staff.id()), admin.token(), 400);
         var inactiveUser = fixtures.staff(admin.token(), PASSWORD);
         jdbc.update("UPDATE users SET status = 'INACTIVE' WHERE id = ?", inactiveUser.id());
         fixtures.response("POST", BASE, body(machine, 7, 0, null, inactiveUser.id()), admin.token(), 400);
@@ -193,7 +205,8 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         var dueToday = plan(machine, 7, 0, today(), staff.id());
         var leadOne = plan(machine, 7, 1, today().plusDays(1), null);
         var notYet = plan(machine, 7, 1, today().plusDays(2), null);
-        assertThat(scheduler.runOnce(clock.instant())).isGreaterThanOrEqualTo(2);
+        // Issue #101: dueToday got its work order when it was created; the job generates the plan without assignee.
+        assertThat(scheduler.runOnce(clock.instant())).isGreaterThanOrEqualTo(1);
         var generated = workOrders(dueToday);
         assertThat(generated).hasSize(1);
         var order = generated.getFirst();
@@ -233,8 +246,9 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
 
         // An assignee who can no longer execute: OPEN, managers told.
         var gone = fixtures.staff(admin.token(), PASSWORD);
-        var orphan = plan(machine(), 7, 0, today(), gone.id());
+        var orphan = plan(machine(), 7, 0, today().plusDays(3), gone.id());
         jdbc.update("UPDATE users SET status = 'INACTIVE' WHERE id = ?", gone.id());
+        setNextDue(orphan, today());
         scheduler.runOnce(clock.instant());
         assertThat(workOrders(orphan).getFirst()).containsEntry("status", "OPEN");
         assertThat(notifications(admin.id(), workOrders(orphan).getFirst().get("id"))).isEqualTo(1);

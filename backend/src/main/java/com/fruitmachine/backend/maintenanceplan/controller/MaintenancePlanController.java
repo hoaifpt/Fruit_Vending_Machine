@@ -41,19 +41,22 @@ public class MaintenancePlanController {
             + "MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted.";
 
     private final MaintenancePlanService service;
+    private final com.fruitmachine.backend.maintenanceplan.service.MaintenancePlanCommands commands;
 
     @PostMapping(consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
     @Operation(operationId = "createMaintenancePlan", summary = "Create a maintenance plan",
             description = "MAINTENANCE_PLAN_MANAGE. Machine not INACTIVE (409 MACHINE_INACTIVE); interval 1..365, lead 0..30 and below the interval; firstDueDate today "
-                    + "or later (default today + interval); default assignee ACTIVE with WORK_ORDER_EXECUTE.")
+                    + "or later (default today + interval); defaultAssigneeId required (400 DEFAULT_ASSIGNEE_REQUIRED), an ACTIVE user with WORK_ORDER_EXECUTE "
+                    + "(400 DEFAULT_ASSIGNEE_NOT_VALID). Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Plan created"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid fields, DEFAULT_ASSIGNEE_REQUIRED or DEFAULT_ASSIGNEE_NOT_VALID", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Machine inactive", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> create(@RequestBody CreateMaintenancePlanRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(ApiResponse.success("Maintenance plan created", service.create(request)));
+        return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(ApiResponse.success("Maintenance plan created", commands.create(request)));
     }
 
     @GetMapping
@@ -106,15 +109,18 @@ public class MaintenancePlanController {
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
     @Operation(operationId = "updateMaintenancePlan", summary = "Change a maintenance plan",
             description = "MAINTENANCE_PLAN_MANAGE. Partial; version required (stale 409 STALE_VERSION). nextDueDate today or later; changing intervalDays does not "
-                    + "move nextDueDate. No change: 200 without an audit row.")
+                    + "move nextDueDate. No change: 200 without an audit row. The default assignee can be changed (400 DEFAULT_ASSIGNEE_NOT_VALID, which "
+                    + "includes MAINTENANCE_COMMAND_EXECUTE when the plan has tasks), not cleared (400 DEFAULT_ASSIGNEE_REQUIRED). Generation runs when "
+                    + "nextDueDate, leadDays or the default assignee changed. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Plan after the change"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid fields, DEFAULT_ASSIGNEE_REQUIRED or DEFAULT_ASSIGNEE_NOT_VALID", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> update(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
             @RequestBody UpdateMaintenancePlanRequest request) {
-        return ok("Maintenance plan updated", service.update(id, request));
+        return ok("Maintenance plan updated", commands.update(id, request));
     }
 
     @PutMapping(value = "/{id}/checklist", consumes = "application/json")
@@ -138,9 +144,11 @@ public class MaintenancePlanController {
             description = "MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional "
                     + "instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks "
                     + "(and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. "
-                    + "Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change.")
+                    + "Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change. Issue #101: tasks need a default assignee holding "
+                    + "MAINTENANCE_COMMAND_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Plan with its task templates"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid tasks or DEFAULT_ASSIGNEE_NOT_VALID", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> replaceTasks(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
@@ -150,14 +158,14 @@ public class MaintenancePlanController {
 
     @PostMapping("/{id}/activate")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
-    @Operation(operationId = "activateMaintenancePlan", summary = "Activate a plan", description = "MAINTENANCE_PLAN_MANAGE. Idempotent.")
+    @Operation(operationId = "activateMaintenancePlan", summary = "Activate a plan", description = "MAINTENANCE_PLAN_MANAGE. Idempotent. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Plan after the change"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> activate(@PathVariable @Parameter(description = "Plan UUID.") UUID id) {
-        return ok("Maintenance plan activated", service.setActive(id, true));
+        return ok("Maintenance plan activated", commands.setActive(id, true));
     }
 
     @PostMapping("/{id}/deactivate")
@@ -170,7 +178,7 @@ public class MaintenancePlanController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> deactivate(@PathVariable @Parameter(description = "Plan UUID.") UUID id) {
-        return ok("Maintenance plan deactivated", service.setActive(id, false));
+        return ok("Maintenance plan deactivated", commands.setActive(id, false));
     }
 
     @PostMapping("/{id}/generate-now")

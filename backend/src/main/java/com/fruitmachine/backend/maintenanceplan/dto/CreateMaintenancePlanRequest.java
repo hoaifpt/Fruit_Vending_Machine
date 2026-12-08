@@ -23,8 +23,11 @@ public record CreateMaintenancePlanRequest(
         @Schema(types = {"integer", "null"}, minimum = "0", maximum = "30", description = "Days before the due date the work order is created; < intervalDays. Default 0.", example = "1") Integer leadDays,
         @JsonFormat(pattern = "HH:mm") @Schema(types = {"string", "null"}, pattern = "^[0-2][0-9]:[0-5][0-9]$", description = "Default 17:00.", example = "17:00") LocalTime dueTime,
         @Schema(types = {"string", "null"}, description = "Default NORMAL.") WorkOrderPriority priority,
-        @Schema(types = {"string", "null"}, format = "uuid", description = "An ACTIVE user holding WORK_ORDER_EXECUTE.") UUID defaultAssigneeId,
-        @Schema(types = {"string", "null"}, format = "date", description = "Today or later; default today + intervalDays.", example = "2026-11-20") LocalDate firstDueDate) {
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid", description = "Issue #101: required (400 DEFAULT_ASSIGNEE_REQUIRED). "
+                + "The Staff member who receives every generated work order: an ACTIVE user holding WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID).") UUID defaultAssigneeId,
+        @Schema(types = {"string", "null"}, format = "date", description = "Today or later; default today + intervalDays (a 7-day plan then creates "
+                + "its first work order in 7 - leadDays days). A plan that is due at once (firstDueDate - leadDays <= today) creates its work order in "
+                + "this request.", example = "2026-11-20") LocalDate firstDueDate) {
     public CreateMaintenancePlanRequest {
         title = title == null ? null : title.strip();
         instructions = instructions == null || instructions.isBlank() ? null : instructions.strip();

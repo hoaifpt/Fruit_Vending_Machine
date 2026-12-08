@@ -47,6 +47,10 @@ public class MaintenancePlanService {
     public static final String STALE_VERSION = "STALE_VERSION";
     public static final String MACHINE_INACTIVE = "MACHINE_INACTIVE";
     public static final String ENTITY = "MAINTENANCE_PLAN";
+    /** Issue #101: a plan needs a default assignee (create), which cannot be cleared (update). */
+    public static final String DEFAULT_ASSIGNEE_REQUIRED = "DEFAULT_ASSIGNEE_REQUIRED";
+    /** Issue #101: the default assignee may not receive the plan's work orders. */
+    public static final String DEFAULT_ASSIGNEE_NOT_VALID = "DEFAULT_ASSIGNEE_NOT_VALID";
     static final int MAX_PAGE_SIZE = 100;
 
     private final MaintenancePlanRepository plans;
@@ -61,6 +65,7 @@ public class MaintenancePlanService {
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository slots;
     private final BusinessCalendar calendar;
     private final EntityManager entityManager;
+    private final java.time.Clock clock;
 
     @Transactional
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
@@ -81,7 +86,9 @@ public class MaintenancePlanService {
         plan.setLeadDays(lead);
         plan.setDueTime(request.dueTime() == null ? LocalTime.of(17, 0) : request.dueTime().withSecond(0).withNano(0));
         plan.setPriority(request.priority() == null ? WorkOrderPriority.NORMAL : request.priority());
-        plan.setDefaultAssignee(request.defaultAssigneeId() == null ? null : assignee(request.defaultAssigneeId()));
+        if (request.defaultAssigneeId() == null)
+            throw new BadRequestException(DEFAULT_ASSIGNEE_REQUIRED + ": choose the Staff member who receives the plan's work orders");
+        plan.setDefaultAssignee(assignee(request.defaultAssigneeId(), false));
         plan.setNextDueDate(first);
         plan.setCreatedBy(actor);
         plans.saveAndFlush(plan);
@@ -107,8 +114,9 @@ public class MaintenancePlanService {
         requireLead(plan.getLeadDays(), plan.getIntervalDays());
         if (request.dueTime() != null) plan.setDueTime(request.dueTime().withSecond(0).withNano(0));
         if (request.priority() != null) plan.setPriority(request.priority());
-        if (Boolean.TRUE.equals(request.clearDefaultAssignee())) plan.setDefaultAssignee(null);
-        else if (request.defaultAssigneeId() != null) plan.setDefaultAssignee(assignee(request.defaultAssigneeId()));
+        if (Boolean.TRUE.equals(request.clearDefaultAssignee()))
+            throw new BadRequestException(DEFAULT_ASSIGNEE_REQUIRED + ": the default assignee can be changed, not cleared");
+        if (request.defaultAssigneeId() != null) plan.setDefaultAssignee(assignee(request.defaultAssigneeId(), !taskTemplates.findByPlan(id).isEmpty()));
         if (request.nextDueDate() != null) {
             if (request.nextDueDate().isBefore(calendar.today())) throw new BadRequestException("nextDueDate must be today or later");
             plan.setNextDueDate(request.nextDueDate());
@@ -172,6 +180,10 @@ public class MaintenancePlanService {
                 throw new BadRequestException("slotId must be a slot of the plan's machine");
             if (!seen.add(input.slotId() + "/" + input.type())) throw new BadRequestException("one task per slot and type");
         }
+        // Issue #101: column work needs a default assignee who may operate the columns.
+        if (!request.tasks().isEmpty() && plan.getDefaultAssignee() != null && !generator.canReceive(plan.getDefaultAssignee().getId(), true))
+            throw new BadRequestException(DEFAULT_ASSIGNEE_NOT_VALID + ": a plan with tasks needs a default assignee holding MAINTENANCE_COMMAND_EXECUTE; "
+                    + "change the default assignee first");
         var before = tasksSnapshot(id);
         taskTemplates.deleteByPlan(id);
         for (var input : request.tasks()) {
@@ -228,6 +240,13 @@ public class MaintenancePlanService {
         return response(id);
     }
 
+    /** Issue #101: the plan after a change and its generation, for the caller of the change (MAINTENANCE_PLAN_MANAGE, READ not needed). */
+    @Transactional(readOnly = true)
+    @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
+    public MaintenancePlanResponse afterChange(UUID id) {
+        return response(id);
+    }
+
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_READ)
     public List<PlanWorkOrderResponse> workOrders(UUID id) {
@@ -265,14 +284,21 @@ public class MaintenancePlanService {
                         t -> new MaintenancePlanResponse.PlanTaskResponse(t.getId(), t.getSlotId(),
                                 slotCodes.computeIfAbsent(t.getSlotId(), s -> slots.findById(s).map(x -> x.getSlotCode()).orElse(null)), t.getType(), t.getInstructions()),
                         Collectors.toList())));
+        java.time.Instant now = java.time.Instant.now(clock);
         return page.stream().map(p -> {
             var current = open.get(p.getId());
+            boolean withTasks = planTasks.containsKey(p.getId());
+            boolean needsAssignee = p.getDefaultAssignee() == null || !generator.canReceive(p.getDefaultAssignee().getId(), withTasks);
+            java.time.Instant generationAt = !p.isActive() || current != null ? null
+                    : MaintenancePlanGenerator.isDue(p.getNextDueDate(), p.getLeadDays(), today) ? now
+                    : calendar.dayStart(p.getNextDueDate().minusDays(p.getLeadDays()));
             return new MaintenancePlanResponse(p.getId(), p.getMachineId(), p.getMachine().getCode(), p.getMachine().getName(), p.getTitle(),
                     p.getInstructions(), p.getIntervalDays(), p.getLeadDays(), p.getDueTime(), p.getPriority(), user(p.getDefaultAssignee()),
                     p.getNextDueDate(), p.isActive(), p.getNextDueDate().isBefore(today) && current == null,
                     current == null ? null : new MaintenancePlanResponse.PlanWorkOrder(current.getId(), current.getCode(), current.getStatus()),
                     p.getLastCompletedAt(), user(p.getCreatedBy()), checklists.getOrDefault(p.getId(), List.of()),
-                    planTasks.getOrDefault(p.getId(), List.of()), p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
+                    planTasks.getOrDefault(p.getId(), List.of()), needsAssignee, generationAt, p.getLastGenerationNote(), p.getLastGenerationAt(), null,
+                    p.getVersion(), p.getCreatedAt(), p.getUpdatedAt());
         }).toList();
     }
 
@@ -288,8 +314,11 @@ public class MaintenancePlanService {
         if (lead >= interval) throw new BadRequestException("leadDays must be smaller than intervalDays");
     }
 
-    private User assignee(UUID userId) {
-        if (!workOrders.canExecute(userId)) throw new BadRequestException("defaultAssigneeId must be an ACTIVE user holding WORK_ORDER_EXECUTE");
+    /** Issue #101: an ACTIVE user with WORK_ORDER_EXECUTE, and MAINTENANCE_COMMAND_EXECUTE when the plan has tasks. */
+    private User assignee(UUID userId, boolean withTasks) {
+        if (!generator.canReceive(userId, withTasks))
+            throw new BadRequestException(DEFAULT_ASSIGNEE_NOT_VALID + ": defaultAssigneeId must be an ACTIVE user holding WORK_ORDER_EXECUTE"
+                    + (withTasks ? " and MAINTENANCE_COMMAND_EXECUTE (the plan has tasks)" : ""));
         return users.getReferenceById(userId);
     }
 

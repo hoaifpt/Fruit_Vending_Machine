@@ -35,7 +35,7 @@ public class MaintenancePlanScheduler {
             List<UUID> due = plans.findDueIds(today);
             for (UUID planId : due) {
                 try {
-                    if (generator.generateIfDue(planId, today) == MaintenancePlanGenerator.Result.CREATED) count++;
+                    if (generator.generateIfDue(planId, today).result() == MaintenancePlanGenerator.Result.CREATED) count++;
                 } catch (RuntimeException ex) {
                     log.warn("Maintenance plan {} could not generate its work order; the next run retries", planId, ex);
                 }

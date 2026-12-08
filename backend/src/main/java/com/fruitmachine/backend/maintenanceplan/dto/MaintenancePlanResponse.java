@@ -21,7 +21,27 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
         PlanUser createdBy,
         @Schema(description = "Issue #82: checklist template copied into every generated work order (empty = none).") java.util.List<PlanChecklistItemResponse> checklist,
         @Schema(description = "Issue #93: task templates copied into every generated work order (empty = none).") java.util.List<PlanTaskResponse> tasks,
+        @Schema(description = "Issue #101: the plan has no default assignee, or the one it has may no longer receive its work orders (inactive, "
+                + "or missing WORK_ORDER_EXECUTE, or MAINTENANCE_COMMAND_EXECUTE when the plan has tasks): its work orders are generated "
+                + "unassigned until it is changed.") boolean needsAssignee,
+        @Schema(nullable = true, description = "Issue #101: when the next work order will be created: nextDueDate - leadDays at 00:00 in the "
+                + "business zone, or now when the occurrence is already due and has no work order yet; null for an inactive plan or while "
+                + "the occurrence's work order is unfinished.") Instant generationAt,
+        @Schema(nullable = true, allowableValues = {"GENERATED", "MACHINE_INACTIVE", "PLAN_HAS_OPEN_WORK_ORDER", "OCCURRENCE_ALREADY_GENERATED",
+                "ASSIGNEE_NOT_VALID"}, description = "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; "
+                + "ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED "
+                + "(no work order). Null until the first attempt.") String lastGenerationNote,
+        @Schema(nullable = true, description = "Issue #101: when lastGenerationNote was recorded.") Instant lastGenerationAt,
+        @Schema(nullable = true, description = "Issue #101: the work order this request created (create, update, activate of a due plan); "
+                + "null otherwise and in every read.") PlanWorkOrder generatedWorkOrder,
         long version, Instant createdAt, Instant updatedAt) {
+
+    /** Issue #101: the same plan with the work order the request just created. */
+    public MaintenancePlanResponse withGenerated(PlanWorkOrder generated) {
+        return new MaintenancePlanResponse(id, machineId, machineCode, machineName, title, instructions, intervalDays, leadDays, dueTime, priority,
+                defaultAssignee, nextDueDate, active, overdue, currentWorkOrder, lastCompletedAt, createdBy, checklist, tasks, needsAssignee,
+                generationAt, lastGenerationNote, lastGenerationAt, generated, version, createdAt, updatedAt);
+    }
 
     public record PlanUser(UUID id, String fullName) { }
 
