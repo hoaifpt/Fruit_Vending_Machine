@@ -1,50 +1,84 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { FormEvent, ReactNode } from 'react'
+import type { ComponentProps, FormEvent, ReactNode, RefObject } from 'react'
 import { ApiError } from '../api/client.ts'
+import { ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '../components/ui/alert-dialog.tsx'
+import { Button } from '../components/ui/button.tsx'
+import { DataTable as Table } from '../components/ui/data-table.tsx'
+import type { DataTableColumn } from '../components/ui/data-table.tsx'
+import { FilterBar } from '../components/ui/filter-bar.tsx'
+import { FormField } from '../components/ui/form-field.tsx'
+import { Input, NativeSelect } from '../components/ui/input.tsx'
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/ui/sheet.tsx'
 import { Skeleton } from '../components/ui/skeleton.tsx'
+import { StatusBadge } from '../components/ui/status-badge.tsx'
+import { cn } from '../lib/cn.ts'
 import { linkHandler } from '../lib/router.ts'
+import { STATUS_CATALOG, statusMeta } from '../lib/status.ts'
+import type { StatusDomain } from '../lib/status.ts'
+import type { SortState } from '../lib/table-query.ts'
+import { CHECK_FIELDS, describeFormFailure, INVALID_REQUEST, ValidationError } from './form-error.ts'
+import { rolesWith } from './permissions.ts'
+import type { Permission } from './permissions.ts'
+import { homeFor } from './routes.ts'
 import { errorMessage } from './useApi.ts'
 import type { ApiState } from './useApi.ts'
+import { useSession } from './useSession.ts'
+import { useReturnFocus } from './return-focus.ts'
 
+/** Labels of the few values that are not backend statuses: roles and the batch expiry hint. Statuses come from STATUS_CATALOG. */
 export const LABELS: Record<string, string> = {
-  ACTIVE: 'Hoạt động', INACTIVE: 'Ngừng hoạt động', LOCKED: 'Đã khóa', MAINTENANCE: 'Bảo trì', ERROR: 'Lỗi',
-  AVAILABLE: 'Sẵn sàng', RESERVED: 'Đã giữ chỗ', SOLD: 'Đã bán', EXPIRED: 'Hết hạn', REMOVED: 'Đã gỡ', DISPENSE_FAILED: 'Nhả hàng thất bại',
-  PENDING_PAYMENT: 'Chờ thanh toán', PAID: 'Đã thanh toán', DISPENSING: 'Đang nhả hàng', COMPLETED: 'Hoàn tất', CANCELLED: 'Đã hủy', PAYMENT_FAILED: 'Thanh toán thất bại', REFUNDED: 'Đã hoàn tiền',
-  PENDING: 'Đang chờ', SUCCESS: 'Thành công', FAILED: 'Thất bại', REVOKED: 'Đã thu hồi', DISPENSED: 'Đã nhả hàng', RELEASED: 'Đã nhả giữ chỗ',
-  LOAD: 'Nạp hàng', RESERVE: 'Giữ chỗ', SALE: 'Bán', EXPIRE: 'Hết hạn', REMOVE: 'Gỡ', RETURN: 'Hoàn trả', ADJUSTMENT: 'Điều chỉnh',
   ADMIN: 'Quản trị viên', STAFF: 'Nhân viên', fresh: 'Còn hạn', soon: 'Sắp hết hạn', expired: 'Đã hết hạn',
 }
-const BAD = new Set(['LOCKED', 'ERROR', 'EXPIRED', 'REMOVED', 'DISPENSE_FAILED', 'PAYMENT_FAILED', 'FAILED', 'REVOKED', 'CANCELLED', 'expired'])
-const WARN = new Set(['MAINTENANCE', 'INACTIVE', 'PENDING', 'PENDING_PAYMENT', 'RESERVED', 'soon', 'REFUNDED'])
+const PLAIN_TONES: Record<string, string> = { expired: 'bg-status-danger text-status-danger-foreground', soon: 'bg-status-warning text-status-warning-foreground' }
 
-export function Badge({ value }: { value: string | undefined }) {
+// Unlayered global rules in index.css (`h1, h2, p { margin: 0 }`, the .admin-app heading scale) beat Tailwind utilities, so
+// margins on <p> and headings need `!`; SMALL_PLAIN_BUTTONS shrinks the buttons of a PageHead action row.
+const ERROR_BOX = 'my-3.5! rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive'
+const HINT = 'mt-3! mb-4.5! text-[13px] leading-[1.7] text-muted-foreground'
+const SMALL_PLAIN_BUTTONS = '[&_button]:min-h-8! [&_button]:px-2.5! [&_button]:text-[13px]!'
+
+/**
+ * With `domain` the value is a backend status read in that vocabulary (icon, explanation). Without it the value is a
+ * role or an expiry hint (`LABELS`) shown as a plain pill; backend statuses must always pass their domain.
+ */
+export function Badge({ value, domain, explain }: { value: string | undefined; domain?: StatusDomain; explain?: boolean }) {
+  if (domain) return <StatusBadge domain={domain} value={value} explain={explain} />
   if (!value) return <>—</>
-  const tone = BAD.has(value) ? 'a-expired' : WARN.has(value) ? 'a-warning' : ''
-  return <span className={`a-badge ${tone}`}>{LABELS[value] ?? value}</span>
+  const tone = PLAIN_TONES[value] ?? 'bg-status-success text-status-success-foreground'
+  return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current', tone)}>{LABELS[value] ?? value}</span>
 }
 
-export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
-  return <a href={to} className={className} onClick={linkHandler(to)}>{children}</a>
+/**
+ * In-app link. `label` (aria-label) must contain the visible text, so speech users can still say what they see.
+ * Other anchor props pass through, so `<Button asChild><Link …/></Button>` keeps the button's `data-slot`: containers
+ * that colour plain links (DataTable cells) skip `[data-slot]` elements, and the button keeps its own text colour.
+ */
+export function Link({ to, children, className, label, onClick, ...rest }: { to: string; children: ReactNode; className?: string; label?: string } & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className'>) {
+  const navigate = linkHandler(to)
+  return <a {...rest} href={to} className={className} aria-label={label ?? rest['aria-label']} onClick={event => { onClick?.(event); if (!event.defaultPrevented) navigate(event) }}>{children}</a>
 }
 
 export function PageHead({ title, subtitle, actions, back }: { title: string; subtitle?: string; actions?: ReactNode; back?: { to: string; label: string } }) {
-  return <header className="a-page-head">
+  return <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
-      {back && <p className="a-breadcrumb"><Link to={back.to}>← {back.label}</Link></p>}
+      {back && <p className="mb-1.5! text-[13px]"><Link to={back.to} className="text-muted-foreground no-underline transition-colors hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">← {back.label}</Link></p>}
       <h1>{title}</h1>
-      {subtitle && <p>{subtitle}</p>}
+      {subtitle && <p className="mt-1! max-w-[70ch] text-muted-foreground">{subtitle}</p>}
     </div>
-    {actions && <div className="a-actions">{actions}</div>}
+    {actions && <div className={cn('flex flex-wrap items-center gap-1.5', SMALL_PLAIN_BUTTONS)}>{actions}</div>}
   </header>
 }
 
+/** Admin form field: the label, hint and error are linked to its single control; stacks with a bottom margin in forms. */
 export function Field({ label, error, hint, children }: { label: string; error?: string; hint?: string; children: ReactNode }) {
-  return <label className="a-field"><span>{label}</span>{children}{hint && !error && <small>{hint}</small>}{error && <small className="a-field-error" role="alert">{error}</small>}</label>
+  return <FormField label={label} error={error} hint={hint} className="mb-4">{children}</FormField>
 }
 
 export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'error' }) {
-  return <p className={tone === 'error' ? 'a-error' : 'a-notice'} role={tone === 'error' ? 'alert' : 'status'}>{children}</p>
+  if (tone === 'error') return <p className={ERROR_BOX} role="alert">{children}</p>
+  return <p role="status" className="mb-4.5! flex items-center justify-between gap-3 rounded-lg border border-primary/25 bg-primary/8 px-3.5 py-2.5">{children}</p>
 }
 
 /** First load of a block: shimmering placeholder rows; the label is announced to screen readers only. */
@@ -57,7 +91,7 @@ export function Loading({ label = 'Đang tải dữ liệu…', rows = 4 }: { la
 
 /** Table-shaped placeholder used while a list loads for the first time. */
 export function TableSkeleton({ columns = 5, rows = 6 }: { columns?: number; rows?: number }) {
-  return <div role="status" className="a-table-wrap">
+  return <div role="status" className="w-full overflow-hidden rounded-xl border bg-card">
     <span className="sr-only">Đang tải dữ liệu…</span>
     <div className="flex gap-6 border-b bg-muted px-3.5 py-3">{Array.from({ length: columns }, (_, index) => <Skeleton key={index} className="h-3 flex-1 opacity-70" />)}</div>
     {Array.from({ length: rows }, (_, row) => <div key={row} className="flex items-center gap-6 border-b px-3.5 py-4 last:border-b-0">
@@ -75,39 +109,66 @@ export function PageSkeleton() {
   </div>
 }
 
-/** Query failure: 403 explains the missing permission without logging out; others offer a retry. */
+/**
+ * "No access" explanation with the current role and the next step. Never signs the user out.
+ * `permission` set: the route guard refused the screen before any API call (says who may open it).
+ * Without it: the API answered 403 (permissions can change after sign-in).
+ */
+export function Forbidden({ permission, page = false }: { permission?: Permission; page?: boolean }) {
+  const { session, roles } = useSession()
+  const titleId = useId()
+  const Heading = page ? 'h1' : 'h2'
+  const current = roles.map(role => LABELS[role] ?? role).join(', ') || 'chưa xác định'
+  const allowed = permission ? rolesWith(permission).map(role => LABELS[role] ?? role).join(', ') : ''
+  const home = homeFor(roles)
+  return <section role="alert" aria-labelledby={titleId}
+    className={cn('mx-auto grid max-w-xl justify-items-center gap-3 px-4 text-center', page ? 'py-16' : 'py-10')}>
+    <span className="grid size-12 place-items-center rounded-full bg-status-warning text-status-warning-foreground" aria-hidden="true"><ShieldAlert className="size-6" /></span>
+    <Heading id={titleId} className="text-lg font-semibold text-foreground">Không có quyền truy cập</Heading>
+    <p className="text-muted-foreground">
+      {permission
+        ? <>Mục này chỉ dành cho {allowed ? <strong className="font-medium text-foreground">{allowed}</strong> : 'tài khoản được cấp quyền'}.</>
+        : <>Hệ thống đã từ chối yêu cầu vì tài khoản của bạn không có quyền xem hoặc thao tác với dữ liệu này.</>}
+    </p>
+    <p className="text-[13px] text-muted-foreground">
+      Bạn đang đăng nhập với vai trò <strong className="font-medium text-foreground">{current}</strong>{session?.user.email ? <> ({session.user.email})</> : null}.
+    </p>
+    <p className="text-[13px] text-muted-foreground">Nếu công việc cần mục này, hãy liên hệ quản trị viên để được cấp quyền, rồi đăng nhập lại để quyền mới có hiệu lực.</p>
+    {home !== '/login' && <Button asChild variant="outline" size="sm" className="mt-1"><a href={home} onClick={linkHandler(home)}>Về trang đầu của bạn</a></Button>}
+  </section>
+}
+
+/** Query failure with the next step: 403 explains the missing permission, 401 is on its way to login, others offer a retry. */
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
-  const forbidden = error instanceof ApiError && error.status === 403
-  return <div className="a-empty" role="alert">
+  const status = error instanceof ApiError ? error.status : undefined
+  if (status === 403) return <Forbidden />
+  return <div className="px-4 py-10 text-center text-muted-foreground" role="alert">
     <p>{errorMessage(error)}</p>
-    {!forbidden && retry && <p><button type="button" onClick={retry}>Thử lại</button></p>}
+    {status === 401 && <p className="mt-1.5! text-[13px]">Đang chuyển đến trang đăng nhập…</p>}
+    {status !== 401 && retry && <p className="mt-3!"><Button type="button" variant="outline" size="sm" onClick={retry}>Thử lại</Button></p>}
   </div>
 }
 
-export interface Column<T> { head: string; cell: (row: T) => ReactNode }
+export type Column<T> = DataTableColumn<T>
 
-export function DataTable<T>({ columns, rows, rowKey, state, empty = 'Không có kết quả phù hợp.' }: {
-  columns: Column<T>[]; rows: T[] | undefined; rowKey: (row: T) => string; state: Pick<ApiState<unknown>, 'loading' | 'error' | 'reload'>; empty?: string
+export function DataTable<T>({ columns, rows, rowKey, state, empty = 'Không có kết quả phù hợp.', sort, onSort, caption }: {
+  columns: Column<T>[]; rows: T[] | undefined; rowKey: (row: T) => string; state: Pick<ApiState<unknown>, 'loading' | 'error' | 'reload'>; empty?: ReactNode
+  /** Current server sort; columns with a `sortKey` become sortable when `onSort` is set. */
+  sort?: SortState; onSort?: (sort: SortState) => void; caption?: string
 }) {
   if (state.error && !rows) return <ErrorState error={state.error} retry={state.reload} />
   if (!rows) return <TableSkeleton columns={Math.min(columns.length, 6)} />
-  return <div className="a-table-wrap" aria-busy={state.loading}>
-    {state.error && <ErrorState error={state.error} retry={state.reload} />}
-    <table>
-      <thead><tr>{columns.map(column => <th key={column.head}>{column.head}</th>)}</tr></thead>
-      <tbody>{rows.map(row => <tr key={rowKey(row)}>{columns.map(column => <td key={column.head} data-label={column.head}>{column.cell(row)}</td>)}</tr>)}</tbody>
-    </table>
-    {!rows.length && !state.loading && <p className="a-empty">{empty}</p>}
-  </div>
+  return <Table columns={columns} rows={rows} rowKey={rowKey} loading={state.loading} empty={empty} sort={sort} onSort={onSort} caption={caption}
+    error={state.error ? <ErrorState error={state.error} retry={state.reload} /> : undefined} />
 }
 
 export function Pagination({ page, totalPages, totalElements, onPage }: { page: number; totalPages: number; totalElements: number; onPage: (page: number) => void }) {
   if (!totalElements) return null
-  return <nav className="a-pagination" aria-label="Phân trang">
+  return <nav className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 text-[13px] text-muted-foreground" aria-label="Phân trang">
     <span>Trang {page + 1} / {Math.max(totalPages, 1)} · {totalElements} bản ghi</span>
-    <div>
-      <button type="button" disabled={page <= 0} onClick={() => onPage(page - 1)}>Trước</button>
-      <button type="button" disabled={page + 1 >= totalPages} onClick={() => onPage(page + 1)}>Sau</button>
+    <div className="flex gap-2">
+      <Button type="button" variant="outline" disabled={page <= 0} onClick={() => onPage(page - 1)}>Trước</Button>
+      <Button type="button" variant="outline" disabled={page + 1 >= totalPages} onClick={() => onPage(page + 1)}>Sau</Button>
     </div>
   </nav>
 }
@@ -115,11 +176,14 @@ export function Pagination({ page, totalPages, totalElements, onPage }: { page: 
 export function SelectFilter({ label, value, onChange, options, empty = 'Tất cả' }: {
   label: string; value: string; onChange: (value: string) => void; options: { value: string; label: string }[]; empty?: string
 }) {
-  return <Field label={label}><select value={value} onChange={event => onChange(event.target.value)}>
+  return <Field label={label}><NativeSelect value={value} onChange={event => onChange(event.target.value)}>
     <option value="">{empty}</option>{options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-  </select></Field>
+  </NativeSelect></Field>
 }
-export function enumOptions(values: readonly string[]) { return values.map(value => ({ value, label: LABELS[value] ?? value })) }
+/** Filter options of a status domain, labelled from STATUS_CATALOG (all values in catalog order unless `values` narrows them). */
+export function enumOptions(domain: StatusDomain, values: readonly string[] = Object.keys(STATUS_CATALOG[domain])) {
+  return values.map(value => ({ value, label: statusMeta(domain, value).label }))
+}
 
 /** Text filter committed to the URL after a short pause, so each keystroke does not call the API. */
 export function SearchFilter({ label, value, onCommit, placeholder }: { label: string; value: string; onCommit: (value: string) => void; placeholder?: string }) {
@@ -130,19 +194,20 @@ export function SearchFilter({ label, value, onCommit, placeholder }: { label: s
     const timer = setTimeout(() => onCommit(text.trim()), 350)
     return () => clearTimeout(timer)
   }, [text, value, onCommit])
-  return <Field label={label}><input className="a-search" type="search" value={text} maxLength={200} placeholder={placeholder} onChange={event => setText(event.target.value)} /></Field>
+  return <Field label={label}><Input type="search" value={text} maxLength={200} placeholder={placeholder} onChange={event => setText(event.target.value)} /></Field>
 }
 /** Free-text filter committed to the URL after a short pause (alias of SearchFilter for non-search fields such as ids). */
 export const TextInput = SearchFilter
 export function DateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <Field label={label}><input type="date" value={value} onChange={event => onChange(event.target.value)} /></Field>
+  return <Field label={label}><Input type="date" value={value} onChange={event => onChange(event.target.value)} /></Field>
 }
 
-export function Toolbar({ children }: { children: ReactNode }) { return <div className="a-toolbar">{children}</div> }
+/** Filter row of the screens that have no "clear filters" yet; see `FilterBar`. */
+export function Toolbar({ children }: { children: ReactNode }) { return <FilterBar>{children}</FilterBar> }
 
 /**
- * Modal form. `onSubmit` resolves to close the dialog, or throws: ApiError `fieldErrors` go to `onFieldErrors`
- * (shown beside the fields) and any other message becomes a form-level alert.
+ * Modal form. `onSubmit` resolves to close the dialog, or throws: field errors go to `onFieldErrors` (shown beside the
+ * fields) and the form-level alert follows `describeFormFailure` (a 409 keeps its business message).
  */
 export function FormDialog({ title, submitLabel = 'Lưu', close, onSubmit, children, onFieldErrors, danger = false, wide = false }: {
   title: string; submitLabel?: string; close: () => void
@@ -155,43 +220,173 @@ export function FormDialog({ title, submitLabel = 'Lưu', close, onSubmit, child
   const id = useId()
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
-  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => dialog?.close() }, [])
+  const formRef = useRef<HTMLFormElement>(null)
+  const unmatched = useUnmatchedFieldErrors(formRef, setMessage)
+  const { restore } = useReturnFocus()
+  // Opened from state, not from a trigger: give focus back to the opener when the dialog goes away.
+  useEffect(() => { const dialog = ref.current; dialog?.showModal(); return () => { dialog?.close(); restore() } }, [restore])
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (pending) return
     setPending(true); setMessage('')
     try { await onSubmit(); close(); toast.success(`Đã ${submitLabel.charAt(0).toLowerCase()}${submitLabel.slice(1)}`, { description: title }) } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fieldErrors).length) { onFieldErrors?.(error.fieldErrors); setMessage('Vui lòng kiểm tra các trường được đánh dấu.') }
-      else if (error instanceof ValidationError) { onFieldErrors?.(error.fieldErrors); setMessage('Vui lòng kiểm tra các trường được đánh dấu.') }
-      else setMessage(errorMessage(error))
+      const failure = describeFormFailure(error)
+      if (failure.fieldErrors) onFieldErrors?.(failure.fieldErrors)
+      setMessage(failure.message)
       setPending(false)
+      unmatched.check(error, failure.message)
     }
   }
-  return <dialog ref={ref} className="a-modal admin-app" style={wide ? { width: 'min(820px, calc(100vw - 24px))' } : undefined} aria-labelledby={id} onCancel={event => { if (pending) event.preventDefault(); else close() }}>
-    <form onSubmit={submit} noValidate aria-busy={pending}>
-      <header><h2 id={id}>{title}</h2><button type="button" aria-label="Đóng" disabled={pending} onClick={close}>×</button></header>
-      <div className="a-modal-body">
+  return <dialog ref={ref} aria-labelledby={id} onCancel={event => { if (pending) event.preventDefault(); else close() }}
+    className={cn('m-auto max-h-[calc(100dvh-32px)] rounded-[14px] border bg-popover p-0 text-foreground shadow-2xl open:animate-in open:fade-in-0 open:zoom-in-95 backdrop:bg-black/40 motion-reduce:animate-none!', wide ? 'w-[min(820px,calc(100vw-24px))]' : 'w-[min(560px,calc(100vw-24px))]')}>
+    <form ref={formRef} onSubmit={submit} noValidate aria-busy={pending}>
+      <header className="flex items-center justify-between gap-3 border-b px-5 py-4 max-[680px]:px-4 max-[680px]:py-3.5">
+        <h2 id={id}>{title}</h2>
+        <Button type="button" variant="ghost" size="icon-sm" className="text-xl font-normal text-muted-foreground" aria-label="Đóng" disabled={pending} onClick={close}>×</Button>
+      </header>
+      <div className="p-5 max-[680px]:px-4 max-[680px]:py-3.5 [&_textarea]:min-h-25! [&_textarea]:resize-y!">
         {children}
-        {message && <p className="a-error" role="alert">{message}</p>}
+        {message && <p className={ERROR_BOX} role="alert">{message}</p>}
       </div>
-      <footer>
-        <button type="button" disabled={pending} onClick={close}>Hủy</button>
-        <button type="submit" className={danger ? 'a-danger' : 'a-primary'} disabled={pending}>{pending ? 'Đang xử lý…' : submitLabel}</button>
+      <footer className="flex justify-end gap-2 border-t bg-muted/50 px-5 py-3.5 max-[680px]:px-4">
+        <Button type="button" variant="outline" disabled={pending} onClick={close}>Hủy</Button>
+        <Button type="submit" variant={danger ? 'destructive' : 'default'} disabled={pending}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
       </footer>
     </form>
   </dialog>
 }
 
-/** Thrown by client-side validation before any request is sent. */
-export class ValidationError extends Error {
-  readonly fieldErrors: Record<string, string>
-  constructor(fieldErrors: Record<string, string>) { super('Dữ liệu chưa hợp lệ.'); this.name = 'ValidationError'; this.fieldErrors = fieldErrors }
+/**
+ * Create/edit form in a side Sheet (keeps the list in view). Same contract as `FormDialog`: `onSubmit` resolves to
+ * close, or throws; field errors go to `onFieldErrors` and the form-level alert follows `describeFormFailure`.
+ * It closes with Hủy, × or Esc only (a click outside would lose what was typed), none of them while a request runs.
+ * Focus goes back to the control that opened it.
+ */
+export function FormSheet({ title, description, submitLabel = 'Lưu', successMessage, successDescription, close, onSubmit, children, onFieldErrors, danger = false }: {
+  title: string; description?: ReactNode; submitLabel?: string
+  /** Toast after success; defaults to "Đã <submitLabel>". */
+  successMessage?: string
+  /** Second line of that toast (what changed); defaults to the title, `null` for none. */
+  successDescription?: string | null
+  close: () => void
+  onSubmit: () => Promise<void>
+  children: ReactNode
+  onFieldErrors?: (fieldErrors: Record<string, string>) => void
+  /** Submit styled as a destructive action (e.g. taking a box out). */
+  danger?: boolean
+}) {
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState('')
+  const messageRef = useRef<HTMLParagraphElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const [failures, setFailures] = useState(0)
+  const unmatched = useUnmatchedFieldErrors(formRef, setMessage)
+  const { onCloseAutoFocus } = useReturnFocus()
+  // After a failed submit has rendered its errors, move focus to the first marked field (else the form-level alert),
+  // so keyboard and screen-reader users land on what needs fixing.
+  useEffect(() => {
+    if (!failures) return
+    const invalid = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (invalid) invalid.focus(); else messageRef.current?.focus()
+  }, [failures])
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    setPending(true); setMessage('')
+    try {
+      await onSubmit(); close()
+      toast.success(successMessage ?? `Đã ${submitLabel.charAt(0).toLowerCase()}${submitLabel.slice(1)}`, toastDetail(successDescription, title))
+    } catch (error) {
+      const failure = describeFormFailure(error)
+      if (failure.fieldErrors) onFieldErrors?.(failure.fieldErrors)
+      setMessage(failure.message)
+      setPending(false)
+      setFailures(count => count + 1)
+      unmatched.check(error, failure.message)
+    }
+  }
+  const block = (event: Event) => { if (pending) event.preventDefault() }
+  return <Sheet open onOpenChange={open => { if (!open && !pending) close() }}>
+    <SheetContent aria-busy={pending} closeDisabled={pending} onEscapeKeyDown={block} onInteractOutside={event => event.preventDefault()} onCloseAutoFocus={onCloseAutoFocus}
+      {...(description ? {} : { 'aria-describedby': undefined })}
+      className="gap-0 p-0 motion-reduce:animate-none!">
+      <form ref={formRef} onSubmit={submit} noValidate className="flex h-full min-h-0 flex-col">
+        <header className="border-b px-5 py-4 pr-12">
+          <SheetTitle className="text-lg">{title}</SheetTitle>
+          {description && <SheetDescription className="mt-1">{description}</SheetDescription>}
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {children}
+        </div>
+        {/* Outside the scrolling body, just above the buttons: always in view, also on a phone with a long form. */}
+        {message && <div className="border-t px-5"><p ref={messageRef} tabIndex={-1} className={cn(ERROR_BOX, 'my-3!')} role="alert">{message}</p></div>}
+        {/* Phones: 44px touch targets. */}
+        <footer className="flex justify-end gap-2 border-t bg-muted/50 px-5 py-3.5">
+          <Button type="button" variant="outline" className="max-sm:h-11" disabled={pending} onClick={close}>Hủy</Button>
+          <Button type="submit" variant={danger ? 'destructive' : 'default'} className="max-sm:h-11" disabled={pending}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
+        </footer>
+      </form>
+    </SheetContent>
+  </Sheet>
 }
 
-export function ConfirmDialog({ title, message, confirmLabel, close, onConfirm, danger }: {
+export { ValidationError }
+
+/**
+ * A server 400 whose field errors name no field this form shows (no control ended up `aria-invalid`) must not say
+ * "check the marked fields": once the errors have rendered, the form-level line becomes `INVALID_REQUEST`.
+ */
+function useUnmatchedFieldErrors(formRef: RefObject<HTMLFormElement | null>, setMessage: (message: string) => void) {
+  const [pendingCheck, setPendingCheck] = useState(0)
+  useEffect(() => {
+    if (!pendingCheck) return
+    if (!formRef.current?.querySelector('[aria-invalid="true"]')) setMessage(INVALID_REQUEST)
+  }, [pendingCheck, formRef, setMessage])
+  return {
+    check(error: unknown, message: string) {
+      if (!(error instanceof ValidationError) && message === CHECK_FIELDS) setPendingCheck(count => count + 1)
+    },
+  }
+}
+
+/** Toast options of a success: the given description, else the dialog title; `null` shows none. */
+function toastDetail(description: string | null | undefined, title: string) {
+  const text = description === undefined ? title : description
+  return text ? { description: text } : undefined
+}
+
+/** Asks before an action that cannot be undone. Stays open while it runs; a failure is shown inside, so the user can retry. */
+export function ConfirmDialog({ title, message, confirmLabel, close, onConfirm, danger, successMessage, successDescription }: {
   title: string; message: ReactNode; confirmLabel: string; close: () => void; onConfirm: () => Promise<void>; danger?: boolean
+  /** Toast after success; defaults to "Đã <confirmLabel>". */
+  successMessage?: string
+  /** Second line of that toast (what happened, not the question); defaults to the title, `null` for none. */
+  successDescription?: string | null
 }) {
-  return <FormDialog title={title} submitLabel={confirmLabel} close={close} onSubmit={onConfirm} danger={danger}><p>{message}</p></FormDialog>
+  const [pending, setPending] = useState(false)
+  const [failure, setFailure] = useState('')
+  const { onCloseAutoFocus } = useReturnFocus()
+  async function confirm() {
+    if (pending) return
+    setPending(true); setFailure('')
+    try {
+      await onConfirm(); close()
+      toast.success(successMessage ?? `Đã ${confirmLabel.charAt(0).toLowerCase()}${confirmLabel.slice(1)}`, toastDetail(successDescription, title))
+    } catch (error) {
+      setFailure(errorMessage(error)); setPending(false)
+    }
+  }
+  return <AlertDialog open onOpenChange={open => { if (!open && !pending) close() }}>
+    <AlertDialogContent aria-busy={pending} onEscapeKeyDown={event => { if (pending) event.preventDefault() }} onCloseAutoFocus={onCloseAutoFocus}>
+      <AlertDialogTitle>{title}</AlertDialogTitle>
+      <AlertDialogDescription asChild><div>{message}</div></AlertDialogDescription>
+      {failure && <p className={ERROR_BOX} role="alert">{failure}</p>}
+      <AlertDialogFooter>
+        <AlertDialogCancel disabled={pending}>Hủy</AlertDialogCancel>
+        <Button type="button" variant={danger ? 'destructive' : 'default'} disabled={pending} onClick={confirm}>{pending ? 'Đang xử lý…' : confirmLabel}</Button>
+      </AlertDialogFooter>
+    </AlertDialogContent>
+  </AlertDialog>
 }
 
 export function useDialog<T = true>() {
@@ -222,15 +417,15 @@ export const PAGE_SIZE = 20
 export const STATUS_ACTIONS = { USER: ['ACTIVE', 'INACTIVE', 'LOCKED'], PRODUCT: ['ACTIVE', 'INACTIVE'], MACHINE: ['ACTIVE', 'INACTIVE', 'MAINTENANCE'], SLOT: ['ACTIVE', 'INACTIVE', 'ERROR'] } as const
 
 /** Dialog that moves a record to another status through its dedicated status endpoint. */
-export function StatusDialog({ title, current, options, close, onSubmit, note }: {
-  title: string; current: string | undefined; options: readonly string[]; close: () => void; onSubmit: (status: string) => Promise<unknown>; note?: string
+export function StatusDialog({ title, domain, current, options, close, onSubmit, note }: {
+  title: string; domain: StatusDomain; current: string | undefined; options: readonly string[]; close: () => void; onSubmit: (status: string) => Promise<unknown>; note?: string
 }) {
   const [status, setStatus] = useState(options.find(option => option !== current) ?? options[0])
   return <FormDialog title={title} submitLabel="Cập nhật trạng thái" close={close} onSubmit={async () => { await onSubmit(status) }}>
-    <p className="a-hint">Trạng thái hiện tại: <Badge value={current} /></p>
-    <Field label="Trạng thái mới"><select value={status} onChange={event => setStatus(event.target.value)}>
-      {options.map(option => <option key={option} value={option} disabled={option === current}>{LABELS[option] ?? option}</option>)}
-    </select></Field>
-    {note && <p className="a-hint">{note}</p>}
+    <p className={HINT}>Trạng thái hiện tại: <Badge domain={domain} value={current} /></p>
+    <Field label="Trạng thái mới"><NativeSelect value={status} onChange={event => setStatus(event.target.value)}>
+      {options.map(option => <option key={option} value={option} disabled={option === current}>{statusMeta(domain, option).label}</option>)}
+    </NativeSelect></Field>
+    {note && <p className={HINT}>{note}</p>}
   </FormDialog>
 }

@@ -1,6 +1,7 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
-import { api, request } from './client.ts'
+import { api, request, requestBlob, requestFile } from './client.ts'
 import type { components, operations } from './schema'
+import type { components as RolesDraft } from './drafts/roles-permissions'
 
 type S = components['schemas']
 export type Product = S['ProductResponse']
@@ -8,12 +9,15 @@ export type Machine = S['MachineResponse']
 export type Slot = S['MachineSlotResponse']
 export type User = S['UserResponse']
 export type Batch = S['ProductBatchResponse']
+// Near-expiry discount (FE 7.5, backend #61): a bowl only carries `discountEligibleToday`; prices and the discount live
+// on order lines (originalUnitPrice, unitPrice, discountPercent, discountReason) and orders (discountAmount).
 export type InventoryItem = S['InventoryItemResponse']
 export type InventorySummary = S['InventorySummaryResponse']
 export type InventoryTransaction = S['InventoryTransactionResponse']
 export type KioskCredential = S['KioskCredentialResponse']
 export type IssuedKioskCredential = S['IssuedKioskCredentialResponse']
 export type OrderSummary = S['OrderSummaryResponse']
+export type OrderLine = S['OrderItemDetailResponse']
 export type OrderDetail = S['OrderDetailResponse']
 export type Payment = S['PaymentResponse']
 export type PaymentDetail = S['PaymentDetailResponse']
@@ -22,10 +26,14 @@ export type WebhookLogDetail = S['PaymentWebhookLogDetailResponse']
 
 export interface Page<T> { content: T[]; page: number; size: number; totalElements: number; totalPages: number }
 type Query<K extends keyof operations> = operations[K] extends { parameters: { query?: infer Q } } ? NonNullable<Q> : never
-type Q = Record<string, string | number | boolean | undefined>
+type Q = Record<string, string | number | boolean | undefined | readonly string[]>
 
 const id = encodeURIComponent
 const list = <T>(path: string, query: Q, signal?: AbortSignal) => api.get<Page<T>>(path, query, signal)
+/** Multipart body with one part `file` (backend #80/#82 uploads); the browser sets the boundary. */
+const filePart = (file: File | Blob) => { const form = new FormData(); form.append('file', file); return form }
+/** Uploads of up to 10 MB on a slow phone network need more than the client's default 20 s timeout. */
+export const UPLOAD_TIMEOUT_MS = 120_000
 
 export const authApi = {
   login: (body: S['LoginRequest']) => request<S['LoginResponse']>('POST', '/auth/login', { body, auth: false }),
@@ -43,6 +51,10 @@ export const productsApi = {
   create: (body: S['CreateProductRequest']) => api.post<Product>('/products', body),
   update: (productId: string, body: S['UpdateProductRequest']) => api.put<Product>(`/products/${id(productId)}`, body),
   setStatus: (productId: string, status: S['UpdateProductStatusRequest']['status']) => api.patch<Product>(`/products/${id(productId)}/status`, { status }),
+  /** ADMIN (backend #80): multipart part `file`, JPEG/PNG ≤ 10 MB; answers the product with imageUrl/thumbnailUrl. */
+  uploadImage: (productId: string, file: File | Blob) => request<Product>('PUT', `/products/${id(productId)}/image`, { body: filePart(file), timeoutMs: UPLOAD_TIMEOUT_MS }),
+  /** ADMIN: removes the uploaded image (idempotent); the legacy imageUrl text shows again. */
+  removeImage: (productId: string) => api.delete<Product>(`/products/${id(productId)}/image`),
 }
 
 export const machinesApi = {
@@ -51,6 +63,15 @@ export const machinesApi = {
   create: (body: S['CreateMachineRequest']) => api.post<Machine>('/machines', body),
   update: (machineId: string, body: S['UpdateMachineRequest']) => api.put<Machine>(`/machines/${id(machineId)}`, body),
   setStatus: (machineId: string, status: S['UpdateMachineStatusRequest']['status']) => api.patch<Machine>(`/machines/${id(machineId)}/status`, { status }),
+  /**
+   * MACHINE_REPORT_LINK_MANAGE (ADMIN, backend #74): a new public report token; the old QR stops working at once (404).
+   * Answers the new form URL; 409 REPORT_LINK_NOT_CONFIGURED when the server has no PUBLIC_REPORT_BASE_URL.
+   */
+  rotateReportToken: (machineId: string) => api.post<ReportLink>(`/machines/${id(machineId)}/report-token/rotate`),
+  /** ADMIN (backend #80): multipart part `file`, JPEG/PNG ≤ 10 MB; answers the machine with imageUrl. */
+  uploadImage: (machineId: string, file: File | Blob) => request<Machine>('PUT', `/machines/${id(machineId)}/image`, { body: filePart(file), timeoutMs: UPLOAD_TIMEOUT_MS }),
+  /** ADMIN: removes the uploaded image (idempotent). */
+  removeImage: (machineId: string) => api.delete<Machine>(`/machines/${id(machineId)}/image`),
 }
 
 export const slotsApi = {
@@ -67,6 +88,19 @@ export const kioskCredentialsApi = {
   revoke: (machineId: string, credentialId: string) => api.post<KioskCredential>(`/machines/${id(machineId)}/kiosk-credentials/${id(credentialId)}/revoke`),
 }
 
+// Kiosk pairing of backend #78 (docs/kiosk-setup.md): the admin creates a one-time code (KIOSK_PAIRING_MANAGE), the
+// tablet exchanges it for the machine's key on the public endpoint (no Authorization header).
+export type PairingCode = S['PairingCodeResponse']
+export type PairingCodeCreated = S['PairingCodeCreatedResponse']
+export type KioskPairingRequest = S['KioskPairingRequest']
+export type KioskPairingResult = S['KioskPairingResponse']
+export const kioskPairingApi = {
+  list: (machineId: string, signal?: AbortSignal) => api.get<PairingCode[]>(`/machines/${id(machineId)}/kiosk-pairing-codes`, undefined, signal),
+  create: (machineId: string) => api.post<PairingCodeCreated>(`/machines/${id(machineId)}/kiosk-pairing-codes`),
+  cancel: (machineId: string, codeId: string) => api.post<PairingCode>(`/machines/${id(machineId)}/kiosk-pairing-codes/${id(codeId)}/cancel`),
+  pair: (body: KioskPairingRequest, signal?: AbortSignal) => request<KioskPairingResult>('POST', '/public/kiosk-pairings', { body, auth: false, signal }),
+}
+
 export const batchesApi = {
   list: (query: Query<'listProductBatches'>, signal?: AbortSignal) => list<Batch>('/product-batches', query, signal),
   create: (body: S['CreateProductBatchRequest']) => api.post<Batch>('/product-batches', body),
@@ -76,8 +110,14 @@ export const inventoryApi = {
   list: (query: Query<'listInventory'>, signal?: AbortSignal) => list<InventoryItem>('/inventory', query, signal),
   history: (query: Query<'listInventoryTransactions'>, signal?: AbortSignal) => list<InventoryTransaction>('/inventory/transactions', query, signal),
   load: (body: S['LoadInventoryRequest']) => api.post<S['InventoryLoadResponse']>('/inventory/load', body),
-  remove: (itemId: string, reason: string) => api.post<InventoryItem>(`/inventory/${id(itemId)}/remove`, { reason }),
+  /**
+   * #89/#93: a bowl taken out by hand, by the STAFF assignee of an IN_PROGRESS work order of its machine
+   * (INVENTORY_REMOVE_EXECUTE). Under tasks the reason comes from the task (optional, must match); the free reason only
+   * under a work order started before tasks existed (legacyColumnScope).
+   */
+  remove: (itemId: string, body: RemoveInventoryBody) => api.post<InventoryItem>(`/inventory/${id(itemId)}/remove`, body),
 }
+export type RemoveInventoryBody = S['RemoveInventoryRequest']
 
 export const ordersApi = {
   list: (query: Query<'listOrders'>, signal?: AbortSignal) => list<OrderSummary>('/orders', query, signal),
@@ -89,9 +129,389 @@ export const paymentsApi = {
   get: (paymentId: string, signal?: AbortSignal) => api.get<PaymentDetail>(`/payments/${id(paymentId)}`, undefined, signal),
 }
 
+// Audit log (screen A4): GET /audit-logs of api.yaml, AUDIT_LOG_READ (ADMIN), read only.
+export type AuditLog = S['AuditLogResponse']
+export const auditLogsApi = {
+  list: (query: Query<'listAuditLogs'>, signal?: AbortSignal) => list<AuditLog>('/audit-logs', query, signal),
+}
+
 export const webhookLogsApi = {
   list: (query: Query<'listPaymentWebhookLogs'>, signal?: AbortSignal) => list<WebhookLogSummary>('/payment-webhook-logs', query, signal),
   get: (logId: string, signal?: AbortSignal) => api.get<WebhookLogDetail>(`/payment-webhook-logs/${id(logId)}`, undefined, signal),
 }
 
+// Roles & permissions (screen A3): draft contract copied from backend #48 (api-contract/drafts/roles-permissions.yaml)
+// until that branch is merged and the paths move into api.yaml. Every call needs PERMISSION_MANAGE.
+type R = RolesDraft['schemas']
+export type RoleWithPermissions = R['RoleResponse']
+export type PermissionInfo = R['PermissionResponse']
+export type ReplaceRolePermissionsBody = R['ReplaceRolePermissionsRequest']
+
+export const rolesApi = {
+  permissions: (signal?: AbortSignal) => api.get<PermissionInfo[]>('/permissions', undefined, signal),
+  list: (signal?: AbortSignal) => api.get<RoleWithPermissions[]>('/roles', undefined, signal),
+  get: (roleId: string, signal?: AbortSignal) => api.get<RoleWithPermissions>(`/roles/${id(roleId)}`, undefined, signal),
+  /** Replaces the whole permission set of one role (not a patch): send every code the role keeps. */
+  replacePermissions: (roleId: string, body: ReplaceRolePermissionsBody) => api.put<RoleWithPermissions>(`/roles/${id(roleId)}/permissions`, body),
+}
+
+// Alerts (screen O2 and the alert bell, FE 6.3): GET/POST /alerts of api-contract/api.yaml (backend #58). ALERT_READ to
+// read, ALERT_MANAGE to acknowledge/resolve. The list has no `sort` (CRITICAL, WARNING, INFO, then newest first) and,
+// without `status`, only returns alerts that are not RESOLVED. POST /alerts/{alertId}/work-orders (WORK_ORDER_MANAGE)
+// opens a work order for the alert (workOrdersApi below for the rest).
+export type Alert = S['AlertResponse']
+export type AlertListQuery = Query<'listAlerts'>
+export type ResolveAlertBody = S['ResolveAlertRequest']
+export type CreateWorkOrderFromAlertBody = S['CreateWorkOrderFromAlertRequest']
+export type WorkOrder = S['WorkOrderResponse']
+
+export const alertsApi = {
+  list: (query: AlertListQuery, signal?: AbortSignal) => list<Alert>('/alerts', query, signal),
+  get: (alertId: string, signal?: AbortSignal) => api.get<Alert>(`/alerts/${id(alertId)}`, undefined, signal),
+  /** OPEN → ACKNOWLEDGED, no body; an ACKNOWLEDGED alert comes back unchanged (200); RESOLVED is 409. */
+  acknowledge: (alertId: string) => api.post<Alert>(`/alerts/${id(alertId)}/acknowledge`),
+  /** OPEN/ACKNOWLEDGED → RESOLVED; the note (at most 500) is only sent when there is one. 409 when already resolved. */
+  resolve: (alertId: string, body: ResolveAlertBody) => api.post<Alert>(`/alerts/${id(alertId)}/resolve`, body),
+  /** Work order for the alert (source ALERT, its machine); an OPEN alert becomes ACKNOWLEDGED. 409 ALERT_RESOLVED / ALERT_ALREADY_HANDLED. */
+  createWorkOrder: (alertId: string, body: CreateWorkOrderFromAlertBody) => api.post<WorkOrder>(`/alerts/${id(alertId)}/work-orders`, body),
+}
+
+// Telemetry and events of a machine (tab "Cảm biến & Sự kiện" of C3, FE 6.4): api-contract/api.yaml (backend #53, #56),
+// MACHINE_READ. There is no heartbeat endpoint: connectivity and the last heartbeat's diagnostics (firmware, uptime,
+// Wi-Fi RSSI, free heap) are fields of MachineResponse (machinesApi.get).
+export type TelemetryReading = S['TelemetryReadingResponse']
+export type TelemetryLatest = S['TelemetryLatestResponse']
+export type MachineEvent = S['MachineEventResponse']
+export type TelemetryQuery = Query<'listTelemetry'>
+export type MachineEventQuery = Query<'listMachineEvents'>
+
+export const telemetryApi = {
+  /** Latest reading with LOW/NORMAL/HIGH against the machine thresholds; reading fields null when there is none yet. */
+  latest: (machineId: string, signal?: AbortSignal) => api.get<TelemetryLatest>(`/machines/${id(machineId)}/telemetry/latest`, undefined, signal),
+  /** History, newest first; `from` and `to` are required (to after from, at most 31 days). */
+  readings: (machineId: string, query: TelemetryQuery, signal?: AbortSignal) => list<TelemetryReading>(`/machines/${id(machineId)}/telemetry`, query, signal),
+  /** Event timeline, newest first; MACHINE payloads are untrusted device data (render escaped). */
+  events: (machineId: string, query: MachineEventQuery, signal?: AbortSignal) => list<MachineEvent>(`/machines/${id(machineId)}/events`, query, signal),
+}
+
+// Manual refunds (screen T3 / W-12, FE 8.1): api.yaml (backend #72, docs/refunds.md). REFUND_READ lists the payments
+// waiting for a refund (candidates, with the payer's account from the verified webhook), the recorded refunds and their
+// totals; PAYMENT_REFUND (ADMIN) records one: the full amount of the payment, never sent by the client. from/to are
+// Vietnam calendar days (inclusive).
+export type RefundReason = NonNullable<S['RefundPaymentRequest']['reason']>
+export type Refund = S['RefundResponse']
+export type RefundCandidate = S['RefundCandidateResponse']
+export type RefundCandidateType = NonNullable<RefundCandidate['type']>
+export type RefundSummary = S['RefundSummaryResponse']
+export type OrderRefund = S['OrderRefundResponse']
+export type RefundBody = S['RefundPaymentRequest']
+export type RefundListQuery = Query<'listRefunds'>
+export type RefundCandidateQuery = Query<'listRefundCandidates'>
+export type RefundSummaryQuery = Query<'getRefundSummary'>
+
+export const refundsApi = {
+  /** REFUNDED payments, newest refund first (no sort parameter). */
+  list: (query: RefundListQuery, signal?: AbortSignal) => list<Refund>('/refunds', query, signal),
+  /** SUCCESS payments of finished orders still to refund, oldest waiting first (no sort parameter). */
+  candidates: (query: RefundCandidateQuery, signal?: AbortSignal) => list<RefundCandidate>('/refunds/candidates', query, signal),
+  summary: (query: RefundSummaryQuery, signal?: AbortSignal) => api.get<RefundSummary>('/refunds/summary', query, signal),
+  /**
+   * PAYMENT_REFUND: payment SUCCESS → REFUNDED (and its order when it is the paying payment of a DISPENSE_FAILED or
+   * COMPLETED order). Answers the payment detail with its `refund` block. 409 PAYMENT_ALREADY_REFUNDED,
+   * REFUND_TRANSFER_REF_USED, DISPENSE_IN_PROGRESS, REFUND_REASON_MISMATCH, PAYMENT_NOT_REFUNDABLE. Never retried.
+   */
+  record: (paymentId: string, body: RefundBody) => api.post<PaymentDetail>(`/payments/${id(paymentId)}/refund`, body),
+}
+
+// Work orders (screens O3/O4, FE 7.1/7.2): /work-orders of api-contract/api.yaml (backend #66, #68, #70, #74).
+// WORK_ORDER_READ_ALL lists everyone's (GET /work-orders), WORK_ORDER_READ_ASSIGNED the caller's own (GET /me), the detail
+// and its history; someone else's work order is 404 without READ_ALL. WORK_ORDER_MANAGE creates, edits, assigns,
+// unassigns, cancels and links alerts; WORK_ORDER_EXECUTE starts, adds notes and completes (STAFF only their own,
+// ADMIN any). Edit, assign, unassign and cancel send the `version` last read (stale → 409 STALE_VERSION).
+export type WorkOrderStatus = NonNullable<WorkOrder['status']>
+export type WorkOrderType = NonNullable<WorkOrder['type']>
+export type WorkOrderPriority = NonNullable<WorkOrder['priority']>
+export type WorkOrderSource = NonNullable<WorkOrder['source']>
+export type WorkOrderListQuery = Query<'listWorkOrders'>
+export type MyWorkOrderQuery = Query<'listMyWorkOrders'>
+export type WorkOrderEvent = S['WorkOrderEventResponse']
+export type CreateWorkOrderBody = S['CreateWorkOrderRequest']
+export type UpdateWorkOrderBody = S['UpdateWorkOrderRequest']
+export type AssignWorkOrderBody = S['AssignWorkOrderRequest']
+export type StartWorkOrderBody = S['StartWorkOrderRequest']
+export type CompleteWorkOrderBody = S['CompleteWorkOrderRequest']
+export type CancelWorkOrderBody = S['CancelWorkOrderRequest']
+export type LineVariance = S['LineVariance']
+
+export const workOrdersApi = {
+  /** WORK_ORDER_READ_ALL. URGENT first, then due time (none last), then oldest; `status` may repeat. */
+  list: (query: WorkOrderListQuery, signal?: AbortSignal) => list<WorkOrder>('/work-orders', query, signal),
+  /** WORK_ORDER_READ_ASSIGNED: the caller's own work orders, same order and paging. */
+  mine: (query: MyWorkOrderQuery, signal?: AbortSignal) => list<WorkOrder>('/work-orders/me', query, signal),
+  get: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrder>(`/work-orders/${id(workOrderId)}`, undefined, signal),
+  /** Append-only history, oldest first. */
+  events: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderEvent[]>(`/work-orders/${id(workOrderId)}/events`, undefined, signal),
+  /** Source MANUAL; OPEN, or ASSIGNED with an assignee. RESTOCK lines need RESTOCK_PLAN too. */
+  create: (body: CreateWorkOrderBody) => api.post<WorkOrder>('/work-orders', body),
+  /** Partial edit of an unfinished work order (title, description, priority, dueAt) with its version. */
+  update: (workOrderId: string, body: UpdateWorkOrderBody) => api.patch<WorkOrder>(`/work-orders/${id(workOrderId)}`, body),
+  /** OPEN/ASSIGNED → ASSIGNED, IN_PROGRESS stays (reassignment). */
+  assign: (workOrderId: string, body: AssignWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/assign`, body),
+  /** ASSIGNED → OPEN. */
+  unassign: (workOrderId: string, version: number) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/unassign`, { version }),
+  /** ASSIGNED → IN_PROGRESS (the machine goes MAINTENANCE for RESTOCK/MAINTENANCE, INCIDENT only with stopMachine). */
+  start: (workOrderId: string, body?: StartWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/start`, body),
+  note: (workOrderId: string, note: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/notes`, { note }),
+  /** IN_PROGRESS → DONE with a mandatory resultNote (RESTOCK: lineVariances for lines loaded ≠ planned). */
+  complete: (workOrderId: string, body: CompleteWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/complete`, body),
+  /** Any unfinished state → CANCELLED, with a reason and the version. */
+  cancel: (workOrderId: string, body: CancelWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/cancel`, body),
+  linkAlert: (workOrderId: string, alertId: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/alerts`, { alertId }),
+}
+
+// Work order tasks (backend #93, docs/work-orders.md "Việc theo cột"): what may be done on which column. Anyone who may
+// read the work order lists them (with allowedOperations / blockedReason computed now); WORK_ORDER_MANAGE adds, edits
+// (with version) and deletes (only while unused); the assignee marks done, skips with a reason or reopens.
+export type WorkOrderTask = S['WorkOrderTaskResponse']
+export type WorkOrderTaskType = NonNullable<WorkOrderTask['type']>
+export type WorkOrderTaskStatus = NonNullable<WorkOrderTask['status']>
+export type WorkOrderTaskInput = S['WorkOrderTaskInput']
+export type WorkOrderTaskAdded = S['WorkOrderTaskAddedResponse']
+export type WorkOrderTaskSummary = S['WorkOrderTaskSummary']
+export type TaskCommand = S['TaskCommand']
+export type PlanTask = S['PlanTaskResponse']
+
+export const workOrderTasksApi = {
+  list: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderTask[]>(`/work-orders/${id(workOrderId)}/tasks`, undefined, signal),
+  /** 409 TASK_DUPLICATE (same slot and type); 400 ASSIGNEE_CANNOT_OPERATE when assigned to someone who may not operate columns. */
+  add: (workOrderId: string, body: WorkOrderTaskInput) => api.post<WorkOrderTaskAdded>(`/work-orders/${id(workOrderId)}/tasks`, body),
+  update: (workOrderId: string, taskId: string, body: S['UpdateWorkOrderTaskRequest']) => api.patch<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}`, body),
+  /** Only while nothing was removed or commanded for it (409 TASK_IN_USE). */
+  remove: (workOrderId: string, taskId: string) => api.delete<void>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}`),
+  /** 409 TASK_CONDITION_NOT_MET while the column still holds bowls in scope (or the refill gate is open). */
+  done: (workOrderId: string, taskId: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/done`),
+  skip: (workOrderId: string, taskId: string, reason: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/skip`, { reason }),
+  /** SKIPPED or DONE by hand → OPEN (met automatically: 409 TASK_NOT_REOPENABLE). */
+  reopen: (workOrderId: string, taskId: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/reopen`),
+}
+
+// Work order evidence (backend #82, docs/work-order-evidence.md). WORK_ORDER_EXECUTE (assignee or Admin) uploads photos
+// and ticks the checklist while IN_PROGRESS; WORK_ORDER_MANAGE replaces the checklist while OPEN/ASSIGNED (with version);
+// WORK_ORDER_REVIEW (ADMIN) reads the review and approves (→ DONE) or rejects (→ IN_PROGRESS) a PENDING_REVIEW work order.
+export type WorkOrderAttachment = S['WorkOrderAttachmentResponse']
+export type WorkOrderAttachmentPhase = NonNullable<WorkOrderAttachment['phase']>
+export type WorkOrderAttachmentFlag = NonNullable<WorkOrderAttachment['flags']>[number]
+export type WorkOrderChecklistItem = S['WorkOrderChecklistItemResponse']
+export type WorkOrderReview = S['WorkOrderReviewResponse']
+export type ReviewChecklistItem = S['ReviewChecklistItem']
+export type WorkOrderRejection = S['Rejection']
+export type ChecklistItemInput = S['ChecklistItemInput']
+export type PlanChecklistItem = S['PlanChecklistItemResponse']
+export type ReplaceChecklistBody = S['ReplaceChecklistRequest']
+export type CheckChecklistItemBody = S['CheckChecklistItemRequest']
+export type ApproveWorkOrderBody = S['ApproveWorkOrderRequest']
+export type RejectWorkOrderBody = S['RejectWorkOrderRequest']
+export interface UploadAttachmentInput {
+  file: File | Blob
+  phase: WorkOrderAttachmentPhase
+  /** Required for phase CHECKLIST. */
+  checklistItemId?: string
+  /** At most 300 characters. */
+  caption?: string
+}
+
+export const workOrderEvidenceApi = {
+  /** Photos not removed, with fresh signed url/thumbnailUrl (they expire after a few minutes: list again). */
+  listAttachments: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderAttachment[]>(`/work-orders/${id(workOrderId)}/attachments`, undefined, signal),
+  /** IN_PROGRESS only (409 WORK_ORDER_NOT_IN_PROGRESS); at most 15 photos (409 EVIDENCE_LIMIT_REACHED); phase etc. go as query. */
+  uploadAttachment: (workOrderId: string, input: UploadAttachmentInput) => request<WorkOrderAttachment>('POST', `/work-orders/${id(workOrderId)}/attachments`, {
+    query: { phase: input.phase, checklistItemId: input.checklistItemId || undefined, caption: input.caption?.trim() || undefined },
+    body: filePart(input.file), timeoutMs: UPLOAD_TIMEOUT_MS,
+  }),
+  /** Only the uploader, IN_PROGRESS; idempotent soft delete. */
+  removeAttachment: (workOrderId: string, attachmentId: string) => api.delete<void>(`/work-orders/${id(workOrderId)}/attachments/${id(attachmentId)}`),
+  /** WORK_ORDER_MANAGE, OPEN/ASSIGNED, 0..30 items with the version (409 STALE_VERSION). */
+  replaceChecklist: (workOrderId: string, body: ReplaceChecklistBody) => api.put<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist`, body),
+  /** Tick/untick an item while IN_PROGRESS. */
+  checkItem: (workOrderId: string, itemId: string, body: CheckChecklistItemBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist/${id(itemId)}/check`, body),
+  /** WORK_ORDER_REVIEW: everything a reviewer needs (any status). */
+  review: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderReview>(`/work-orders/${id(workOrderId)}/review`, undefined, signal),
+  /** PENDING_REVIEW → DONE with the version looked at. */
+  approve: (workOrderId: string, body: ApproveWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/approve`, body),
+  /** PENDING_REVIEW → IN_PROGRESS with a reason; a new AT_MACHINE photo is needed before the next submission. */
+  reject: (workOrderId: string, body: RejectWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/reject`, body),
+}
+
+// Restock of a RESTOCK work order (FE 7.2, backend #68). RESTOCK_PLAN (ADMIN): suggestions, work order from suggestions,
+// planned lines (only while nothing was loaded against them). RESTOCK_EXECUTE: bowls loaded per line from one batch,
+// while the work order is IN_PROGRESS. Old bowls are taken out with maintenance commands carrying workOrderId.
+export type RestockView = S['RestockViewResponse']
+export type RestockLine = S['RestockLineResponse']
+export type RestockLoad = S['RestockLoad']
+export type LinkedMaintenanceCommand = S['LinkedMaintenanceCommand']
+export type RestockSuggestions = S['RestockSuggestionResponse']
+export type SlotSuggestion = S['SlotSuggestion']
+export type RestockLineInput = S['RestockLineInput']
+export type UpdateRestockLineBody = S['UpdateRestockLineRequest']
+export type RestockLoadBody = S['RestockLoadRequest']
+export type RestockLoadResult = S['RestockLoadResponse']
+export type CreateRestockWorkOrderBody = S['CreateRestockWorkOrderRequest']
+
+export const restockApi = {
+  /** Lines with their loads, linked maintenance commands and bowls removed by reason (same visibility as the work order). */
+  view: (workOrderId: string, signal?: AbortSignal) => api.get<RestockView>(`/work-orders/${id(workOrderId)}/restock`, undefined, signal),
+  suggestions: (machineId: string, signal?: AbortSignal) => api.get<RestockSuggestions>(`/machines/${id(machineId)}/restock-suggestions`, undefined, signal),
+  /** One line per slot whose suggestion is not NONE; 409 NOTHING_TO_RESTOCK when nothing needs it. */
+  createFromSuggestions: (machineId: string, body: CreateRestockWorkOrderBody) => api.post<WorkOrder>(`/machines/${id(machineId)}/restock-work-orders`, body),
+  addLine: (workOrderId: string, body: RestockLineInput) => api.post<RestockLine>(`/work-orders/${id(workOrderId)}/restock-lines`, body),
+  /** Only while nothing was loaded against the line (409 LINE_ALREADY_LOADED). */
+  updateLine: (workOrderId: string, lineId: string, body: UpdateRestockLineBody) => api.patch<RestockLine>(`/work-orders/${id(workOrderId)}/restock-lines/${id(lineId)}`, body),
+  /** Takes a planned line out of the plan, only while nothing was loaded against it (409 LINE_ALREADY_LOADED). */
+  removeLine: (workOrderId: string, lineId: string) => api.delete<void>(`/work-orders/${id(workOrderId)}/restock-lines/${id(lineId)}`),
+  /** Bowls physically placed in the line's column from one batch; never retried automatically. */
+  load: (workOrderId: string, lineId: string, body: RestockLoadBody) => api.post<RestockLoadResult>(`/work-orders/${id(workOrderId)}/restock-lines/${id(lineId)}/loads`, body),
+}
+
+// Maintenance plans (screen O5, FE 7.3): /maintenance-plans of api.yaml (backend #70). MAINTENANCE_PLAN_READ reads,
+// MAINTENANCE_PLAN_MANAGE (ADMIN) changes. Dates are Vietnam calendar days; never deleted, only deactivated.
+export type MaintenancePlan = S['MaintenancePlanResponse']
+export type MaintenancePlanListQuery = Query<'listMaintenancePlans'>
+export type UpcomingPlanQuery = Query<'listUpcomingMaintenance'>
+export type CreateMaintenancePlanBody = S['CreateMaintenancePlanRequest']
+export type UpdateMaintenancePlanBody = S['UpdateMaintenancePlanRequest']
+export type PlanWorkOrder = S['PlanWorkOrderResponse']
+
+export const maintenancePlansApi = {
+  /** By next due date (no sort parameter). */
+  list: (query: MaintenancePlanListQuery, signal?: AbortSignal) => list<MaintenancePlan>('/maintenance-plans', query, signal),
+  get: (planId: string, signal?: AbortSignal) => api.get<MaintenancePlan>(`/maintenance-plans/${id(planId)}`, undefined, signal),
+  /** Active plans due within `days` (1..90), overdue ones included. */
+  upcoming: (query: UpcomingPlanQuery, signal?: AbortSignal) => api.get<MaintenancePlan[]>('/maintenance-plans/upcoming', query, signal),
+  create: (body: CreateMaintenancePlanBody) => api.post<MaintenancePlan>('/maintenance-plans', body),
+  /** Partial change with the version last read. */
+  update: (planId: string, body: UpdateMaintenancePlanBody) => api.patch<MaintenancePlan>(`/maintenance-plans/${id(planId)}`, body),
+  activate: (planId: string) => api.post<MaintenancePlan>(`/maintenance-plans/${id(planId)}/activate`),
+  deactivate: (planId: string) => api.post<MaintenancePlan>(`/maintenance-plans/${id(planId)}/deactivate`),
+  /** The work order of the current occurrence now, regardless of lead days. */
+  generateNow: (planId: string) => api.post<WorkOrder>(`/maintenance-plans/${id(planId)}/generate-now`),
+  /** Work orders generated by the plan, newest occurrence first. */
+  workOrders: (planId: string, signal?: AbortSignal) => api.get<PlanWorkOrder[]>(`/maintenance-plans/${id(planId)}/work-orders`, undefined, signal),
+  /** MAINTENANCE_PLAN_MANAGE (backend #82): replaces the checklist template (0..30 items); generated work orders keep theirs. */
+  replaceChecklist: (planId: string, body: S['ReplacePlanChecklistRequest']) => api.put<MaintenancePlan>(`/maintenance-plans/${id(planId)}/checklist`, body),
+  /** MAINTENANCE_PLAN_MANAGE (backend #93): replaces the task templates (0..20) copied into every generated work order. */
+  replaceTasks: (planId: string, body: S['ReplacePlanTasksRequest']) => api.put<MaintenancePlan>(`/maintenance-plans/${id(planId)}/tasks`, body),
+}
+
+// Maintenance commands (tab "Bảo trì" of C3, FE 7.4; also the restock of FE 7.2): api.yaml (backend #64, #68).
+// MAINTENANCE_COMMAND_EXECUTE sends a column command and reconciles; MACHINE_RESET (ADMIN) resets the controller;
+// MAINTENANCE_COMMAND_READ lists. POSTs need an Idempotency-Key: one per click, the same one when retrying that click.
+export type MaintenanceCommand = S['MaintenanceCommandResponse']
+export type MaintenanceOperation = NonNullable<MaintenanceCommand['operation']>
+export type MaintenanceCommandStatus = NonNullable<MaintenanceCommand['status']>
+export type MaintenanceReason = NonNullable<S['CreateMaintenanceCommandRequest']['reason']>
+export type CreateMaintenanceCommandBody = S['CreateMaintenanceCommandRequest']
+export type ResetMachineBody = S['ResetMachineRequest']
+export type ReconcileMaintenanceCommandBody = S['ReconcileMaintenanceCommandRequest']
+export type MaintenanceCommandQuery = Query<'listMaintenanceCommands'>
+const idempotent = (key: string) => ({ 'Idempotency-Key': key })
+
+export const maintenanceCommandsApi = {
+  /** Newest first. */
+  list: (query: MaintenanceCommandQuery, signal?: AbortSignal) => list<MaintenanceCommand>('/maintenance-commands', query, signal),
+  get: (commandId: string, signal?: AbortSignal) => api.get<MaintenanceCommand>(`/maintenance-commands/${id(commandId)}`, undefined, signal),
+  /** PENDING command for one column; the same key and body answer the existing command (200). */
+  create: (machineId: string, slotId: string, body: CreateMaintenanceCommandBody, idempotencyKey: string) =>
+    api.post<MaintenanceCommand>(`/machines/${id(machineId)}/slots/${id(slotId)}/maintenance-commands`, body, idempotent(idempotencyKey)),
+  /** RESET of the controller (MACHINE_RESET). */
+  reset: (machineId: string, body: ResetMachineBody, idempotencyKey: string) =>
+    api.post<MaintenanceCommand>(`/machines/${id(machineId)}/reset`, body, idempotent(idempotencyKey)),
+  /** NEEDS_RECONCILIATION → RECONCILED with what Staff found at the machine. */
+  reconcile: (commandId: string, body: ReconcileMaintenanceCommandBody) => api.post<MaintenanceCommand>(`/maintenance-commands/${id(commandId)}/reconcile`, body),
+}
+
+// Near-expiry discount setting (FE 7.5, backend #61): PRICING_READ reads, PRICING_MANAGE (ADMIN) replaces it with the
+// version last read (stale → 409).
+export type NearExpiryDiscount = S['NearExpiryDiscountResponse']
+export type UpdateNearExpiryDiscountBody = S['UpdateNearExpiryDiscountRequest']
+export const pricingApi = {
+  get: (signal?: AbortSignal) => api.get<NearExpiryDiscount>('/pricing/near-expiry-discount', undefined, signal),
+  update: (body: UpdateNearExpiryDiscountBody) => api.put<NearExpiryDiscount>('/pricing/near-expiry-discount', body),
+}
+
 export type { Q as QueryParams }
+
+// Customer incident reports (backend #74, docs/customer-reports.md).
+// Public form (no account, no Authorization): the token of the machine's QR names the machine; the report goes as
+// multipart/form-data (part `report` = PublicReportRequest JSON, 0..3 `photos`), built by features/incident/incident.ts.
+export type ReportType = NonNullable<S['PublicReportRequest']['type']>
+export type ReportForm = S['ReportFormResponse']
+export type ReportSubmitted = S['ReportSubmittedResponse']
+export type PublicReportBody = S['PublicReportRequest']
+export type ReportLink = S['ReportLinkResponse']
+
+export const publicReportsApi = {
+  /** Machine name and code, report types and photo limits; 404 for an unknown or rotated token (or INACTIVE machine). */
+  form: (reportToken: string, signal?: AbortSignal) => request<ReportForm>('GET', `/public/report-forms/${id(reportToken)}`, { auth: false, signal }),
+  /** 201 with the same body for every accepted report; 400, 404, 413 (over 7 MB), 429 with Retry-After. */
+  submit: (reportToken: string, form: FormData, signal?: AbortSignal) =>
+    request<ReportSubmitted>('POST', `/public/report-forms/${id(reportToken)}/reports`, { body: form, auth: false, signal, timeoutMs: 60_000 }),
+}
+
+// Management side: CUSTOMER_REPORT_READ lists and reads (STAFF: only reports of work orders assigned to them, others
+// 404; contact always masked); CUSTOMER_REPORT_MANAGE (ADMIN) sees the full contact and reviews, resolves, rejects.
+export type CustomerReport = S['CustomerReportSummaryResponse']
+export type CustomerReportDetail = S['CustomerReportDetailResponse']
+export type CustomerReportListQuery = Query<'listCustomerReports'>
+export type ReportDecisionBody = S['ReportDecisionRequest']
+export type ReportStatus = NonNullable<CustomerReport['status']>
+export type ReportVerdict = NonNullable<CustomerReport['verdict']>
+export type ReportResolution = NonNullable<CustomerReport['resolution']>
+
+export const customerReportsApi = {
+  /** Newest first, no sort parameter. */
+  list: (query: CustomerReportListQuery, signal?: AbortSignal) => list<CustomerReport>('/customer-reports', query, signal),
+  get: (reportId: string, signal?: AbortSignal) => api.get<CustomerReportDetail>(`/customer-reports/${id(reportId)}`, undefined, signal),
+  /** The re-encoded image (JPEG/PNG) read with the session token: show it through an object URL, never a raw <img src>. */
+  photo: (reportId: string, photoId: string, signal?: AbortSignal) => requestBlob(`/customer-reports/${id(reportId)}/photos/${id(photoId)}`, signal),
+  /** NEW → IN_REVIEW, no body; 409 REPORT_NOT_NEW / REPORT_ALREADY_CLOSED. */
+  review: (reportId: string) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/review`),
+  /** → RESOLVED with FIXED, NO_ACTION_NEEDED or REFUNDED (final). */
+  resolve: (reportId: string, body: ReportDecisionBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/resolve`, body),
+  /** → REJECTED with SPAM or DUPLICATE (final). */
+  reject: (reportId: string, body: ReportDecisionBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/reject`, body),
+}
+
+// Dashboard and sales reports (backend #76, docs/reports.md). Every figure is computed by the server; the web only
+// shows it. from / to are inclusive business-zone dates (yyyy-MM-dd, at most 366 days); machineId and productId repeat
+// (at most 20 each, an unknown id is 400). A sale is a delivered order at completed_at; refunds count at refunded_at.
+export type DashboardOverview = S['DashboardOverviewResponse']
+export type DashboardMachine = S['MachineDetail']
+export type SalesSummary = S['SalesSummary']
+export type SalesSeries = S['SalesSeries']
+export type SalesBucket = S['SalesBucket']
+export type SalesGranularity = NonNullable<SalesSeries['granularity']>
+export type PeakHours = S['PeakHours']
+export type PeakHour = S['PeakHour']
+export type ProductReport = S['ProductReport']
+export type ProductSales = S['ProductSales']
+export type ProductSort = NonNullable<ProductReport['sortBy']>
+export type MachineReport = S['MachineReport']
+export type MachineSales = S['MachineSales']
+export type SalesQuery = Query<'getSalesSummary'>
+export type SalesExportFormat = Query<'exportSalesReport'>['format']
+
+export const dashboardApi = {
+  /** DASHBOARD_READ (ADMIN, STAFF); `today` and `refunds` only with REPORT_SALES_READ (absent otherwise). Poll every 30 s. */
+  overview: (signal?: AbortSignal) => api.get<DashboardOverview>('/dashboard/overview', undefined, signal),
+}
+
+export const salesReportsApi = {
+  summary: (query: SalesQuery, signal?: AbortSignal) => api.get<SalesSummary>('/reports/sales/summary', query, signal),
+  timeseries: (query: Query<'getSalesTimeseries'>, signal?: AbortSignal) => api.get<SalesSeries>('/reports/sales/timeseries', query, signal),
+  peakHours: (query: Query<'getSalesPeakHours'>, signal?: AbortSignal) => api.get<PeakHours>('/reports/sales/peak-hours', query, signal),
+  products: (query: Query<'getSalesByProduct'>, signal?: AbortSignal) => api.get<ProductReport>('/reports/sales/products', query, signal),
+  machines: (query: Query<'getSalesByMachine'>, signal?: AbortSignal) => api.get<MachineReport>('/reports/sales/machines', query, signal),
+  /** REPORT_EXPORT: the CSV / PDF attachment (freshvend-sales_<from>_<to>.<ext>), read with the session token. */
+  export: (query: Query<'exportSalesReport'>, signal?: AbortSignal) =>
+    requestFile('/reports/sales/export', { query, accept: query.format === 'PDF' ? 'application/pdf, application/json' : 'text/csv, application/json', signal, timeoutMs: 60_000 }),
+}

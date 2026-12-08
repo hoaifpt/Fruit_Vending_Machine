@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../../compone
 import { Toaster } from '../../components/ui/sonner.tsx'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../components/ui/tooltip.tsx'
 import { cn } from '../../lib/cn.ts'
+import { commandScore } from '../../lib/command-filter.ts'
 import { linkHandler, navigate } from '../../lib/router.ts'
 import { useTheme } from '../../lib/theme.ts'
 import type { ThemeChoice } from '../../lib/theme.ts'
@@ -25,17 +26,18 @@ const THEMES: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Sáng', icon: Sun }, { value: 'dark', label: 'Tối', icon: Moon }, { value: 'system', label: 'Theo hệ thống', icon: Monitor },
 ]
 
-/** Vietnamese without diacritics, so typing "may ban" finds "Máy bán hàng". */
-const plain = (text: string) => text.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
-
 function readCollapsed() {
   try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
 }
 
-interface ShellProps { nav: NavItem[]; route: RouteMatch | undefined; email: string; roles: Role[]; onLogout: () => void; children: ReactNode }
+interface ShellProps {
+  nav: NavItem[]; route: RouteMatch | undefined; email: string; roles: Role[]; onLogout: () => void; children: ReactNode
+  /** Alert bell of the top bar (FE 6.3), given only to accounts that may read alerts. */
+  bell?: ReactNode
+}
 
 /** Management layout: collapsible sidebar (drawer on mobile), top bar with breadcrumb, Ctrl+K palette and menus. */
-export function AdminShell({ nav, route, email, roles, onLogout, children }: ShellProps) {
+export function AdminShell({ nav, route, email, roles, onLogout, children, bell }: ShellProps) {
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [drawer, setDrawer] = useState(false)
   const [palette, setPalette] = useState(false)
@@ -63,7 +65,7 @@ export function AdminShell({ nav, route, email, roles, onLogout, children }: She
       <TopProgress />
       <a href="#admin-main" className="fixed top-2 left-2 z-[70] -translate-y-16 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground transition-transform focus:translate-y-0">Đến nội dung</a>
 
-      <aside className={cn('sticky top-0 hidden h-svh shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out lg:flex', collapsed ? 'w-[3.75rem]' : 'w-60')}>
+      <aside className={cn('sticky top-0 hidden h-svh print:hidden! shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out lg:flex', collapsed ? 'w-[3.75rem]' : 'w-60')}>
         <SidebarBody nav={nav} route={route} collapsed={collapsed} account={account} />
       </aside>
 
@@ -76,7 +78,7 @@ export function AdminShell({ nav, route, email, roles, onLogout, children }: She
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-5">
+        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-5">
           <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Mở điều hướng" onClick={() => setDrawer(true)}><Menu /></Button>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -87,13 +89,15 @@ export function AdminShell({ nav, route, email, roles, onLogout, children }: She
           <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
           <Breadcrumb route={route} />
           <div className="ml-auto flex items-center gap-1.5">
-            <Button variant="outline" size="sm" className="w-9 justify-start px-0 text-muted-foreground sm:w-56 sm:px-3" onClick={() => setPalette(true)} aria-label="Tìm kiếm và điều hướng (Ctrl+K)">
-              <Search className="mx-auto sm:mx-0" /><span className="hidden flex-1 text-left font-normal sm:inline">Tìm màn hình…</span><Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
+            <Button variant="outline" size="sm" className="w-9 justify-start px-0 text-muted-foreground sm:w-56 sm:px-3" onClick={() => setPalette(true)}>
+              {/* Named by its visible text (WCAG 2.5.3); icon-only on phones, where the sr-only copy names it. */}
+              <Search className="mx-auto sm:mx-0" aria-hidden="true" /><span className="sr-only sm:hidden">Tìm màn hình</span><span className="hidden flex-1 text-left font-normal sm:inline">Tìm màn hình…</span><Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
             </Button>
+            {bell}
             <ThemeMenu />
           </div>
         </header>
-        <main id="admin-main" tabIndex={-1} className="vt-content admin-app mx-auto w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main id="admin-main" tabIndex={-1} className="vt-content admin-app mx-auto text-[14px] leading-normal text-foreground w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
       </div>
 
       <CommandPalette open={palette} onOpenChange={setPalette} nav={nav} onLogout={onLogout} />
@@ -106,9 +110,12 @@ function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route
   const groups = [...new Set(nav.map(item => item.group))]
   return <>
     <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border', collapsed ? 'justify-center px-0' : 'px-4')}>
-      <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label="Fruit Vending, về trang giới thiệu">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"><Leaf className="size-4" /></span>
-        {!collapsed && <span className="min-w-0 leading-tight"><span className="block truncate text-sm font-semibold text-foreground">Fruit Vending</span><span className="block truncate text-xs text-muted-foreground">Quản trị</span></span>}
+      {/* The accessible name starts with the visible text (WCAG 2.5.3); the destination is added for screen readers only. */}
+      <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"><Leaf className="size-4" aria-hidden="true" /></span>
+        {collapsed
+          ? <span className="sr-only">Fruit Vending, về trang giới thiệu</span>
+          : <span className="min-w-0 leading-tight"><span className="block truncate text-sm font-semibold text-foreground">Fruit Vending</span><span className="block truncate text-xs text-muted-foreground">Quản trị</span><span className="sr-only">, về trang giới thiệu</span></span>}
       </a>
     </div>
     <nav aria-label="Quản trị" className="flex-1 overflow-y-auto px-2 py-3">
@@ -140,8 +147,9 @@ function AccountMenu({ email, roles, onLogout, collapsed }: { email: string; rol
   const roleText = roles.map(role => ROLE_LABELS[role]).join(' · ')
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <button type="button" className={cn('flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-sidebar-accent', collapsed && 'justify-center')} aria-label="Tài khoản">
-        <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">{initial}</span>
+      <button type="button" className={cn('flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-sidebar-accent', collapsed && 'justify-center')} aria-label={collapsed ? `Tài khoản ${email}` : undefined}>
+        {!collapsed && <span className="sr-only">Tài khoản: </span>}
+        <span aria-hidden={collapsed || undefined} className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">{initial}</span>
         {!collapsed && <><span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-sm font-medium text-foreground">{email || 'Tài khoản'}</span><span className="block truncate text-xs text-muted-foreground">{roleText}</span></span><ChevronsUpDown className="size-4 text-muted-foreground" /></>}
       </button>
     </DropdownMenuTrigger>
@@ -197,21 +205,22 @@ function CommandPalette({ open, onOpenChange, nav, onLogout }: { open: boolean; 
   return <Dialog open={open} onOpenChange={onOpenChange}>
     <DialogContent className="max-w-xl p-0" aria-describedby={undefined}>
       <DialogTitle className="sr-only">Tìm kiếm và điều hướng</DialogTitle>
-      <Command loop>
+      {/* Ranked on the visible label (commandScore), with or without diacritics; group names are secondary keywords. */}
+      <Command loop filter={commandScore}>
         <CommandInput autoFocus placeholder="Nhập tên màn hình hoặc thao tác…" />
         <CommandList>
           <CommandEmpty>Không tìm thấy kết quả.</CommandEmpty>
           {groups.map(group => <CommandGroup key={group} heading={group}>
             {nav.filter(item => item.group === group).map(item => {
               const Icon = NAV_ICONS[item.to]
-              return <CommandItem key={item.to} value={item.to} keywords={[item.label, plain(item.label), item.group, plain(item.group)]} onSelect={() => run(() => navigate(item.to))}>{Icon && <Icon />}{item.label}</CommandItem>
+              return <CommandItem key={item.to} value={item.label} keywords={[item.group]} onSelect={() => run(() => navigate(item.to))}>{Icon && <Icon />}{item.label}</CommandItem>
             })}
           </CommandGroup>)}
           <CommandGroup heading="Giao diện">
-            {THEMES.map(theme => <CommandItem key={theme.value} value={`theme-${theme.value}`} keywords={['Giao diện', 'giao dien', theme.label, plain(theme.label), theme.value]} onSelect={() => run(() => setTheme(theme.value))}><theme.icon />Giao diện: {theme.label}</CommandItem>)}
+            {THEMES.map(theme => <CommandItem key={theme.value} value={`Giao diện: ${theme.label}`} keywords={['theme', theme.value]} onSelect={() => run(() => setTheme(theme.value))}><theme.icon />Giao diện: {theme.label}</CommandItem>)}
           </CommandGroup>
           <CommandGroup heading="Tài khoản">
-            <CommandItem value="logout" keywords={['Đăng xuất', 'dang xuat']} onSelect={() => run(onLogout)}><LogOut />Đăng xuất</CommandItem>
+            <CommandItem value="Đăng xuất" keywords={['logout']} onSelect={() => run(onLogout)}><LogOut />Đăng xuất</CommandItem>
           </CommandGroup>
         </CommandList>
       </Command>

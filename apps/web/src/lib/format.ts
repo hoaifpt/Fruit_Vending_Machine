@@ -5,7 +5,7 @@ const OFFSET = '+07:00'
 const DAY_MS = 86_400_000
 
 const money = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND', maximumFractionDigits: 0 })
-const dateTime = new Intl.DateTimeFormat('vi-VN', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
+const dateTime = new Intl.DateTimeFormat('vi-VN', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 
 export function formatMoney(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value) ? money.format(value) : '—'
@@ -13,7 +13,18 @@ export function formatMoney(value: number | null | undefined): string {
 export function formatDateTime(value: string | null | undefined): string {
   if (!value) return '—'
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : dateTime.format(date)
+  if (Number.isNaN(date.getTime())) return '—'
+  const part = Object.fromEntries(dateTime.formatToParts(date).map(item => [item.type, item.value]))
+  return `${part.day}/${part.month}/${part.year} ${part.hour}:${part.minute}`
+}
+
+/** Calendar date in Vietnam, `09/11/2026`: an instant, or a `YYYY-MM-DD` date that is already a Vietnam calendar day. */
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—'
+  const plain = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (plain) return `${plain[3]}/${plain[2]}/${plain[1]}`
+  const text = formatDateTime(value)
+  return text === '—' ? text : text.slice(0, 10)
 }
 
 /** `YYYY-MM-DD` (Vietnam local date) → UTC instant of that day's start. */
