@@ -318,4 +318,29 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(nextDue(untouched)).isEqualTo(today().plusDays(3));
         assertThat(fixtures.api("GET", path(onTime, "work-orders"), null, staff.token(), 200)).hasSize(1);
     }
+
+    /** Report 5, F-13 (API, không đủ quyền): only MAINTENANCE_PLAN_MANAGE holders change plans; Staff reads, anonymous gets nothing. */
+    @Test
+    void staffAndAnonymousCannotManagePlansAndNothingChanges() throws Exception {
+        UUID machine = machine();
+        JsonNode plan = plan(machine, 7, 1, today().plusDays(3), null);
+        long plans = jdbc.queryForObject("SELECT count(*) FROM maintenance_plans WHERE machine_id = ?", Long.class, machine);
+        var before = jdbc.queryForMap("SELECT title, interval_days, active, next_due_date, version FROM maintenance_plans WHERE id = ?", id(plan));
+
+        fixtures.response("POST", BASE, body(machine, 7, 0, null, null), staff.token(), 403);
+        fixtures.response("PATCH", path(plan, null), Map.of("title", "Đổi tên", "version", plan.path("version").asLong()), staff.token(), 403);
+        fixtures.response("POST", path(plan, "deactivate"), null, staff.token(), 403);
+        fixtures.response("POST", path(plan, "generate-now"), null, staff.token(), 403);
+        fixtures.response("PUT", path(plan, "checklist"), Map.of("items", List.of()), staff.token(), 403);
+        fixtures.response("PUT", path(plan, "tasks"), Map.of("tasks", List.of()), staff.token(), 403);
+        fixtures.response("GET", BASE, null, null, 401);
+        fixtures.response("POST", BASE, body(machine, 7, 0, null, null), null, 401);
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plans WHERE machine_id = ?", Long.class, machine)).isEqualTo(plans);
+        assertThat(jdbc.queryForMap("SELECT title, interval_days, active, next_due_date, version FROM maintenance_plans WHERE id = ?", id(plan)))
+                .isEqualTo(before);
+        assertThat(workOrders(plan)).isEmpty();
+        // Reading stays open to Staff (MAINTENANCE_PLAN_READ).
+        assertThat(fixtures.api("GET", path(plan, null), null, staff.token(), 200).path("id").asText()).isEqualTo(plan.path("id").asText());
+    }
 }
