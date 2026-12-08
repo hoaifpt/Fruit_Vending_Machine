@@ -446,6 +446,78 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
 
     // ---- 13. alert APIs ----
 
+    Map<String, Object> alertRow(UUID id) {
+        return jdbc.queryForMap("SELECT status, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution_note FROM alerts WHERE id = ?", id);
+    }
+
+    /** Report 5, F-07 (API, dữ liệu sai): actions on a resolved alert, bad bodies and unknown ids are refused and change nothing. */
+    @Test
+    void invalidAlertActionsAreRejectedAndChangeNothing() throws Exception {
+        UUID machine = activeMachine();
+        UUID open = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING, "F07-INVALID-OPEN:" + machine);
+        UUID done = raise(machine, AlertType.PRODUCT_EXPIRING, AlertSeverity.INFO, "F07-INVALID-DONE:" + machine);
+        fixtures.api("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Checked"), staff.token(), 200);
+        var openBefore = alertRow(open);
+        var doneBefore = alertRow(done);
+
+        // A resolved alert can be neither acknowledged nor resolved again.
+        assertThat(fixtures.response("POST", "/api/v1/alerts/" + done + "/acknowledge", null, staff.token(), 409).path("message").asText())
+                .contains("already resolved");
+        fixtures.response("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Again"), staff.token(), 409);
+        // Invalid bodies: a note over 500 characters, an unknown field; a malformed id; an unknown alert.
+        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("note", "x".repeat(501)), staff.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("status", "RESOLVED"), staff.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/not-a-uuid/acknowledge", null, staff.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + UUID.randomUUID() + "/resolve", null, staff.token(), 404);
+
+        assertThat(alertRow(open)).isEqualTo(openBefore);
+        assertThat(alertRow(done)).isEqualTo(doneBefore);
+        assertThat(alertRow(open).get("status")).isEqualTo("OPEN");
+    }
+
+    /** Report 5, F-07 (API, không đủ quyền): no credential, a kiosk key, or a role without ALERT_READ / ALERT_MANAGE gets nothing. */
+    @Test
+    void alertApisNeedTheAlertPermissions() throws Exception {
+        UUID machine = activeMachine();
+        UUID alert = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING, "F07-PERM:" + machine);
+        var before = alertRow(alert);
+        String kioskKey = issueKey(machine);
+        String acknowledge = "/api/v1/alerts/" + alert + "/acknowledge";
+        String resolve = "/api/v1/alerts/" + alert + "/resolve";
+
+        // Anonymous and kiosk keys are not management users.
+        fixtures.response("GET", "/api/v1/alerts", null, null, 401);
+        fixtures.response("POST", acknowledge, null, null, 401);
+        for (String path : List.of("/api/v1/alerts", "/api/v1/alerts/" + alert)) {
+            var kiosk = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path).header("X-Kiosk-Key", kioskKey);
+            assertThat(mvc.perform(kiosk).andReturn().getResponse().getStatus()).as(path).isEqualTo(401);
+        }
+
+        // STAFF without ALERT_MANAGE may still read, but not change; without ALERT_READ, not read either (applies to the next request).
+        UUID staffRole = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'STAFF'", UUID.class);
+        var granted = jdbc.queryForList("SELECT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id "
+                + "WHERE rp.role_id = ? AND p.code IN ('ALERT_READ', 'ALERT_MANAGE')", String.class, staffRole);
+        assertThat(granted).containsExactlyInAnyOrder("ALERT_READ", "ALERT_MANAGE");
+        String revoke = "DELETE FROM role_permissions WHERE role_id = ? AND permission_id = (SELECT id FROM permissions WHERE code = ?)";
+        String grant = "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code = ? ON CONFLICT DO NOTHING";
+        try {
+            jdbc.update(revoke, staffRole, "ALERT_MANAGE");
+            fixtures.api("GET", "/api/v1/alerts/" + alert, null, staff.token(), 200);
+            var denied = fixtures.response("POST", acknowledge, null, staff.token(), 403);
+            assertThat(denied.toString()).doesNotContain("ALERT_MANAGE", "hasAuthority");
+            fixtures.response("POST", resolve, Map.of("note", "Not allowed"), staff.token(), 403);
+            jdbc.update(revoke, staffRole, "ALERT_READ");
+            fixtures.response("GET", "/api/v1/alerts", null, staff.token(), 403);
+            fixtures.response("GET", "/api/v1/alerts/" + alert, null, staff.token(), 403);
+        } finally {
+            jdbc.update(grant, staffRole, "ALERT_READ");
+            jdbc.update(grant, staffRole, "ALERT_MANAGE");
+        }
+        assertThat(alertRow(alert)).isEqualTo(before);
+        // With the permissions back, the same Staff token works again.
+        assertThat(fixtures.api("POST", acknowledge, null, staff.token(), 200).path("status").asText()).isEqualTo("ACKNOWLEDGED");
+    }
+
     @Test
     void alertListFiltersSortsAndPagesAndTransitionsAreGuarded() throws Exception {
         UUID machine = activeMachine();
