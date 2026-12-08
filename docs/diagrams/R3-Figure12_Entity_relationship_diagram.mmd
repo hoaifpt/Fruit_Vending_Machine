@@ -1,0 +1,276 @@
+erDiagram
+    payment_webhook_logs {
+        uuid id PK
+        string provider
+        string order_code
+        text raw_body
+        boolean is_verified
+    }
+    machines {
+        uuid id PK
+        string code UK
+        string name
+        string location
+        string status
+        decimal temperature_min
+        decimal temperature_max
+        timestamptz last_seen_at
+    }
+    orders {
+        uuid id PK
+        string order_code UK
+        uuid machine_id FK
+        string status
+        decimal subtotal
+        decimal discount_amount "new"
+        decimal total_amount
+        timestamptz expires_at
+        timestamptz paid_at
+    }
+    sensor_readings {
+        bigint id PK
+        uuid machine_id FK
+        decimal temperature
+        timestamptz recorded_at
+    }
+    machine_events {
+        uuid id PK
+        uuid machine_id FK
+        string event_type
+        jsonb payload
+    }
+    kiosk_credentials {
+        uuid id PK
+        uuid machine_id FK
+        string key_prefix UK
+        string secret_hash
+        string status
+        timestamptz revoked_at
+    }
+    maintenance_plans {
+        uuid id PK
+        uuid machine_id FK
+        string title
+        text checklist
+        int interval_days
+        timestamptz next_due_at
+        string status
+    }
+    users {
+        uuid id PK
+        string email UK
+        string password_hash
+        string full_name
+        string phone
+        string status
+    }
+    permissions {
+        uuid id PK
+        string code UK
+        string module
+        string description
+        boolean admin_only
+    }
+    roles {
+        uuid id PK
+        string name UK
+    }
+    role_permissions {
+        uuid role_id PK,FK
+        uuid permission_id PK,FK
+    }
+    user_roles {
+        uuid user_id PK,FK
+        uuid role_id PK,FK
+    }
+    products {
+        uuid id PK
+        string sku UK
+        string name
+        decimal price
+        string image_url
+        string status
+    }
+    order_items {
+        uuid id PK
+        uuid order_id FK
+        uuid product_id FK
+        int quantity
+        decimal unit_price
+        decimal discount_amount "new"
+        decimal total_price
+    }
+    payments {
+        uuid id PK
+        uuid order_id FK
+        string provider
+        string payment_reference
+        string transaction_id
+        decimal amount
+        string status
+        timestamptz expired_at
+    }
+    product_batches {
+        uuid id PK
+        string batch_code UK
+        uuid product_id FK
+        timestamptz manufactured_at
+        timestamptz expires_at
+        int quantity
+        uuid created_by FK
+    }
+    machine_slots {
+        uuid id PK
+        uuid machine_id FK
+        string slot_code
+        int capacity
+        string status
+        boolean refill_gate_open "V19"
+        boolean column_open "V31"
+    }
+    customer_reports {
+        uuid id PK
+        string report_code UK
+        uuid machine_id FK
+        string type
+        uuid order_id FK
+        uuid work_order_id FK
+        string description
+        string contact_phone
+        string client_hash
+    }
+    alerts {
+        uuid id PK
+        uuid machine_id FK
+        string type
+        string error_code "new"
+        string severity
+        string status
+        uuid resolved_by FK
+    }
+    audit_logs {
+        uuid id PK
+        uuid user_id FK
+        string action
+        string entity_type
+        uuid entity_id
+    }
+    inventory_items {
+        uuid id PK
+        uuid batch_id FK
+        uuid slot_id FK
+        string status
+        timestamptz loaded_at
+        timestamptz reserved_at
+        timestamptz sold_at
+    }
+    work_orders {
+        uuid id PK
+        string code UK
+        string type
+        uuid machine_id FK
+        string status
+        uuid assignee_id FK
+        uuid source_alert_id FK
+        uuid plan_id FK
+        timestamptz due_at
+        timestamptz completed_at
+    }
+    notifications {
+        uuid id PK
+        uuid user_id FK
+        uuid alert_id FK
+        string title
+        string message
+        timestamptz read_at
+    }
+    order_item_allocations {
+        uuid id PK
+        uuid order_item_id FK
+        uuid inventory_item_id FK
+        string status
+    }
+    dispense_commands {
+        uuid id PK
+        string command_code UK
+        uuid order_id FK
+        uuid slot_id FK
+        uuid inventory_item_id FK
+        string status
+    }
+    work_order_lines {
+        uuid id PK
+        uuid work_order_id FK
+        uuid slot_id FK
+        uuid product_id FK
+        int planned_load_qty
+        int planned_remove_qty
+        int actual_load_qty
+        int actual_remove_qty
+        string difference_note
+    }
+    inventory_transactions {
+        uuid id PK
+        uuid inventory_item_id FK
+        uuid slot_id FK
+        string type
+        uuid reference_id
+        uuid performed_by FK
+        uuid work_order_id FK "new"
+        string status_after
+    }
+    work_order_tasks {
+        uuid id PK
+        uuid work_order_id FK
+        uuid slot_id FK
+        string type
+        string status
+        int removed_count
+        string skip_reason
+        uuid done_by FK
+        timestamptz done_at
+    }
+    machines ||--o{ orders : sells
+    machines ||--o{ sensor_readings : reports
+    machines ||--o{ machine_events : emits
+    machines ||--o{ kiosk_credentials : authorizes
+    machines ||--o{ maintenance_plans : "planned for"
+    machines ||--|{ machine_slots : contains
+    machines ||--o{ customer_reports : receives
+    machines ||--o{ work_orders : has
+    machines ||--o{ alerts : raises
+    roles ||--o{ role_permissions : grants
+    permissions ||--o{ role_permissions : "granted in"
+    users ||--o{ user_roles : has
+    roles ||--o{ user_roles : "assigned in"
+    orders ||--|{ order_items : contains
+    products ||--o{ order_items : "ordered as"
+    orders ||--o{ payments : "paid by"
+    products ||--o{ product_batches : "produced as"
+    users ||--o{ product_batches : creates
+    orders |o--o{ customer_reports : "reported in"
+    users |o--o{ alerts : resolves
+    users |o--o{ audit_logs : performs
+    product_batches ||--|{ inventory_items : contains
+    machine_slots |o--o{ inventory_items : holds
+    orders ||--o{ dispense_commands : triggers
+    inventory_items ||--o{ dispense_commands : "dispensed by"
+    order_items ||--|{ order_item_allocations : reserves
+    inventory_items ||--o{ order_item_allocations : "allocated by"
+    inventory_items ||--o{ inventory_transactions : "tracked in"
+    users ||--o{ inventory_transactions : performs
+    work_orders |o--o{ inventory_transactions : references
+    work_orders ||--|{ work_order_lines : contains
+    machine_slots ||--o{ work_order_lines : targets
+    products ||--o{ work_order_lines : plans
+    customer_reports |o--o| work_orders : opens
+    alerts |o--o{ work_orders : "source of"
+    maintenance_plans |o--o{ work_orders : generates
+    users |o--o{ work_orders : "assigned to"
+    alerts |o--o{ notifications : notifies
+    users ||--o{ notifications : receives
+    work_orders ||--o{ work_order_tasks : "lists tasks"
+    machine_slots ||--o{ work_order_tasks : "worked on in"
+    users |o--o{ work_order_tasks : "done by"
+    classDef added fill:#d5e8d4,stroke:#82b366,stroke-width:2px
+    class permissions,role_permissions,work_orders,work_order_lines,maintenance_plans,notifications,customer_reports,work_order_tasks added
