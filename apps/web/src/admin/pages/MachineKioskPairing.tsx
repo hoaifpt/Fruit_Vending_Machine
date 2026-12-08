@@ -68,7 +68,7 @@ export function PairingPanel({ machine, activeKey, onPaired }: { machine: Machin
     { head: 'Thao tác', cell: code => {
       const id = code.id
       if (code.status !== 'OPEN' || !id) return <span className="text-[13px] text-muted-foreground">Không còn dùng được</span>
-      return <Button type="button" size="sm" variant="outline" className="text-destructive" data-focus-key={`pairing-cancel-${id}`}
+      return <Button type="button" size="sm" variant="destructive-outline" data-focus-key={`pairing-cancel-${id}`}
         aria-label={`Hủy mã ghép tạo lúc ${formatDateTime(code.createdAt)}`} onClick={() => dialog.open({ kind: 'cancel', code, id })}><XCircle aria-hidden="true" />Hủy mã</Button>
     } },
   ]

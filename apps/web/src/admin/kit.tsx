@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import type { FormEvent, ReactNode, RefObject } from 'react'
+import type { ComponentProps, FormEvent, ReactNode, RefObject } from 'react'
 import { ApiError } from '../api/client.ts'
 import { ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -50,9 +50,14 @@ export function Badge({ value, domain, explain }: { value: string | undefined; d
   return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current', tone)}>{LABELS[value] ?? value}</span>
 }
 
-/** In-app link. `label` (aria-label) must contain the visible text, so speech users can still say what they see. */
-export function Link({ to, children, className, label }: { to: string; children: ReactNode; className?: string; label?: string }) {
-  return <a href={to} className={className} aria-label={label} onClick={linkHandler(to)}>{children}</a>
+/**
+ * In-app link. `label` (aria-label) must contain the visible text, so speech users can still say what they see.
+ * Other anchor props pass through, so `<Button asChild><Link …/></Button>` keeps the button's `data-slot`: containers
+ * that colour plain links (DataTable cells) skip `[data-slot]` elements, and the button keeps its own text colour.
+ */
+export function Link({ to, children, className, label, onClick, ...rest }: { to: string; children: ReactNode; className?: string; label?: string } & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className'>) {
+  const navigate = linkHandler(to)
+  return <a {...rest} href={to} className={className} aria-label={label ?? rest['aria-label']} onClick={event => { onClick?.(event); if (!event.defaultPrevented) navigate(event) }}>{children}</a>
 }
 
 export function PageHead({ title, subtitle, actions, back }: { title: string; subtitle?: string; actions?: ReactNode; back?: { to: string; label: string } }) {

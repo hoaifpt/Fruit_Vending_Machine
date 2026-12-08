@@ -362,7 +362,7 @@ function ChecklistEditor({ items, errors, onChange }: { items: ChecklistDraftIte
               data-checklist-focus={`${item.key}:up`} onClick={() => move(index, -1)}><ArrowUp aria-hidden="true" /></Button>
             <Button type="button" size="icon-sm" variant="ghost" className="max-sm:size-11" aria-label={`Đưa mục ${index + 1} xuống`} disabled={index === items.length - 1}
               data-checklist-focus={`${item.key}:down`} onClick={() => move(index, 1)}><ArrowDown aria-hidden="true" /></Button>
-            <Button type="button" size="icon-sm" variant="ghost" className="text-destructive max-sm:size-11" aria-label={`Bỏ mục ${index + 1} khỏi checklist`}
+            <Button type="button" size="icon-sm" variant="destructive-ghost" className="max-sm:size-11" aria-label={`Bỏ mục ${index + 1} khỏi checklist`}
               onClick={() => takeOut(index)}><X aria-hidden="true" /></Button>
           </span>
         </div>

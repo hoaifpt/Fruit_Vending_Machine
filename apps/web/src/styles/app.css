@@ -7,7 +7,7 @@
 
 :root {
   --radius: 0.625rem;
-  --ui-background: oklch(0.99 0.002 160);
+  --ui-background: oklch(0.993 0.001 160);
   --ui-foreground: oklch(0.22 0.02 162);
   --ui-card: oklch(1 0 0);
   --ui-card-foreground: var(--ui-foreground);
@@ -15,24 +15,27 @@
   --ui-popover-foreground: var(--ui-foreground);
   --ui-primary: oklch(0.5 0.1 152);
   --ui-primary-foreground: oklch(0.99 0.01 152);
-  --ui-secondary: oklch(0.965 0.006 160);
+  /* Hover goes darker, never lighter: white text keeps (and gains) contrast. Locked by tests/button-contrast.test.mjs. */
+  --ui-primary-hover: oklch(0.44 0.095 152);
+  --ui-secondary: oklch(0.962 0.003 160);
   --ui-secondary-foreground: var(--ui-foreground);
-  --ui-muted: oklch(0.965 0.005 160);
-  --ui-muted-foreground: oklch(0.48 0.018 160);
-  --ui-accent: oklch(0.955 0.012 155);
+  --ui-muted: oklch(0.965 0.003 160);
+  --ui-muted-foreground: oklch(0.47 0.012 160);
+  --ui-accent: oklch(0.955 0.006 158);
   --ui-accent-foreground: oklch(0.26 0.04 158);
   --ui-destructive: oklch(0.55 0.2 27);
   --ui-destructive-foreground: oklch(0.99 0 0);
+  --ui-destructive-hover: oklch(0.49 0.19 27);
   --ui-success: oklch(0.52 0.12 152);
   --ui-warning: oklch(0.6 0.13 70);
   --ui-info: oklch(0.55 0.13 250);
-  --ui-border: oklch(0.915 0.007 160);
+  --ui-border: oklch(0.925 0.004 160);
   --ui-input: oklch(0.88 0.008 160);
   --ui-ring: oklch(0.62 0.11 152);
-  --ui-sidebar: oklch(0.98 0.003 160);
+  --ui-sidebar: oklch(0.985 0.002 160);
   --ui-sidebar-foreground: oklch(0.3 0.02 162);
-  --ui-sidebar-accent: oklch(0.94 0.008 160);
-  --ui-sidebar-border: oklch(0.915 0.007 160);
+  --ui-sidebar-accent: oklch(0.945 0.006 158);
+  --ui-sidebar-border: oklch(0.925 0.004 160);
   /* Status badges: opaque pairs so contrast never depends on the surface below (locked by tests/status.test.mjs). */
   --ui-status-success: oklch(0.95 0.04 152);
   --ui-status-success-foreground: oklch(0.36 0.09 152);
@@ -54,6 +57,7 @@
   --ui-popover: oklch(0.205 0.01 165);
   --ui-primary: oklch(0.7 0.14 152);
   --ui-primary-foreground: oklch(0.17 0.03 155);
+  --ui-primary-hover: oklch(0.76 0.13 152);
   --ui-secondary: oklch(0.24 0.01 165);
   --ui-muted: oklch(0.235 0.009 165);
   --ui-muted-foreground: oklch(0.7 0.015 160);
@@ -62,6 +66,7 @@
   --ui-destructive: oklch(0.66 0.19 25);
   /* Dark text on the lighter dark-mode red: white on it is only ~3.6:1 (axe color-contrast), dark text is above 5:1. */
   --ui-destructive-foreground: oklch(0.17 0.03 25);
+  --ui-destructive-hover: oklch(0.72 0.17 25);
   --ui-success: oklch(0.72 0.14 152);
   --ui-warning: oklch(0.78 0.13 80);
   --ui-info: oklch(0.72 0.12 250);
@@ -98,6 +103,7 @@
   --color-popover-foreground: var(--ui-popover-foreground);
   --color-primary: var(--ui-primary);
   --color-primary-foreground: var(--ui-primary-foreground);
+  --color-primary-hover: var(--ui-primary-hover);
   --color-secondary: var(--ui-secondary);
   --color-secondary-foreground: var(--ui-secondary-foreground);
   --color-muted: var(--ui-muted);
@@ -106,6 +112,7 @@
   --color-accent-foreground: var(--ui-accent-foreground);
   --color-destructive: var(--ui-destructive);
   --color-destructive-foreground: var(--ui-destructive-foreground);
+  --color-destructive-hover: var(--ui-destructive-hover);
   --color-success: var(--ui-success);
   --color-warning: var(--ui-warning);
   --color-info: var(--ui-info);

@@ -127,7 +127,7 @@ export function ImagePanel({ owner, name, image, canWrite, upload, remove, onCha
                 : <>
                   <Button type="button" size="sm" variant="outline" className="max-sm:h-11" data-focus-key={`${focusKey}-choose`} disabled={busy} onClick={() => input.current?.click()}>
                     <ImagePlus aria-hidden="true" />{current ? 'Thay ảnh' : 'Chọn ảnh'}</Button>
-                  {uploaded && <Button type="button" size="sm" variant="ghost" className="text-destructive max-sm:h-11" data-focus-key={`${focusKey}-remove`} disabled={busy}
+                  {uploaded && <Button type="button" size="sm" variant="destructive-ghost" className="max-sm:h-11" data-focus-key={`${focusKey}-remove`} disabled={busy}
                     aria-label={`Gỡ ảnh ${noun} ${name}`} onClick={() => setConfirming(true)}><Trash2 aria-hidden="true" />Gỡ ảnh</Button>}
                 </>}
             </div>

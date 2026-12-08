@@ -58,7 +58,7 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
       actions={actions.length ? <div className="flex flex-wrap gap-2">
         {actions.includes('review') && <Button type="button" variant="outline" onClick={() => dialog.open('review')}>Nhận xử lý</Button>}
         {actions.includes('resolve') && <Button type="button" onClick={() => dialog.open('resolve')}>Giải quyết</Button>}
-        {actions.includes('reject') && <Button type="button" variant="outline" className="text-destructive" onClick={() => dialog.open('reject')}>Từ chối</Button>}
+        {actions.includes('reject') && <Button type="button" variant="destructive-outline" onClick={() => dialog.open('reject')}>Từ chối</Button>}
       </div> : undefined} />
     <section aria-labelledby="report-next" className="mb-5 rounded-xl border bg-muted/40 p-4">
       <h2 id="report-next" className="mb-1.5! flex flex-wrap items-center gap-2 text-base font-semibold"><Badge domain="customerReport" explain value={data.status} /></h2>

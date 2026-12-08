@@ -26,11 +26,11 @@ Quy tắc cascade cần nhớ: rule không có layer trong `index.css` thắng u
 
 ## Token màu
 
-OKLCH, hue xanh lá 152–163. Chiến lược màu Restrained: nền trung tính, xanh lá chỉ cho nút chính, mục đang chọn và trạng thái; đỏ/vàng/xanh dương chỉ cho lỗi, cảnh báo, thông tin.
+OKLCH, hue xanh lá 152–163. Chiến lược màu Restrained (tối giản): nền gần như trắng, các mặt trung tính gần như không pha màu, viền mảnh một nét, không đổ bóng trên nút; xanh lá chỉ cho nút chính, mục đang chọn và trạng thái; đỏ/vàng/xanh dương chỉ cho lỗi, cảnh báo, thông tin.
 
 - Bề mặt: `background`, `card`, `popover`, `muted`, `accent`, `secondary`, `sidebar`, `sidebar-accent`.
 - Chữ: `foreground`, `muted-foreground`, `*-foreground` đi kèm từng nền.
-- Tương tác: `primary`, `ring` (vòng focus), `input`, `border`.
+- Tương tác: `primary`, `primary-hover`, `destructive-hover` (hover luôn đậm hơn, không làm nhạt nền), `ring` (vòng focus), `input`, `border`.
 - Ngữ nghĩa: `destructive`, `success`, `warning`, `info`.
 - Huy hiệu trạng thái: cặp đặc `status-{success,warning,danger,info,neutral}` + `-foreground`, tương phản không phụ thuộc nền bên dưới (khóa bởi `tests/status.test.mjs`).
 - Dark mode đổi giá trị trong `.dark`; `destructive-foreground` tối dùng chữ đậm vì chữ trắng trên đỏ sáng chỉ khoảng 3,6:1.
@@ -47,7 +47,9 @@ Mọi cặp chữ/nền phải đạt ≥ 4,5:1 (axe trong e2e kiểm cả sáng
 
 ## Component
 
-`src/components/ui` (shadcn/Radix, mỗi phần tử gốc có `data-slot`): `Button` (`default`, `destructive`, `outline`, `secondary`, `ghost`, `link`; cỡ `default`, `sm`, `lg`, `icon`, `icon-sm`), `Input`, `NativeSelect`, `Textarea`, `PasswordInput`, `FormField` (nhãn, gợi ý, lỗi gắn ARIA), `FilterBar`, `DataTable` (sắp xếp phía server, thẻ trên màn hẹp qua container query 680px), `StatusBadge`, `PriceTag`, `Tabs`, `Dialog`, `AlertDialog`, `Sheet`, `Popover`, `DropdownMenu`, `Command` (Ctrl+K), `Tooltip`, `Skeleton`, `Separator`, `Kbd`, `Toaster` (Sonner).
+`src/components/ui` (shadcn/Radix, mỗi phần tử gốc có `data-slot`): `Button` (`default`, `destructive`, `outline`, `destructive-outline`, `secondary`, `ghost`, `destructive-ghost`, `link`; cỡ `default`, `sm`, `lg`, `icon`, `icon-sm`), `Input`, `NativeSelect`, `Textarea`, `PasswordInput`, `FormField` (nhãn, gợi ý, lỗi gắn ARIA), `FilterBar`, `DataTable` (sắp xếp phía server, thẻ trên màn hẹp qua container query 680px), `StatusBadge`, `PriceTag`, `Tabs`, `Dialog`, `AlertDialog`, `Sheet`, `Popover`, `DropdownMenu`, `Command` (Ctrl+K), `Tooltip`, `Skeleton`, `Separator`, `Kbd`, `Toaster` (Sonner).
+
+Quy tắc nút: nút phẳng, mỗi biến thể tự đặt màu chữ lúc thường và lúc hover (khóa bởi `tests/button-contrast.test.mjs`, ≥ 4,5:1 cả sáng và tối). Nút đỏ dùng `destructive-outline`/`destructive-ghost`, không thêm `text-destructive` vào `outline`/`ghost`. Liên kết dạng nút viết `<Button asChild><Link …/></Button>`; `Link` chuyển tiếp `data-slot`, và vùng chứa nào tô màu liên kết thường (như ô `DataTable`) phải bỏ qua `[data-slot]` để chữ nút không trùng màu nền.
 
 `src/admin/kit.tsx` ghép các component trên thành bộ phận màn quản trị: `PageHead`, `Field`, `Notice`, `Loading`, `TableSkeleton`, `PageSkeleton`, `ErrorState`, `Forbidden`, `DataTable`, `Pagination`, `SelectFilter`, `SearchFilter`, `DateFilter`, `Toolbar`, `FormDialog`, `FormSheet`, `ConfirmDialog`, `StatusDialog`, `Badge`, `Link`. Xem mẫu sống ở `/admin/_kit` (chỉ chế độ dev và mock, không có trong bản build thật).
 

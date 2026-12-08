@@ -455,7 +455,7 @@ function KioskTab({ machine, canKeys, canPairing }: { machine: Machine; canKeys:
       if (credential.status !== 'ACTIVE') return <span className="text-[13px] text-muted-foreground">Không còn hiệu lực</span>
       // Without its id the key cannot be revoked on its own; issuing a new key still revokes it.
       if (!id) return <span className="text-[13px] text-muted-foreground">Thu hồi bằng cách cấp khóa mới</span>
-      return <Button type="button" size="sm" variant="outline" className="text-destructive" data-focus-key={`key-revoke-${id}`}
+      return <Button type="button" size="sm" variant="destructive-outline" data-focus-key={`key-revoke-${id}`}
         aria-label={`Thu hồi khóa ${maskedKey(credential.keyPrefix)}`} onClick={() => dialog.open({ kind: 'revoke', credential, credentialId: id })}><ShieldOff aria-hidden="true" />Thu hồi</Button>
     } },
   ]
@@ -500,7 +500,7 @@ function ReportLinkPanel({ machine }: { machine: Machine }) {
         <h2 id="report-link-title" className="text-base font-semibold">Mã QR báo sự cố</h2>
         <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Khách quét mã QR (dán trên máy hoặc hiện ở nút “Báo sự cố” của kiosk) để gửi phản ánh cho đúng máy này. Đổi mã khi mã cũ bị lộ hoặc bị lạm dụng: mã cũ ngừng hoạt động ngay, kiosk tự hiện mã mới, còn mã đã in phải in và dán lại.</p>
       </div>
-      <Button type="button" variant="outline" className="text-destructive" data-focus-key="report-link-rotate" onClick={() => setConfirming(true)}><QrCode aria-hidden="true" />Đổi mã QR báo sự cố</Button>
+      <Button type="button" variant="destructive-outline" data-focus-key="report-link-rotate" onClick={() => setConfirming(true)}><QrCode aria-hidden="true" />Đổi mã QR báo sự cố</Button>
     </div>
     {link && <div className="mt-4 flex flex-wrap items-start gap-4 rounded-lg border bg-muted/40 p-3" role="status">
       {link.qr && <img src={link.qr} alt={`Mã QR báo sự cố mới của máy ${machine.code}`} width={160} height={160} className="rounded-md border bg-white" />}
