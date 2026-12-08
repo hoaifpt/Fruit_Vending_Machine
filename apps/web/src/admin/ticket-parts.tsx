@@ -383,7 +383,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
         </NativeSelect>
       </FormField>
       <FormField label="Máy" required error={errors.machineId} className="mb-4" hint={machines.length ? undefined : 'Đang tải danh sách máy…'}>
-        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]); setLines([]) }}>
+        <NativeSelect value={values.machineId} className="max-sm:h-11 max-sm:text-base" onChange={event => { form.set('machineId')(event.target.value); setTasks([]); setLines(planMode === 'manual' ? [{ ...NEW_LINE }] : []) }}>
           <option value="">Chọn máy…</option>
           {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
@@ -394,7 +394,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
       {([['suggest', 'Theo gợi ý của hệ thống', 'Một dòng cho mỗi ngăn sắp hết hoặc cần xả, sản phẩm theo hộp đang có trong ngăn.'],
         ['manual', 'Tự chọn ngăn và sản phẩm', 'Cho ngăn trống chưa từng nạp, hoặc khi muốn đổi sản phẩm của ngăn.']] as const).map(([mode, label, help]) =>
         <label key={mode} className="flex items-start gap-2 text-[14px]">
-          <input type="radio" name="plan-mode" value={mode} checked={planMode === mode} className="mt-1" onChange={() => setPlanMode(mode)} />
+          <input type="radio" name="plan-mode" value={mode} checked={planMode === mode} className="mt-1" onChange={() => { setPlanMode(mode); if (mode === 'manual' && !lines.length) setLines([{ ...NEW_LINE }]) }} />
           <span><span className="font-medium">{label}</span><span className="block text-[13px] text-muted-foreground">{help}</span></span>
         </label>)}
     </fieldset>}
@@ -441,6 +441,7 @@ function RestockRows({ machineId, lines, setLines, onSlots }: { machineId: strin
     <legend className="px-1 text-[13px] font-medium">Dòng nạp</legend>
     <p className="text-[13px] text-muted-foreground">Mỗi dòng: ngăn, sản phẩm sẽ nạp và số hộp dự kiến (không vượt sức chứa). Nhân viên nạp theo các dòng này; sửa thêm ở trang Thực hiện nạp hàng trước khi bắt đầu.</p>
     {slots.error && <p role="alert" className="text-[13px] text-destructive">Không tải được danh sách ngăn: {errorMessage(slots.error)}</p>}
+    {!lines.length && <p className="text-[13px] text-muted-foreground">Chưa có dòng nào. Bấm “Thêm dòng nạp” để chọn ngăn và sản phẩm.</p>}
     {lines.map((line, index) => {
       const capacity = usable.find(slot => slot.id === line.slotId)?.capacity
       return <div key={index} className="grid gap-2 sm:grid-cols-[8.5rem_1fr_5.5rem_auto] sm:items-start">
