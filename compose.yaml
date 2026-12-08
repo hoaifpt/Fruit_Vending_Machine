@@ -105,7 +105,8 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Directory mount: a single-file mount keeps the old inode after git rewrites the Caddyfile (DF-08 re-check, 08/12/2026).
+      - ./infra/caddy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

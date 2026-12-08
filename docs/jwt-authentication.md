@@ -60,7 +60,8 @@ Deployed VM (staging, `compose.yaml`): the staging profile no longer forces the 
 `API_DOCS_ENABLED`, which is `false` by default. Even when it is `true`, Caddy (`infra/caddy/Caddyfile`), the only public entry point,
 answers 404 for `/swagger-ui*` and `/v3/api-docs*`, and the backend's plain HTTP port 8080 is bound to `127.0.0.1` only. To use Swagger on
 the VM, set `API_DOCS_ENABLED=true` in its `.env` and open an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <user>@<vm>`, then
-http://localhost:8080/swagger-ui/index.html.
+http://localhost:8080/swagger-ui/index.html. Compose mounts the `infra/caddy` folder and `deploy-dev.yml` runs `caddy reload` after
+`docker compose up`, so a changed Caddyfile takes effect on the next deploy (a single-file mount kept serving the old rules).
 
 ## Frontend contract and usage
 

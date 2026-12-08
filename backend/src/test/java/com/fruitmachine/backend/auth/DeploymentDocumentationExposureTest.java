@@ -45,4 +45,16 @@ class DeploymentDocumentationExposureTest {
         String compose = Files.readString(ROOT.resolve("compose.yaml"));
         assertThat(compose).contains("\"127.0.0.1:8080:8080\"").doesNotContain("- \"8080:8080\"");
     }
+
+    /** A rewritten Caddyfile must reach the running Caddy: the folder is mounted (not the file's old inode) and the deploy reloads it. */
+    @Test
+    void theDeploymentAppliesAChangedCaddyfile() throws IOException {
+        String compose = Files.readString(ROOT.resolve("compose.yaml"));
+        assertThat(compose).contains("- ./infra/caddy:/etc/caddy:ro").doesNotContain("./infra/caddy/Caddyfile:/etc/caddy/Caddyfile");
+        String deploy = Files.readString(ROOT.resolve(".github/workflows/deploy-dev.yml"));
+        int up = deploy.indexOf("docker compose up -d --build app caddy"),
+                reload = deploy.indexOf("docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile");
+        assertThat(up).as("the deploy starts Caddy").isPositive();
+        assertThat(reload).as("the deploy reloads Caddy after starting it").isGreaterThan(up);
+    }
 }
