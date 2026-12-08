@@ -65,6 +65,7 @@ work order (người khác, kể cả Admin → 404 / 403), work order IN_PROGRE
 | lô đúng sản phẩm của dòng | 409 `BATCH_PRODUCT_MISMATCH` |
 | lô chưa hết hạn và còn hạn sau thời gian giữ chỗ (5 phút) | 409 `BATCH_EXPIRED` |
 | cột ACTIVE hoặc ERROR (nạp hàng là cách sửa cột bị chặn); INACTIVE không | 409 `SLOT_INACTIVE` |
+| cột không còn hộp vật lý của sản phẩm khác (DF-04) | 409 `SLOT_HOLDS_ANOTHER_PRODUCT` |
 | sức chứa cột | 409 `SLOT_CAPACITY_EXCEEDED` |
 | số lượng khai báo của lô | 409 `BATCH_QUANTITY_EXCEEDED` |
 | lô hết hạn sớm hơn tô đang có trong cột, chưa xác nhận | 409 `EXPIRY_INVERSION` (thông báo liệt kê các tô) |

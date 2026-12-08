@@ -163,6 +163,23 @@ class InventoryManagementIntegrationTest {
         mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json").content(body(1).toString())).andExpect(status().isConflict());
         assertThat(countItems()).isZero(); assertThat(countHistory()).isZero();
     }
+    /** DF-04 (Report 5): a slot holds bowls of one product; another product is loaded only once the slot holds none of the first. */
+    @Test void aSlotHoldsOneProductAndAnotherProductIsRefusedUntilTheSlotIsEmpty() throws Exception {
+        var loaded=load(2,adminToken);
+        var otherProduct=product(); var otherBatch=batch(otherProduct,6);
+        var refused=mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json")
+                .content(body(1).put("batchId",otherBatch.getId().toString()).toString())).andExpect(status().isConflict()).andReturn().getResponse().getContentAsString();
+        assertThat(refused).contains("SLOT_HOLDS_ANOTHER_PRODUCT").contains(product.getName());
+        assertThat(countItems()).isEqualTo(2); assertThat(countHistory()).isEqualTo(2);
+        // The same product is still accepted, and a bowl that left the slot (SOLD, REMOVED) no longer counts.
+        load(1,adminToken);
+        for(var item:loaded.path("items")) jdbc.update("UPDATE inventory_items SET status='SOLD', sold_at=? WHERE id=?",java.sql.Timestamp.from(NOW),UUID.fromString(item.path("id").asText()));
+        mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json").content(body(1).put("batchId",otherBatch.getId().toString()).toString())).andExpect(status().isConflict());
+        jdbc.update("UPDATE inventory_items SET status='REMOVED', removed_at=? WHERE slot_id=? AND status='AVAILABLE'",java.sql.Timestamp.from(NOW),slot.getId());
+        var accepted=mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json").content(body(1).put("batchId",otherBatch.getId().toString()).toString()))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat(json.readTree(accepted).path("data").path("items")).hasSize(1);
+    }
     @Test void machineAndSlotLoadingPolicyDoesNotAutomaticallyActivateAnything() throws Exception {
         jdbc.update("UPDATE machines SET status='INACTIVE' WHERE id=?",machine.getId());
         mvc.perform(auth(post(PATH+"/load"),adminToken).contentType("application/json").content(body(1).toString())).andExpect(status().isConflict());

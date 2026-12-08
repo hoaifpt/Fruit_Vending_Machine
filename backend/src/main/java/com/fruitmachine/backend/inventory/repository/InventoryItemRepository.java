@@ -124,6 +124,14 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
     List<InventoryItem> findForUpdateBySlotIdAndStatusInOrderById(@Param("slotId") UUID slotId, @Param("statuses") Collection<InventoryStatus> statuses);
 
     long countByBatchId(UUID batchId);
+
+    /** DF-04: names of the other products whose bowls are still physically in the slot (a slot holds bowls of one product). */
+    @Query("""
+        select distinct p.name from InventoryItem i join i.batch b join b.product p
+        where i.slotId = :slotId and i.status in :statuses and p.id <> :productId order by p.name
+        """)
+    List<String> findOtherProductNamesInSlot(@Param("slotId") UUID slotId, @Param("productId") UUID productId,
+            @Param("statuses") Collection<InventoryStatus> statuses);
     long countBySlotIdAndStatusIn(UUID slotId, Collection<InventoryStatus> statuses);
 
     interface Counts {

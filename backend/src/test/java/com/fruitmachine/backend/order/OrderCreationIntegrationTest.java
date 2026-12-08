@@ -221,7 +221,14 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
     @Test
     void headOfAnotherProductBlocksTheColumnForThisProduct() throws Exception {
         Shop shop = shop();
-        UUID top = stocked(shop, "Head product", "10000", 1), behind = stocked(shop, "Behind product", "10000", 2);
+        UUID top = stocked(shop, "Head product", "10000", 1);
+        // DF-04: loading another product into a non-empty column is now refused, so the mixed column (data from before the fix) is
+        // written directly: two bowls of a second product behind the head.
+        UUID behind = createProduct("Behind product", "10000");
+        UUID behindBatch = fixtures.batch(behind, 2, staff.token());
+        for (int i = 1; i <= 2; i++)
+            jdbc.update("INSERT INTO inventory_items (batch_id, slot_id, status, loaded_at) SELECT ?, ?, 'AVAILABLE', max(loaded_at) + make_interval(secs => ?) "
+                    + "FROM inventory_items WHERE slot_id = ?", behindBatch, shop.slotId(), i, shop.slotId());
         kioskJson("POST", URL, shop.key(), orderBody(behind), 409);
         kioskData("POST", URL, shop.key(), orderBody(top), 201);
     }

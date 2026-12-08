@@ -108,4 +108,17 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
     protected void load(UUID batchId, UUID slotId, int quantity) throws Exception {
         fixtures.api("POST", "/api/v1/inventory/load", TestDataFactory.loadBody(batchId, slotId, quantity), admin.token(), 201);
     }
+
+    /**
+     * DF-04: a column of mixed products cannot be loaded through the API any more; tests of how the sales rules treat such columns
+     * (data from before the fix) write the bowls directly, on top of the column (later loaded_at). Returns the ids of the new bowls.
+     */
+    protected java.util.List<UUID> loadMixed(UUID batchId, UUID slotId, int quantity) {
+        var ids = new java.util.ArrayList<UUID>();
+        for (int i = 1; i <= quantity; i++)
+            ids.add(jdbc.queryForObject("INSERT INTO inventory_items (batch_id, slot_id, status, loaded_at) SELECT ?, ?, 'AVAILABLE', "
+                    + "COALESCE(max(loaded_at), now()) + make_interval(secs => 1) FROM inventory_items WHERE slot_id = ? RETURNING id",
+                    UUID.class, batchId, slotId, slotId));
+        return ids;
+    }
 }

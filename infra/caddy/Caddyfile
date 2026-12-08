@@ -1,6 +1,10 @@
 # Public HTTPS entry point for the backend (payOS webhooks require HTTPS).
 # PUBLIC_DOMAIN must resolve to this host; Caddy obtains and renews the certificate automatically.
+# DF-08: the API description (Swagger UI, /v3/api-docs) is never served on the public address, whatever the backend profile;
+# developers reach it through an SSH tunnel to 127.0.0.1:8080 when API_DOCS_ENABLED=true on the VM.
 {$PUBLIC_DOMAIN} {
 	encode gzip
+	@apiDocs path /swagger-ui* /swagger-ui.html /v3/api-docs /v3/api-docs/* /v3/api-docs.yaml
+	respond @apiDocs 404
 	reverse_proxy app:8080
 }

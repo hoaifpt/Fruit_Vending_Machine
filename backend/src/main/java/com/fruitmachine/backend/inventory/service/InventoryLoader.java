@@ -23,8 +23,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * The loading core shared by direct loading (InventoryService) and restock work orders (#68). The caller already holds the locks
- * in the global loading order Product -> Batch -> Machine -> Slot and checked its own status rules; this checks capacity and the
- * batch's declared quantity, then creates the bowls (AVAILABLE) with one LOAD history row each.
+ * in the global loading order Product -> Batch -> Machine -> Slot and checked its own status rules; this checks that the slot holds
+ * no bowl of another product (DF-04), capacity and the batch's declared quantity, then creates the bowls (AVAILABLE) with one LOAD
+ * history row each.
  */
 @Component
 @RequiredArgsConstructor
@@ -33,6 +34,8 @@ public class InventoryLoader {
             InventoryStatus.DISPENSE_FAILED);
     public static final String SLOT_CAPACITY_EXCEEDED = "SLOT_CAPACITY_EXCEEDED";
     public static final String BATCH_QUANTITY_EXCEEDED = "BATCH_QUANTITY_EXCEEDED";
+    /** DF-04: a slot holds bowls of one product (Report 3); bowls of another product must be removed (or sold) first. */
+    public static final String SLOT_HOLDS_ANOTHER_PRODUCT = "SLOT_HOLDS_ANOTHER_PRODUCT";
 
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
@@ -44,6 +47,10 @@ public class InventoryLoader {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<InventoryItem> load(ProductBatch batch, MachineSlot slot, UUID machineId, int quantity, User actor, UUID referenceId, String reason,
             Instant now, boolean strictOrder) {
+        var others = items.findOtherProductNamesInSlot(slot.getId(), batch.getProduct().getId(), PHYSICAL);
+        if (!others.isEmpty())
+            throw new ConflictException(SLOT_HOLDS_ANOTHER_PRODUCT + ": slot " + slot.getSlotCode() + " still holds bowls of " + String.join(", ", others)
+                    + "; a slot holds one product, remove those bowls first");
         long occupied = items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL);
         if (occupied + quantity > slot.getCapacity()) throw new ConflictException(SLOT_CAPACITY_EXCEEDED + ": Slot capacity exceeded");
         if (items.countByBatchId(batch.getId()) + quantity > batch.getQuantity())
