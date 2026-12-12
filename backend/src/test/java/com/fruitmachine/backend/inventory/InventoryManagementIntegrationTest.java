@@ -252,7 +252,7 @@ class InventoryManagementIntegrationTest {
         UUID elsewhere=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,otherMachine.getId(),otherStaffId);
         mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(elsewhere,"other machine")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));
-        for (String state:List.of("ASSIGNED","PENDING_REVIEW","DONE","CANCELLED")) {
+        for (String state:List.of("ASSIGNED","ACCEPTED","DONE","CANCELLED")) {
             UUID notRunning=com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc,machine.getId(),otherStaffId,state);
             for (String token:List.of(otherStaff,adminToken)) mvc.perform(auth(post(path),token).contentType("application/json").content(removal(notRunning,state)))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_NOT_IN_PROGRESS")));

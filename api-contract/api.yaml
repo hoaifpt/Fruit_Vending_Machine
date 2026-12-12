@@ -39,7 +39,7 @@ tags:
   - name: "Maintenance Commands"
     description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column in two steps (EMPTY_COLUMN opens both gates and leaves them open, CLOSE_COLUMN closes them and removes the column's bowls, issue #91), open or close the refill gate (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee or a manager, issues #89, #104), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when an uncertain command is reconciled as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
   - name: "Maintenance Plans"
-    description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Approving it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
+    description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Finishing it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
     description: "Portal notifications of the signed-in user: one per new alert for users holding ALERT_NOTIFY (ADMIN by default). Any signed-in user, own notifications only; no extra permission. Poll unread-count every 30 s."
   - name: "Orders"
@@ -67,7 +67,7 @@ tags:
   - name: "Users"
     description: "Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403."
   - name: "Work Orders"
-    description: "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer (WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, COLUMN_OPEN."
+    description: "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, REFILL_GATE_OPEN, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED."
 paths:
   "/api/v1/inventory/transactions":
     "get":
@@ -2818,7 +2818,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Change administrative machine status"
-      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS or PENDING_REVIEW; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
+      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
       "operationId": "updateMachineStatus"
       "parameters":
         -
@@ -2850,6 +2850,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
+                "timestamp": "2026-10-10T00:00:00Z"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2870,7 +2871,6 @@ paths:
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
                 "message": "Machine status updated"
-                "timestamp": "2026-10-10T00:00:00Z"
         "409":
           "description": "WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message)"
           "content":
@@ -2878,11 +2878,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 409
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Conflict"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Machine code is already in use"
-                "status": 409
-                "path": "/api/v1/machines/{id}/status"
         "404":
           "description": "Machine not found"
           "content":
@@ -2890,11 +2890,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 404
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Not Found"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Machine not found"
-                "status": 404
-                "path": "/api/v1/machines/{id}/status"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2902,11 +2902,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 400
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Bad Request"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Request body is missing or malformed"
-                "status": 400
-                "path": "/api/v1/machines/{id}/status"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2919,11 +2919,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 401
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Unauthorized"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Authentication required or access token invalid"
-                "status": 401
-                "path": "/api/v1/machines/{id}/status"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2931,11 +2931,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 403
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Forbidden"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Access denied"
-                "status": 403
-                "path": "/api/v1/machines/{id}/status"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2943,11 +2943,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
+                "status": 500
+                "path": "/api/v1/machines/{id}/status"
                 "error": "Internal Server Error"
                 "timestamp": "2026-10-10T00:00:00Z"
                 "message": "An unexpected error occurred"
-                "status": 500
-                "path": "/api/v1/machines/{id}/status"
       "security":
         -
           "bearerAuth": []
@@ -7057,13 +7057,13 @@ paths:
                 - "WORK_ORDER_OVERDUE"
                 - "WORK_ORDER_SYSTEM_CREATED"
                 - "WORK_ORDER_TASK_ADDED"
+                - "WORK_ORDER_ACCEPTED"
+                - "WORK_ORDER_DECLINED"
+                - "WORK_ORDER_DONE"
                 - "WORK_ORDER_SUBMITTED"
                 - "WORK_ORDER_REVIEW_REMINDER"
                 - "WORK_ORDER_APPROVED"
                 - "WORK_ORDER_REJECTED"
-                - "WORK_ORDER_COMPLETED"
-                - "WORK_ORDER_ACCEPTED"
-                - "WORK_ORDER_DECLINED"
                 - "COLUMN_OPEN_TOO_LONG"
                 - "COMMAND_ATTENTION"
                 - "PLAN_SKIPPED"
@@ -7680,7 +7680,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Reconcile an uncertain maintenance command"
-      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin). Issues #89, #104: a command made under a work order is reconciled by that work order's assignee or a manager (WORK_ORDER_MANAGE) while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin). Issues #89, #104: a command made under a work order is reconciled by that work order's assignee or a manager (WORK_ORDER_MANAGE) while it is IN_PROGRESS (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE."
       "operationId": "reconcileMaintenanceCommand"
       "parameters":
         -
@@ -7764,6 +7764,7 @@ paths:
               "enum":
                 - "OPEN"
                 - "ASSIGNED"
+                - "ACCEPTED"
                 - "IN_PROGRESS"
                 - "PENDING_REVIEW"
                 - "DONE"
@@ -7908,7 +7909,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Create a work order"
-      "description": "WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past."
+      "description": "WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past."
       "operationId": "createWorkOrder"
       "requestBody":
         "content":
@@ -7983,6 +7984,7 @@ paths:
               "enum":
                 - "OPEN"
                 - "ASSIGNED"
+                - "ACCEPTED"
                 - "IN_PROGRESS"
                 - "PENDING_REVIEW"
                 - "DONE"
@@ -8261,7 +8263,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Assign or reassign"
-      "description": "WORK_ORDER_MANAGE. OPEN -> ASSIGNED; ASSIGNED and IN_PROGRESS keep their status with the new assignee, who is notified."
+      "description": "WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified."
       "operationId": "assignWorkOrder"
       "parameters":
         -
@@ -8330,7 +8332,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Unassign"
-      "description": "WORK_ORDER_MANAGE. ASSIGNED -> OPEN."
+      "description": "WORK_ORDER_MANAGE. ASSIGNED or ACCEPTED -> OPEN."
       "operationId": "unassignWorkOrder"
       "parameters":
         -
@@ -8394,74 +8396,6 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_MANAGE"
-  "/api/v1/work-orders/{id}/start":
-    "post":
-      "tags":
-        - "Work Orders"
-      "summary": "Start a work order"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). ASSIGNED -> IN_PROGRESS; again: 200 unchanged. RESTOCK / MAINTENANCE (INCIDENT with stopMachine) put an ACTIVE machine in MAINTENANCE: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE. Body optional."
-      "operationId": "startWorkOrder"
-      "parameters":
-        -
-          "name": "id"
-          "in": "path"
-          "description": "Work order UUID."
-          "required": true
-          "schema":
-            "type": "string"
-            "format": "uuid"
-      "requestBody":
-        "content":
-          "application/json":
-            "schema":
-              "$ref": "#/components/schemas/StartWorkOrderRequest"
-      "responses":
-        "200":
-          "description": "Work order after the action"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
-        "404":
-          "description": "Work order (or linked alert) not found, or assigned to someone else"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "409":
-          "description": "Invalid transition, stale version or machine precondition (code at the start of the message)"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid filter, paging or body"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "403":
-          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "500":
-          "description": "Unexpected server error; no internal details"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-      "security":
-        -
-          "bearerAuth": []
-      "x-required-permission": "WORK_ORDER_EXECUTE"
   "/api/v1/work-orders/{id}/notes":
     "post":
       "tags":
@@ -8531,81 +8465,12 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_EXECUTE"
-  "/api/v1/work-orders/{id}/complete":
-    "post":
-      "tags":
-        - "Work Orders"
-      "summary": "Submit a work order for review"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE."
-      "operationId": "completeWorkOrder"
-      "parameters":
-        -
-          "name": "id"
-          "in": "path"
-          "description": "Work order UUID."
-          "required": true
-          "schema":
-            "type": "string"
-            "format": "uuid"
-      "requestBody":
-        "content":
-          "application/json":
-            "schema":
-              "$ref": "#/components/schemas/CompleteWorkOrderRequest"
-        "required": true
-      "responses":
-        "200":
-          "description": "Work order after the action"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
-        "404":
-          "description": "Work order (or linked alert) not found, or assigned to someone else"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "409":
-          "description": "Invalid transition, stale version or machine precondition (code at the start of the message)"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid filter, paging or body"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "403":
-          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "500":
-          "description": "Unexpected server error; no internal details"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-      "security":
-        -
-          "bearerAuth": []
-      "x-required-permission": "WORK_ORDER_EXECUTE"
   "/api/v1/work-orders/{id}/cancel":
     "post":
       "tags":
         - "Work Orders"
       "summary": "Cancel a work order"
-      "description": "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning)."
+      "description": "WORK_ORDER_MANAGE. Any unfinished status -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning)."
       "operationId": "cancelWorkOrder"
       "parameters":
         -
@@ -8814,7 +8679,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Create a work order for an alert"
-      "description": "WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED (the message names that work order). Body optional."
+      "description": "WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED (the message names that work order). selfAssign: ACCEPTED by the caller. Body optional."
       "operationId": "createWorkOrderFromAlert"
       "parameters":
         -
@@ -12767,7 +12632,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Set the checklist of a work order"
-      "description": "WORK_ORDER_MANAGE, work order OPEN or ASSIGNED (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist)."
+      "description": "WORK_ORDER_MANAGE, work order not yet checked in (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist)."
       "operationId": "replaceWorkOrderChecklist"
       "parameters":
         -
@@ -12792,7 +12657,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
         "409":
-          "description": "Not OPEN / ASSIGNED, or stale version"
+          "description": "Already checked in, or stale version"
           "content":
             "application/json":
               "schema":
@@ -12894,81 +12759,12 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "MAINTENANCE_PLAN_MANAGE"
-  "/api/v1/work-orders/{id}/reject":
-    "post":
-      "tags":
-        - "Work Orders"
-      "summary": "Send a submitted work order back"
-      "description": "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> IN_PROGRESS with a required reason and the version (409 STALE_VERSION). rejectionCount + 1; the attempt restarts now, so a new AT_MACHINE photo is required before the next submission; the assignee is notified."
-      "operationId": "rejectWorkOrder"
-      "parameters":
-        -
-          "name": "id"
-          "in": "path"
-          "description": "Work order UUID."
-          "required": true
-          "schema":
-            "type": "string"
-            "format": "uuid"
-      "requestBody":
-        "content":
-          "application/json":
-            "schema":
-              "$ref": "#/components/schemas/RejectWorkOrderRequest"
-        "required": true
-      "responses":
-        "200":
-          "description": "Work order after the action"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
-        "404":
-          "description": "Work order not found"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "409":
-          "description": "Not PENDING_REVIEW, or stale version"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid filter, paging or body"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "403":
-          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "500":
-          "description": "Unexpected server error; no internal details"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-      "security":
-        -
-          "bearerAuth": []
-      "x-required-permission": "WORK_ORDER_REVIEW"
   "/api/v1/work-orders/{id}/checklist/{itemId}/check":
     "post":
       "tags":
         - "Work Orders"
       "summary": "Tick or untick a checklist item"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the submission."
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the check-out."
       "operationId": "checkWorkOrderChecklistItem"
       "parameters":
         -
@@ -13127,7 +12923,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Attach a photo to a work order"
-      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept for the reviewer. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type=\"file\" accept=\"image/*\" capture=\"environment\">."
+      "description": "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept. The photos of the check-in and check-out come with those requests, not here. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type=\"file\" accept=\"image/*\" capture=\"environment\">."
       "operationId": "uploadWorkOrderAttachment"
       "parameters":
         -
@@ -13150,6 +12946,8 @@ paths:
               - "BEFORE"
               - "AFTER"
               - "CHECKLIST"
+              - "CHECK_IN"
+              - "CHECK_OUT"
         -
           "name": "checklistItemId"
           "in": "query"
@@ -13242,138 +13040,12 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_EXECUTE"
-  "/api/v1/work-orders/{id}/approve":
-    "post":
-      "tags":
-        - "Work Orders"
-      "summary": "Approve a submitted work order"
-      "description": "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> DONE with an optional note and the version the reviewer looked at (409 STALE_VERSION). completedBy = the submitter. Every completion effect runs now: linked alerts resolved (unless the submission said otherwise), RESTOCK health check, maintenance plan next due date; the assignee is notified."
-      "operationId": "approveWorkOrder"
-      "parameters":
-        -
-          "name": "id"
-          "in": "path"
-          "description": "Work order UUID."
-          "required": true
-          "schema":
-            "type": "string"
-            "format": "uuid"
-      "requestBody":
-        "content":
-          "application/json":
-            "schema":
-              "$ref": "#/components/schemas/ApproveWorkOrderRequest"
-        "required": true
-      "responses":
-        "200":
-          "description": "Work order after the action"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
-        "404":
-          "description": "Work order not found"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "409":
-          "description": "Not PENDING_REVIEW, or stale version"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "400":
-          "description": "Malformed UUID, invalid filter, paging or body"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "403":
-          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "500":
-          "description": "Unexpected server error; no internal details"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-      "security":
-        -
-          "bearerAuth": []
-      "x-required-permission": "WORK_ORDER_REVIEW"
-  "/api/v1/work-orders/{id}/review":
-    "get":
-      "tags":
-        - "Work Orders"
-      "summary": "Review view of a work order"
-      "description": "WORK_ORDER_REVIEW (ADMIN). The work order (result note, linked alerts in their current state, restock summary, checklist), the checklist with its photos, the photos grouped by phase (signed URLs and flags), the evidence rules not met now, what the machine reported from the first start to the submission (maintenance commands incl. refill gate, machine events) and earlier rejections. Any status. Pending reviews: GET /api/v1/work-orders?status=PENDING_REVIEW."
-      "operationId": "getWorkOrderReview"
-      "parameters":
-        -
-          "name": "id"
-          "in": "path"
-          "description": "Work order UUID."
-          "required": true
-          "schema":
-            "type": "string"
-            "format": "uuid"
-      "responses":
-        "200":
-          "description": "Review view"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiResponseWorkOrderReviewResponse"
-        "400":
-          "description": "Malformed UUID, invalid body, image or form field"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "401":
-          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "403":
-          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "404":
-          "description": "Work order, attachment or checklist item not found, or the work order is assigned to someone else"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-        "500":
-          "description": "Unexpected server error; no internal details"
-          "content":
-            "application/json":
-              "schema":
-                "$ref": "#/components/schemas/ApiErrorResponse"
-      "security":
-        -
-          "bearerAuth": []
-      "x-required-permission": "WORK_ORDER_REVIEW"
   "/api/v1/work-orders/{id}/attachments/{attachmentId}":
     "delete":
       "tags":
         - "Work Orders"
       "summary": "Remove a photo"
-      "description": "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing."
+      "description": "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). The check-in photo stays (409 CHECK_PHOTO_KEPT). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing."
       "operationId": "deleteWorkOrderAttachment"
       "parameters":
         -
@@ -13496,7 +13168,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Add a task to a work order"
-      "description": "WORK_ORDER_MANAGE. Work order not DONE, CANCELLED or PENDING_REVIEW (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task)."
+      "description": "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task)."
       "operationId": "addWorkOrderTask"
       "parameters":
         -
@@ -13779,7 +13451,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Skip a task with a reason"
-      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. The reason is the variance explanation the reviewer sees."
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. The reason stays in the history."
       "operationId": "skipWorkOrderTask"
       "parameters":
         -
@@ -14426,6 +14098,356 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "MACHINE_READ"
+  "/api/v1/work-orders/{id}/decline":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Decline a work order"
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED or ACCEPTED -> OPEN without assignee, with a reason; the WORK_ORDER_MANAGE holders are notified. Not after the check-in (409)."
+      "operationId": "declineWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/DeclineWorkOrderRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found, or the caller is not its assignee"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Invalid transition or precondition (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/check-out":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Check out and finish the work order"
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). 409 COLUMN_OPEN / REFILL_GATE_OPEN while a column or refill gate of the machine is open, MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified."
+      "operationId": "checkOutWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "multipart/form-data":
+            "schema":
+              "type": "object"
+              "properties":
+                "photo":
+                  "type": "string"
+                  "format": "binary"
+                  "description": "The photo taken after the work (required)."
+                "data":
+                  "$ref": "#/components/schemas/CheckOutRequest"
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found, or the caller is not its assignee"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Invalid transition or precondition (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/check-in":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Check in at the machine"
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most 10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters). An ACTIVE machine goes to MAINTENANCE for every type: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes."
+      "operationId": "checkInWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "note"
+          "in": "query"
+          "description": "Optional note, at most 500 characters."
+          "required": false
+          "schema":
+            "type": "string"
+      "requestBody":
+        "content":
+          "multipart/form-data":
+            "schema":
+              "type": "object"
+              "properties":
+                "photo":
+                  "type": "string"
+                  "format": "binary"
+                  "description": "The photo taken at the machine (required)."
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found, or the caller is not its assignee"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Invalid transition or precondition (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/accept":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Accept a work order"
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. No body."
+      "operationId": "acceptWorkOrder"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Work order after the action"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderResponse"
+        "404":
+          "description": "Work order not found, or the caller is not its assignee"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Invalid transition or precondition (code at the start of the message)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/work-log":
+    "get":
+      "tags":
+        - "Work Orders"
+      "summary": "Work log of a finished work order"
+      "description": "Same visibility as the detail. Issue #109: worker, times, photos with signed links and flags, maintenance commands, stock moved per column, notes and resolved alerts. DONE or CANCELLED only (409 WORK_ORDER_NOT_FINISHED)."
+      "operationId": "getWorkOrderWorkLog"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Work log"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkLogResponse"
+        "404":
+          "description": "Work order not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "WORK_ORDER_NOT_FINISHED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID, invalid filter, paging or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_READ_ASSIGNED"
 
 components:
   securitySchemes:
@@ -16642,7 +16664,7 @@ components:
           "description": "Event UUID."
         "eventType":
           "type": "string"
-          "description": "MACHINE: the reported eventType (DISPENSE_ACCEPTED, FAULT, BOOT, unknown types too), STATUS_ONLINE or STATUS_OFFLINE; BACKEND: BACKEND_DISPENSE_FAILED, BACKEND_DISPENSE_LATE_SUCCESS, BACKEND_DISPENSE_MULTIPLE_BOWLS, BACKEND_MAINTENANCE_ENTERED, BACKEND_REBOOT_DETECTED."
+          "description": "MACHINE: the reported eventType (DISPENSE_ACCEPTED, FAULT, BOOT, unknown types too), STATUS_ONLINE or STATUS_OFFLINE; BACKEND: BACKEND_DISPENSE_FAILED, BACKEND_DISPENSE_LATE_SUCCESS, BACKEND_DISPENSE_MULTIPLE_BOWLS, BACKEND_MAINTENANCE_ENTERED, BACKEND_REBOOT_DETECTED, ACTIVATED_BY_WORK_ORDER."
           "example": "DISPENSE_ABORTED"
         "source":
           "type": "string"
@@ -17074,13 +17096,13 @@ components:
             - "WORK_ORDER_OVERDUE"
             - "WORK_ORDER_SYSTEM_CREATED"
             - "WORK_ORDER_TASK_ADDED"
+            - "WORK_ORDER_ACCEPTED"
+            - "WORK_ORDER_DECLINED"
+            - "WORK_ORDER_DONE"
             - "WORK_ORDER_SUBMITTED"
             - "WORK_ORDER_REVIEW_REMINDER"
             - "WORK_ORDER_APPROVED"
             - "WORK_ORDER_REJECTED"
-            - "WORK_ORDER_COMPLETED"
-            - "WORK_ORDER_ACCEPTED"
-            - "WORK_ORDER_DECLINED"
             - "COLUMN_OPEN_TOO_LONG"
             - "COMMAND_ATTENTION"
             - "PLAN_SKIPPED"
@@ -17440,7 +17462,7 @@ components:
           "description": "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open (informational; stacked bowls may count as one)."
         "bowlCountMismatch":
           "type": "boolean"
-          "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: shown in the work order review."
+          "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: to be checked on site."
       "required":
         - "bowlCountMismatch"
     "MaintenanceTargetItem":
@@ -17560,7 +17582,7 @@ components:
           "format": "int32"
     "WorkOrderResponse":
       "type": "object"
-      "description": "A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject."
+      "description": "A work order. version is sent back on edit, assign, unassign, cancel and checklist changes."
       "properties":
         "id":
           "type": "string"
@@ -17606,6 +17628,7 @@ components:
           "enum":
             - "OPEN"
             - "ASSIGNED"
+            - "ACCEPTED"
             - "IN_PROGRESS"
             - "PENDING_REVIEW"
             - "DONE"
@@ -17630,11 +17653,30 @@ components:
         "overdue":
           "type": "boolean"
           "description": "Due time passed while unfinished."
+        "acceptedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #109: when the current assignee accepted it."
         "startedAt":
           "type":
             - "string"
             - "null"
           "format": "date-time"
+          "description": "= checkedInAt since issue #109."
+        "checkedInAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #109; null on work orders started before check-in existed."
+        "checkedOutAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #109; null on work orders finished before check-out existed."
         "completedAt":
           "type":
             - "string"
@@ -17840,6 +17882,11 @@ components:
             "$ref": "#/components/schemas/WorkOrderTaskInput"
           "maxItems": 20
           "minItems": 0
+        "selfAssign":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId."
       "required":
         - "machineId"
         - "title"
@@ -17924,6 +17971,11 @@ components:
             - "TASK_DONE"
             - "TASK_SKIPPED"
             - "TASK_REOPENED"
+            - "ACCEPTED"
+            - "DECLINED"
+            - "CHECKED_IN"
+            - "CHECKED_OUT"
+            - "AUTO_APPROVED"
         "statusBefore":
           "type":
             - "string"
@@ -17931,6 +17983,7 @@ components:
           "enum":
             - "OPEN"
             - "ASSIGNED"
+            - "ACCEPTED"
             - "IN_PROGRESS"
             - "PENDING_REVIEW"
             - "DONE"
@@ -17942,6 +17995,7 @@ components:
           "enum":
             - "OPEN"
             - "ASSIGNED"
+            - "ACCEPTED"
             - "IN_PROGRESS"
             - "PENDING_REVIEW"
             - "DONE"
@@ -17987,16 +18041,6 @@ components:
           "format": "int64"
       "required":
         - "version"
-    "StartWorkOrderRequest":
-      "type": "object"
-      "additionalProperties": false
-      "description": "Optional body. stopMachine only matters for INCIDENT (RESTOCK and MAINTENANCE always stop the machine)."
-      "properties":
-        "stopMachine":
-          "type":
-            - "boolean"
-            - "null"
-          "description": "INCIDENT: put the machine in MAINTENANCE. Default false."
     "WorkOrderNoteRequest":
       "type": "object"
       "additionalProperties": false
@@ -18007,27 +18051,6 @@ components:
           "minLength": 0
       "required":
         - "note"
-    "CompleteWorkOrderRequest":
-      "type": "object"
-      "additionalProperties": false
-      "properties":
-        "resultNote":
-          "type": "string"
-          "example": "Thay servo 2"
-          "maxLength": 2000
-          "minLength": 0
-        "resolveLinkedAlerts":
-          "type":
-            - "boolean"
-            - "null"
-          "description": "Resolve the linked OPEN/ACKNOWLEDGED alerts. Default true."
-        "lineVariances":
-          "type": "array"
-          "description": "Issue #68, RESTOCK: a reason for each line whose loaded quantity differs from the planned one."
-          "items":
-            "$ref": "#/components/schemas/LineVariance"
-      "required":
-        - "resultNote"
     "CancelWorkOrderRequest":
       "type": "object"
       "additionalProperties": false
@@ -18095,6 +18118,11 @@ components:
             - "string"
             - "null"
           "format": "date-time"
+        "selfAssign":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId."
     "ApiResponseRestockSuggestionResponse":
       "type": "object"
       "properties":
@@ -19371,6 +19399,7 @@ components:
           "enum":
             - "OPEN"
             - "ASSIGNED"
+            - "ACCEPTED"
             - "IN_PROGRESS"
             - "PENDING_REVIEW"
             - "DONE"
@@ -19672,7 +19701,7 @@ components:
           "format": "int64"
     "WorkOrders":
       "type": "object"
-      "description": "open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = OPEN / ASSIGNED / IN_PROGRESS past due, assignedToMe = unfinished (PENDING_REVIEW included) assigned to the caller."
+      "description": "open = OPEN, ASSIGNED or ACCEPTED (not started), inProgress = IN_PROGRESS, overdue = any of them past due, assignedToMe = unfinished and assigned to the caller."
       "properties":
         "open":
           "type": "integer"
@@ -19689,7 +19718,7 @@ components:
         "pendingReview":
           "type": "integer"
           "format": "int64"
-          "description": "Issue #82: submitted work orders waiting for review (not overdue for Staff; counted in assignedToMe)."
+          "description": "Always 0 since issue #109 (no review step); kept for older clients."
     "Stock":
       "type": "object"
       "description": "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today."
@@ -20301,23 +20330,6 @@ components:
           "type": "boolean"
         "photoRequired":
           "type": "boolean"
-    "RejectWorkOrderRequest":
-      "type": "object"
-      "additionalProperties": false
-      "description": "Issue #82: send a PENDING_REVIEW work order back to the assignee."
-      "properties":
-        "version":
-          "type": "integer"
-          "format": "int64"
-          "description": "The version the reviewer looked at (stale: 409 STALE_VERSION)."
-        "reason":
-          "type": "string"
-          "example": "Ảnh tại máy không thấy mã máy, chụp lại"
-          "maxLength": 1000
-          "minLength": 0
-      "required":
-        - "reason"
-        - "version"
     "CheckChecklistItemRequest":
       "type": "object"
       "additionalProperties": false
@@ -20351,6 +20363,8 @@ components:
             - "BEFORE"
             - "AFTER"
             - "CHECKLIST"
+            - "CHECK_IN"
+            - "CHECK_OUT"
         "checklistItemId":
           "type":
             - "string"
@@ -20383,7 +20397,7 @@ components:
           "format": "int32"
         "flags":
           "type": "array"
-          "description": "Signals for the reviewer; never block a submission."
+          "description": "Signals about the photo; they never block anything."
           "items":
             "type": "string"
             "enum":
@@ -20421,168 +20435,6 @@ components:
           "type": "string"
         "data":
           "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-    "ApproveWorkOrderRequest":
-      "type": "object"
-      "additionalProperties": false
-      "description": "Issue #82: approve a PENDING_REVIEW work order."
-      "properties":
-        "version":
-          "type": "integer"
-          "format": "int64"
-          "description": "The version the reviewer looked at (stale: 409 STALE_VERSION)."
-        "note":
-          "type":
-            - "string"
-            - "null"
-          "example": "Ảnh rõ, đúng máy"
-          "maxLength": 1000
-          "minLength": 0
-      "required":
-        - "version"
-    "ApiResponseWorkOrderReviewResponse":
-      "type": "object"
-      "properties":
-        "timestamp":
-          "type": "string"
-          "format": "date-time"
-        "message":
-          "type": "string"
-        "data":
-          "$ref": "#/components/schemas/WorkOrderReviewResponse"
-    "WorkOrderReviewResponse":
-      "type": "object"
-      "description": "Issue #82: everything a reviewer needs to approve or reject a work order."
-      "properties":
-        "workOrder":
-          "$ref": "#/components/schemas/WorkOrderResponse"
-          "description": "The work order: result note, linked alerts (current state), restock summary, checklist, review fields."
-        "checklist":
-          "type": "array"
-          "description": "Checklist items with their CHECKLIST photos."
-          "items":
-            "$ref": "#/components/schemas/ReviewChecklistItem"
-        "attachments":
-          "$ref": "#/components/schemas/AttachmentGroups"
-        "missingEvidence":
-          "type": "object"
-          "additionalProperties":
-            "type": "string"
-          "description": "Evidence rules not met now (code -> what is missing); empty when a submit would pass them."
-        "machineActivity":
-          "$ref": "#/components/schemas/MachineActivity"
-        "previousRejections":
-          "type": "array"
-          "description": "Earlier rejections, oldest first."
-          "items":
-            "$ref": "#/components/schemas/Rejection"
-        "tasks":
-          "type": "array"
-          "description": "Issue #93: the tasks with their progress, skip reasons and commands (summary in workOrder.taskSummary)."
-          "items":
-            "$ref": "#/components/schemas/WorkOrderTaskResponse"
-    "ReviewChecklistItem":
-      "type": "object"
-      "properties":
-        "item":
-          "$ref": "#/components/schemas/WorkOrderChecklistItemResponse"
-        "photos":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-    "AttachmentGroups":
-      "type": "object"
-      "properties":
-        "atMachine":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-        "before":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-        "after":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-        "checklist":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-    "MachineActivity":
-      "type": "object"
-      "description": "What the machine reported while the work order was worked on: from the first start to the last submission (to = null: still being worked on, everything so far). At most 200 rows of each list."
-      "properties":
-        "from":
-          "type":
-            - "string"
-            - "null"
-          "format": "date-time"
-          "description": "First start; null when never started."
-        "to":
-          "type":
-            - "string"
-            - "null"
-          "format": "date-time"
-        "maintenanceCommands":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/MaintenanceCommandActivity"
-        "machineEvents":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/MachineEventActivity"
-    "MaintenanceCommandActivity":
-      "type": "object"
-      "properties":
-        "id":
-          "type": "string"
-          "format": "uuid"
-        "commandCode":
-          "type": "string"
-        "operation":
-          "type": "string"
-        "status":
-          "type": "string"
-        "slotCode":
-          "type":
-            - "string"
-            - "null"
-        "reason":
-          "type":
-            - "string"
-            - "null"
-        "removedCount":
-          "type":
-            - "integer"
-            - "null"
-          "format": "int32"
-        "createdAt":
-          "type": "string"
-          "format": "date-time"
-        "finishedAt":
-          "type":
-            - "string"
-            - "null"
-          "format": "date-time"
-    "MachineEventActivity":
-      "type": "object"
-      "properties":
-        "eventType":
-          "type": "string"
-        "createdAt":
-          "type": "string"
-          "format": "date-time"
-    "Rejection":
-      "type": "object"
-      "properties":
-        "reviewer":
-          "type": "null"
-          "$ref": "#/components/schemas/WorkOrderUser"
-        "reason":
-          "type": "string"
-        "rejectedAt":
-          "type": "string"
-          "format": "date-time"
     "ApiResponseListWorkOrderTaskResponse":
       "type": "object"
       "properties":
@@ -20814,7 +20666,7 @@ components:
     "SkipWorkOrderTaskRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Issue #93: why the task is not done (the variance explanation the reviewer sees)."
+      "description": "Issue #93: why the task is not done (kept in the history)."
       "properties":
         "reason":
           "type": "string"
@@ -21233,3 +21085,207 @@ components:
             - "ACTIVE"
             - "INACTIVE"
             - "MAINTENANCE"
+    "DeclineWorkOrderRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #109: the assignee gives the work back."
+      "properties":
+        "reason":
+          "type": "string"
+          "example": "Hôm nay tôi nghỉ phép"
+          "maxLength": 500
+          "minLength": 0
+        "version":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int64"
+          "description": "Optional: the version last read (stale: 409 STALE_VERSION)."
+      "required":
+        - "reason"
+    "CheckOutRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #109: the JSON part `data` of a check-out."
+      "properties":
+        "resultNote":
+          "type": "string"
+          "example": "Thay servo 2"
+          "maxLength": 2000
+          "minLength": 0
+        "lineVariances":
+          "type": "array"
+          "description": "RESTOCK: a reason for each line whose loaded quantity differs from the planned one."
+          "items":
+            "$ref": "#/components/schemas/LineVariance"
+      "required":
+        - "resultNote"
+    "ApiResponseWorkLogResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkLogResponse"
+    "WorkLogAlert":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "type":
+          "type": "string"
+    "WorkLogCommand":
+      "type": "object"
+      "properties":
+        "slotCode":
+          "type":
+            - "string"
+            - "null"
+        "operation":
+          "type": "string"
+        "status":
+          "type": "string"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+        "finishedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "failureReason":
+          "type":
+            - "string"
+            - "null"
+    "WorkLogNote":
+      "type": "object"
+      "properties":
+        "at":
+          "type": "string"
+          "format": "date-time"
+        "author":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+          "description": "null = the system."
+        "note":
+          "type": "string"
+    "WorkLogResponse":
+      "type": "object"
+      "description": "Issue #109: what was done under a finished work order. Photo links are signed and expire after a few minutes: read again for fresh ones."
+      "properties":
+        "workOrder":
+          "$ref": "#/components/schemas/WorkLogWorkOrder"
+        "worker":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderUser"
+          "description": "Who did the work (the last assignee); null when it was cancelled unassigned."
+        "assignedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "acceptedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "checkedInAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Check-in (the start, for work orders from before check-in existed)."
+        "checkedOutAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Check-out (the submission or completion, for work orders from before check-out existed)."
+        "minutesAtMachine":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int64"
+          "description": "Whole minutes between check-in and check-out."
+        "checkInPhoto":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "checkOutPhoto":
+          "type": "null"
+          "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "otherPhotos":
+          "type": "array"
+          "description": "Every other photo not removed, oldest first."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "commands":
+          "type": "array"
+          "description": "Maintenance commands sent under the work order, oldest first."
+          "items":
+            "$ref": "#/components/schemas/WorkLogCommand"
+        "stock":
+          "type": "array"
+          "description": "Bowls moved per column; columns without any movement or sensor count are left out."
+          "items":
+            "$ref": "#/components/schemas/WorkLogStock"
+        "notes":
+          "type": "array"
+          "description": "Notes in time order: check-in note, notes, result or cancel reason."
+          "items":
+            "$ref": "#/components/schemas/WorkLogNote"
+        "resolvedAlerts":
+          "type": "array"
+          "description": "Linked alerts this work order resolved."
+          "items":
+            "$ref": "#/components/schemas/WorkLogAlert"
+    "WorkLogStock":
+      "type": "object"
+      "properties":
+        "slotCode":
+          "type": "string"
+        "loaded":
+          "type": "integer"
+          "format": "int64"
+        "removed":
+          "type": "integer"
+          "format": "int64"
+        "handedOver":
+          "type": "integer"
+          "format": "int64"
+          "description": "Bowls handed over by hand; 0 until hand-over exists."
+        "sensorCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int64"
+          "description": "Bowls the machine counted while emptying the column; null when it reported none."
+    "WorkLogWorkOrder":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "type":
+          "type": "string"
+          "enum":
+            - "RESTOCK"
+            - "MAINTENANCE"
+            - "INCIDENT"
+        "status":
+          "type": "string"
+          "enum":
+            - "OPEN"
+            - "ASSIGNED"
+            - "ACCEPTED"
+            - "IN_PROGRESS"
+            - "PENDING_REVIEW"
+            - "DONE"
+            - "CANCELLED"
+        "machineCode":
+          "type": "string"

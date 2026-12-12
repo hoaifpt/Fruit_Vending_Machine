@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.workorder.service;
 
+import com.fruitmachine.backend.user.repository.UserRepository;
+import com.fruitmachine.backend.user.entity.User;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.notification.enums.NotificationTargetType;
@@ -31,6 +33,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class WorkOrderNotifier {
     private final WorkOrderRepository workOrders;
     private final NotificationPublisher publisher;
+    private final UserRepository users;
     private final BusinessCalendar calendar;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -69,30 +72,27 @@ public class WorkOrderNotifier {
                 yield NotificationRequest.of(NotificationType.WORK_ORDER_SYSTEM_CREATED, "Công việc mới " + code + " chưa được giao", message)
                         .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(priority);
             }
-            case COMPLETED -> NotificationRequest.of(NotificationType.WORK_ORDER_COMPLETED, code + " đã hoàn thành",
-                    "Máy " + machine + ": " + order.getResultNote()).to(creator).to(assignee);
+            case ACCEPTED -> NotificationRequest.of(NotificationType.WORK_ORDER_ACCEPTED, name(order.getAssignee()) + " đã nhận " + code, work).to(creator);
+            // Issue #109: nobody has it any more; the managers assign it again.
+            case DECLINED -> NotificationRequest.of(NotificationType.WORK_ORDER_DECLINED,
+                            name(users.findById(notice.previousAssigneeId()).orElse(null)) + " từ chối " + code,
+                            "Máy " + machine + ": " + order.getTitle() + ". Lý do: " + notice.reason())
+                    .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(atLeastWarning);
+            case DONE -> NotificationRequest.of(NotificationType.WORK_ORDER_DONE, code + " đã hoàn thành",
+                    "Máy " + machine + ", " + name(order.getCompletedBy()) + ": " + order.getResultNote()).to(creator).toHoldersOf(Permissions.WORK_ORDER_MANAGE);
             case CANCELLED -> NotificationRequest.of(NotificationType.WORK_ORDER_CANCELLED, code + " đã bị hủy",
                     "Máy " + machine + ": " + order.getCancelReason()).to(creator).to(assignee);
             // Issue #106: the managers too, also when someone is assigned.
             case OVERDUE -> NotificationRequest.of(NotificationType.WORK_ORDER_OVERDUE, code + " đã quá hạn", work
                             + (order.getAssignee() == null ? " (chưa giao)" : " (người làm: " + order.getAssignee().getFullName() + ")"))
                     .to(assignee).toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(atLeastWarning);
-            case SUBMITTED -> NotificationRequest.of(NotificationType.WORK_ORDER_SUBMITTED, code + " chờ duyệt",
-                    order.getType() + ", máy " + machine + ": " + order.getResultNote()).toHoldersOf(Permissions.WORK_ORDER_REVIEW);
-            case APPROVED -> NotificationRequest.of(NotificationType.WORK_ORDER_APPROVED, code + " đã được duyệt",
-                    "Máy " + machine + ": " + order.getResultNote()).to(creator).to(assignee);
-            case REJECTED -> NotificationRequest.of(NotificationType.WORK_ORDER_REJECTED, code + " bị trả lại, cần làm lại",
-                    "Máy " + machine + ": " + order.getReviewNote()).to(assignee).severity(atLeastWarning);
-            case REVIEW_REMINDER -> NotificationRequest.of(NotificationType.WORK_ORDER_REVIEW_REMINDER, code + " chờ duyệt đã lâu",
-                            order.getType() + ", máy " + machine + ", gửi duyệt lúc " + time(order.getSubmittedAt()) + ": " + order.getResultNote())
-                    .toHoldersOf(Permissions.WORK_ORDER_REVIEW).severity(atLeastWarning);
             case TASK_ADDED -> NotificationRequest.of(NotificationType.WORK_ORDER_TASK_ADDED, code + " có công việc mới",
                     "Máy " + machine + ": đã thêm việc cần làm ở cột, xem danh sách việc của phiếu.").to(assignee).severity(priority);
         };
     }
 
-    private String time(java.time.Instant instant) {
-        return instant == null ? "không rõ" : DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(instant);
+    private static String name(User user) {
+        return user == null ? "Người làm" : user.getFullName();
     }
 
     private String due(WorkOrder order) {

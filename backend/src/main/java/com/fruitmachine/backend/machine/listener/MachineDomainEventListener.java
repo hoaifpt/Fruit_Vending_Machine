@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.machine.listener;
 
+import com.fruitmachine.backend.machine.event.MachineActivatedEvent;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.dispense.event.DispenseFailedEvent;
@@ -32,6 +33,8 @@ public class MachineDomainEventListener {
     public static final String DISPENSE_LATE_SUCCESS = "BACKEND_DISPENSE_LATE_SUCCESS";
     public static final String DISPENSE_MULTIPLE_BOWLS = "BACKEND_DISPENSE_MULTIPLE_BOWLS";
     public static final String MAINTENANCE_ENTERED = "BACKEND_MAINTENANCE_ENTERED";
+    /** Issue #109: the last check-out gave the machine back. */
+    public static final String ACTIVATED_BY_WORK_ORDER = "ACTIVATED_BY_WORK_ORDER";
     public static final String REBOOT_DETECTED = "BACKEND_REBOOT_DETECTED";
 
     private final MachineEventRecorder history;
@@ -58,6 +61,11 @@ public class MachineDomainEventListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(MachineMaintenanceEnteredEvent event) {
         record(event.machineId(), MAINTENANCE_ENTERED, JsonNodeFactory.instance.objectNode().put("reason", event.reason()));
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(MachineActivatedEvent event) {
+        record(event.machineId(), ACTIVATED_BY_WORK_ORDER, JsonNodeFactory.instance.objectNode().put("reason", event.reason()));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)

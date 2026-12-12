@@ -24,7 +24,8 @@ public record CreateWorkOrderRequest(
         @Valid @Schema(description = "Issue #68, RESTOCK only (needs RESTOCK_PLAN): planned lines; other types must leave it out.") List<RestockLineInput> restockLines,
         @Valid @jakarta.validation.constraints.Size(max = 20) @Schema(types = {"array", "null"}, description = "Issue #93, optional (at most 20): per-slot tasks "
                 + "of the work order (slots of its machine; one per slot and type). With tasks the assignee must hold MAINTENANCE_COMMAND_EXECUTE "
-                + "(400 ASSIGNEE_CANNOT_OPERATE).") List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks) {
+                + "(400 ASSIGNEE_CANNOT_OPERATE).") List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks,
+        @Schema(types = {"boolean", "null"}, description = "Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId.") Boolean selfAssign) {
     public CreateWorkOrderRequest {
         title = title == null ? null : title.strip();
         description = description == null || description.isBlank() ? null : description.strip();

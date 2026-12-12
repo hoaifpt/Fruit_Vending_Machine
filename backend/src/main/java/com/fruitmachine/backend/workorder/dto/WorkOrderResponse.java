@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-@Schema(description = "A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject.")
+@Schema(description = "A work order. version is sent back on edit, assign, unassign, cancel and checklist changes.")
 public record WorkOrderResponse(
         UUID id,
         @Schema(example = "WO-20261113-K7QF") String code,
@@ -28,7 +28,10 @@ public record WorkOrderResponse(
         @Schema(nullable = true, description = "null = created by the system.") WorkOrderUser createdBy,
         @Schema(nullable = true) Instant dueAt,
         @Schema(description = "Due time passed while unfinished.") boolean overdue,
-        @Schema(nullable = true) Instant startedAt,
+        @Schema(nullable = true, description = "Issue #109: when the current assignee accepted it.") Instant acceptedAt,
+        @Schema(nullable = true, description = "= checkedInAt since issue #109.") Instant startedAt,
+        @Schema(nullable = true, description = "Issue #109; null on work orders started before check-in existed.") Instant checkedInAt,
+        @Schema(nullable = true, description = "Issue #109; null on work orders finished before check-out existed.") Instant checkedOutAt,
         @Schema(nullable = true) Instant completedAt,
         @Schema(nullable = true) WorkOrderUser completedBy,
         @Schema(nullable = true) String resultNote,

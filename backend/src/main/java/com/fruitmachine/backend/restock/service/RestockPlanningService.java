@@ -101,7 +101,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (planned.isEmpty()) throw conflict(NOTHING_TO_RESTOCK, "no slot of this machine needs restocking (or no product is known for it)");
         String title = request.title() == null || request.title().isBlank() ? "Nạp hàng máy " + machine.getCode() : request.title().strip();
         WorkOrderResponse created = workOrders.create(new CreateWorkOrderRequest(WorkOrderType.RESTOCK, machineId, title, null, request.priority(),
-                request.assigneeId(), request.dueAt(), planned, tasks));
+                request.assigneeId(), request.dueAt(), planned, tasks, null));
         workOrders.linkAlertsQuietly(created.id(), queries.openStockAlerts(machineId, slotIds));
         return workOrders.get(created.id());
     }

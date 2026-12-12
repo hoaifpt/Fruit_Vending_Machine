@@ -9,11 +9,9 @@ import com.fruitmachine.backend.workorder.dto.WorkOrderResponse;
 import com.fruitmachine.backend.workorder.evidence.dto.CheckChecklistItemRequest;
 import com.fruitmachine.backend.workorder.evidence.dto.ReplaceChecklistRequest;
 import com.fruitmachine.backend.workorder.evidence.dto.WorkOrderAttachmentResponse;
-import com.fruitmachine.backend.workorder.evidence.dto.WorkOrderReviewResponse;
 import com.fruitmachine.backend.workorder.evidence.enums.AttachmentPhase;
 import com.fruitmachine.backend.workorder.evidence.service.ChecklistService;
 import com.fruitmachine.backend.workorder.evidence.service.EvidenceService;
-import com.fruitmachine.backend.workorder.evidence.service.WorkOrderReviewService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -31,7 +29,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-/** Issue #82: photo evidence, checklists and the review view of work orders. */
+/** Issue #82: photo evidence and checklists of work orders. */
 @RestController
 @RequestMapping(value = "/api/v1/work-orders/{id}", produces = "application/json")
 @RequiredArgsConstructor
@@ -47,7 +45,6 @@ import org.springframework.web.multipart.MultipartFile;
 public class WorkOrderEvidenceController {
     private final EvidenceService evidence;
     private final ChecklistService checklists;
-    private final WorkOrderReviewService reviews;
 
     @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
@@ -55,8 +52,8 @@ public class WorkOrderEvidenceController {
             description = "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or "
                     + "PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; "
                     + "BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline "
-                    + "(orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept for the "
-                    + "reviewer. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: "
+                    + "(orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept. "
+                    + "The photos of the check-in and check-out come with those requests, not here. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: "
                     + "<input type=\"file\" accept=\"image/*\" capture=\"environment\">.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Attachment with signed url / thumbnailUrl and flags"),
@@ -93,7 +90,8 @@ public class WorkOrderEvidenceController {
     @DeleteMapping("/attachments/{attachmentId}")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "deleteWorkOrderAttachment", summary = "Remove a photo",
-            description = "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). Soft delete: the "
+            description = "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). The check-in photo "
+                    + "stays (409 CHECK_PHOTO_KEPT). Soft delete: the "
                     + "photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "Removed"),
@@ -108,12 +106,12 @@ public class WorkOrderEvidenceController {
     @PutMapping(value = "/checklist", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "replaceWorkOrderChecklist", summary = "Set the checklist of a work order",
-            description = "WORK_ORDER_MANAGE, work order OPEN or ASSIGNED (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces "
+            description = "WORK_ORDER_MANAGE, work order not yet checked in (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces "
                     + "the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a "
                     + "maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order with the new checklist"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Not OPEN / ASSIGNED, or stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Already checked in, or stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> replaceChecklist(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @RequestBody ReplaceChecklistRequest request) {
@@ -124,7 +122,7 @@ public class WorkOrderEvidenceController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "checkWorkOrderChecklistItem", summary = "Tick or untick a checklist item",
             description = "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when "
-                    + "are recorded), false unticks; optional note. Unticking is allowed until the submission.")
+                    + "are recorded), false unticks; optional note. Unticking is allowed until the check-out.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order with the checklist"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_NOT_IN_PROGRESS", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -132,20 +130,6 @@ public class WorkOrderEvidenceController {
     public ResponseEntity<ApiResponse<WorkOrderResponse>> check(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @PathVariable @Parameter(description = "Checklist item UUID.") UUID itemId, @RequestBody CheckChecklistItemRequest request) {
         return ok("Checklist item updated", checklists.check(id, itemId, request));
-    }
-
-    @GetMapping("/review")
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
-    @Operation(operationId = "getWorkOrderReview", summary = "Review view of a work order",
-            description = "WORK_ORDER_REVIEW (ADMIN). The work order (result note, linked alerts in their current state, restock summary, checklist), the "
-                    + "checklist with its photos, the photos grouped by phase (signed URLs and flags), the evidence rules not met now, what the machine "
-                    + "reported from the first start to the submission (maintenance commands incl. refill gate, machine events) and earlier rejections. "
-                    + "Any status. Pending reviews: GET /api/v1/work-orders?status=PENDING_REVIEW.")
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Review view")
-    })
-    public ResponseEntity<ApiResponse<WorkOrderReviewResponse>> review(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
-        return ok("Work order review retrieved", reviews.review(id));
     }
 
     private static <T> ResponseEntity<ApiResponse<T>> ok(String message, T data) {

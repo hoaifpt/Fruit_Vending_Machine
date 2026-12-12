@@ -27,10 +27,10 @@ public record DashboardOverviewResponse(
     @Schema(description = "Alerts not RESOLVED, by severity.")
     public record Alerts(long open, long critical, long warning, long info) { }
 
-    @Schema(description = "open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = OPEN / ASSIGNED / IN_PROGRESS past due, assignedToMe = unfinished "
-            + "(PENDING_REVIEW included) assigned to the caller.")
+    @Schema(description = "open = OPEN, ASSIGNED or ACCEPTED (not started), inProgress = IN_PROGRESS, overdue = any of them past due, assignedToMe = unfinished "
+            + "and assigned to the caller.")
     public record WorkOrders(long open, long inProgress, long overdue, long assignedToMe,
-            @Schema(description = "Issue #82: submitted work orders waiting for review (not overdue for Staff; counted in assignedToMe).") long pendingReview) { }
+            @Schema(description = "Always 0 since issue #109 (no review step); kept for older clients.") long pendingReview) { }
 
     @Schema(description = "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; "
             + "blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today.")

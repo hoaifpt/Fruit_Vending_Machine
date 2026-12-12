@@ -1,6 +1,6 @@
 package com.fruitmachine.backend.workorder.evidence.enums;
 
-/** Issue #82: signals shown to the reviewer next to a photo; they never block a submission. */
+/** Issue #82: signals shown next to a photo (attachments, work log); they never block anything. */
 public enum EvidenceFlag {
     /** The photo carried no EXIF capture time (screenshot, edited or stripped file). */
     CAPTURE_TIME_MISSING,

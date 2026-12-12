@@ -95,18 +95,10 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         return jdbc.queryForObject("SELECT count(*) FROM notifications WHERE user_id = ? AND work_order_id = ?", Long.class, user, workOrder);
     }
 
-    /** Starts and submits a generated work order as its assignee (or Admin); a Staff submission is approved by the Admin (issue #82). */
+    /** The assignee does a generated work order from accepting to checking out (issue #109). */
     void complete(UUID workOrder, String token) throws Exception {
-        fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/start", null, token, 200);
-        String planState = "SELECT p.next_due_date::text || '/' || coalesce(p.last_completed_at::text, '-') FROM maintenance_plans p "
-                + "JOIN work_orders w ON w.maintenance_plan_id = p.id WHERE w.id = ?";
-        var before = jdbc.queryForList(planState, String.class, workOrder);
-        var submitted = fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/complete", Map.of("resultNote", "Đã vệ sinh"), token, 200);
-        if (submitted.path("status").asText().equals("PENDING_REVIEW")) {
-            // Waiting for review: the plan's next due date and last completion do not move yet.
-            assertThat(jdbc.queryForList(planState, String.class, workOrder)).isEqualTo(before);
-            fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/approve", Map.of("version", submitted.path("version").asLong()), admin.token(), 200);
-        }
+        fixtures.startWork(workOrder, token);
+        fixtures.finishWork(workOrder, "Đã vệ sinh", token);
     }
 
     // ---- 6. migration ----

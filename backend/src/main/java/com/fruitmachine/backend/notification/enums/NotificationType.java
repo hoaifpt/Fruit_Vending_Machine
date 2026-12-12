@@ -15,14 +15,15 @@ public enum NotificationType {
     WORK_ORDER_OVERDUE,
     WORK_ORDER_SYSTEM_CREATED,
     WORK_ORDER_TASK_ADDED,
+    WORK_ORDER_ACCEPTED,
+    WORK_ORDER_DECLINED,
+    /** Issue #109: checked out. */
+    WORK_ORDER_DONE,
+    /** Rows from before #109, when a review followed the work; no longer sent. */
     WORK_ORDER_SUBMITTED,
     WORK_ORDER_REVIEW_REMINDER,
     WORK_ORDER_APPROVED,
     WORK_ORDER_REJECTED,
-    WORK_ORDER_COMPLETED,
-    /** Defined now, sent once the accept / decline actions exist. */
-    WORK_ORDER_ACCEPTED,
-    WORK_ORDER_DECLINED,
     COLUMN_OPEN_TOO_LONG,
     COMMAND_ATTENTION,
     PLAN_SKIPPED,

@@ -57,7 +57,7 @@ public class WorkOrderTaskController {
     @PostMapping(value = TASKS, consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "addWorkOrderTask", summary = "Add a task to a work order",
-            description = "WORK_ORDER_MANAGE. Work order not DONE, CANCELLED or PENDING_REVIEW (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine "
+            description = "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine "
                     + "(400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 "
                     + "ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that "
                     + "REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task).")
@@ -117,7 +117,7 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "skipWorkOrderTask", summary = "Skip a task with a reason",
             description = "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. "
-                    + "The reason is the variance explanation the reviewer sees.")
+                    + "The reason stays in the history.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task SKIPPED"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

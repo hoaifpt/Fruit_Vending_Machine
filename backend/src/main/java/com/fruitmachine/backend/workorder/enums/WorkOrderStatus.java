@@ -4,16 +4,16 @@ import java.util.EnumSet;
 import java.util.Set;
 
 /**
- * OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW (issue #82, submitted with evidence) -> DONE (approved); a rejection goes back to
- * IN_PROGRESS. CANCELLED from any unfinished state. DONE and CANCELLED are final.
+ * Issue #109: OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS (check-in) -> DONE (check-out). CANCELLED from any unfinished state. DONE and
+ * CANCELLED are final. PENDING_REVIEW only labels rows submitted before #109 until PendingReviewFinisher finishes them at startup.
  */
 public enum WorkOrderStatus {
-    OPEN, ASSIGNED, IN_PROGRESS, PENDING_REVIEW, DONE, CANCELLED;
+    OPEN, ASSIGNED, ACCEPTED, IN_PROGRESS, PENDING_REVIEW, DONE, CANCELLED;
 
-    public static final Set<WorkOrderStatus> UNFINISHED = EnumSet.of(OPEN, ASSIGNED, IN_PROGRESS, PENDING_REVIEW);
+    public static final Set<WorkOrderStatus> UNFINISHED = EnumSet.of(OPEN, ASSIGNED, ACCEPTED, IN_PROGRESS, PENDING_REVIEW);
 
-    /** Issue #82: the statuses whose due time is the executor's (a work order waiting for review is not overdue for Staff). */
-    public static final Set<WorkOrderStatus> DUE_TRACKED = EnumSet.of(OPEN, ASSIGNED, IN_PROGRESS);
+    /** The statuses whose due time is still the executor's. */
+    public static final Set<WorkOrderStatus> DUE_TRACKED = EnumSet.of(OPEN, ASSIGNED, ACCEPTED, IN_PROGRESS);
 
     public boolean finished() {
         return this == DONE || this == CANCELLED;

@@ -1,7 +1,7 @@
 package com.fruitmachine.backend.workorder.service;
 
+import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fruitmachine.backend.workorder.dto.CompleteWorkOrderRequest;
 import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.enums.WorkOrderType;
 
@@ -12,9 +12,9 @@ import com.fruitmachine.backend.workorder.enums.WorkOrderType;
 public interface WorkOrderCompletionCheck {
     boolean supports(WorkOrderType type);
 
-    void check(WorkOrder workOrder, CompleteWorkOrderRequest request);
+    void check(WorkOrder workOrder, CheckOutRequest request);
 
-    /** Adds a summary to the COMPLETED history event, after {@link #check} passed. */
+    /** Adds a summary to the CHECKED_OUT history event. */
     default void summarize(WorkOrder workOrder, ObjectNode details) {
     }
 }

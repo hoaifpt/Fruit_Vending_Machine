@@ -19,6 +19,7 @@ public final class TestDataFactory {
             return "/api/v1/machines/" + machineId + "/slots/" + slotId + "/inventory";
         }
     }
+    private static final java.util.concurrent.atomic.AtomicInteger PHOTOS = new java.util.concurrent.atomic.AtomicInteger();
     private final MockMvc mvc;
     private final ObjectMapper json;
     private final JdbcTemplate jdbc;
@@ -37,6 +38,48 @@ public final class TestDataFactory {
 
     public JsonNode api(String method, String path, Object body, String token, int expected) throws Exception {
         return response(method, path, body, token, expected).path("data");
+    }
+
+    // ---- issue #109: the steps of a work order ----
+
+    /** A photo no other test used, so it is never flagged as a duplicate by accident. */
+    public static byte[] photo() {
+        int n = PHOTOS.getAndIncrement();
+        return com.fruitmachine.backend.media.MediaFixtures.image("png", 60 + n % 400, 50 + n / 400);
+    }
+
+    /** POST .../check-in or .../check-out; {@code photo} null = left out, {@code data} null = no data part. Returns the whole response. */
+    public JsonNode check(Object workOrder, String action, byte[] photo, Object data, String token, int expected) throws Exception {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/work-orders/" + workOrder + "/" + action);
+        if (photo != null) request.file(new org.springframework.mock.web.MockMultipartFile("photo", "photo.png", "image/png", photo));
+        if (data != null) request.file(new org.springframework.mock.web.MockMultipartFile("data", "", "application/json", json.writeValueAsBytes(data)));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        var response = mvc.perform(request).andReturn().getResponse();
+        org.assertj.core.api.Assertions.assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(expected);
+        return json.readTree(response.getContentAsString());
+    }
+
+    public JsonNode accept(Object workOrder, String token) throws Exception {
+        return api("POST", "/api/v1/work-orders/" + workOrder + "/accept", null, token, 200);
+    }
+
+    public JsonNode checkIn(Object workOrder, String token, int expected) throws Exception {
+        return check(workOrder, "check-in", photo(), null, token, expected);
+    }
+
+    /** Accepts an ASSIGNED work order and checks in: the work has started. */
+    public JsonNode startWork(Object workOrder, String token) throws Exception {
+        accept(workOrder, token);
+        return checkIn(workOrder, token, 200).path("data");
+    }
+
+    public JsonNode checkOut(Object workOrder, Object data, String token, int expected) throws Exception {
+        return check(workOrder, "check-out", photo(), data, token, expected);
+    }
+
+    /** Checks out with a result note: DONE. */
+    public JsonNode finishWork(Object workOrder, String resultNote, String token) throws Exception {
+        return checkOut(workOrder, Map.of("resultNote", resultNote), token, 200).path("data");
     }
 
     public Account login(String email, String password) throws Exception {

@@ -82,8 +82,11 @@ started before #93 keep the old rule):
 | RESET a controller fault | `MACHINE_RESET` | ✓ | |
 | read maintenance commands | `MAINTENANCE_COMMAND_READ` | ✓ | ✓ |
 
-Marking a work order task done / skipped / reopened stays with the assignee (an Admin takes the work order first). "Tự làm" in one click is
-a later issue.
+Marking a work order task done / skipped / reopened stays with the assignee (an Admin takes the work order first).
+
+Work order lifecycle (issue #109): OPEN → ASSIGNED → ACCEPTED → IN_PROGRESS → DONE. The assignee accepts or declines (with a reason), checks in
+with a photo (the machine stops selling) and checks out with a photo; the work is DONE at once, linked alerts are resolved and the machine sells
+again unless someone else still works on it. There is no Admin review. An Admin does the work themself with `selfAssign: true` ("Tự làm").
 
 Issue #10 establishes ADMIN/STAFF method authorization infrastructure with independent
 roles. Role policies for each business use case belong to its dedicated issue.

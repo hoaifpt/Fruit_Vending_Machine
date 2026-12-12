@@ -53,9 +53,10 @@ public final class WorkOrderFixtures {
         for (int i = 0; i < 8; i++) code.append(CODE_ALPHABET.charAt(RANDOM.nextInt(CODE_ALPHABET.length())));
         boolean started = status.equals("IN_PROGRESS") || status.equals("PENDING_REVIEW") || status.equals("DONE");
         jdbc.update("""
-                INSERT INTO work_orders (id, code, type, source, machine_id, title, status, assignee_id, created_at, started_at,
+                INSERT INTO work_orders (id, code, type, source, machine_id, title, status, assignee_id, created_at, accepted_at, started_at,
                     submitted_at, submitted_by, result_note, completed_at, completed_by, cancelled_at, cancel_reason)
                 VALUES (?, ?, 'MAINTENANCE', 'MANUAL', ?, 'Column work', ?, ?, now() - interval '1 hour',
+                    CASE WHEN ? = 'ACCEPTED' THEN now() - interval '40 minutes' END,
                     CASE WHEN ? THEN now() - interval '30 minutes' END,
                     CASE WHEN ? IN ('PENDING_REVIEW', 'DONE') THEN now() - interval '10 minutes' END,
                     CASE WHEN ? IN ('PENDING_REVIEW', 'DONE') THEN ?::uuid END,
@@ -64,7 +65,7 @@ public final class WorkOrderFixtures {
                     CASE WHEN ? = 'DONE' THEN ?::uuid END,
                     CASE WHEN ? = 'CANCELLED' THEN now() - interval '5 minutes' END,
                     CASE WHEN ? = 'CANCELLED' THEN 'Not needed' END)""",
-                id, code.toString(), machineId, status, status.equals("OPEN") ? null : assigneeId, started,
+                id, code.toString(), machineId, status, status.equals("OPEN") ? null : assigneeId, status, started,
                 status, status, assigneeId, status, status, status, assigneeId, status, status);
         return id;
     }

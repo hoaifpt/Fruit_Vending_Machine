@@ -40,7 +40,7 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open "
                 + "(informational; stacked bowls may count as one).") Integer bowlCount,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: "
-                + "shown in the work order review.") boolean bowlCountMismatch) {
+                + "to be checked on site.") boolean bowlCountMismatch) {
 
     public record MaintenanceTargetItem(UUID inventoryItemId, UUID productId, String productName, UUID batchId, String batchCode) { }
 

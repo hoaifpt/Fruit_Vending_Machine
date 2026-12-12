@@ -790,7 +790,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID elsewhere = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, fixtures.machine(admin.token()), staff.id());
         assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), elsewhere), "other-mach01", 409)))
                 .isEqualTo("WORK_ORDER_OTHER_MACHINE");
-        for (String state : List.of("ASSIGNED", "PENDING_REVIEW", "DONE", "CANCELLED")) {
+        for (String state : List.of("ASSIGNED", "ACCEPTED", "DONE", "CANCELLED")) {
             UUID notRunning = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, rig.machine(), staff.id(), state);
             assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), notRunning), "state-" + state, 409)))
                     .as(state).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
@@ -820,12 +820,11 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText());
         String path = "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile";
         fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), other.token(), 404);
-        // Submitted for review: the assignee may still reconcile; any other state of a live work order is 409.
+        // Not started (any more): 409 for the assignee and for a manager.
         jdbc.update("UPDATE work_orders SET status = 'ASSIGNED', started_at = NULL WHERE id = ?", rig.workOrder());
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), admin.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        jdbc.update("UPDATE work_orders SET status = 'PENDING_REVIEW', started_at = now() - interval '20 minutes', submitted_at = now(), submitted_by = ?, "
-                + "result_note = 'Done' WHERE id = ?", staff.id(), rig.workOrder());
+        jdbc.update("UPDATE work_orders SET status = 'IN_PROGRESS', started_at = now() - interval '20 minutes' WHERE id = ?", rig.workOrder());
         assertThat(fixtures.api("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 200).path("status").asText()).isEqualTo("RECONCILED");
 
         // Legacy command without work order, and a command whose work order was cancelled: any Staff member with the permission.

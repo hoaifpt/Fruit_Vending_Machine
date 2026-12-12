@@ -82,7 +82,7 @@ public class RestockExecutionService {
         WorkOrder order = workOrders.lockForExecution(workOrderId);
         RestockPlanningService.requireRestock(order);
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
-            throw RestockPlanningService.conflict(WORK_ORDER_NOT_IN_PROGRESS, "start the work order before loading (status " + order.getStatus() + ")");
+            throw RestockPlanningService.conflict(WORK_ORDER_NOT_IN_PROGRESS, "check in before loading (status " + order.getStatus() + ")");
         RestockLine line = lines.findForUpdateById(lineId).orElseThrow();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 

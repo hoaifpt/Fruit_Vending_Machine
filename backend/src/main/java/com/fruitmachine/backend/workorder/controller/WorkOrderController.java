@@ -1,5 +1,12 @@
 package com.fruitmachine.backend.workorder.controller;
 
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.bind.annotation.RequestPart;
+import com.fruitmachine.backend.workorder.evidence.service.WorkLogService;
+import com.fruitmachine.backend.workorder.evidence.service.CheckInOutService;
+import com.fruitmachine.backend.workorder.evidence.dto.WorkLogResponse;
+import com.fruitmachine.backend.workorder.dto.DeclineWorkOrderRequest;
+import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.security.permission.Permissions;
@@ -38,20 +45,22 @@ import org.springframework.web.bind.annotation.*;
 })
 public class WorkOrderController {
     public static final String TAG = "Work Orders";
-    public static final String TAG_DESCRIPTION = "Jobs Staff do at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, "
-            + "cancels; the assignee (WORK_ORDER_EXECUTE) starts, attaches photos, ticks the checklist and submits; Admin may act for them; a reviewer "
-            + "(WORK_ORDER_REVIEW, ADMIN) approves or rejects. OPEN -> ASSIGNED -> IN_PROGRESS -> PENDING_REVIEW -> DONE (a rejection goes back to "
-            + "IN_PROGRESS), CANCELLED before DONE. Starting RESTOCK / MAINTENANCE (INCIDENT on request) puts the machine in MAINTENANCE; only an Admin "
-            + "reactivates it, and not while a work order is IN_PROGRESS or PENDING_REVIEW. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
+    public static final String TAG_DESCRIPTION = "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or "
+            + "takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, "
+            + "works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in "
+            + "puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
-            + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, COLUMN_OPEN.";
+            + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, "
+            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, REFILL_GATE_OPEN, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
 
     private final WorkOrderService service;
+    private final CheckInOutService checkInOut;
+    private final WorkLogService workLogs;
 
     @PostMapping(value = "/api/v1/work-orders", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "createWorkOrder", summary = "Create a work order",
-            description = "WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one. Machine must exist and not be "
+            description = "WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be "
                     + "INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Work order created"),
@@ -67,7 +76,7 @@ public class WorkOrderController {
     @Operation(operationId = "createWorkOrderFromAlert", summary = "Create a work order for an alert",
             description = "WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come "
                     + "from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED "
-                    + "(the message names that work order). Body optional.")
+                    + "(the message names that work order). selfAssign: ACCEPTED by the caller. Body optional.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Work order created"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Alert not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -156,7 +165,8 @@ public class WorkOrderController {
     @PostMapping(value = "/api/v1/work-orders/{id}/assign", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "assignWorkOrder", summary = "Assign or reassign",
-            description = "WORK_ORDER_MANAGE. OPEN -> ASSIGNED; ASSIGNED and IN_PROGRESS keep their status with the new assignee, who is notified.")
+            description = "WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new "
+                    + "and the previous assignee are notified.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -169,7 +179,7 @@ public class WorkOrderController {
 
     @PostMapping(value = "/api/v1/work-orders/{id}/unassign", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
-    @Operation(operationId = "unassignWorkOrder", summary = "Unassign", description = "WORK_ORDER_MANAGE. ASSIGNED -> OPEN.")
+    @Operation(operationId = "unassignWorkOrder", summary = "Unassign", description = "WORK_ORDER_MANAGE. ASSIGNED or ACCEPTED -> OPEN.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -180,20 +190,84 @@ public class WorkOrderController {
         return ok("Work order unassigned", service.unassign(id, request));
     }
 
-    @PostMapping("/api/v1/work-orders/{id}/start")
+    @PostMapping("/api/v1/work-orders/{id}/accept")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    @Operation(operationId = "startWorkOrder", summary = "Start a work order",
-            description = "WORK_ORDER_EXECUTE, assignee (or Admin). ASSIGNED -> IN_PROGRESS; again: 200 unchanged. RESTOCK / MAINTENANCE (INCIDENT with "
-                    + "stopMachine) put an ACTIVE machine in MAINTENANCE: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; "
-                    + "an INACTIVE machine is 409 MACHINE_INACTIVE. Body optional.")
+    @Operation(operationId = "acceptWorkOrder", summary = "Accept a work order",
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. No body.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition, stale version or machine precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<WorkOrderResponse>> start(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
-            @RequestBody(required = false) StartWorkOrderRequest request) {
-        return ok("Work order started", service.start(id, request));
+    public ResponseEntity<ApiResponse<WorkOrderResponse>> accept(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
+        return ok("Work order accepted", service.accept(id));
+    }
+
+    @PostMapping(value = "/api/v1/work-orders/{id}/decline", consumes = "application/json")
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    @Operation(operationId = "declineWorkOrder", summary = "Decline a work order",
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED or ACCEPTED -> OPEN without assignee, with a reason; the WORK_ORDER_MANAGE holders are "
+                    + "notified. Not after the check-in (409).")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkOrderResponse>> decline(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestBody DeclineWorkOrderRequest request) {
+        return ok("Work order declined", service.decline(id, request));
+    }
+
+    @PostMapping(value = "/api/v1/work-orders/{id}/check-in", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    @Operation(operationId = "checkInWorkOrder", summary = "Check in at the machine",
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most "
+                    + "10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters). An ACTIVE machine goes to MAINTENANCE for every type: 409 "
+                    + "MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without "
+                    + "lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkOrderResponse>> checkIn(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestPart(name = "photo", required = false) @Parameter(description = "The photo taken at the machine (required).") MultipartFile photo,
+            @RequestParam(required = false) @Parameter(description = "Optional note, at most 500 characters.") String note) {
+        return ok("Checked in", checkInOut.checkIn(id, photo, note));
+    }
+
+    @PostMapping(value = "/api/v1/work-orders/{id}/check-out", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    @Operation(operationId = "checkOutWorkOrder", summary = "Check out and finish the work order",
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 "
+                    + "CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). "
+                    + "409 COLUMN_OPEN / REFILL_GATE_OPEN while a column or refill gate of the machine is open, MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, "
+                    + "TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors "
+                    + "CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is "
+                    + "IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkOrderResponse>> checkOut(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestPart(name = "photo", required = false) @Parameter(description = "The photo taken after the work (required).") MultipartFile photo,
+            @RequestPart(name = "data", required = false) CheckOutRequest data) {
+        return ok("Work order completed", checkInOut.checkOut(id, photo, data));
+    }
+
+    @GetMapping("/api/v1/work-orders/{id}/work-log")
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
+    @Operation(operationId = "getWorkOrderWorkLog", summary = "Work log of a finished work order",
+            description = "Same visibility as the detail. Issue #109: worker, times, photos with signed links and flags, maintenance commands, stock moved per column, notes "
+                    + "and resolved alerts. DONE or CANCELLED only (409 WORK_ORDER_NOT_FINISHED).")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work log"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_NOT_FINISHED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkLogResponse>> workLog(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
+        return ok("Work log retrieved", workLogs.get(id));
     }
 
     @PostMapping(value = "/api/v1/work-orders/{id}/notes", consumes = "application/json")
@@ -209,61 +283,10 @@ public class WorkOrderController {
         return ok("Note added", service.addNote(id, request));
     }
 
-    @PostMapping(value = "/api/v1/work-orders/{id}/complete", consumes = "application/json")
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    @Operation(operationId = "completeWorkOrder", summary = "Submit a work order for review",
-            description = "WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. "
-                    + "409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and "
-                    + "fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / "
-                    + "AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on "
-                    + "their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval "
-                    + "(resolveLinkedAlerts, default true). The machine stays MAINTENANCE.")
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition, stale version or machine precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    })
-    public ResponseEntity<ApiResponse<WorkOrderResponse>> complete(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
-            @RequestBody CompleteWorkOrderRequest request) {
-        var result = service.complete(id, request);
-        return ok(result.status() == WorkOrderStatus.DONE ? "Work order completed" : "Work order submitted for review", result);
-    }
-
-    @PostMapping(value = "/api/v1/work-orders/{id}/approve", consumes = "application/json")
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
-    @Operation(operationId = "approveWorkOrder", summary = "Approve a submitted work order",
-            description = "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> DONE with an optional note and the version the reviewer looked at (409 "
-                    + "STALE_VERSION). completedBy = the submitter. Every completion effect runs now: linked alerts resolved (unless the submission said "
-                    + "otherwise), RESTOCK health check, maintenance plan next due date; the assignee is notified.")
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Not PENDING_REVIEW, or stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    })
-    public ResponseEntity<ApiResponse<WorkOrderResponse>> approve(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
-            @RequestBody ApproveWorkOrderRequest request) {
-        return ok("Work order approved", service.approve(id, request));
-    }
-
-    @PostMapping(value = "/api/v1/work-orders/{id}/reject", consumes = "application/json")
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
-    @Operation(operationId = "rejectWorkOrder", summary = "Send a submitted work order back",
-            description = "WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> IN_PROGRESS with a required reason and the version (409 STALE_VERSION). "
-                    + "rejectionCount + 1; the attempt restarts now, so a new AT_MACHINE photo is required before the next submission; the assignee is notified.")
-    @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Not PENDING_REVIEW, or stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
-    })
-    public ResponseEntity<ApiResponse<WorkOrderResponse>> reject(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
-            @RequestBody RejectWorkOrderRequest request) {
-        return ok("Work order sent back", service.reject(id, request));
-    }
-
     @PostMapping(value = "/api/v1/work-orders/{id}/cancel", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "cancelWorkOrder", summary = "Cancel a work order",
-            description = "WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning).")
+            description = "WORK_ORDER_MANAGE. Any unfinished status -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

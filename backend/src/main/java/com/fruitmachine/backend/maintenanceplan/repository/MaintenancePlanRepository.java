@@ -44,7 +44,7 @@ public interface MaintenancePlanRepository extends JpaRepository<MaintenancePlan
             SELECT p.id FROM maintenance_plans p
             WHERE p.active AND p.next_due_date - p.lead_days <= :today
               AND NOT EXISTS (SELECT 1 FROM work_orders w WHERE w.maintenance_plan_id = p.id AND w.scheduled_for = p.next_due_date
-                              AND w.status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW'))
+                              AND w.status IN ('OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PENDING_REVIEW'))
             ORDER BY p.next_due_date, p.id""", nativeQuery = true)
     List<UUID> findDueIds(@Param("today") LocalDate today);
 

@@ -73,7 +73,7 @@ class WorkOrderEvidenceAzuriteIntegrationTest extends AbstractOrderIntegrationTe
         var order = fixtures.api("POST", "/api/v1/work-orders", Map.of("type", "INCIDENT", "machineId", machine, "title", "Azurite evidence",
                 "assigneeId", staff.id()), admin.token(), 201);
         String base = "/api/v1/work-orders/" + order.path("id").asText();
-        fixtures.api("POST", base + "/start", null, staff.token(), 200);
+        fixtures.startWork(order.path("id").asText(), staff.token());
 
         MvcResult result = mvc.perform(multipart(base + "/attachments").file(new MockMultipartFile("file", "machine.png", "image/png",
                 MediaFixtures.image("png", 900, 600))).param("phase", "AT_MACHINE").header("Authorization", "Bearer " + staff.token())).andReturn();
@@ -94,6 +94,7 @@ class WorkOrderEvidenceAzuriteIntegrationTest extends AbstractOrderIntegrationTe
 
         // Listing again gives working links too.
         var listed = fixtures.api("GET", base + "/attachments", null, staff.token(), 200).path("content");
-        assertThat(get(listed.get(0).path("url").asText()).statusCode()).isEqualTo(200);
+        assertThat(listed).as("the check-in photo and this one").hasSize(2);
+        for (JsonNode photo : listed) assertThat(get(photo.path("url").asText()).statusCode()).isEqualTo(200);
     }
 }

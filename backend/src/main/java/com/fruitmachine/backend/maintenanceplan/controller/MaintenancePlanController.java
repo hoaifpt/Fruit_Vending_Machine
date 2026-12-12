@@ -36,7 +36,7 @@ public class MaintenancePlanController {
     public static final String TAG = "Maintenance Plans";
     public static final String TAG_DESCRIPTION = "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) "
             + "leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the "
-            + "plan's checklist template. Approving it (DONE) moves "
+            + "plan's checklist template. Finishing it (DONE) moves "
             + "the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, "
             + "MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted.";
 

@@ -1,12 +1,11 @@
 package com.fruitmachine.backend.restock.service;
 
+import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.restock.entity.RestockLine;
 import com.fruitmachine.backend.restock.repository.RestockLineRepository;
-import com.fruitmachine.backend.restock.repository.RestockQueries;
-import com.fruitmachine.backend.workorder.dto.CompleteWorkOrderRequest;
 import com.fruitmachine.backend.workorder.dto.LineVariance;
 import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.enums.WorkOrderType;
@@ -20,17 +19,15 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * RESTOCK completion (issue #68 §5): every line loaded as planned or explained (lineVariances, stored on the line), every refill gate
- * of the machine closed. The COMPLETED event carries a per-line summary and the bowls removed by linked maintenance commands.
+ * RESTOCK completion (issue #68 §5): every line loaded as planned or explained (lineVariances, stored on the line).
+ * The CHECKED_OUT event carries a per-line summary and the bowls removed by linked maintenance commands.
  */
 @Component
 @RequiredArgsConstructor
 public class RestockCompletionCheck implements WorkOrderCompletionCheck {
     public static final String VARIANCE_REASON_REQUIRED = "RESTOCK_VARIANCE_REASON_REQUIRED";
-    public static final String REFILL_GATE_OPEN = "REFILL_GATE_OPEN";
 
     private final RestockLineRepository lines;
-    private final RestockQueries queries;
     private final RestockViewService views;
     private final ObjectMapper json;
 
@@ -40,7 +37,7 @@ public class RestockCompletionCheck implements WorkOrderCompletionCheck {
     }
 
     @Override
-    public void check(WorkOrder order, CompleteWorkOrderRequest request) {
+    public void check(WorkOrder order, CheckOutRequest request) {
         Map<UUID, String> given = new HashMap<>();
         if (request.lineVariances() != null) for (LineVariance variance : request.lineVariances()) given.put(variance.lineId(), variance.reason());
         List<String> missing = new ArrayList<>();
@@ -52,8 +49,6 @@ public class RestockCompletionCheck implements WorkOrderCompletionCheck {
         }
         if (!missing.isEmpty())
             throw RestockPlanningService.conflict(VARIANCE_REASON_REQUIRED, "give lineVariances for " + String.join(", ", missing));
-        List<String> open = queries.openRefillGates(order.getMachineId());
-        if (!open.isEmpty()) throw RestockPlanningService.conflict(REFILL_GATE_OPEN, "close the refill gate of slot(s) " + String.join(", ", open) + " (CLOSE_REFILL)");
         lines.flush();
     }
 

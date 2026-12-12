@@ -31,7 +31,7 @@ class RestockDocumentationTest {
     static final List<String> PATHS = List.of("/api/v1/machines/{machineId}/restock-suggestions",
             "/api/v1/machines/{machineId}/restock-work-orders", "/api/v1/work-orders/{id}/restock-lines", "/api/v1/work-orders/{id}/restock-lines/{lineId}",
             "/api/v1/work-orders/{id}/restock-lines/{lineId}/loads", "/api/v1/work-orders/{id}/restock", "/api/v1/inventory/load", "/api/v1/work-orders",
-            "/api/v1/work-orders/{id}/complete", "/api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands");
+            "/api/v1/work-orders/{id}/check-out", "/api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

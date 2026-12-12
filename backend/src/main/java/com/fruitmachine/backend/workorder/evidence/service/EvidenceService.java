@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.evidence.service;
 
+import com.fruitmachine.backend.media.service.ImageProcessor;
 import org.springframework.data.domain.Sort;
 import com.fruitmachine.backend.workorder.evidence.dto.WorkOrderAttachmentPageResponse;
 import com.fruitmachine.backend.common.request.PageQuery;
@@ -44,13 +45,15 @@ import org.springframework.web.multipart.MultipartFile;
 
 /**
  * Issue #82 §3: photo evidence of a work order, stored through the media pipeline in the private container (work-orders/{workOrderId}/...).
- * Uploads by the executor while IN_PROGRESS; removal (soft delete) by the uploader while IN_PROGRESS. Signed URLs are never logged.
+ * Uploads by the executor while IN_PROGRESS; removal (soft delete) by the uploader while IN_PROGRESS. Issue #109: the check-in and check-out
+ * photos come through CheckInOutService and stay. Signed URLs are never logged.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class EvidenceService {
     public static final String EVIDENCE_LIMIT_REACHED = "EVIDENCE_LIMIT_REACHED";
+    public static final String CHECK_PHOTO_KEPT = "CHECK_PHOTO_KEPT";
     private static final Duration RATE_WINDOW = Duration.ofMinutes(1);
 
     private final WorkOrderService workOrders;
@@ -66,10 +69,9 @@ public class EvidenceService {
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     public WorkOrderAttachmentResponse upload(UUID workOrderId, MultipartFile file, AttachmentPhase phase, UUID checklistItemId, String caption) {
-        UUID actorId = MediaAudit.actorId();
-        limiter.tryAcquire("work-order-evidence:" + actorId, properties.uploadsPerMinute(), RATE_WINDOW).ifPresent(wait -> {
-            throw new TooManyRequestsException(wait);
-        });
+        limitUploads();
+        if (phase == AttachmentPhase.CHECK_IN || phase == AttachmentPhase.CHECK_OUT)
+            throw new BadRequestException("phase " + phase + " comes with the check-in / check-out", Map.of("phase", "AT_MACHINE, BEFORE, AFTER or CHECKLIST"));
         if (phase == null) throw new BadRequestException("phase is required", Map.of("phase", "AT_MACHINE, BEFORE, AFTER or CHECKLIST"));
         if ((phase == AttachmentPhase.CHECKLIST) != (checklistItemId != null))
             throw new BadRequestException("checklistItemId is required for phase CHECKLIST and only there",
@@ -83,27 +85,46 @@ public class EvidenceService {
             throw new ResourceNotFoundException("Checklist item not found on this work order");
         if (attachments.countActive(order.getId()) >= properties.maxAttachments())
             throw new ConflictException(EVIDENCE_LIMIT_REACHED + ": a work order holds at most " + properties.maxAttachments() + " photos; remove one first");
+        WorkOrderAttachment attachment = store(order, image, phase, checklistItemId, text);
+        workOrders.recordEvent(order, WorkOrderEventType.ATTACHMENT_ADDED, text, details(attachment));
+        log.info("Work order {} attachment {} ({}) stored as {}", order.getCode(), attachment.getId(), phase, attachment.getMedia().getBlobName());
+        return responses(List.of(attachment)).getFirst();
+    }
+
+    /** 429 beyond the uploads per user and minute; checked before the photo is decoded. */
+    void limitUploads() {
+        limiter.tryAcquire("work-order-evidence:" + MediaAudit.actorId(), properties.uploadsPerMinute(), RATE_WINDOW).ifPresent(wait -> {
+            throw new TooManyRequestsException(wait);
+        });
+    }
+
+    /** Stores the photo and its row for a locked work order, in the caller's transaction. */
+    WorkOrderAttachment store(WorkOrder order, ImageProcessor.ProcessedImage image, AttachmentPhase phase, UUID checklistItemId, String caption) {
+        UUID actorId = MediaAudit.actorId();
         MediaFile stored = media.store(MediaKind.WORK_ORDER_EVIDENCE, image, order.getId(), actorId);
         var attachment = new WorkOrderAttachment();
         attachment.setWorkOrderId(order.getId());
         attachment.setMediaId(stored.getId());
         attachment.setPhase(phase);
         attachment.setChecklistItemId(checklistItemId);
-        attachment.setCaption(text);
+        attachment.setCaption(caption);
         attachment.setUploadedBy(users.getReferenceById(actorId));
         attachment.setUploadedAt(now());
         attachment.setDuplicateOfAttachmentId(attachments.findDuplicates(stored.getSha256(), order.getId(), Limit.of(1)).stream().findFirst().orElse(null));
         attachments.saveAndFlush(attachment);
         // Loads the read-only media / uploader associations of the new row.
         entityManager.refresh(attachment);
-        List<EvidenceFlag> flags = flags(attachment, stored);
-        ObjectNode details = JsonNodeFactory.instance.objectNode().put("attachmentId", attachment.getId().toString()).put("phase", phase.name())
+        return attachment;
+    }
+
+    /** What the history keeps about a photo. */
+    ObjectNode details(WorkOrderAttachment attachment) {
+        MediaFile stored = attachment.getMedia();
+        ObjectNode details = JsonNodeFactory.instance.objectNode().put("attachmentId", attachment.getId().toString()).put("phase", attachment.getPhase().name())
                 .put("mediaId", stored.getId().toString()).put("blobName", stored.getBlobName());
-        if (checklistItemId != null) details.put("checklistItemId", checklistItemId.toString());
-        details.set("flags", JsonNodeFactory.instance.arrayNode().addAll(flags.stream().map(f -> JsonNodeFactory.instance.textNode(f.name())).toList()));
-        workOrders.recordEvent(order, WorkOrderEventType.ATTACHMENT_ADDED, text, details);
-        log.info("Work order {} attachment {} ({}) stored as {}", order.getCode(), attachment.getId(), phase, stored.getBlobName());
-        return responses(List.of(attachment)).getFirst();
+        if (attachment.getChecklistItemId() != null) details.put("checklistItemId", attachment.getChecklistItemId().toString());
+        details.set("flags", JsonNodeFactory.instance.arrayNode().addAll(flags(attachment, stored).stream().map(f -> JsonNodeFactory.instance.textNode(f.name())).toList()));
+        return details;
     }
 
     /** Soft delete by the uploader while IN_PROGRESS; the row and the media stay. Removing an already removed attachment changes nothing. */
@@ -116,6 +137,8 @@ public class EvidenceService {
         UUID actorId = MediaAudit.actorId();
         if (!attachment.getUploadedBy().getId().equals(actorId)) throw new AccessDeniedException("Only the uploader can remove an attachment");
         if (attachment.isDeleted()) return;
+        if (attachment.getPhase() == AttachmentPhase.CHECK_IN || attachment.getPhase() == AttachmentPhase.CHECK_OUT)
+            throw new ConflictException(CHECK_PHOTO_KEPT + ": the check-in and check-out photos stay with the work order");
         attachment.setDeletedAt(now());
         attachment.setDeletedBy(users.getReferenceById(actorId));
         attachments.flush();
@@ -133,7 +156,7 @@ public class EvidenceService {
         return new WorkOrderAttachmentPageResponse(responses(result.getContent()), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
-    /** For readers that already checked access (the review view). */
+    /** For readers that already checked access (the work log). */
     @Transactional(readOnly = true)
     public List<WorkOrderAttachmentResponse> responses(List<WorkOrderAttachment> page) {
         if (page.isEmpty()) return List.of();

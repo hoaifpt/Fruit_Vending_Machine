@@ -34,6 +34,7 @@ public final class Permissions {
     public static final String WORK_ORDER_READ_ASSIGNED = "WORK_ORDER_READ_ASSIGNED";
     public static final String WORK_ORDER_MANAGE = "WORK_ORDER_MANAGE";
     public static final String WORK_ORDER_EXECUTE = "WORK_ORDER_EXECUTE";
+    /** Unused since V36 (issue #109): there is no review step. Kept because the row stays in the table. */
     public static final String WORK_ORDER_REVIEW = "WORK_ORDER_REVIEW";
     public static final String RESTOCK_PLAN = "RESTOCK_PLAN";
     public static final String RESTOCK_EXECUTE = "RESTOCK_EXECUTE";
@@ -79,7 +80,6 @@ public final class Permissions {
     public static final String HAS_WORK_ORDER_READ_ASSIGNED = "hasAuthority('" + WORK_ORDER_READ_ASSIGNED + "')";
     public static final String HAS_WORK_ORDER_MANAGE = "hasAuthority('" + WORK_ORDER_MANAGE + "')";
     public static final String HAS_WORK_ORDER_EXECUTE = "hasAuthority('" + WORK_ORDER_EXECUTE + "')";
-    public static final String HAS_WORK_ORDER_REVIEW = "hasAuthority('" + WORK_ORDER_REVIEW + "')";
     public static final String HAS_RESTOCK_PLAN = "hasAuthority('" + RESTOCK_PLAN + "')";
     public static final String HAS_RESTOCK_EXECUTE = "hasAuthority('" + RESTOCK_EXECUTE + "')";
     public static final String HAS_INVENTORY_LOAD_DIRECT = "hasAuthority('" + INVENTORY_LOAD_DIRECT + "')";

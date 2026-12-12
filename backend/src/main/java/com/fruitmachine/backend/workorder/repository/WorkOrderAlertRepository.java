@@ -18,7 +18,7 @@ public interface WorkOrderAlertRepository extends JpaRepository<WorkOrderAlert, 
     @Query(value = """
             SELECT l.alert_id AS "alertId", w.id AS "workOrderId", w.code AS "code"
             FROM work_order_alerts l JOIN work_orders w ON w.id = l.work_order_id
-            WHERE l.alert_id IN (:alertIds) AND w.status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW')""", nativeQuery = true)
+            WHERE l.alert_id IN (:alertIds) AND w.status IN ('OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PENDING_REVIEW')""", nativeQuery = true)
     List<ActiveLink> findActiveLinks(@Param("alertIds") Collection<UUID> alertIds);
 
     /** Linked alerts of these work orders, for responses. */
