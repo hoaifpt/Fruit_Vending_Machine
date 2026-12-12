@@ -84,6 +84,48 @@ public class RefundQueryService {
         return new RefundCandidatePageResponse(content, page, size, total, pages(total, size));
     }
 
+    /** Issue #106: a current refund candidate of one order, for REFUND_CANDIDATE. */
+    public record OrderCandidate(UUID paymentId, RefundCandidateType type, BigDecimal amount, String orderCode, String machineCode) { }
+
+    /**
+     * Issue #106: cheap check by order id before {@link #candidatesOfOrder}, whose rules scan all payments and reports: true when the order
+     * was cancelled or failed, has several paid payments, or an open customer report.
+     */
+    @Transactional(readOnly = true)
+    public boolean mayHaveCandidates(UUID orderId) {
+        return entityManager.createQuery("select count(o) from Order o where o.id = :orderId and (o.status in (:statuses)"
+                        + " or (select count(p) from Payment p where p.order = o and p.status in (:paid)) > 1"
+                        + " or exists (select 1 from CustomerReport r where r.orderId = o.id and r.status in (:open)))", Long.class)
+                .setParameter("orderId", orderId).setParameter("statuses", List.of(OrderStatus.CANCELLED, OrderStatus.DISPENSE_FAILED))
+                .setParameter("paid", PAID_STATUSES).setParameter("open", com.fruitmachine.backend.customerreport.enums.ReportStatus.OPEN)
+                .getSingleResult() > 0;
+    }
+
+    /** Issue #106: the refund candidates of one order (the same rules as the list), for the system (no caller permission). */
+    @Transactional(readOnly = true)
+    public List<OrderCandidate> candidatesOfOrder(UUID orderId) {
+        StringBuilder where = new StringBuilder();
+        Map<String, Object> params = new LinkedHashMap<>();
+        candidateWhere(null, null, null, null, where, params);
+        where.append(" and o.id = :orderId");
+        params.put("orderId", orderId);
+        TypedQuery<Payment> query = entityManager.createQuery("select p from Payment p join fetch p.order o join fetch o.machine m" + where
+                + " order by p.paidAt asc, p.id asc", Payment.class);
+        params.forEach(query::setParameter);
+        List<Payment> rows = query.getResultList();
+        List<Boolean> duplicates = duplicates(rows);
+        List<OrderCandidate> out = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Payment payment = rows.get(i);
+            Order order = payment.getOrder();
+            RefundCandidateType kind = order.getStatus() == OrderStatus.CANCELLED ? RefundCandidateType.LATE_PAYMENT
+                    : duplicates.get(i) ? RefundCandidateType.DUPLICATE_PAYMENT
+                    : order.getStatus() == OrderStatus.DISPENSE_FAILED ? RefundCandidateType.DISPENSE_FAILED : RefundCandidateType.CUSTOMER_REPORT;
+            out.add(new OrderCandidate(payment.getId(), kind, payment.getAmount(), order.getOrderCode(), order.getMachine().getCode()));
+        }
+        return out;
+    }
+
     /** Issue #76: the number and amount of all current refund candidates (the same rules as the list), one statement. */
     @Transactional(readOnly = true)
     public PendingTotals pendingTotals() {

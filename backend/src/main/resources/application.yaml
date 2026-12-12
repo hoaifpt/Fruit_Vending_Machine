@@ -155,6 +155,8 @@ app:
     overdue:
       enabled: ${WORK_ORDER_OVERDUE_ENABLED:true}
       interval: ${WORK_ORDER_OVERDUE_INTERVAL:PT5M}
+    # Issue #106: the assignee is told once when a work order is due within this time (same tick as overdue).
+    due-soon-before: ${WORK_ORDER_DUE_SOON_BEFORE:PT2H}
     # Issue #82: what a submission for review must carry, and the reminder about long reviews (same tick as overdue).
     evidence:
       at-machine-min: ${WO_EVIDENCE_AT_MACHINE_MIN:1}

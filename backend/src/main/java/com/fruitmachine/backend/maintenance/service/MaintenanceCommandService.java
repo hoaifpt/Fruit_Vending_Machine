@@ -1,5 +1,10 @@
 package com.fruitmachine.backend.maintenance.service;
 
+import com.fruitmachine.backend.alert.enums.AlertSeverity;
+import com.fruitmachine.backend.notification.service.NotificationPublisher;
+import com.fruitmachine.backend.notification.service.NotificationRequest;
+import com.fruitmachine.backend.notification.enums.NotificationTargetType;
+import com.fruitmachine.backend.notification.enums.NotificationType;
 import com.fruitmachine.backend.workorder.service.ColumnOperationGuard;
 import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -144,7 +149,7 @@ public class MaintenanceCommandService {
     private final ColumnOperationGuard columnGuard;
     private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
     private final com.fruitmachine.backend.machine.service.MachineEventRecorder machineEvents;
-    private final com.fruitmachine.backend.notification.repository.NotificationRepository notifications;
+    private final NotificationPublisher publisher;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     /** Last delivery attempt per unfinished command, so the dispatcher re-sends only after resend-interval (single instance). */
     private final Map<UUID, Instant> lastAttempt = new ConcurrentHashMap<>();
@@ -497,6 +502,25 @@ public class MaintenanceCommandService {
         command.setFinishedAt(notBefore(now, command.getCreatedAt()));
         lastAttempt.remove(command.getId());
         commands.flush();
+        if (status == MaintenanceCommandStatus.NEEDS_RECONCILIATION || status == MaintenanceCommandStatus.FAILED) announce(command, status, failureReason);
+    }
+
+    /**
+     * Issue #106: the requester is told that their command needs reconciliation (unknown result) or failed (refused, no answer), once per
+     * command and status. It opens the command's work order; a command without one (RESET) opens the machine.
+     */
+    private void announce(MaintenanceCommand command, MaintenanceCommandStatus status, String reason) {
+        String column = command.getSlot() == null ? "" : " cột " + command.getSlot().getSlotCode();
+        boolean unknown = status == MaintenanceCommandStatus.NEEDS_RECONCILIATION;
+        var request = NotificationRequest.of(NotificationType.COMMAND_ATTENTION,
+                        "Lệnh " + command.getOperation() + column + " máy " + command.getMachine().getCode() + (unknown ? " cần đối soát" : " không thực hiện được"),
+                        (unknown ? "Không rõ máy đã làm xong chưa: kiểm tra tại máy rồi xác nhận kết quả." : "Máy không thực hiện lệnh: kiểm tra rồi gửi lại.")
+                                + (reason == null ? "" : " Lý do: " + reason + "."))
+                .to(command.getRequestedBy().getId()).severity(AlertSeverity.WARNING).workOrder(command.getWorkOrderId())
+                .dedupe("COMMAND_ATTENTION:" + command.getId() + ":" + status);
+        if (command.getWorkOrderId() == null) request.target(NotificationTargetType.MACHINE, command.getMachineId());
+        else request.target(NotificationTargetType.MAINTENANCE_COMMAND, command.getId());
+        publisher.publish(request);
     }
 
     // ---- reconciliation ----
@@ -578,23 +602,18 @@ public class MaintenanceCommandService {
             slots.flush();
             var empty = commands.findFirstBySlotIdAndOperationOrderByCreatedAtDescIdDesc(slotId, MaintenanceOperation.EMPTY_COLUMN).orElse(null);
             var order = empty == null || empty.getWorkOrderId() == null ? null : workOrders.findById(empty.getWorkOrderId()).orElse(null);
-            Set<UUID> recipients = new java.util.LinkedHashSet<>();
-            if (order != null && order.getAssignee() != null) recipients.add(order.getAssignee().getId());
-            recipients.addAll(workOrders.findManagerIds());
             String machineCode = slot.getMachine().getCode();
-            for (UUID userId : recipients) {
-                var row = new com.fruitmachine.backend.notification.entity.Notification();
-                row.setUser(users.getReferenceById(userId));
-                row.setWorkOrderId(order == null ? null : order.getId());
-                row.setTitle("Cột " + slot.getSlotCode() + " máy " + machineCode + " đang mở quá lâu");
-                row.setMessage("Cột " + slot.getSlotCode() + " của máy " + machineCode + " đã mở từ "
-                        + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(slot.getColumnOpenedAt())
-                        + ". Lấy hết tô ra rồi bấm \"Hoàn thành xả tô\" (CLOSE_COLUMN)" + (order == null ? "." : " trong công việc " + order.getCode() + "."));
-                row.setSeverity(com.fruitmachine.backend.alert.enums.AlertSeverity.WARNING);
-                notifications.save(row);
-            }
-            log.warn("Machine {} column {} open since {}: reminder sent to {} user(s)", machineCode, slot.getSlotCode(), slot.getColumnOpenedAt(),
-                    recipients.size());
+            String title = "Cột " + slot.getSlotCode() + " máy " + machineCode + " đang mở quá lâu";
+            String message = "Cột " + slot.getSlotCode() + " của máy " + machineCode + " đã mở từ "
+                    + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(slot.getColumnOpenedAt())
+                    + ". Lấy hết tô ra rồi bấm \"Hoàn thành xả tô\" (CLOSE_COLUMN)" + (order == null ? "." : " trong công việc " + order.getCode() + ".");
+            // Issue #106: the assignee of the work order and the managers, once per opening, after the health check committed.
+            publisher.publish(NotificationRequest.of(NotificationType.COLUMN_OPEN_TOO_LONG, title, message)
+                    .to(order == null || order.getAssignee() == null ? null : order.getAssignee().getId()).toHoldersOf(Permissions.WORK_ORDER_MANAGE)
+                    .severity(AlertSeverity.WARNING).workOrder(order == null ? null : order.getId())
+                    .target(order == null ? NotificationTargetType.MACHINE : NotificationTargetType.WORK_ORDER, order == null ? machineId : order.getId())
+                    .dedupe("COLUMN_OPEN_TOO_LONG:" + slotId + ":" + slot.getColumnOpenedAt()));
+            log.warn("Machine {} column {} open since {}: reminder sent", machineCode, slot.getSlotCode(), slot.getColumnOpenedAt());
             sent++;
         }
         return sent;

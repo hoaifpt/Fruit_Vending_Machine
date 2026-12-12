@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.notification.controller;
 
+import com.fruitmachine.backend.notification.enums.NotificationType;
+import java.util.List;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.notification.dto.MarkedReadResponse;
@@ -40,13 +42,16 @@ public class NotificationController {
     @GetMapping("/me")
     @PreAuthorize(Permissions.IS_USER)
     @Operation(operationId = "listMyNotifications", summary = "List my notifications",
-            description = "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20).")
+            description = "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20). "
+                    + "Issue #106: type (repeatable) keeps those types; an unknown type is 400. actionPath is the page to open for the caller's role: mark the "
+                    + "notification read, then navigate to it.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Page of notifications")
     public ResponseEntity<ApiResponse<NotificationPageResponse>> mine(
             @RequestParam(defaultValue = "false") @Parameter(description = "Only unread notifications.") boolean unreadOnly,
+            @RequestParam(required = false) @Parameter(description = "Issue #106: only these types (repeatable).") List<NotificationType> type,
             @RequestParam(defaultValue = "0") @Parameter(description = "Zero-based page index.") int page,
             @RequestParam(defaultValue = "20") @Parameter(description = "Page size, 1 to 100.") int size) {
-        return ok("Notifications retrieved", notifications.mine(unreadOnly, page, size));
+        return ok("Notifications retrieved", notifications.mine(unreadOnly, type, page, size));
     }
 
     @GetMapping("/me/unread-count")

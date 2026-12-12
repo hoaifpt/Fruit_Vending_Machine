@@ -12,7 +12,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Unfinished work orders past their due time are announced once each (app.work-order.overdue, every 5 minutes). Issue #82: the same tick
- * reminds the reviewers once about a review pending longer than app.work-order.evidence.review-reminder-after (24 h).
+ * reminds the reviewers once about a review pending longer than app.work-order.evidence.review-reminder-after (24 h). Issue #106: and tells
+ * each assignee once that their work order is due within app.work-order.due-soon-before (2 h).
  */
 @Slf4j
 @Component
@@ -21,6 +22,8 @@ public class WorkOrderOverdueJob {
     private static final int BATCH = 100;
     private final WorkOrderService service;
     private final com.fruitmachine.backend.workorder.evidence.config.EvidenceProperties evidence;
+    @org.springframework.beans.factory.annotation.Value("${app.work-order.due-soon-before:PT2H}")
+    private java.time.Duration dueSoonBefore = java.time.Duration.ofHours(2);
 
     /** @return how many work orders were announced as overdue */
     public int runOnce(Instant now) {
@@ -33,6 +36,16 @@ public class WorkOrderOverdueJob {
             }
         }
         return marked;
+    }
+
+    /** Issue #106: @return work orders due within due-soon-before (each assignee is told once per due time) */
+    public int announceDueSoon(Instant now) {
+        try {
+            return service.announceDueSoon(now, dueSoonBefore);
+        } catch (RuntimeException ex) {
+            log.warn("Due-soon check failed", ex);
+            return 0;
+        }
     }
 
     /** @return how many pending reviews were reminded */
@@ -62,6 +75,7 @@ public class WorkOrderOverdueJob {
             Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
             job.runOnce(now);
             job.remindReviews(now);
+            job.announceDueSoon(now);
         }
     }
 }

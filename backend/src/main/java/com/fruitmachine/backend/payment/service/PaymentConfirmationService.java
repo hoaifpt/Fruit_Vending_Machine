@@ -117,10 +117,14 @@ public class PaymentConfirmationService {
             case CANCELLED -> {
                 // No re-reservation and no automatic refund: the payment is recorded and a human decides.
                 anomaly(PaymentAnomalyRecorder.LATE, payment, order, paymentBefore, orderBefore, event);
+                // Issue #106: money for a cancelled order is a refund candidate (LATE_PAYMENT): REFUND_CANDIDATE after the commit.
+                events.publishEvent(new com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent(order.getId()));
                 return Outcome.ANOMALY;
             }
             default -> {
                 anomaly(PaymentAnomalyRecorder.DUPLICATE, payment, order, paymentBefore, orderBefore, event);
+                // Issue #106: a second payment of a paid order is a refund candidate (DUPLICATE_PAYMENT).
+                events.publishEvent(new com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent(order.getId()));
                 return Outcome.ANOMALY;
             }
         }

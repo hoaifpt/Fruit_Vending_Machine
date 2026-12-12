@@ -7024,7 +7024,7 @@ paths:
       "tags":
         - "Notifications"
       "summary": "List my notifications"
-      "description": "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20)."
+      "description": "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20). Issue #106: type (repeatable) keeps those types; an unknown type is 400. actionPath is the page to open for the caller's role: mark the notification read, then navigate to it."
       "operationId": "listMyNotifications"
       "parameters":
         -
@@ -7035,6 +7035,39 @@ paths:
           "schema":
             "type": "boolean"
             "default": false
+        -
+          "name": "type"
+          "in": "query"
+          "description": "Issue #106: only these types (repeatable)."
+          "required": false
+          "schema":
+            "type": "array"
+            "items":
+              "type": "string"
+              "enum":
+                - "ALERT"
+                - "CUSTOMER_REPORT"
+                - "REFUND_CANDIDATE"
+                - "LATE_SUCCESS_AFTER_REFUND"
+                - "WORK_ORDER_ASSIGNED"
+                - "WORK_ORDER_UNASSIGNED"
+                - "WORK_ORDER_UPDATED"
+                - "WORK_ORDER_CANCELLED"
+                - "WORK_ORDER_DUE_SOON"
+                - "WORK_ORDER_OVERDUE"
+                - "WORK_ORDER_SYSTEM_CREATED"
+                - "WORK_ORDER_TASK_ADDED"
+                - "WORK_ORDER_SUBMITTED"
+                - "WORK_ORDER_REVIEW_REMINDER"
+                - "WORK_ORDER_APPROVED"
+                - "WORK_ORDER_REJECTED"
+                - "WORK_ORDER_COMPLETED"
+                - "WORK_ORDER_ACCEPTED"
+                - "WORK_ORDER_DECLINED"
+                - "COLUMN_OPEN_TOO_LONG"
+                - "COMMAND_ATTENTION"
+                - "PLAN_SKIPPED"
+                - "SYSTEM"
         -
           "name": "page"
           "in": "query"
@@ -17025,12 +17058,66 @@ components:
           "type": "string"
           "format": "date-time"
           "description": "Creation instant, UTC."
+        "type":
+          "type": "string"
+          "description": "Issue #106: what happened. SYSTEM: a row from before types existed."
+          "enum":
+            - "ALERT"
+            - "CUSTOMER_REPORT"
+            - "REFUND_CANDIDATE"
+            - "LATE_SUCCESS_AFTER_REFUND"
+            - "WORK_ORDER_ASSIGNED"
+            - "WORK_ORDER_UNASSIGNED"
+            - "WORK_ORDER_UPDATED"
+            - "WORK_ORDER_CANCELLED"
+            - "WORK_ORDER_DUE_SOON"
+            - "WORK_ORDER_OVERDUE"
+            - "WORK_ORDER_SYSTEM_CREATED"
+            - "WORK_ORDER_TASK_ADDED"
+            - "WORK_ORDER_SUBMITTED"
+            - "WORK_ORDER_REVIEW_REMINDER"
+            - "WORK_ORDER_APPROVED"
+            - "WORK_ORDER_REJECTED"
+            - "WORK_ORDER_COMPLETED"
+            - "WORK_ORDER_ACCEPTED"
+            - "WORK_ORDER_DECLINED"
+            - "COLUMN_OPEN_TOO_LONG"
+            - "COMMAND_ATTENTION"
+            - "PLAN_SKIPPED"
+            - "SYSTEM"
+        "targetType":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #106: what targetId identifies."
+          "enum":
+            - "ALERT"
+            - "WORK_ORDER"
+            - "CUSTOMER_REPORT"
+            - "PAYMENT"
+            - "ORDER"
+            - "MACHINE"
+            - "MAINTENANCE_PLAN"
+            - "MAINTENANCE_COMMAND"
+        "targetId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #106: id of the target."
+        "actionPath":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #106: web page to open, for the reader's role: holders of WORK_ORDER_MANAGE get the Admin page, others the Staff page. null when that role has no page for it (then only mark it read)."
+          "example": "/admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11"
       "required":
         - "createdAt"
         - "id"
         - "read"
         - "severity"
         - "title"
+        - "type"
     "ApiResponseUnreadCountResponse":
       "type": "object"
       "properties":
