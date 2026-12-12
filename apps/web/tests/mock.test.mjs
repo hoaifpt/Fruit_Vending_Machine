@@ -602,6 +602,12 @@ test('mock data kept in the browser: the store round-trips through text, photos 
   assert.deepEqual(back.machines, store.machines)
   assert.equal(decodeStore(encodeStore(store).replace(PERSIST_VERSION, 'old')), null)
   assert.equal(decodeStore('not json'), null)
+  // Data saved before Đợt 4 is brought in line: STAFF loses DASHBOARD_READ, the rest is kept.
+  const { migrateStore } = await import('../src/api/mock/persist.ts')
+  const old = decodeStore(encodeStore(store))
+  old.roles.find(role => role.name === 'STAFF').permissions.push('DASHBOARD_READ')
+  assert.ok(!migrateStore(old).roles.find(role => role.name === 'STAFF').permissions.includes('DASHBOARD_READ'))
+  assert.equal(old.orders[0].note, 'nhập khi thử')
   // A fetcher started from saved data serves it.
   const { createMockFetcher, parseSelection } = await import('../src/api/mock/fetcher.ts')
   let saves = 0

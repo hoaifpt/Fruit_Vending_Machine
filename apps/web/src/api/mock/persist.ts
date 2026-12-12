@@ -55,9 +55,20 @@ async function run<T>(mode: IDBTransactionMode, work: (table: IDBObjectStore) =>
   } finally { db.close() }
 }
 
+/** Brings data saved by an older build in line with the seed's rules without losing what was entered. */
+export function migrateStore(store: MockStore): MockStore {
+  // Đợt 4: STAFF no longer opens Tổng quan.
+  const staff = store.roles?.find(role => role.name === 'STAFF')
+  if (staff?.permissions) staff.permissions = staff.permissions.filter(code => code !== 'DASHBOARD_READ')
+  return store
+}
+
 export async function loadSavedStore(): Promise<MockStore | null> {
   if (typeof indexedDB === 'undefined') return null
-  try { return decodeStore(await run<string | undefined>('readonly', table => table.get(KEY) as IDBRequest<string | undefined>)) } catch { return null }
+  try {
+    const store = decodeStore(await run<string | undefined>('readonly', table => table.get(KEY) as IDBRequest<string | undefined>))
+    return store && migrateStore(store)
+  } catch { return null }
 }
 export async function clearSavedStore(): Promise<void> {
   if (typeof indexedDB === 'undefined') return

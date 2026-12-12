@@ -7,7 +7,7 @@ import { prettyPayload } from '../src/admin/payload.ts'
 const labels = roles => navFor(roles).map(item => item.to.replace('/admin/', ''))
 
 test('role matrix: STAFF cannot see users, payments or webhook logs', () => {
-  assert.deepEqual(labels(['STAFF']), ['overview', 'my-work', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders'])
+  assert.deepEqual(labels(['STAFF']), ['my-work', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders'])
   assert.deepEqual(labels(['ADMIN']), ['overview', 'my-work', 'machines', 'products', 'batches', 'inventory', 'alerts', 'tickets', 'customer-reports', 'maintenance-schedules', 'orders', 'payments', 'refunds', 'webhook-logs', 'reports/revenue', 'users', 'audit-logs'])
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/users').roles), false)
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/payments/abc').roles), false)
@@ -16,7 +16,7 @@ test('role matrix: STAFF cannot see users, payments or webhook logs', () => {
   assert.equal(canAccess(['ADMIN'], matchRoute('/admin/audit-logs').roles), true)
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/orders/abc').roles), true)
   assert.equal(canAccess(['STAFF', 'ADMIN'], matchRoute('/admin/users').roles), true)
-  // 2026-12-07: STAFF starts on their tasks (Việc của tôi); the overview stays in the menu.
+  // STAFF starts on their tasks (Việc của tôi); Đợt 4: Tổng quan is not in their menu.
   assert.equal(homeFor(['STAFF']), '/admin/my-work')
   // ĐX-1: an ADMIN has every permission (Việc của tôi included) but starts on the overview.
   assert.equal(homeFor(['ADMIN']), '/admin/overview')

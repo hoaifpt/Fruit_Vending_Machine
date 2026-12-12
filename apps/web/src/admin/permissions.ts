@@ -56,7 +56,8 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'RESTOCK_EXECUTE', // V21
     'MAINTENANCE_PLAN_READ', // V22
     'CUSTOMER_REPORT_READ', // V24 (only reports of their own work orders, server-side)
-    'DASHBOARD_READ', // V25
+    // DASHBOARD_READ (V25) dropped in Đợt 4: Admin coordinates from Tổng quan; Staff only works the work orders given to
+    // them and lands on Việc của tôi. The backend must take it off the STAFF role too.
     'INVENTORY_REMOVE_EXECUTE', // V30
   ],
 }

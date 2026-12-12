@@ -41,18 +41,19 @@ test('every row links straight to where it is handled, and every target is a kno
 
 // ---- route, nav, landing
 
-test('Tổng quan needs DASHBOARD_READ: first item of Vận hành and the landing screen for ADMIN and STAFF', () => {
-  assert.deepEqual(matchRoute('/admin/overview'), { page: 'overview', id: undefined, permission: 'DASHBOARD_READ', roles: ['ADMIN', 'STAFF'] })
+test('Tổng quan needs DASHBOARD_READ: first item of Vận hành and the landing screen for ADMIN; not for STAFF (Đợt 4)', () => {
+  assert.deepEqual(matchRoute('/admin/overview'), { page: 'overview', id: undefined, permission: 'DASHBOARD_READ', roles: ['ADMIN'] })
   assert.equal(NAV[0].to, '/admin/overview')
   assert.equal(NAV[0].group, 'Vận hành')
   assert.equal(NAV[0].label, 'Tổng quan')
   assert.equal(NAV[0].permission, 'DASHBOARD_READ')
-  for (const role of ['ADMIN', 'STAFF']) {
-    // ADMIN lands on the dashboard; STAFF on Việc của tôi (my-work.test.mjs), the dashboard still first in the menu.
-    assert.equal(homeFor([role]), role === 'ADMIN' ? '/admin/overview' : '/admin/my-work')
-    assert.equal(navFor([role])[0].to, '/admin/overview')
-    assert.equal(canOpen([role], matchRoute('/admin/overview')), true)
-  }
+  assert.equal(homeFor(['ADMIN']), '/admin/overview')
+  assert.equal(navFor(['ADMIN'])[0].to, '/admin/overview')
+  assert.equal(canOpen(['ADMIN'], matchRoute('/admin/overview')), true)
+  // Đợt 4: STAFF has no Tổng quan; they land on Việc của tôi, the first item of their menu.
+  assert.equal(homeFor(['STAFF']), '/admin/my-work')
+  assert.ok(!navFor(['STAFF']).some(item => item.to === '/admin/overview'))
+  assert.equal(canOpen(['STAFF'], matchRoute('/admin/overview')), false)
   assert.deepEqual(breadcrumbFor(matchRoute('/admin/overview')), [{ label: 'Vận hành' }, { label: 'Tổng quan', to: undefined }])
   // MACHINE_READ alone no longer opens it: the dashboard endpoint is DASHBOARD_READ.
   assert.equal(canOpen({ roles: ['STAFF'], permissions: ['MACHINE_READ'] }, matchRoute('/admin/overview')), false)
@@ -144,6 +145,8 @@ async function signIn(state, account) {
 
 test('mock: one request answers every block; the seed has the cases each block shows', async () => {
   const state = setup()
+  // Đợt 4: STAFF no longer holds DASHBOARD_READ; an account given it (without sales figures) still gets every block.
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'DASHBOARD_READ'])
   await signIn(state, 'staff')
   const { dashboard, at } = await loadDashboard()
   assert.equal(state.calls.length, 1)
@@ -171,6 +174,7 @@ test('mock: one request answers every block; the seed has the cases each block s
 
 test('mock: today and refunds only with REPORT_SALES_READ (absent for STAFF, not zero)', async () => {
   const state = setup()
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'DASHBOARD_READ'])
   await signIn(state, 'staff')
   const staff = await dashboardApi.overview()
   assert.equal('today' in staff, false)
@@ -183,7 +187,7 @@ test('mock: today and refunds only with REPORT_SALES_READ (absent for STAFF, not
   assert.ok(admin.refunds.pendingCount > 0 && admin.refunds.pendingAmount > 0)
   assert.equal(admin.workOrders.assignedToMe, 0, 'assigned to the caller, not to anyone')
   // A permission change applies to the next call (backend #48 style): STAFF given REPORT_SALES_READ now gets money.
-  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'REPORT_SALES_READ'])
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'DASHBOARD_READ', 'REPORT_SALES_READ'])
   await signIn(state, 'staff')
   assert.equal(typeof (await dashboardApi.overview()).today.netSales, 'number')
 })
