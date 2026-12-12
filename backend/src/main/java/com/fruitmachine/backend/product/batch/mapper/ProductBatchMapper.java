@@ -10,6 +10,7 @@ public class ProductBatchMapper {
         var product = batch.getProduct();
         return new ProductBatchResponse(batch.getId(), batch.getBatchCode(), product.getId(), product.getSku(), product.getName(),
                 batch.getManufacturedAt(), batch.getExpiresAt(), batch.getQuantity(),
-                batch.getCreatedBy() == null ? null : batch.getCreatedBy().getId(), batch.getCreatedAt());
+                batch.getCreatedBy() == null ? null : batch.getCreatedBy().getId(), batch.getCreatedAt(),
+                batch.isSaleBlocked(), batch.getSaleBlockedAt(), batch.getSaleBlockReason());
     }
 }

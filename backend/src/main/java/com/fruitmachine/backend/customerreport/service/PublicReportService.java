@@ -1,12 +1,15 @@
 package com.fruitmachine.backend.customerreport.service;
 
+import com.fruitmachine.backend.customerreport.enums.ReportForm;
+import com.fruitmachine.backend.customerreport.enums.ReportVerdict;
+import java.sql.Timestamp;
+import java.util.LinkedHashMap;
 import com.fruitmachine.backend.customerreport.dto.OrderReportFormResponse;
 import com.fruitmachine.backend.customerreport.dto.OrderReportRequest;
 import com.fruitmachine.backend.order.entity.Order;
 import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.Map;
-import java.util.function.Function;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.ApplicationEventPublisher;
 import com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent;
@@ -46,7 +49,6 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -67,7 +69,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class PublicReportService {
     public static final String ACCEPTED_MESSAGE = "Đã ghi nhận phản ánh của bạn. Chúng tôi sẽ liên hệ nếu cần thêm thông tin.";
-    static final Pattern ORDER_CODE = Pattern.compile("^ORD-\\d{8}-[0-9A-Z]{8}$");
+    public static final String TYPE_NOT_ALLOWED = "REPORT_TYPE_NOT_ALLOWED";
+    static final String CONSENT_ORDER = "Tôi đồng ý cho FreshVend lưu họ tên, số điện thoại và thông tin tài khoản ngân hàng của tôi để xử lý phản ánh và hoàn tiền. "
+            + "Thông tin tài khoản ngân hàng được xóa sau 30 ngày kể từ khi phản ánh được xử lý xong.";
+    static final String CONSENT_MACHINE = "Tôi đồng ý cho FreshVend lưu nội dung phản ánh và thông tin liên hệ (nếu có) để xử lý sự cố.";
+    private static final Pattern ACCOUNT_NUMBER = Pattern.compile("^[0-9]{6,20}$");
     static final Pattern PHONE = Pattern.compile("^(0|\\+84)[0-9]{9,10}$");
     static final Pattern EMAIL = Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}&&[^\\n]]");
@@ -77,6 +83,10 @@ public class PublicReportService {
     public static final String AUDIT_FOLLOW_UP = "CUSTOMER_REPORT_FOLLOW_UP";
     /** "FVR": advisory lock class of the submissions of one order. */
     private static final int ORDER_REPORTS = 0x465652;
+    /** "FVS": advisory lock class of the spoilage signal of one batch. */
+    private static final int BATCH_SPOILAGE = 0x465653;
+    private static final Duration SPOILAGE_WINDOW = Duration.ofHours(24);
+    private static final int SPOILAGE_REPORTS = 2;
     /** Input limit of one public photo (issue #74); the stored image is re-encoded and at most 1600 px (issue #80). */
     public static final int MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
@@ -95,12 +105,13 @@ public class PublicReportService {
     private final OrderReportLinks orderLinks;
     private final ReportAudit audit;
     private final JdbcTemplate jdbc;
+    private final ReportBankCipher bank;
 
     @Transactional(readOnly = true)
     public ReportFormResponse form(String token) {
         Machine machine = machineByToken(token);
-        return new ReportFormResponse(machine.getName(), machine.getCode(), Arrays.asList(ReportType.values()), MAX_PHOTOS,
-                MAX_PHOTO_BYTES);
+        return new ReportFormResponse(ReportForm.MACHINE.name(), machine.getName(), machine.getCode(), ReportType.of(ReportForm.MACHINE),
+                requiredFields(ReportForm.MACHINE), CONSENT_MACHINE, MAX_PHOTOS, MAX_PHOTO_BYTES);
     }
 
     /** Issue #113: the form of one order, with the order shown read-only. */
@@ -108,57 +119,85 @@ public class PublicReportService {
     public OrderReportFormResponse orderForm(String orderToken) {
         Order order = orderLinks.require(orderToken);
         String product = order.getItems().stream().map(item -> item.getProduct().getName()).sorted().findFirst().orElse(null);
-        Map<ReportType, List<String>> required = new EnumMap<>(ReportType.class);
-        for (ReportType type : ReportType.values()) {
-            List<String> fields = new ArrayList<>();
-            if (type != ReportType.PAID_NOT_RECEIVED) fields.add("description");
-            if (type.needsContact()) fields.add("contact");
-            fields.add("consent");
-            required.put(type, fields);
-        }
-        return new OrderReportFormResponse("ORDER", order.getMachine().getName(), order.getMachine().getCode(), order.getOrderCode(), product,
-                order.getTotalAmount().longValueExact(), order.getCreatedAt(), OrderReportLinks.expiresAt(order), Arrays.asList(ReportType.values()), required,
-                MAX_PHOTOS, MAX_PHOTO_BYTES);
+        return new OrderReportFormResponse(ReportForm.ORDER.name(), order.getMachine().getName(), order.getMachine().getCode(), order.getOrderCode(), product,
+                order.getTotalAmount().longValueExact(), order.getCreatedAt(), OrderReportLinks.expiresAt(order), ReportType.of(ReportForm.ORDER),
+                requiredFields(ReportForm.ORDER), CONSENT_ORDER, MAX_PHOTOS, MAX_PHOTO_BYTES);
     }
 
     /** Issue #113: order and machine come from the link; the verdict is computed from that order whatever the type. */
     @Transactional
     public ReportSubmittedResponse submitForOrder(String orderToken, OrderReportRequest request, List<MultipartFile> files, String clientIp) {
         Order order = orderLinks.require(orderToken);
-        return submit(order.getMachine(), request == null ? null : request.withOrder(order.getOrderCode()), files, clientIp,
-                input -> verifier.known(input.type(), order.getId(), order.getStatus()));
+        var submission = request == null ? null : new Submission(request.type(), request.description(), request.contactName(), request.contactPhone(),
+                request.contactEmail(), request.bankName(), request.bankAccountNumber(), request.bankAccountHolder(), request.consent(), request.website());
+        return submit(ReportForm.ORDER, order.getMachine(), order, submission, files, clientIp);
     }
 
     @Transactional
     public ReportSubmittedResponse submit(String token, PublicReportRequest request, List<MultipartFile> files, String clientIp) {
         Machine machine = machineByToken(token);
-        return submit(machine, request, files, clientIp, input -> verifier.verify(machine.getId(), input.type(), input.orderCode()));
+        var submission = request == null ? null : new Submission(request.type(), request.description(), request.contactName(), request.contactPhone(),
+                request.contactEmail(), null, null, null, request.consent(), request.website());
+        return submit(ReportForm.MACHINE, machine, null, submission, files, clientIp);
     }
 
-    private ReportSubmittedResponse submit(Machine machine, PublicReportRequest request, List<MultipartFile> files, String clientIp,
-            Function<Input, ReportOrderVerifier.Result> verify) {
+    /** Issue #114: which fields each type of a form needs. */
+    private static Map<ReportType, List<String>> requiredFields(ReportForm form) {
+        Map<ReportType, List<String>> required = new EnumMap<>(ReportType.class);
+        for (ReportType type : ReportType.of(form)) {
+            List<String> fields = new ArrayList<>(form == ReportForm.ORDER
+                    ? List.of("contactName", "contactPhone", "description", "bankName", "bankAccountNumber", "bankAccountHolder") : List.of("description"));
+            if (type.aboutTheBowl()) fields.add("photos");
+            fields.add("consent");
+            required.put(type, fields);
+        }
+        return required;
+    }
+
+    /** What both forms send. */
+    private record Submission(ReportType type, String description, String contactName, String contactPhone, String contactEmail, String bankName,
+            String bankAccountNumber, String bankAccountHolder, Boolean consent, String website) {
+        @Override
+        public String toString() {
+            return "Submission[" + type + "]";
+        }
+    }
+
+    /** @param order the order of the link; null on the machine form */
+    private ReportSubmittedResponse submit(ReportForm form, Machine machine, Order order, Submission request, List<MultipartFile> files, String clientIp) {
         if (request == null) throw new BadRequestException("The report part is required");
         // Honeypot: bots fill every field. Pretend success, store nothing.
         if (request.website() != null && !request.website().isBlank()) {
             log.info("Customer report honeypot triggered for machine {}", machine.getCode());
             return new ReportSubmittedResponse(support.randomCode(), ACCEPTED_MESSAGE);
         }
-        Input input = validate(request, files);
+        Input input = validate(form, request, files);
 
-        ReportOrderVerifier.Result check = verify.apply(input);
+        ReportOrderVerifier.Result check = order == null ? new ReportOrderVerifier.Result(ReportVerdict.NOT_APPLICABLE, null, null)
+                : verifier.known(input.type(), order.getId(), order.getStatus());
         Optional<CustomerReport> open = check.orderId() == null ? Optional.empty() : openReport(check.orderId());
         var report = new CustomerReport();
         report.setCode(support.newCode());
         report.setMachineId(machine.getId());
         report.setType(input.type());
         report.setDescription(input.description());
-        report.setOrderCodeInput(input.orderCode());
+        report.setForm(form);
+        report.setOrderCodeInput(order == null ? null : order.getOrderCode());
         report.setOrderId(check.orderId());
-        report.setBatchId(check.batchId());
+        if (check.bowl() != null) {
+            report.setBatchId(check.bowl().batchId());
+            report.setSlotId(check.bowl().slotId());
+        }
         report.setVerdict(check.verdict());
         report.setContactName(input.contactName());
         report.setContactPhone(input.contactPhone());
         report.setContactEmail(input.contactEmail());
+        if (input.bankName() != null) {
+            report.setBankName(input.bankName());
+            report.setBankAccountNumberEnc(bank.encrypt(input.bankAccountNumber()));
+            report.setBankAccountLast4(input.bankAccountNumber().substring(input.bankAccountNumber().length() - 4));
+            report.setBankAccountHolderEnc(bank.encrypt(input.bankAccountHolder()));
+        }
         report.setSourceIpHash(support.hashIp(clientIp));
         open.ifPresent(parent -> {
             report.setParentReportId(parent.getId());
@@ -179,6 +218,7 @@ public class PublicReportService {
         photos.flush();
         if (open.isPresent()) {
             followUp(open.get(), report);
+            warnAboutBatch(report, check.bowl());
             log.info("Customer report {} ({}, {}) added to the open report {} of the same order", report.getCode(), report.getType(), report.getVerdict(),
                     open.get().getCode());
             return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
@@ -187,7 +227,8 @@ public class PublicReportService {
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
                 machine.getCode(), report.getWorkOrderId());
-        announce(report, machine.getCode());
+        announce(report, machine.getCode(), check.bowl());
+        warnAboutBatch(report, check.bowl());
         return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
     }
 
@@ -216,11 +257,33 @@ public class PublicReportService {
     }
 
     /**
-     * MACHINE_FAULT / OTHER while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
+     * Issue #114, decision B: two spoiled-fruit reports about one batch from different orders within 24 hours are told to the Admins, once per
+     * batch and 24 hours. The batch is never blocked here: POST /customer-reports/{id}/check-batch does that.
+     */
+    private void warnAboutBatch(CustomerReport report, ReportOrderVerifier.SoldBowl bowl) {
+        if (report.getType() != ReportType.SPOILED_FRUIT || bowl == null) return;
+        // Two submissions at the same time would each see only themselves.
+        jdbc.query("SELECT pg_advisory_xact_lock(?, hashtext(?))", (rs, row) -> Boolean.TRUE, BATCH_SPOILAGE, bowl.batchId().toString());
+        Timestamp since = Timestamp.from(clock.instant().minus(SPOILAGE_WINDOW));
+        Long orders = jdbc.queryForObject("SELECT count(DISTINCT r.order_id) FROM customer_reports r JOIN product_batches b ON b.id = r.batch_id"
+                + " WHERE r.batch_id = ? AND r.type = 'SPOILED_FRUIT' AND r.status <> 'REJECTED' AND r.created_at > ? AND NOT b.sale_blocked", Long.class, bowl.batchId(), since);
+        if (orders == null || orders < SPOILAGE_REPORTS) return;
+        String key = NotificationType.BATCH_SPOILAGE_SUSPECTED.name() + ":" + bowl.batchId() + ":";
+        if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM notifications WHERE dedupe_key LIKE ? AND created_at > ?)", Boolean.class, key + "%", since)))
+            return;
+        // In this transaction, so the next submission sees it as soon as the lock is free.
+        notifications.write(NotificationRequest.of(NotificationType.BATCH_SPOILAGE_SUSPECTED, "Lô " + bowl.batchCode() + " có thể bị hư",
+                        orders + " khách báo trái cây hư trong 24 giờ. Kiểm tra lô và tạm ngừng bán lô nếu cần.")
+                .toHoldersOf(Permissions.CUSTOMER_REPORT_MANAGE).severity(AlertSeverity.WARNING)
+                .target(NotificationTargetType.CUSTOMER_REPORT, report.getId()).dedupe(key + report.getId()));
+    }
+
+    /**
+     * Reports of the machine form while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
      * order, announced by the work order notifier to every WORK_ORDER_MANAGE holder.
      */
     private void attachWorkOrder(CustomerReport report, Machine machine) {
-        if (report.getType() == ReportType.MACHINE_FAULT || report.getType() == ReportType.OTHER) {
+        if (report.getForm() == ReportForm.MACHINE) {
             List<UUID> open = entityManager.createQuery("select w.id from WorkOrder w where w.machineId = :machine and w.type = :type"
                     + " and w.source = :source and w.status in (:unfinished) order by w.createdAt, w.id", UUID.class)
                     .setParameter("machine", machine.getId()).setParameter("type", WorkOrderType.INCIDENT).setParameter("source", WorkOrderSource.CUSTOMER_REPORT)
@@ -242,11 +305,12 @@ public class PublicReportService {
      * Issue #106: every new report is told to the CUSTOMER_REPORT_MANAGE holders, also when it joined an existing work order, and may make
      * its order's payment a refund candidate. No contact data and no customer text in the notification.
      */
-    private void announce(CustomerReport report, String machineCode) {
+    private void announce(CustomerReport report, String machineCode, ReportOrderVerifier.SoldBowl bowl) {
         notifications.publish(NotificationRequest.of(NotificationType.CUSTOMER_REPORT, title(report, machineCode),
-                        "Báo cáo " + report.getCode() + ", máy " + machineCode + ".")
+                        "Báo cáo " + report.getCode() + ", máy " + machineCode + "."
+                                + (report.getType() == ReportType.WRONG_ITEM && bowl != null ? " Kiểm tra ngăn " + bowl.slotCode() + " có nạp nhầm sản phẩm." : ""))
                 .toHoldersOf(Permissions.CUSTOMER_REPORT_MANAGE)
-                .severity(report.getType() == ReportType.PAID_NOT_RECEIVED ? AlertSeverity.WARNING : AlertSeverity.INFO)
+                .severity(report.getForm() == ReportForm.ORDER ? AlertSeverity.WARNING : AlertSeverity.INFO)
                 .target(NotificationTargetType.CUSTOMER_REPORT, report.getId()).workOrder(report.getWorkOrderId())
                 .dedupe("CUSTOMER_REPORT:" + report.getId()));
         if (report.getOrderId() != null) events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
@@ -255,11 +319,12 @@ public class PublicReportService {
     private static String title(CustomerReport report, String machineCode) {
         String what = switch (report.getType()) {
             case PAID_NOT_RECEIVED -> "Khách báo không nhận hàng";
-            case PRODUCT_QUALITY -> "Khách báo chất lượng sản phẩm";
+            case WRONG_ITEM -> "Khách báo nhận sai món";
+            case SPOILED_FRUIT -> "Khách báo trái cây hư";
             case MACHINE_FAULT -> "Khách báo máy lỗi";
+            case SCREEN_FAULT -> "Khách báo màn hình lỗi";
             case OTHER -> "Khách gửi phản ánh";
         };
-        // The order code only when it matched an order: otherwise it is free text typed by the customer.
         return what + " " + (report.getOrderId() != null ? report.getOrderCodeInput() : "máy " + machineCode);
     }
 
@@ -279,8 +344,8 @@ public class PublicReportService {
 
     private static WorkOrderPriority priority(ReportType type) {
         return switch (type) {
-            case PAID_NOT_RECEIVED, MACHINE_FAULT -> WorkOrderPriority.HIGH;
-            case PRODUCT_QUALITY -> WorkOrderPriority.NORMAL;
+            case PAID_NOT_RECEIVED, MACHINE_FAULT, SCREEN_FAULT -> WorkOrderPriority.HIGH;
+            case WRONG_ITEM, SPOILED_FRUIT -> WorkOrderPriority.NORMAL;
             case OTHER -> WorkOrderPriority.LOW;
         };
     }
@@ -297,33 +362,38 @@ public class PublicReportService {
         return new ResourceNotFoundException("Report form not found");
     }
 
-    record Input(ReportType type, String orderCode, String description, String contactName, String contactPhone, String contactEmail,
-            List<ImageProcessor.ProcessedImage> photos) {
+    private record Input(ReportType type, String description, String contactName, String contactPhone, String contactEmail, String bankName, String bankAccountNumber,
+            String bankAccountHolder, List<ImageProcessor.ProcessedImage> photos) {
+        @Override
+        public String toString() {
+            return "Input[" + type + "]";
+        }
     }
 
-    private Input validate(PublicReportRequest request, List<MultipartFile> files) {
-        if (request.type() == null) throw invalid("type", "type is required");
-        if (!Boolean.TRUE.equals(request.consent())) throw invalid("consent", "consent must be true");
-        String orderCode = clean(request.orderCode(), 64);
-        if (orderCode != null) {
-            orderCode = orderCode.toUpperCase(Locale.ROOT);
-            if (!ORDER_CODE.matcher(orderCode).matches()) throw invalid("orderCode", "orderCode must look like ORD-yyyyMMdd-XXXXXXXX");
-        }
-        if (request.type() == ReportType.PAID_NOT_RECEIVED && orderCode == null) throw invalid("orderCode", "orderCode is required for PAID_NOT_RECEIVED");
-        String description = clean(request.description(), Integer.MAX_VALUE);
-        if (description != null && description.length() > 1000) throw invalid("description", "description must be at most 1000 characters");
-        if (request.type() != ReportType.PAID_NOT_RECEIVED && description == null) throw invalid("description", "description is required");
-        String name = clean(request.contactName(), Integer.MAX_VALUE);
-        if (name != null && name.length() > 100) throw invalid("contactName", "contactName must be at most 100 characters");
-        String phone = clean(request.contactPhone(), Integer.MAX_VALUE);
-        if (phone != null && !PHONE.matcher(phone).matches()) throw invalid("contactPhone", "contactPhone must be a Vietnamese phone number");
-        String email = clean(request.contactEmail(), Integer.MAX_VALUE);
-        if (email != null && (email.length() > 254 || !EMAIL.matcher(email).matches())) throw invalid("contactEmail", "contactEmail is not a valid e-mail address");
-        if (request.type().needsContact() && phone == null && email == null)
-            throw invalid("contact", "contactPhone or contactEmail is required for " + request.type());
-
+    /** Issue #114: every problem at once, one entry per field, so the page can mark them all. Photos are decoded only when the rest is right. */
+    private Input validate(ReportForm form, Submission request, List<MultipartFile> files) {
+        ReportType type = request.type();
+        if (type == null) throw invalid("type", "type is required");
+        if (type.form() != form)
+            throw new BadRequestException(TYPE_NOT_ALLOWED + ": " + type + " does not belong to this form", Map.of("type", "one of " + ReportType.of(form)));
+        boolean order = form == ReportForm.ORDER;
+        Map<String, String> errors = new LinkedHashMap<>();
+        String name = text(errors, "contactName", request.contactName(), 100, order);
+        String phone = text(errors, "contactPhone", request.contactPhone(), 20, order);
+        if (phone != null && !PHONE.matcher(phone).matches()) errors.put("contactPhone", "contactPhone must be a Vietnamese phone number");
+        String email = text(errors, "contactEmail", request.contactEmail(), 254, false);
+        if (email != null && !EMAIL.matcher(email).matches()) errors.put("contactEmail", "contactEmail is not a valid e-mail address");
+        String description = text(errors, "description", request.description(), 1000, true);
+        String bankName = text(errors, "bankName", request.bankName(), 100, order);
+        String number = text(errors, "bankAccountNumber", request.bankAccountNumber() == null ? null : request.bankAccountNumber().replaceAll("\\s", ""), 20, order);
+        if (number != null && !ACCOUNT_NUMBER.matcher(number).matches()) errors.put("bankAccountNumber", "bankAccountNumber must be 6 to 20 digits");
+        String holder = text(errors, "bankAccountHolder", request.bankAccountHolder() == null ? null
+                : request.bankAccountHolder().replaceAll("\\s+", " ").toUpperCase(Locale.ROOT), 100, order);
+        if (!Boolean.TRUE.equals(request.consent())) errors.put("consent", "consent must be true");
         List<MultipartFile> uploads = files == null ? List.of() : files.stream().filter(f -> f != null && !f.isEmpty()).toList();
-        if (uploads.size() > MAX_PHOTOS) throw invalid("photos", "at most 3 photos");
+        if (uploads.size() > MAX_PHOTOS) errors.put("photos", "at most 3 photos");
+        if (uploads.isEmpty() && type.aboutTheBowl()) errors.put("photos", "at least one photo is required for " + type);
+        if (!errors.isEmpty()) throw new BadRequestException("Request validation failed", errors);
         List<ImageProcessor.ProcessedImage> sanitized = new ArrayList<>();
         for (MultipartFile upload : uploads) {
             if (upload.getSize() > MAX_PHOTO_BYTES) throw invalid("photos", "a photo is larger than 2 MB");
@@ -335,18 +405,24 @@ public class PublicReportService {
                 throw invalid("photos", ex.getMessage());
             }
         }
-        return new Input(request.type(), orderCode, description, name, phone, email, sanitized);
+        return new Input(type, description, name, phone, email, bankName, number, holder, sanitized);
+    }
+
+    private static String text(Map<String, String> errors, String field, String value, int max, boolean required) {
+        String cleaned = clean(value);
+        if (cleaned == null && required) errors.put(field, field + " is required");
+        if (cleaned != null && cleaned.length() > max) errors.put(field, field + " must be at most " + max + " characters");
+        return cleaned;
     }
 
     /** Strips, removes control characters (newlines kept), empty -> null. */
-    private static String clean(String value, int hardLimit) {
+    private static String clean(String value) {
         if (value == null) return null;
         String cleaned = CONTROL.matcher(value).replaceAll("").strip();
-        if (cleaned.isEmpty()) return null;
-        return cleaned.length() > hardLimit ? cleaned.substring(0, hardLimit) : cleaned;
+        return cleaned.isEmpty() ? null : cleaned;
     }
 
     private static BadRequestException invalid(String field, String message) {
-        return new BadRequestException("Request validation failed", java.util.Map.of(field, message));
+        return new BadRequestException("Request validation failed", Map.of(field, message));
     }
 }

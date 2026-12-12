@@ -42,7 +42,7 @@ public class PublicReportController {
 
     @GetMapping("/api/v1/public/report-forms/{reportToken}")
     @Operation(operationId = "getReportForm", summary = "Form information for a machine's report QR",
-            description = "Public. Machine name and code, report types and photo limits. 30 requests / minute / source.")
+            description = "Public, kind MACHINE. Machine name and code, its report types with their required fields, the consent text and the photo limits. 30 requests / minute / source.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Form information")
     public ResponseEntity<ApiResponse<ReportFormResponse>> form(@PathVariable @Parameter(description = "Report token from the QR.") String reportToken) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Report form retrieved", service.form(reportToken)));
@@ -51,8 +51,8 @@ public class PublicReportController {
     @PostMapping(path = "/api/v1/public/report-forms/{reportToken}/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(operationId = "submitCustomerReport", summary = "Submit a customer incident report",
             description = "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and "
-                    + "4000 x 4000 px each; re-encoded without metadata). PAID_NOT_RECEIVED needs orderCode; other types need a description; "
-                    + "PAID_NOT_RECEIVED and PRODUCT_QUALITY need a phone or e-mail; consent must be true; unknown fields are 400. Every accepted "
+                    + "4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the "
+                    + "order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted "
                     + "submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. "
                     + "5 submissions / minute / source and 60 / hour / machine, counted before validation.")
     @ApiResponses({
@@ -83,6 +83,8 @@ public class PublicReportController {
     @PostMapping(path = "/api/v1/public/order-reports/{orderToken}/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(operationId = "submitOrderReport", summary = "Submit a report about the order of the link",
             description = "Public (issue #113), multipart/form-data like the machine form but without orderCode (sending it is 400): order and machine come from the link. "
+                    + "Types PAID_NOT_RECEIVED, WRONG_ITEM and SPOILED_FRUIT (issue #114): name, phone, description and the bank account for the refund are required, "
+                    + "WRONG_ITEM and SPOILED_FRUIT also need a photo; every missing field is named in fieldErrors. The account is stored encrypted and deleted after 30 days. "
                     + "While the order has an open report, the submission is added to it as a follow-up (no new work order or report notification); the 201 body is "
                     + "the same either way. 5 submissions / minute / source and 60 / hour / machine (shared with the machine form), counted before validation.")
     @ApiResponses({

@@ -10,4 +10,7 @@ public record ProductBatchResponse(
         Instant manufacturedAt, Instant expiresAt,
         @Schema(description = "Original declared quantity, never current available stock.") Integer quantity,
         @Schema(description = "Creator UUID, set from authenticated user for new batches; null for legacy rows without a creator.", types = {"string", "null"}, format = "uuid") UUID createdBy,
-        Instant createdAt) {}
+        Instant createdAt,
+        @Schema(description = "Issue #114: taken off sale by an Admin: its bowls are not sold and it cannot be loaded.") boolean saleBlocked,
+        @Schema(types = {"string", "null"}, format = "date-time") Instant saleBlockedAt,
+        @Schema(types = {"string", "null"}) String saleBlockReason) {}

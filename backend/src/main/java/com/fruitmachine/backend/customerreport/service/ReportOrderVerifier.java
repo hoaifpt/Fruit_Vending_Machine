@@ -1,7 +1,5 @@
 package com.fruitmachine.backend.customerreport.service;
 
-import com.fruitmachine.backend.common.time.BusinessCalendar;
-import com.fruitmachine.backend.customerreport.config.PublicReportProperties;
 import com.fruitmachine.backend.customerreport.enums.ReportType;
 import com.fruitmachine.backend.customerreport.enums.ReportVerdict;
 import com.fruitmachine.backend.dispense.enums.DispenseStatus;
@@ -9,7 +7,6 @@ import com.fruitmachine.backend.dispense.repository.DispenseCommandRepository;
 import com.fruitmachine.backend.order.enums.OrderStatus;
 import com.fruitmachine.backend.payment.enums.PaymentStatus;
 import jakarta.persistence.EntityManager;
-import java.time.Clock;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -19,43 +16,27 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /**
- * Checks the order named in a report (issue #74 §4.1). The order must belong to the report's machine and be created within the
- * lookback (default 7 days, counted from the start of that business day); otherwise ORDER_NOT_FOUND. The result is stored for
- * administrators only; the public response never reveals it.
+ * What the backend knows about the order of a report (issue #74 §4.1). Since issue #114 the order always comes from its own link, so it is
+ * certain. The result is stored for administrators only; the public response never reveals it.
  */
 @Component
 @RequiredArgsConstructor
 public class ReportOrderVerifier {
     private static final EnumSet<DispenseStatus> UNFINISHED_DISPENSE = EnumSet.of(DispenseStatus.PENDING, DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
 
-    public record Result(ReportVerdict verdict, UUID orderId, UUID batchId) {
-        static Result of(ReportVerdict verdict) {
-            return new Result(verdict, null, null);
-        }
+    /** @param bowl where the sold bowl came from; null unless the report is about the bowl and one was dispensed */
+    public record Result(ReportVerdict verdict, UUID orderId, SoldBowl bowl) {
+    }
+
+    public record SoldBowl(UUID batchId, String batchCode, UUID slotId, String slotCode) {
     }
 
     private final EntityManager entityManager;
     private final DispenseCommandRepository dispenseCommands;
-    private final BusinessCalendar calendar;
-    private final PublicReportProperties properties;
-    private final Clock clock;
 
-    public Result verify(UUID machineId, ReportType type, String orderCode) {
-        boolean checked = type == ReportType.PAID_NOT_RECEIVED || (type == ReportType.PRODUCT_QUALITY && orderCode != null);
-        if (!checked) return Result.of(ReportVerdict.NOT_APPLICABLE);
-        Instant since = calendar.dayStart(calendar.dayOf(clock.instant().minus(properties.orderLookback())));
-        List<Object[]> rows = entityManager.createQuery("select o.id, o.status from Order o where o.orderCode = :code and o.machine.id = :machine"
-                + " and o.createdAt >= :since", Object[].class)
-                .setParameter("code", orderCode).setParameter("machine", machineId).setParameter("since", since).getResultList();
-        if (rows.isEmpty()) return Result.of(ReportVerdict.ORDER_NOT_FOUND);
-        return known(type, (UUID) rows.getFirst()[0], (OrderStatus) rows.getFirst()[1]);
-    }
-
-    /** Issue #113: the order is certain (it comes from its own link), so every type gets its verdict. */
     public Result known(ReportType type, UUID orderId, OrderStatus status) {
         ReportVerdict verdict = verdict(orderId, status);
-        UUID batch = type == ReportType.PRODUCT_QUALITY && status == OrderStatus.COMPLETED ? soldBatch(orderId) : null;
-        return new Result(verdict, orderId, batch);
+        return new Result(verdict, orderId, type.aboutTheBowl() ? soldBowl(orderId) : null);
     }
 
     private ReportVerdict verdict(UUID orderId, OrderStatus status) {
@@ -78,11 +59,14 @@ public class ReportOrderVerifier {
         };
     }
 
-    /** The batch of the bowl sold for the order (its dispensed allocation). */
-    private UUID soldBatch(UUID orderId) {
-        List<?> rows = entityManager.createNativeQuery("SELECT i.batch_id FROM order_item_allocations a JOIN order_items oi ON oi.id = a.order_item_id"
-                + " JOIN inventory_items i ON i.id = a.inventory_item_id WHERE oi.order_id = ? ORDER BY (a.status = 'DISPENSED') DESC, a.id LIMIT 1")
+    /** The bowl sold for the order (its allocation, also when the machine could not confirm the delivery); none when it was given back. */
+    private SoldBowl soldBowl(UUID orderId) {
+        List<?> rows = entityManager.createNativeQuery("SELECT i.batch_id, b.batch_code, i.slot_id, s.slot_code FROM order_item_allocations a"
+                + " JOIN order_items oi ON oi.id = a.order_item_id JOIN inventory_items i ON i.id = a.inventory_item_id JOIN product_batches b ON b.id = i.batch_id"
+                + " JOIN machine_slots s ON s.id = i.slot_id WHERE oi.order_id = ? AND a.status <> 'RELEASED' ORDER BY (a.status = 'DISPENSED') DESC, a.id LIMIT 1")
                 .setParameter(1, orderId).getResultList();
-        return rows.isEmpty() ? null : (UUID) rows.getFirst();
+        if (rows.isEmpty()) return null;
+        Object[] row = (Object[]) rows.getFirst();
+        return new SoldBowl((UUID) row[0], (String) row[1], (UUID) row[2], (String) row[3]);
     }
 }

@@ -10,6 +10,10 @@ public enum RefundReason {
     DUPLICATE_PAYMENT,
     /** Delivered but the customer complained about the fruit; the order becomes REFUNDED. */
     PRODUCT_QUALITY,
+    /** Issue #114: delivered, but another item than ordered; the order becomes REFUNDED. */
+    WRONG_ITEM,
+    /** Issue #114: delivered, but the fruit was spoiled; the order becomes REFUNDED. */
+    SPOILED_FRUIT,
     /** Admin decision on a completed or failed order; a note is required. */
     OTHER
 }

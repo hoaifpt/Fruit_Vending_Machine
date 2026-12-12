@@ -25,7 +25,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Per-slot restock suggestions (issue #68 §2) from one aggregate query. A column that holds an expired, failed, expiring-today or
+ * Per-slot restock suggestions (issue #68 §2) from one aggregate query. A column that holds an expired, failed, expiring-today, off-sale (issue #114) or
  * blocking head bowl cannot be fixed by loading on top (FIFO: the bad bowl stays first): EMPTY_THEN_LOAD. A healthy column with
  * at most its effective threshold of sellable bowls and fewer than its refill target in it: LOAD. Otherwise NONE. Issue #110: what is
  * to be loaded names a batch (first expiry first out); thresholds and targets come from ThresholdResolver.
@@ -63,7 +63,7 @@ public class RestockSuggestionService {
             boolean active = "ACTIVE".equals(s.getSlotStatus());
             String head = s.getHeadStatus();
             if ("AVAILABLE".equals(head) && s.getHeadExpiresAt() != null && !s.getHeadExpiresAt().isAfter(now)) head = "EXPIRED";
-            boolean headSellable = "AVAILABLE".equals(head) && s.getHeadExpiresAt() != null && s.getHeadExpiresAt().isAfter(hold);
+            boolean headSellable = "AVAILABLE".equals(head) && !s.getHeadBlocked() && s.getHeadExpiresAt() != null && s.getHeadExpiresAt().isAfter(hold);
             boolean headBlocks = head != null && !headSellable && !"RESERVED".equals(head);
             long sellable = headSellable && active && !s.getRefillGateOpen() ? s.getAvailable() : 0;
             int capacity = s.getCapacity();
@@ -74,7 +74,7 @@ public class RestockSuggestionService {
             if ("INACTIVE".equals(s.getSlotStatus())) {
                 action = Action.NONE;
                 load = 0;
-            } else if (s.getExpired() > 0 || s.getFailed() > 0 || s.getExpiringToday() > 0 || headBlocks) {
+            } else if (s.getExpired() > 0 || s.getFailed() > 0 || s.getExpiringToday() > 0 || s.getBlocked() > 0 || headBlocks) {
                 action = Action.EMPTY_THEN_LOAD;
                 load = target;
             } else if (sellable > threshold || s.getPhysical() >= target) {
@@ -92,7 +92,7 @@ public class RestockSuggestionService {
             return new RestockSuggestionResponse.SlotSuggestion(s.getSlotId(), s.getSlotCode(), capacity, s.getSlotStatus(), s.getRefillGateOpen(),
                     s.getPhysical(), sellable, s.getExpired(), s.getExpiringToday(), s.getFailed(), head, product, action, load, alerts, threshold, target,
                     toLoad, batch == null ? null : batch.id(), batch == null ? null : batch.code(), batch,
-                    load > 0 && toLoad != null && (batch == null || batch.remaining() < load));
+                    load > 0 && toLoad != null && (batch == null || batch.remaining() < load), s.getBlocked());
         }).toList();
         return new RestockSuggestionResponse(machineId, machine.getCode(), inherited, slots);
     }

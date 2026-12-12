@@ -221,9 +221,14 @@ mã giao dịch; payment (và order khi phù hợp) thành `REFUNDED`, có audit
 
 ## Phản ánh sự cố của khách — Issue #74
 
-Kiosk hiển thị QR "Báo sự cố" (theo máy, có thể kèm mã đơn); khách gửi form công khai không cần tài khoản (giới hạn 5 lần / phút,
-honeypot, ảnh được kiểm tra và xóa metadata). Backend đối chiếu đơn, tạo hoặc gắn work order INCIDENT, báo Admin và đưa ca cần hoàn tiền
-vào danh sách hoàn tiền; hoàn tiền xong thì phản ánh tự đóng. Xem [docs/customer-reports.md](docs/customer-reports.md).
+Hai form công khai, không cần tài khoản (issue #113, #114):
+- **Theo đơn** (`/report/o/{token}`, sống 7 ngày): không nhận hàng, nhận sai món, trái cây hư. Bắt buộc họ tên, SĐT, mô tả, tài khoản ngân
+  hàng; sai món và trái cây hư cần thêm ảnh. Backend tự gắn đơn, máy, ngăn và lô.
+- **Theo máy**: máy lỗi, màn hình lỗi, khác. Chỉ bắt buộc mô tả.
+
+Số tài khoản và tên chủ tài khoản được mã hóa (AES-256-GCM), danh sách chỉ hiện 4 số cuối, chỉ người có `PAYMENT_REFUND` xem đủ, và bị xóa 30
+ngày sau khi phản ánh đóng hoặc đơn được hoàn tiền. Từ phản ánh, Admin ghi nhận hoàn tiền, từ chối (phải có lý do) hoặc tạm ngừng bán lô: kiosk
+không bán lô đó nữa và mỗi máy đang chứa nó có một phiếu xả ngăn. Hai phản ánh trái cây hư cùng lô trong 24 giờ chỉ báo Admin, không tự khóa lô.
 
 ## Dashboard và báo cáo bán hàng — Issue #76
 
@@ -258,6 +263,7 @@ các biến cũ (`DB_PASSWORD`, `JWT_SECRET`, payOS / MOCK, MQTT…), backend nh
 | `PUBLIC_REPORT_BASE_URL` | #74 | route form phản ánh trên web, vd `https://<web-domain>/report`; trống → link QR / xoay token trả 409 |
 | `PUBLIC_REPORT_ALLOWED_ORIGINS` | #74 | origin của web app (CORS cho `/api/v1/public/**`), vd `https://<web-domain>` |
 | `REPORT_IP_HASH_SECRET` | #74 | **bắt buộc**, chuỗi ngẫu nhiên; trống → secret đổi mỗi lần khởi động |
+| `REPORT_BANK_ENCRYPTION_KEY` | #114 | **bắt buộc**, base64 của 32 byte ngẫu nhiên; thiếu thì `docker compose` dừng và backend không khởi động. Giữ bản sao: đổi hoặc mất key thì không đọc lại được tài khoản đã lưu |
 | `REPORT_TRUSTED_PROXIES` | #74 | mặc định `172.30.0.10` = địa chỉ cố định của Caddy trong network `backend`; giới hạn tốc độ tính theo IP khách thật |
 | `KIOSK_PAIRING_SECRET` | #78 | **bắt buộc**, chuỗi ngẫu nhiên; trống → mã ghép mất hiệu lực khi khởi động lại |
 | `REPORT_RATE_*`, `KIOSK_RATE_*`, `KIOSK_PAIRING_*`, `ORDER_MAX_OPEN_PER_MACHINE` | #74, #78 | giới hạn tốc độ / số đơn mở; mặc định như `application.yaml` |

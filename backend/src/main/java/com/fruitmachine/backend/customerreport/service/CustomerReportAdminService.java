@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.customerreport.service;
 
+import com.fruitmachine.backend.customerreport.dto.ReportBankResponse;
+import com.fruitmachine.backend.customerreport.dto.ReportSlotResponse;
+import com.fruitmachine.backend.customerreport.dto.SameBatchReportsResponse;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -58,6 +61,8 @@ public class CustomerReportAdminService {
     public static final String AUDIT_RESOLVED = "CUSTOMER_REPORT_RESOLVED";
     public static final String AUDIT_REJECTED = "CUSTOMER_REPORT_REJECTED";
     private static final int MAX_PAGE_SIZE = 100;
+    private static final java.time.Duration SAME_BATCH_WINDOW = java.time.Duration.ofDays(7);
+    private static final int SAME_BATCH_MAX = 20;
 
     private final CustomerReportRepository reports;
     private final CustomerReportPhotoRepository photos;
@@ -66,6 +71,7 @@ public class CustomerReportAdminService {
     private final EntityManager entityManager;
     private final BusinessCalendar calendar;
     private final ReportAudit audit;
+    private final ReportBankCipher bankCipher;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -95,7 +101,7 @@ public class CustomerReportAdminService {
         boolean full = false; // lists always mask contact data
         var content = result.getContent().stream().map(r -> new CustomerReportSummaryResponse(r.getId(), r.getCode(), r.getType(), r.getStatus(),
                 r.getVerdict(), r.getMachineId(), r.getMachine().getCode(), r.getOrderCodeInput(), r.getOrderId(), ReportSupport.contact(r, full),
-                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt(), followUps.getOrDefault(r.getId(), 0L))).toList();
+                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt(), followUps.getOrDefault(r.getId(), 0L), bank(r, false))).toList();
         return new CustomerReportPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -145,6 +151,7 @@ public class CustomerReportAdminService {
     @Transactional
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     public CustomerReportDetailResponse reject(UUID id, @Valid ReportDecisionRequest request) {
+        if (request.note() == null) throw new BadRequestException("Request validation failed", Map.of("note", "note is required to reject a report"));
         return close(id, request, ReportResolution.REJECT, ReportStatus.REJECTED, AUDIT_REJECTED);
     }
 
@@ -228,9 +235,9 @@ public class CustomerReportAdminService {
         }
         ReportBatchResponse batch = null;
         if (report.getBatchId() != null) {
-            Object[] row = entityManager.createQuery("select b.batchCode, p.name, b.expiresAt from ProductBatch b join b.product p where b.id = :id", Object[].class)
+            Object[] row = entityManager.createQuery("select b.batchCode, p.name, b.expiresAt, p.id, b.saleBlocked from ProductBatch b join b.product p where b.id = :id", Object[].class)
                     .setParameter("id", report.getBatchId()).getSingleResult();
-            batch = new ReportBatchResponse(report.getBatchId(), (String) row[0], (String) row[1], (Instant) row[2]);
+            batch = new ReportBatchResponse(report.getBatchId(), (String) row[0], (String) row[1], (Instant) row[2], (UUID) row[3], (Boolean) row[4]);
         }
         List<CustomerReport> followUps = reports.findByParentReportIdOrderByCreatedAtAscIdAsc(report.getId());
         Map<UUID, List<ReportPhotoResponse>> photoLists = photos.findInfoByReportIds(Stream.concat(Stream.of(report), followUps.stream()).map(CustomerReport::getId).toList())
@@ -243,7 +250,36 @@ public class CustomerReportAdminService {
                 ReportSupport.contact(report, manager()), photoLists.getOrDefault(report.getId(), List.of()), workOrder(report), report.getResolution(), report.getResolutionNote(),
                 by == null ? null : new ReportActorResponse(by.getId(), by.getFullName()), report.getResolvedAt(), report.getCreatedAt(), report.getUpdatedAt(),
                 report.getParentReportId(), followUps.stream().map(f -> new ReportFollowUpResponse(f.getId(), f.getCode(), f.getType(), f.getVerdict(), f.getDescription(),
-                        ReportSupport.contact(f, manager()), photoLists.getOrDefault(f.getId(), List.of()), f.getCreatedAt())).toList());
+                        ReportSupport.contact(f, manager()), photoLists.getOrDefault(f.getId(), List.of()), f.getCreatedAt(), bank(f, has(Permissions.PAYMENT_REFUND)))).toList(),
+                report.getForm(), slot(report.getSlotId()), bank(report, has(Permissions.PAYMENT_REFUND)), report.getBankPurgedAt(), sameBatch(report));
+    }
+
+    /** Issue #114: for actions on a report that live in another service (ReportActionService). */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public CustomerReportDetailResponse afterAction(UUID id) {
+        return reload(id);
+    }
+
+    private ReportBankResponse bank(CustomerReport report, boolean full) {
+        return bankCipher.view(report.getBankName(), report.getBankAccountNumberEnc(), report.getBankAccountLast4(), report.getBankAccountHolderEnc(), full);
+    }
+
+    private ReportSlotResponse slot(UUID slotId) {
+        return slotId == null ? null : new ReportSlotResponse(slotId, entityManager.createQuery("select s.slotCode from MachineSlot s where s.id = :id", String.class)
+                .setParameter("id", slotId).getSingleResult());
+    }
+
+    /** Issue #114: what other customers say about the batch; later submissions for the same order do not count. */
+    private SameBatchReportsResponse sameBatch(CustomerReport report) {
+        if (report.getBatchId() == null) return null;
+        Instant since = clock.instant().minus(SAME_BATCH_WINDOW);
+        String where = " from CustomerReport r where r.batchId = :batch and r.orderId <> :order and r.createdAt > :since";
+        Long count = entityManager.createQuery("select count(r)" + where, Long.class).setParameter("batch", report.getBatchId())
+                .setParameter("order", report.getOrderId()).setParameter("since", since).getSingleResult();
+        var rows = entityManager.createQuery("select r" + where + " order by r.createdAt desc, r.id", CustomerReport.class).setParameter("batch", report.getBatchId())
+                .setParameter("order", report.getOrderId()).setParameter("since", since).setMaxResults(SAME_BATCH_MAX).getResultList();
+        return new SameBatchReportsResponse(count, rows.stream().map(r -> new SameBatchReportsResponse.SameBatchReport(r.getId(), r.getCode(), r.getType(),
+                r.getStatus(), r.getOrderCodeInput(), r.getCreatedAt())).toList());
     }
 
     private static ReportWorkOrderResponse workOrder(CustomerReport report) {
@@ -258,9 +294,13 @@ public class CustomerReportAdminService {
     }
 
     private static boolean manager() {
+        return has(Permissions.CUSTOMER_REPORT_MANAGE);
+    }
+
+    private static boolean has(String permission) {
         var authentication = SecurityContextHolder.getContext().getAuthentication();
         return authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(a -> Permissions.CUSTOMER_REPORT_MANAGE.equals(a.getAuthority()));
+                .anyMatch(a -> permission.equals(a.getAuthority()));
     }
 
     private static ResourceNotFoundException missing() {

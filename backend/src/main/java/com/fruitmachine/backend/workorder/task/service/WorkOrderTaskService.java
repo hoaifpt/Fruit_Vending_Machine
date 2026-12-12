@@ -283,6 +283,12 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
                 addTask(order, new WorkOrderTaskInput(alert.getSlotId(), t, null), actor);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void emptyColumns(WorkOrder order, Collection<UUID> slotIds, String instructions) {
+        for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.EMPTY_COLUMN, instructions), null);
+    }
+
     /** Issue #93: the plan's task templates, copied into a work order it generated (system, like the checklist). */
     @Transactional(propagation = Propagation.MANDATORY)
     public int copyFromPlan(UUID planId, WorkOrder order) {

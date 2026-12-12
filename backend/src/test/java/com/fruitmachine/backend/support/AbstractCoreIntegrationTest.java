@@ -63,4 +63,14 @@ public abstract class AbstractCoreIntegrationTest {
         admin = fixtures.login(EMAIL, PASSWORD);
         staff = fixtures.staff(admin.token(), PASSWORD);
     }
+
+    /** After moving the clock past the token lifetime: the same two accounts, signed in again. */
+    protected void signInAgain() {
+        try {
+            admin = fixtures.login(EMAIL, PASSWORD);
+            staff = fixtures.login(jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, staff.id()), PASSWORD);
+        } catch (Exception ex) {
+            throw new IllegalStateException("The test accounts could not sign in again", ex);
+        }
+    }
 }

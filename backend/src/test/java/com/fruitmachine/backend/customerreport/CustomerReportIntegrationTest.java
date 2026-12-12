@@ -92,14 +92,18 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String token = token(machine);
         JsonNode form = publicJson(get("/api/v1/public/report-forms/" + token), 200).path("data");
         assertThat(form.path("machineCode").asText()).isEqualTo(code(machine));
-        assertThat(form.path("types")).hasSize(4);
+        assertThat(form.path("kind").asText()).isEqualTo("MACHINE");
+        assertThat(form.path("types")).extracting(JsonNode::asText).containsExactly("MACHINE_FAULT", "SCREEN_FAULT", "OTHER");
+        for (String type : List.of("MACHINE_FAULT", "SCREEN_FAULT", "OTHER"))
+            assertThat(form.path("requiredFields").path(type)).extracting(JsonNode::asText).containsExactly("description", "consent");
+        assertThat(form.path("consentText").asText()).isNotBlank().doesNotContain("ngân hàng");
         assertThat(form.path("maxPhotos").asInt()).isEqualTo(3);
         assertThat(form.path("maxPhotoBytes").asInt()).isEqualTo(2 * 1024 * 1024);
 
         PlacedOrder order = failedOrder();
         List<String> codes = new ArrayList<>();
-        codes.add(submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode().toLowerCase(), null), 201).path("data").path("reportCode").asText());
-        codes.add(submit(token, report("PRODUCT_QUALITY", null, "Táo bị dập"), 201).path("data").path("reportCode").asText());
+        codes.add(submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText());
+        codes.add(submit(token, report("SCREEN_FAULT", null, "Màn hình sọc"), 201).path("data").path("reportCode").asText());
         codes.add(submit(token, withoutContact(report("MACHINE_FAULT", null, "Màn hình bị đơ"))).path("data").path("reportCode").asText());
         codes.add(submit(token, withoutContact(report("OTHER", null, "Góp ý"))).path("data").path("reportCode").asText());
         for (String code : codes) assertThat(code).matches("^RPT-\\d{8}-[0-9A-Z]{4}$");
@@ -131,47 +135,31 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void invalidSubmissionsAreRejected() throws Exception {
         String token = token(fixtures.machine(admin.token()));
         long before = count("SELECT count(*) FROM customer_reports");
-        limiter.reset();
-        submit(token, report("PAID_NOT_RECEIVED", null, null), 400);
-        limiter.reset();
-        submit(token, report("PAID_NOT_RECEIVED", "ORD-1", null), 400);
-        limiter.reset();
-        submit(token, report("PRODUCT_QUALITY", null, "   "), 400);
-        limiter.reset();
-        submit(token, report("MACHINE_FAULT", null, "x".repeat(1001)), 400);
-        var noContact = withoutContact(report("PRODUCT_QUALITY", null, "x"));
-        limiter.reset();
-        submit(token, noContact, 400);
-        var badPhone = report("PRODUCT_QUALITY", null, "x");
-        badPhone.put("contactPhone", "12345");
-        limiter.reset();
-        submit(token, badPhone, 400);
-        var badMail = report("PRODUCT_QUALITY", null, "x");
-        badMail.put("contactPhone", null);
-        badMail.put("contactEmail", "not-an-email");
-        limiter.reset();
-        submit(token, badMail, 400);
-        var noConsent = report("OTHER", null, "x");
-        noConsent.put("consent", false);
-        limiter.reset();
-        submit(token, noConsent, 400);
-        var unknown = report("OTHER", null, "x");
-        unknown.put("bankAccount", "123");
-        limiter.reset();
-        submit(token, unknown, 400);
-        var badType = report("OTHER", null, "x");
-        badType.put("type", "REFUND_ME");
-        limiter.reset();
-        submit(token, badType, 400);
+        for (String type : List.of("PAID_NOT_RECEIVED", "WRONG_ITEM", "SPOILED_FRUIT"))
+            assertThat(refused(token, "type", type).path("message").asText()).startsWith("REPORT_TYPE_NOT_ALLOWED");
+        assertThat(refused(token, "description", "   ").path("fieldErrors").has("description")).isTrue();
+        assertThat(refused(token, "description", "x".repeat(1001)).path("fieldErrors").has("description")).isTrue();
+        assertThat(refused(token, "contactPhone", "12345").path("fieldErrors").has("contactPhone")).isTrue();
+        assertThat(refused(token, "contactEmail", "not-an-email").path("fieldErrors").has("contactEmail")).isTrue();
+        assertThat(refused(token, "consent", false).path("fieldErrors").has("consent")).isTrue();
+        refused(token, "bankName", "Vietcombank");
+        refused(token, "type", "REFUND_ME");
+        refused(token, "type", "PRODUCT_QUALITY");
+        refused(token, "type", null);
         limiter.reset();
         // Missing report part.
         perform(multipart("/api/v1/public/report-forms/" + token + "/reports"), 400);
         assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(before);
-        // Control characters are removed, newlines kept, the e-mail alone is enough.
-        var clean = report("PRODUCT_QUALITY", null, "  Táo\u0007 bị\ndập  ");
-        clean.put("contactPhone", null);
-        String code = submit(token, clean, 201).path("data").path("reportCode").asText();
-        assertThat(jdbc.queryForObject("SELECT description FROM customer_reports WHERE code=?", String.class, code)).isEqualTo("Táo bị\ndập");
+        // Control characters are removed, newlines kept, contact is optional.
+        String code = submit(token, withoutContact(report("OTHER", null, "  Máy\u0007 bị\nkẹt  ")), 201).path("data").path("reportCode").asText();
+        assertThat(jdbc.queryForObject("SELECT description FROM customer_reports WHERE code=?", String.class, code)).isEqualTo("Máy bị\nkẹt");
+    }
+
+    private JsonNode refused(String token, String field, Object value) throws Exception {
+        var body = report("OTHER", null, "x");
+        body.put(field, value);
+        limiter.reset();
+        return submit(token, body, 400);
     }
 
     @Test
@@ -233,8 +221,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void theResponseIsTheSameWhateverTheOrder() throws Exception {
         PlacedOrder order = failedOrder();
-        JsonNode real = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201);
-        JsonNode fake = submit(token(order), report("PAID_NOT_RECEIVED", "ORD-20200101-AAAAAAAA", null), 201);
+        JsonNode real = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201);
+        JsonNode fake = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201);
         assertThat(real.path("data").path("message")).isEqualTo(fake.path("data").path("message"));
         assertThat(real.path("message")).isEqualTo(fake.path("message"));
         assertThat(fieldNames(real)).isEqualTo(fieldNames(fake));
@@ -337,21 +325,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void anOrderOfAnotherMachineOrOlderThanSevenDaysIsNotFound() throws Exception {
-        PlacedOrder order = failedOrder();
-        String elsewhere = token(fixtures.machine(admin.token()));
-        String code = submit(elsewhere, report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
-        assertThat(column(code, "verdict")).isEqualTo("ORDER_NOT_FOUND");
-        assertThat(column(code, "order_id")).isNull();
-        PlacedOrder old = placeOrder();
-        jdbc.update("UPDATE orders SET created_at = created_at - interval '9 days' WHERE id=?", old.orderId());
-        assertThat(verdictOf(old)).isEqualTo("ORDER_NOT_FOUND");
-    }
-
-    @Test
     void aQualityReportOfACompletedOrderLinksTheSoldBatch() throws Exception {
         PlacedOrder order = completedOrder();
-        String code = submit(token(order), report("PRODUCT_QUALITY", order.orderCode(), "Táo bị dập"), 201).path("data").path("reportCode").asText();
+        String code = submitForOrder(orderToken(order), orderReport("SPOILED_FRUIT", "Táo bị dập"), 201, photo()).path("data").path("reportCode").asText();
         UUID batch = jdbc.queryForObject("SELECT i.batch_id FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id"
                 + " JOIN inventory_items i ON i.id=a.inventory_item_id WHERE oi.order_id=?", UUID.class, order.orderId());
         assertThat(column(code, "batch_id")).isEqualTo(batch);
@@ -365,7 +341,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void reportsCreateOrJoinAnIncidentWorkOrderAndAdminsAreNotifiedOnce(CapturedOutput output) throws Exception {
         PlacedOrder order = failedOrder();
         Instant before = clock.instant();
-        String first = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), "Đã chuyển khoản nhưng máy không ra hàng"), 201)
+        String first = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", "Đã chuyển khoản nhưng máy không ra hàng"), 201)
                 .path("data").path("reportCode").asText();
         UUID workOrder = (UUID) column(first, "work_order_id");
         Map<String, Object> wo = jdbc.queryForMap("SELECT * FROM work_orders WHERE id=?", workOrder);
@@ -380,7 +356,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         // Issue #106: the new work order and the report itself.
         assertThat(notifications(first)).isEqualTo(2);
 
-        String second = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
+        String second = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
         // Issue #113: added to the open report of the order; nobody is told again.
         assertThat(column(second, "parent_report_id")).isEqualTo(reportId(first));
@@ -390,8 +366,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note LIKE ?", workOrder, "%" + second + "%")).isEqualTo(1);
 
         // Priorities of the other types.
-        String token = token(fixtures.machine(admin.token()));
-        assertThat(priority(submit(token, report("PRODUCT_QUALITY", null, "x"), 201))).isEqualTo("NORMAL");
+        assertThat(priority(submitForOrder(orderToken(completedOrder()), orderReport("SPOILED_FRUIT", "x"), 201, photo()))).isEqualTo("NORMAL");
+        assertThat(priority(submit(token(fixtures.machine(admin.token())), withoutContact(report("SCREEN_FAULT", null, "x")), 201))).isEqualTo("HIGH");
         // (an OTHER report on the same machine would join that open work order, so it gets its own machine)
         assertThat(priority(submit(token(fixtures.machine(admin.token())), withoutContact(report("OTHER", null, "x")), 201))).isEqualTo("LOW");
 
@@ -432,9 +408,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void refundEligibleReportsAreRefundCandidatesAndCloseWhenRefunded() throws Exception {
         PlacedOrder failed = failedOrder();
-        String code = submit(token(failed), report("PAID_NOT_RECEIVED", failed.orderCode(), null), 201).path("data").path("reportCode").asText();
+        String code = submitForOrder(orderToken(failed), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
         PlacedOrder delivered = completedOrder();
-        String quality = submit(token(delivered), report("PRODUCT_QUALITY", delivered.orderCode(), "Dập"), 201).path("data").path("reportCode").asText();
+        String quality = submitForOrder(orderToken(delivered), orderReport("SPOILED_FRUIT", "Dập"), 201, photo()).path("data").path("reportCode").asText();
         UUID failedPayment = paymentId(referenceOf(failed.orderId())), deliveredPayment = paymentId(referenceOf(delivered.orderId()));
 
         JsonNode candidates = fixtures.api("GET", "/api/v1/refunds/candidates?type=CUSTOMER_REPORT&size=100", null, admin.token(), 200);
@@ -464,7 +440,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         after.path("content").forEach(c -> ids.add(c.path("paymentId").asText()));
         assertThat(ids).doesNotContain(failedPayment.toString()).contains(deliveredPayment.toString());
         // Rejecting the quality report removes it from the candidates.
-        fixtures.api("POST", "/api/v1/customer-reports/" + reportId(quality) + "/reject", Map.of("resolution", "SPAM"), admin.token(), 200);
+        fixtures.api("POST", "/api/v1/customer-reports/" + reportId(quality) + "/reject", Map.of("resolution", "SPAM", "note", "Không đúng"), admin.token(), 200);
         ids.clear();
         fixtures.api("GET", "/api/v1/refunds/candidates?type=CUSTOMER_REPORT&size=100", null, admin.token(), 200).path("content")
                 .forEach(c -> ids.add(c.path("paymentId").asText()));
@@ -475,9 +451,10 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
     @Test
     void adminListFiltersMasksAndShowsFullContactInDetail() throws Exception {
-        UUID machine = fixtures.machine(admin.token());
+        PlacedOrder order = completedOrder();
+        UUID machine = order.shop().machineId();
         String token = token(machine);
-        String quality = submit(token, report("PRODUCT_QUALITY", null, "Dập"), 201).path("data").path("reportCode").asText();
+        String quality = submitForOrder(orderToken(order), orderReport("SPOILED_FRUIT", "Dập"), 201, photo()).path("data").path("reportCode").asText();
         String fault = submit(token, withoutContact(report("MACHINE_FAULT", null, "Hỏng")), 201).path("data").path("reportCode").asText();
         JsonNode page = fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine, null, admin.token(), 200);
         assertThat(page.path("totalElements").asLong()).isEqualTo(2);
@@ -489,8 +466,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(page.toString()).doesNotContain(PHONE, EMAIL);
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&type=MACHINE_FAULT", null, admin.token(), 200))).containsExactly(fault);
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&status=NEW&verdict=NOT_APPLICABLE&hasOrder=false", null, admin.token(), 200)))
-                .containsExactlyInAnyOrder(fault, quality);
-        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&hasOrder=true", null, admin.token(), 200))).isEmpty();
+                .containsExactly(fault);
+        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&hasOrder=true", null, admin.token(), 200))).containsExactly(quality);
         java.time.LocalDate today = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&from=" + today + "&to=" + today, null, admin.token(), 200))).hasSize(2);
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&from=" + today.plusDays(1), null, admin.token(), 200))).isEmpty();
@@ -505,9 +482,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
     @Test
     void staffSeesOnlyReportsOfTheirWorkOrdersWithMaskedContact() throws Exception {
-        String token = token(fixtures.machine(admin.token()));
-        String mine = submit(token, report("PRODUCT_QUALITY", null, "Dập"), 201).path("data").path("reportCode").asText();
-        String other = submit(token(fixtures.machine(admin.token())), report("PRODUCT_QUALITY", null, "Thối"), 201).path("data").path("reportCode").asText();
+        String mine = submit(token(fixtures.machine(admin.token())), report("MACHINE_FAULT", null, "Dập"), 201).path("data").path("reportCode").asText();
+        String other = submit(token(fixtures.machine(admin.token())), report("MACHINE_FAULT", null, "Thối"), 201).path("data").path("reportCode").asText();
         UUID workOrder = (UUID) column(mine, "work_order_id");
         fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
                 jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
@@ -526,7 +502,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void reviewResolveAndRejectAreFinalAndAudited() throws Exception {
         String token = token(fixtures.machine(admin.token()));
-        String first = submit(token, report("PRODUCT_QUALITY", null, "Dập"), 201).path("data").path("reportCode").asText();
+        String first = submit(token, report("MACHINE_FAULT", null, "Dập"), 201).path("data").path("reportCode").asText();
         UUID id = reportId(first);
         JsonNode reviewed = fixtures.api("POST", "/api/v1/customer-reports/" + id + "/review", null, admin.token(), 200);
         assertThat(reviewed.path("status").asText()).isEqualTo("IN_REVIEW");
@@ -539,13 +515,16 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(resolved.path("resolvedBy").path("id").asText()).isEqualTo(admin.id().toString());
         assertThat(resolved.path("resolutionNote").asText()).isEqualTo("Đã đổi hàng");
         for (String action : List.of("review", "resolve", "reject")) {
-            Object body = action.equals("review") ? null : Map.of("resolution", action.equals("resolve") ? "FIXED" : "SPAM");
+            Object body = action.equals("review") ? null : Map.of("resolution", action.equals("resolve") ? "FIXED" : "SPAM", "note", "Đã xem");
             assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + id + "/" + action, body, admin.token(), 409).path("message").asText())
                     .startsWith(action.equals("review") ? "REPORT_ALREADY_CLOSED" : "REPORT_ALREADY_CLOSED");
         }
         String second = submit(token, withoutContact(report("OTHER", null, "Spam")), 201).path("data").path("reportCode").asText();
-        fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "FIXED"), admin.token(), 400);
-        JsonNode rejected = fixtures.api("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "DUPLICATE"), admin.token(), 200);
+        fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "FIXED", "note", "x"), admin.token(), 400);
+        // Issue #114: a rejection says why.
+        for (Map<String, Object> silent : List.<Map<String, Object>>of(Map.of("resolution", "DUPLICATE"), Map.of("resolution", "DUPLICATE", "note", "  ")))
+            assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", silent, admin.token(), 400).path("fieldErrors").has("note")).isTrue();
+        JsonNode rejected = fixtures.api("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "DUPLICATE", "note", "Trùng"), admin.token(), 200);
         assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
         fixtures.response("POST", "/api/v1/customer-reports/" + UUID.randomUUID() + "/review", null, admin.token(), 404);
 
@@ -644,7 +623,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(kioskJson("GET", first.order(), first.shop().key(), null, 200).toString()).doesNotContain(token);
         assertThat(fixtures.api("GET", "/api/v1/orders/" + first.orderId(), null, admin.token(), 200).toString()).doesNotContain(token);
         submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201);
-        submitForOrder(token, orderReport("OTHER", "Thêm"), 201);
+        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Thêm"), 201);
         assertThat(jdbc.queryForList("SELECT old_value::text, new_value::text FROM audit_logs").toString()).doesNotContain(token);
         assertThat(output.getAll()).doesNotContain(token);
     }
@@ -655,7 +634,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String path = ORDER_FORM + orderToken(order);
         JsonNode form = publicJson(get(path), 200).path("data");
         assertThat(fieldNames(form)).containsExactlyInAnyOrder("kind", "machineName", "machineCode", "orderCode", "productName", "amount", "purchasedAt", "expiresAt",
-                "types", "requiredFields", "maxPhotos", "maxPhotoBytes");
+                "types", "requiredFields", "consentText", "maxPhotos", "maxPhotoBytes");
         assertThat(form.path("kind").asText()).isEqualTo("ORDER");
         assertThat(form.path("machineCode").asText()).isEqualTo(machineCode(order));
         assertThat(form.path("orderCode").asText()).isEqualTo(order.orderCode());
@@ -665,9 +644,12 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(form.path("amount").asLong()).isEqualTo(new java.math.BigDecimal(orderTotal(order.orderId())).longValueExact());
         assertThat(Instant.parse(form.path("purchasedAt").asText())).isEqualTo(createdAt(order));
         assertThat(Instant.parse(form.path("expiresAt").asText())).isEqualTo(createdAt(order).plus(Duration.ofDays(7)));
-        assertThat(form.path("types")).hasSize(4);
-        assertThat(form.at("/requiredFields/PAID_NOT_RECEIVED")).extracting(JsonNode::asText).containsExactly("contact", "consent");
-        assertThat(form.at("/requiredFields/PRODUCT_QUALITY")).extracting(JsonNode::asText).containsExactly("description", "contact", "consent");
+        assertThat(form.path("types")).extracting(JsonNode::asText).containsExactly("PAID_NOT_RECEIVED", "WRONG_ITEM", "SPOILED_FRUIT");
+        var fields = List.of("contactName", "contactPhone", "description", "bankName", "bankAccountNumber", "bankAccountHolder");
+        assertThat(form.at("/requiredFields/PAID_NOT_RECEIVED")).extracting(JsonNode::asText).containsAll(fields).contains("consent").doesNotContain("photos");
+        for (String type : List.of("WRONG_ITEM", "SPOILED_FRUIT"))
+            assertThat(form.path("requiredFields").path(type)).extracting(JsonNode::asText).containsAll(fields).contains("consent", "photos");
+        assertThat(form.path("consentText").asText()).contains("tài khoản ngân hàng", "30 ngày");
 
         publicJson(get(ORDER_FORM + "A".repeat(22)), 404);
         publicJson(get(ORDER_FORM + "bad"), 404);
@@ -685,8 +667,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(gone.path("error").asText()).isEqualTo("Gone");
         assertThat(gone.path("message").asText()).startsWith("Liên kết đã hết hạn, vui lòng liên hệ");
         long before = count("SELECT count(*) FROM customer_reports");
-        submitForOrder(orderToken(order), orderReport("OTHER", "x"), 410);
-        submitForOrder("A".repeat(22), orderReport("OTHER", "x"), 404);
+        submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", "x"), 410);
+        submitForOrder("A".repeat(22), orderReport("PAID_NOT_RECEIVED", "x"), 404);
         assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(before);
         kioskJson("GET", LINK + "?orderId=" + order.orderId(), order.shop().key(), null, 410);
     }
@@ -695,15 +677,12 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void theOrderAndMachineComeFromTheLink() throws Exception {
         PlacedOrder order = completedOrder();
         String token = orderToken(order);
-        var typed = orderReport("PRODUCT_QUALITY", "Táo bị dập");
+        var typed = orderReport("PAID_NOT_RECEIVED", "Không ra hàng");
         typed.put("orderCode", order.orderCode());
         submitForOrder(token, typed, 400);
         typed.put("orderCode", null);
         submitForOrder(token, typed, 400);
-        submitForOrder(token, orderReport("PRODUCT_QUALITY", null), 400);
-        submitForOrder(token, withoutContact(orderReport("PRODUCT_QUALITY", "x")), 400);
-        limiter.reset();
-        JsonNode accepted = submitForOrder(token, orderReport("PRODUCT_QUALITY", "Táo bị dập"), 201, new MockMultipartFile("photos", "a.png", "image/png", image("png", 20, 20)));
+        JsonNode accepted = submitForOrder(token, orderReport("SPOILED_FRUIT", "Táo bị dập"), 201, photo());
         assertThat(fieldNames(accepted.path("data"))).containsExactly("reportCode", "message");
         String code = accepted.path("data").path("reportCode").asText();
         assertThat(column(code, "order_id")).isEqualTo(order.orderId());
@@ -714,11 +693,11 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(count("SELECT count(*) FROM customer_report_photos WHERE report_id = ?", reportId(code))).isEqualTo(1);
         // The verdict does not depend on the type.
         PlacedOrder failed = failedOrder();
-        String other = submitForOrder(orderToken(failed), withoutContact(orderReport("OTHER", "Máy kêu to")), 201).path("data").path("reportCode").asText();
+        String other = submitForOrder(orderToken(failed), orderReport("WRONG_ITEM", "Ra món khác"), 201, photo()).path("data").path("reportCode").asText();
         assertThat(column(other, "verdict")).isEqualTo("REFUND_ELIGIBLE");
         // The honeypot stores nothing.
         long before = count("SELECT count(*) FROM customer_reports");
-        var bot = orderReport("OTHER", "spam");
+        var bot = orderReport("PAID_NOT_RECEIVED", "spam");
         bot.put("website", "http://spam.example");
         submitForOrder(token, bot, 201);
         assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(before);
@@ -736,10 +715,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         Instant touched = ((java.sql.Timestamp) column(first, "updated_at")).toInstant();
         clock.advance(Duration.ofMinutes(5));
         limiter.reset();
-        JsonNode again = submitForOrder(token, orderReport("OTHER", "Gửi thêm ảnh"), 201, new MockMultipartFile("photos", "b.png", "image/png", image("png", 20, 20)));
+        JsonNode again = submitForOrder(token, orderReport("WRONG_ITEM", "Gửi thêm ảnh"), 201, photo());
         String second = again.path("data").path("reportCode").asText();
-        // Through the machine link with the order code typed: the same report.
-        String third = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
+        String third = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
         assertThat(count("SELECT count(*) FROM notifications")).isEqualTo(notices);
         assertThat(count("SELECT count(*) FROM work_orders")).isEqualTo(workOrders);
         assertThat(((java.sql.Timestamp) column(first, "updated_at")).toInstant()).isAfter(touched);
@@ -768,7 +746,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // One decision for all of them, taken on the report itself.
         assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + reportId(second), null, admin.token(), 200).path("parentReportId").asText()).isEqualTo(parent.toString());
-        for (var action : Map.of("review", Map.of(), "resolve", Map.of("resolution", "FIXED"), "reject", Map.of("resolution", "SPAM")).entrySet())
+        for (var action : Map.of("review", Map.of(), "resolve", Map.of("resolution", "FIXED"), "reject", Map.of("resolution", "SPAM", "note", "x")).entrySet())
             assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/" + action.getKey(), action.getValue(), admin.token(), 409)
                     .path("message").asText()).startsWith("REPORT_IS_FOLLOW_UP");
         fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/review", null, admin.token(), 200);
@@ -821,10 +799,10 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         PlacedOrder order = failedOrder();
         String token = orderToken(order);
         for (int i = 0; i < 5; i++) submitForOrder(token, Map.of("type", "NOPE"), 400);
-        submitForOrder(token, orderReport("OTHER", "x"), 429);
+        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "x"), 429);
         limiter.reset();
         for (int i = 0; i < 60; i++) assertThat(raw(token(order), Map.of("type", "NOPE"), "198.18.2." + (i + 1), null).getResponse().getStatus()).isEqualTo(400);
-        submitForOrder(token, orderReport("OTHER", "x"), 429);
+        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "x"), 429);
         limiter.reset();
         for (int i = 0; i < 30; i++) publicJson(get(ORDER_FORM + token), 200);
         publicJson(get(ORDER_FORM + token), 429);
@@ -833,9 +811,16 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     // ---- helpers ----
 
     private Map<String, Object> orderReport(String type, String description) {
-        var body = report(type, null, description);
+        var body = report(type, null, description == null ? "Không nhận được hàng" : description);
         body.remove("orderCode");
+        body.put("bankName", "Vietcombank");
+        body.put("bankAccountNumber", "0123456789");
+        body.put("bankAccountHolder", "Nguyen Van An");
         return body;
+    }
+
+    private static MockMultipartFile photo() throws Exception {
+        return new MockMultipartFile("photos", "photo.png", "image/png", image("png", 20, 20));
     }
 
     private JsonNode submitForOrder(String token, Map<String, Object> body, int expected, MockMultipartFile... photos) throws Exception {
@@ -911,7 +896,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     private String verdictOf(PlacedOrder order) throws Exception {
-        String code = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
+        String code = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
         limiter.reset();
         return (String) column(code, "verdict");
     }

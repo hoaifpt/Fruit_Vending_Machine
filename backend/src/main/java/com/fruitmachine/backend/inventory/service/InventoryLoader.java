@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class InventoryLoader {
     public static final Set<InventoryStatus> PHYSICAL = EnumSet.of(InventoryStatus.AVAILABLE, InventoryStatus.RESERVED, InventoryStatus.EXPIRED,
             InventoryStatus.DISPENSE_FAILED);
+    public static final String BATCH_SALE_BLOCKED = "BATCH_SALE_BLOCKED";
     public static final String SLOT_CAPACITY_EXCEEDED = "SLOT_CAPACITY_EXCEEDED";
     public static final String BATCH_QUANTITY_EXCEEDED = "BATCH_QUANTITY_EXCEEDED";
     /** DF-04: a slot holds bowls of one product (Report 3); bowls of another product must be removed (or sold) first. */
@@ -47,6 +48,8 @@ public class InventoryLoader {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<InventoryItem> load(ProductBatch batch, MachineSlot slot, UUID machineId, int quantity, User actor, UUID referenceId, String reason,
             Instant now, boolean strictOrder) {
+        // Issue #114: the caller holds the batch row lock, which the block takes too.
+        if (batch.isSaleBlocked()) throw new ConflictException(BATCH_SALE_BLOCKED + ": batch " + batch.getBatchCode() + " is off sale; load another batch");
         var others = items.findOtherProductNamesInSlot(slot.getId(), batch.getProduct().getId(), PHYSICAL);
         if (!others.isEmpty())
             throw new ConflictException(SLOT_HOLDS_ANOTHER_PRODUCT + ": slot " + slot.getSlotCode() + " still holds bowls of " + String.join(", ", others)

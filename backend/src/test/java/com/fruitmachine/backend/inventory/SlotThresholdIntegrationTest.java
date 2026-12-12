@@ -219,7 +219,9 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
                 + DateTimeFormatter.ofPattern("dd/MM").format(expires.atZone(calendar.zone())) + ")";
         assertThat(alert.path("message").asText()).isEqualTo(message);
         UUID id = UUID.fromString(alert.path("id").asText());
-        var notice = fixtures.api("GET", "/api/v1/notifications/me?size=100", null, admin.token(), 200).path("content").get(0);
+        JsonNode notice = null;
+        for (JsonNode each : fixtures.api("GET", "/api/v1/notifications/me?size=100", null, admin.token(), 200).path("content"))
+            if (each.path("targetId").asText().equals(id.toString())) notice = each;
         assertThat(notice.path("message").asText()).isEqualTo(message);
         assertThat(notice.path("actionPath").asText()).isEqualTo("/admin/tickets/new?machineId=" + machine + "&from=low-stock&alertId=" + id);
         var map = stockMap(machine, slot);
@@ -293,8 +295,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(lowStock(slot).path("message").asText()).endsWith("đề xuất nạp 9 tô (không có lô còn hạn để nạp)");
 
         // Today's batch does not count; another product's neither.
-        Instant now = clock.instant(), midnight = calendar.dayEnd(calendar.today(now));
-        if (Duration.between(now, midnight).compareTo(Duration.ofMinutes(30)) < 0) clock.advance(Duration.between(now, midnight).plusHours(1));
+        awayFromMidnight(calendar);
         UUID today = batch(product, 50, 1);
         jdbc.update("UPDATE product_batches SET expires_at = ? WHERE id = ?",
                 java.sql.Timestamp.from(calendar.dayEnd(calendar.today(clock.instant())).minusSeconds(60)), today);

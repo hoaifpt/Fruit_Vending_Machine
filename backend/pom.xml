@@ -149,6 +149,8 @@
                 <configuration>
                     <systemPropertyVariables>
                         <user.timezone>UTC</user.timezone>
+                        <!-- Issue #114: test-only AES key ("test-only-bank-encryption-key-32"). -->
+                        <REPORT_BANK_ENCRYPTION_KEY>dGVzdC1vbmx5LWJhbmstZW5jcnlwdGlvbi1rZXktMzI=</REPORT_BANK_ENCRYPTION_KEY>
                         <!-- Tests must never read the developer .env (it may select a real payment provider with real credentials). -->
                         <APP_DOTENV_IMPORT>optional:file:./target/no-dotenv/.env[.properties]</APP_DOTENV_IMPORT>
                         <!-- Issue #80: suites without the test profile (documentation, auth) get the in-memory media storage, never Azure. -->

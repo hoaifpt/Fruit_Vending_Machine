@@ -57,10 +57,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
 
     /** Expires later today (business zone), at least 30 minutes from now. */
     Instant laterToday() {
-        Instant now = clock.instant();
-        Instant midnight = calendar.dayEnd(calendar.today(now));
-        if (Duration.between(now, midnight).compareTo(Duration.ofMinutes(30)) < 0) clock.advance(Duration.between(now, midnight).plusHours(1));
-        return calendar.dayEnd(calendar.today(clock.instant())).minus(Duration.ofMinutes(10));
+        return calendar.dayEnd(calendar.today(awayFromMidnight(calendar))).minus(Duration.ofMinutes(10));
     }
 
     JsonNode suggestion(UUID machine, String slotCode) throws Exception {

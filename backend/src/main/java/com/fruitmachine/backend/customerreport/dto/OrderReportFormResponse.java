@@ -15,6 +15,7 @@ public record OrderReportFormResponse(
         @Schema(description = "When the order was created, UTC.") Instant purchasedAt,
         @Schema(description = "The link answers 410 from this instant on, UTC.") Instant expiresAt,
         List<ReportType> types,
-        @Schema(description = "Per type the fields that must be filled in; contact = contactPhone or contactEmail.") Map<ReportType, List<String>> requiredFields,
+        @Schema(description = "Per type the fields that must be filled in; photos = at least one photo.") Map<ReportType, List<String>> requiredFields,
+        @Schema(description = "Text the customer accepts with consent = true; it names the bank details (issue #114).") String consentText,
         int maxPhotos, int maxPhotoBytes) {
 }

@@ -553,10 +553,11 @@ public class OpenApiConfig {
     public OpenApiCustomizer productBatchDocumentation() {
         return api -> api.getPaths().forEach((name, path) -> {
             if (!name.equals("/api/v1/product-batches") && !name.equals("/api/v1/product-batches/{id}")) return;
-            var batch = Map.of("id", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05", "batchCode", "MANGO-20261010-01",
+            var batch = new java.util.HashMap<String, Object>(Map.of("id", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05", "batchCode", "MANGO-20261010-01",
                     "productId", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02", "productSku", "MANGO-BOX-001", "productName", "Mango Fruit Box",
                     "manufacturedAt", "2026-10-10T01:00:00Z", "expiresAt", "2026-10-12T01:00:00Z", "quantity", 20,
-                    "createdBy", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01", "createdAt", "2026-10-10T02:00:00Z");
+                    "createdBy", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01", "createdAt", "2026-10-10T02:00:00Z"));
+            batch.put("saleBlocked", false); batch.put("saleBlockedAt", null); batch.put("saleBlockReason", null);
             path.readOperations().forEach(operation -> {
                 String id = operation.getOperationId();
                 if (operation.getRequestBody() != null) operation.getRequestBody().getContent().get("application/json")
@@ -817,7 +818,7 @@ public class OpenApiConfig {
         refund.put("refundedBy", Map.of("id", "a0000000-0000-4000-8000-000000000001", "fullName", "Admin Nguyen"));
         refund.put("reason", "DISPENSE_FAILED"); refund.put("transferReference", "FT26317123456789"); refund.put("note", null); refund.put("order", refundedOrder);
         var byReason = new java.util.ArrayList<Object>();
-        for (String reason : List.of("DISPENSE_FAILED", "LATE_PAYMENT", "DUPLICATE_PAYMENT", "PRODUCT_QUALITY", "OTHER")) {
+        for (String reason : List.of("DISPENSE_FAILED", "LATE_PAYMENT", "DUPLICATE_PAYMENT", "PRODUCT_QUALITY", "WRONG_ITEM", "SPOILED_FRUIT", "OTHER")) {
             boolean one = reason.equals("DISPENSE_FAILED");
             byReason.add(Map.of("reason", reason, "count", one ? 1 : 0, "totalAmount", one ? 17500.00 : 0.00));
         }

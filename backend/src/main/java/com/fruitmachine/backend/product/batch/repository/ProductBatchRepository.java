@@ -28,7 +28,7 @@ public interface ProductBatchRepository extends JpaRepository<ProductBatch, UUID
     /** Issue #107: choices by batch code, the first to expire first. Expired batches and those of INACTIVE products only on request. */
     @Query("""
             select new com.fruitmachine.backend.product.batch.dto.ProductBatchOptionResponse(b.id, b.batchCode, p.id, b.expiresAt,
-                b.quantity - (select count(i) from InventoryItem i where i.batch = b))
+                b.quantity - (select count(i) from InventoryItem i where i.batch = b), b.saleBlocked)
             from ProductBatch b join b.product p
             where (:anyProduct = true or p.id = :productId) and (:includeExpired = true or b.expiresAt > :now)
               and (:includeInactive = true or p.status = com.fruitmachine.backend.product.enums.ProductStatus.ACTIVE)
