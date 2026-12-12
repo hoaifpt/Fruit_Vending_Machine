@@ -719,3 +719,12 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `accept`, `decline`, `checkIn` and `checkOut` are for the assignee only; a manager takes the work first (`selfAssign: true` on creation, or assign).
 - `WorkLogService` / `WorkLogQueries` build `GET /work-orders/{id}/work-log` from the existing tables; nothing is stored for it.
 - A status that means "unfinished" belongs in `WorkOrderStatus.UNFINISHED` and in the native SQL lists.
+
+## 26. Low-stock thresholds and suggestions — Issue #110
+
+- `inventory.service.ThresholdResolver` is the only place that decides the effective threshold and refill target. Aggregate queries (health check,
+  dashboard, stock map, restock suggestions) select the configured values in their own statement and resolve them there: no query per slot.
+- `RestockSuggestionService.compute` is the one calculation of what to load (action, quantity, batch by first expiry first out). The health check
+  calls it once per machine, only when a slot is low, and stores the result in the LOW_STOCK alert (`alerts.details` and the text).
+- A LOW_STOCK alert notifies the ALERT_NOTIFY holders (`/admin/tickets/new?machineId=..&from=low-stock&alertId=..`; the form reads
+  `GET /alerts/{id}` → `details`) and the assignee of every unfinished RESTOCK work order of the machine (opens that work order).

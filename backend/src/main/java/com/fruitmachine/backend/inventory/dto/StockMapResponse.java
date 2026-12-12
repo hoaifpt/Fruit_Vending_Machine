@@ -12,7 +12,13 @@ public record StockMapResponse(UUID machineId, String machineCode,
         @Schema(description = "Instant the sellable counts refer to, UTC.") Instant generatedAt,
         @Schema(description = "Every column of the machine, by slot code.") List<StockMapSlot> slots) {
 
-    public record StockMapSlot(UUID slotId, String slotCode, SlotStatus status, int capacity, boolean refillGateOpen, boolean columnOpen,
+    public record StockMapSlot(UUID slotId, String slotCode, SlotStatus status, int capacity,
+            @Schema(nullable = true, description = "Issue #110: threshold set for the slot; null = inherited.") Integer lowStockThreshold,
+            @Schema(description = "Issue #110: slot threshold, else the machine's, else the system default.") int effectiveLowStockThreshold,
+            @Schema(nullable = true, description = "Issue #110: refill target set for the slot; null = capacity.") Integer refillTarget, int effectiveRefillTarget,
+            @Schema(description = "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. "
+                    + "Unlike counts.sellable it does not depend on the machine being ACTIVE.") boolean belowThreshold,
+            boolean refillGateOpen, boolean columnOpen,
             StockMapCounts counts,
             @Schema(nullable = true, description = "The bowl above the lower gate, the next one out (earliest loaded); null for an empty column.") StockMapHead head,
             @Schema(description = "Bowls present per product, by name; more than one only while a column is being changed over.") List<StockMapProduct> products) {

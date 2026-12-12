@@ -100,6 +100,11 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
     @Query("select w from WorkOrder w join fetch w.assignee where w.machineId = :machineId and w.status = :status")
     List<WorkOrder> findByMachineIdAndStatusAndAssigneeNotNull(@Param("machineId") UUID machineId, @Param("status") WorkOrderStatus status);
 
+    /** Issue #110: unfinished work orders of one type on a machine that somebody has (their assignees are told about its low stock). */
+    @Query("select w from WorkOrder w join fetch w.assignee where w.machineId = :machineId and w.type = :type and w.status in :statuses order by w.createdAt, w.id")
+    List<WorkOrder> findByMachineIdAndTypeAndStatusInAndAssigneeNotNull(@Param("machineId") UUID machineId,
+            @Param("type") com.fruitmachine.backend.workorder.enums.WorkOrderType type, @Param("statuses") Collection<WorkOrderStatus> statuses);
+
     /** Issue #101: the occurrence's own work order is still unfinished (generated, being worked on). */
     boolean existsByMaintenancePlanIdAndScheduledForAndStatusIn(UUID maintenancePlanId, java.time.LocalDate scheduledFor, Collection<WorkOrderStatus> statuses);
 

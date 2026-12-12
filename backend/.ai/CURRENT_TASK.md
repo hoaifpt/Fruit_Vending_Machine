@@ -1,28 +1,26 @@
-# Issue #109 — [BE] Work Order: Accept, Check-in / Check-out with Photos, No Review, Machine Back to ACTIVE
+# Issue #110 — [BE] Per-slot Low-stock Threshold, Refill Target and Suggested Restock
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/109
-Branch: feature/109-check-in-out (from origin/dev 441a9bb), git worktree ../backend-109.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/110
+Branch: feature/110-slot-thresholds (from origin/dev 228adee), git worktree ../backend-110.
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge; no issue comments. Ticking verified
 GitHub checkboxes allowed. Backend only: the web is another repository and another team.
 
 ## Scope delivered
-- V36 (DATABASE.md §39), lifecycle OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE.
-- New: POST accept, decline, check-in, check-out (multipart), GET work-log; selfAssign on POST /work-orders and /alerts/{id}/work-orders.
-- Removed (404): start, complete, approve, reject, GET review. Startup runner finishes old PENDING_REVIEW rows once.
-- Notifications WORK_ORDER_ACCEPTED, WORK_ORDER_DECLINED, WORK_ORDER_DONE. Swagger, api-contract/api.yaml, .ai docs, README.
+- V37 (DATABASE.md §40), GET/PUT /inventory-settings, thresholds and target on the slot and machine PUT and in the responses.
+- LOW_STOCK alerts with details and a Vietnamese suggestion; refreshed quietly; notification link with alertId; RESTOCK assignees told.
+- Restock suggestions with batch; stock map with thresholds and belowThreshold. Swagger, api-contract/api.yaml, .ai docs.
 
 ## Decisions / deviations
-- accept, decline, check-in and check-out are for the assignee only; anyone else, a manager included, gets 404.
-- Linked alerts are always resolved at check-out (no resolveLinkedAlerts). Unlink an alert first to keep it open.
-- An Admin's manual reactivation is blocked by an IN_PROGRESS work order, not by an ACCEPTED one (it has not stopped the machine).
-- The flag keeps its name CAPTURE_TIME_MISSING (the issue example says NO_CAPTURE_TIME).
-- Auto-finished reviews send no WORK_ORDER_DONE notification and never reactivate a machine with an open column or refill gate.
-- The check-in and check-out photos cannot be deleted (409 CHECK_PHOTO_KEPT).
-- Work log: 409 WORK_ORDER_NOT_FINISHED before DONE / CANCELLED; it also returns the status.
-- Dashboard workOrders.pendingReview stays in the response, always 0 after the runner.
+- PUT slot / machine is a whole replacement: lowStockThreshold or refillTarget left out (or null) is cleared.
+- An empty column has no current product; the alert then suggests the last product it held (suggestedProduct). currentProduct and the lines
+  planned by "from suggestions" are unchanged.
+- details.action can also be NONE with suggestedQty 0 (column already holds its target, e.g. all bowls reserved).
+- EMPTY_THEN_LOAD follows the existing suggestion rule, so it also covers bowls expiring today and a blocked head.
+- belowThreshold in the stock map uses the count of the LOW_STOCK alert, not counts.sellable (which is 0 while the machine is not ACTIVE).
+- Two slots of one product may be suggested the same batch; nothing is reserved by a suggestion.
 
 ## Non-goals
-Frontend changes. GPS / geofencing.
+Frontend changes (the prefilled restock form itself).
 
 ## Status and verification
 See HANDOFF.md.

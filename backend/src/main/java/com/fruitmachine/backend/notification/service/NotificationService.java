@@ -17,6 +17,7 @@ import com.fruitmachine.backend.notification.repository.NotificationRepository;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
 import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
+import com.fruitmachine.backend.workorder.enums.WorkOrderType;
 import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
 import java.time.Clock;
 import java.time.Instant;
@@ -51,7 +52,8 @@ public class NotificationService {
 
     /**
      * A new alert, called after it committed: to the ALERT_NOTIFY holders and, when it is CRITICAL, to the assignee of every IN_PROGRESS
-     * work order on that machine (issue #106), opening that work order. Once per alert and user.
+     * work order on that machine (issue #106), or, when it is LOW_STOCK, to the assignee of every unfinished RESTOCK work order of that machine (issue
+     * #110), opening that work order. Once per alert and user.
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int notifyAlert(UUID alertId) {
@@ -63,6 +65,10 @@ public class NotificationService {
         int created = publisher.write(alertRequest(alert, title).toHoldersOf(Permissions.ALERT_NOTIFY));
         if (alert.getSeverity() == AlertSeverity.CRITICAL)
             for (var order : workOrders.findByMachineIdAndStatusAndAssigneeNotNull(alert.getMachine().getId(), WorkOrderStatus.IN_PROGRESS))
+                created += publisher.write(alertRequest(alert, title).to(order.getAssignee().getId()).workOrder(order.getId()));
+        // Issue #110: whoever is about to restock this machine hears that another slot needs it.
+        if (alert.getType() == AlertType.LOW_STOCK)
+            for (var order : workOrders.findByMachineIdAndTypeAndStatusInAndAssigneeNotNull(alert.getMachine().getId(), WorkOrderType.RESTOCK, WorkOrderStatus.UNFINISHED))
                 created += publisher.write(alertRequest(alert, title).to(order.getAssignee().getId()).workOrder(order.getId()));
         log.debug("Alert {} notified {} user(s)", alertId, created);
         return created;

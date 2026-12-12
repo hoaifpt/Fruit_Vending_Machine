@@ -22,13 +22,25 @@ public class AlertWriter {
         Timestamp at = Timestamp.from(now);
         List<UUID> ids = jdbc.query("""
                 INSERT INTO alerts (machine_id, slot_id, type, severity, title, message, status, triggered_at, error_code, dedupe_key,
-                                    created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?)
+                                    created_at, updated_at, details)
+                VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?, ?, ?, ?, ?, ?::jsonb)
                 ON CONFLICT (dedupe_key) WHERE status <> 'RESOLVED' DO NOTHING
                 RETURNING id""", (rs, row) -> rs.getObject(1, UUID.class),
                 spec.machineId(), spec.slotId(), spec.type().name(), spec.severity().name(), spec.title(), spec.message(), at,
-                spec.errorCode(), spec.dedupeKey(), at, at);
+                spec.errorCode(), spec.dedupeKey(), at, at, json(spec));
         return ids.stream().findFirst();
+    }
+
+    /** Issue #110: the unresolved alert keeps describing the present state (text and details); unchanged values write nothing. */
+    public boolean refresh(AlertSpec spec, Instant now) {
+        return jdbc.update("""
+                UPDATE alerts SET message = ?, details = ?::jsonb, updated_at = GREATEST(?, created_at)
+                WHERE dedupe_key = ? AND status <> 'RESOLVED' AND (message IS DISTINCT FROM ? OR details IS DISTINCT FROM ?::jsonb)""",
+                spec.message(), json(spec), Timestamp.from(now), spec.dedupeKey(), spec.message(), json(spec)) > 0;
+    }
+
+    private static String json(AlertSpec spec) {
+        return spec.details() == null ? null : spec.details().toString();
     }
 
     /** OPEN/ACKNOWLEDGED -> RESOLVED by the system (resolved_by NULL). @return true when an alert was resolved */

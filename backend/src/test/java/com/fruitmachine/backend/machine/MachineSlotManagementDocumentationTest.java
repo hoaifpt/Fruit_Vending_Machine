@@ -64,11 +64,12 @@ class MachineSlotManagementDocumentationTest {
         assertThat(create.at("/properties/capacity/type").asText()).isEqualTo("integer");
         assertThat(create.at("/properties/capacity/minimum").asInt()).isEqualTo(1);
         assertThat(create.at("/properties/capacity/maximum").asLong()).isEqualTo(Integer.MAX_VALUE);
-        assertThat(actual.at("/components/schemas/UpdateMachineSlotRequest/properties").fieldNames()).toIterable().containsExactly("capacity");
+        assertThat(actual.at("/components/schemas/UpdateMachineSlotRequest/properties").fieldNames()).toIterable().containsExactly("capacity", "lowStockThreshold", "refillTarget");
         assertThat(actual.at("/components/schemas/UpdateMachineSlotStatusRequest/properties/status/enum")).contains(
                 mapper.getNodeFactory().textNode("ACTIVE"), mapper.getNodeFactory().textNode("INACTIVE"), mapper.getNodeFactory().textNode("ERROR"));
         assertThat(actual.at("/components/schemas/MachineSlotResponse/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
+                .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold",
+                        "effectiveLowStockThreshold", "refillTarget", "effectiveRefillTarget", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");
     }

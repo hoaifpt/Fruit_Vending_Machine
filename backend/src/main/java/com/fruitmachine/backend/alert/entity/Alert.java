@@ -88,4 +88,9 @@ public class Alert extends UpdatedEntity {
 
     @Column(name = "resolution_note", length = 500)
     private String resolutionNote;
+
+    /** Issue #110: the restock suggestion of a LOW_STOCK alert; written by AlertWriter only. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "details", columnDefinition = "jsonb", insertable = false, updatable = false)
+    private com.fasterxml.jackson.databind.JsonNode details;
 }

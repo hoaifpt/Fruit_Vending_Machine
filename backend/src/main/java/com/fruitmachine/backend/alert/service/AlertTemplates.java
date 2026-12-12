@@ -1,13 +1,19 @@
 package com.fruitmachine.backend.alert.service;
 
 import com.fruitmachine.backend.alert.enums.AlertType;
+import com.fruitmachine.backend.restock.dto.RestockSuggestionResponse;
+import com.fruitmachine.backend.restock.dto.RestockSuggestionResponse.SlotSuggestion;
 import java.math.BigDecimal;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 /**
  * Vietnamese title/message of each alert, shown in the portal and copied to notifications. Responses also carry type and errorCode,
  * so a frontend may localize instead.
  */
 public final class AlertTemplates {
+    private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("dd/MM");
+
     private AlertTemplates() {
     }
 
@@ -32,8 +38,19 @@ public final class AlertTemplates {
         return "Máy " + machineCode + ": nhiệt độ " + value + " °C ngoài khoảng " + min + "–" + max + " °C. Máy đã chuyển sang bảo trì.";
     }
 
-    public static String lowStock(String machineCode, String slotCode, long sellable) {
-        return "Máy " + machineCode + ", ngăn " + slotCode + ": còn " + sellable + " hộp bán được.";
+    /** Issue #110, e.g. "Ngăn A máy FV-01 còn 2/10 tô Xoài cắt, đề xuất nạp 8 tô (lô L-1205, HSD 13/12)". */
+    public static String lowStock(String machineCode, long sellable, SlotSuggestion slot, ZoneId zone) {
+        var product = slot.suggestedProduct();
+        var text = new StringBuilder("Ngăn ").append(slot.slotCode()).append(" máy ").append(machineCode).append(" còn ").append(sellable).append('/')
+                .append(slot.refillTarget()).append(" tô").append(product == null ? "" : " " + product.name());
+        if (slot.suggestedLoadQuantity() <= 0) return text.toString();
+        text.append(slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD ? ", đề xuất xả ngăn rồi nạp " : ", đề xuất nạp ")
+                .append(slot.suggestedLoadQuantity()).append(" tô");
+        if (product == null) return text.toString();
+        var batch = slot.suggestedBatch();
+        if (batch == null) return text.append(" (không có lô còn hạn để nạp)").toString();
+        return text.append(" (lô ").append(batch.code()).append(", HSD ").append(DAY.format(batch.expiresAt().atZone(zone)))
+                .append(slot.batchShort() ? ", chỉ còn " + batch.remaining() + " tô)" : ")").toString();
     }
 
     public static String expiring(String machineCode, String slotCode, long bowls) {

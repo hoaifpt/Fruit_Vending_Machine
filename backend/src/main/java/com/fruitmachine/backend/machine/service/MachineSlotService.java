@@ -27,6 +27,7 @@ public class MachineSlotService {
     private final MachineRepository machines;
     private final MachineSlotRepository slots;
     private final MachineSlotMapper mapper;
+    private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -36,7 +37,8 @@ public class MachineSlotService {
         requireMachine(machineId);
         var pageable = PageRequest.of(page, size, approvedSort(sort));
         var result = status == null ? slots.findByMachineId(machineId, pageable) : slots.findByMachineIdAndStatus(machineId, status, pageable);
-        return new MachineSlotPageResponse(result.getContent().stream().map(mapper::toResponse).toList(),
+        int inherited = thresholds.machineDefault(machineId);
+        return new MachineSlotPageResponse(result.getContent().stream().map(slot -> mapper.toResponse(slot, inherited)).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -44,7 +46,7 @@ public class MachineSlotService {
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
     public MachineSlotResponse getSlot(UUID machineId, UUID slotId) {
         requireMachine(machineId);
-        return mapper.toResponse(slots.findByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound));
+        return response(slots.findByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound));
     }
 
     @Transactional
@@ -58,7 +60,7 @@ public class MachineSlotService {
         slot.setSlotCode(request.slotCode());
         slot.setCapacity(request.capacity());
         slot.setStatus(SlotStatus.ACTIVE);
-        return mapper.toResponse(slots.saveAndFlush(slot));
+        return response(slots.saveAndFlush(slot));
     }
 
     @Transactional
@@ -66,9 +68,13 @@ public class MachineSlotService {
     public MachineSlotResponse updateSlot(UUID machineId, UUID slotId, @Valid UpdateMachineSlotRequest request) {
         requireMachine(machineId);
         var slot = slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound);
+        atMostCapacity("lowStockThreshold", request.lowStockThreshold(), request.capacity());
+        atMostCapacity("refillTarget", request.refillTarget(), request.capacity());
         slot.setCapacity(request.capacity());
+        slot.setLowStockThreshold(request.lowStockThreshold());
+        slot.setRefillTarget(request.refillTarget());
         slots.flush();
-        return mapper.toResponse(slot);
+        return response(slot);
     }
 
     @Transactional
@@ -85,7 +91,16 @@ public class MachineSlotService {
         }
         slot.setStatus(request.status());
         slots.flush();
-        return mapper.toResponse(slot);
+        return response(slot);
+    }
+
+    private MachineSlotResponse response(MachineSlot slot) {
+        return mapper.toResponse(slot, thresholds.machineDefault(slot.getMachine().getId()));
+    }
+
+    private static void atMostCapacity(String field, Integer value, int capacity) {
+        if (value != null && value > capacity)
+            throw new BadRequestException(field + " must not exceed the capacity", java.util.Map.of(field, "at most the capacity " + capacity));
     }
 
     private Sort approvedSort(String input) {

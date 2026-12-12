@@ -278,7 +278,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         UUID slot = createSlot(machine, "A", 5);
         UUID low = raise(machine, slot, AlertType.LOW_STOCK, AlertSeverity.WARNING);
         var n = only(admin, NotificationType.ALERT);
-        assertNotification(n, NotificationTargetType.ALERT, low, "/admin/tickets/new?machineId=" + machine + "&from=low-stock");
+        assertNotification(n, NotificationTargetType.ALERT, low, "/admin/tickets/new?machineId=" + machine + "&from=low-stock&alertId=" + low);
         assertThat(n.path("title").asText()).isEqualTo("Ngăn A máy " + machineCode(machine) + " sắp hết hàng");
 
         var elsewhere = fixtures.staff(admin.token(), PASSWORD);

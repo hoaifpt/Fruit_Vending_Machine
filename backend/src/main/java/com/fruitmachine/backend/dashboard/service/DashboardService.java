@@ -41,7 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class DashboardService {
     private final JdbcTemplate jdbc;
     private final HealthCheckQueries health;
-    private final HealthCheckProperties healthProperties;
+    private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
     private final OrderProperties orderProperties;
     private final ConnectivityEvaluator connectivity;
     private final RefundQueryService refunds;
@@ -71,7 +71,7 @@ public class DashboardService {
         long low = 0, blocked = 0, expiring = 0;
         for (var slot : health.slotsOfOperatingMachines(now, now.plus(orderProperties.reservationTtl()), calendar.dayEnd(today))) {
             sellable.merge(slot.machineId(), slot.sellable(), Long::sum);
-            if ("ACTIVE".equals(slot.slotStatus()) && slot.sellable() <= healthProperties.lowStockThreshold()) low++;
+            if ("ACTIVE".equals(slot.slotStatus()) && slot.sellable() <= thresholds.lowStock(slot.slotThreshold(), slot.machineThreshold(), slot.systemThreshold())) low++;
             if ("ERROR".equals(slot.slotStatus()) || "DISPENSE_FAILED".equals(slot.headStatus())) blocked++;
             expiring += slot.expiring();
         }

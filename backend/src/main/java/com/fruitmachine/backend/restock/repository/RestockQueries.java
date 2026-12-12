@@ -13,12 +13,14 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
         UUID getSlotId(); String getSlotCode(); Integer getCapacity(); String getSlotStatus(); Boolean getRefillGateOpen();
         Long getPhysical(); Long getAvailable(); Long getExpired(); Long getExpiringToday(); Long getFailed();
         String getHeadStatus(); Instant getHeadExpiresAt(); UUID getProductId(); String getProductName(); String getAlertTypes();
+        Integer getLowStockThreshold(); Integer getRefillTarget(); UUID getLastProductId(); String getLastProductName();
     }
 
     /**
      * Every slot of the machine in one statement: physical bowls (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED), AVAILABLE bowls that
      * outlive the reservation hold, expired (status or date), expiring today, failed, the head (earliest loaded), the product of the most
-     * recently loaded physical bowl, and the open slot alert types.
+     * recently loaded physical bowl (for an empty column also the last product it ever held), the open slot alert types, and the slot's
+     * own threshold and refill target.
      */
     @Query(value = """
             WITH phys AS (
@@ -43,14 +45,34 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
             SELECT s.id AS "slotId", s.slot_code AS "slotCode", s.capacity AS "capacity", s.status AS "slotStatus", s.refill_gate_open AS "refillGateOpen",
                    coalesce(c.physical, 0) AS "physical", coalesce(c.available, 0) AS "available", coalesce(c.expired, 0) AS "expired",
                    coalesce(c.expiring_today, 0) AS "expiringToday", coalesce(c.failed, 0) AS "failed",
-                   h.status AS "headStatus", h.expires_at AS "headExpiresAt", p.id AS "productId", p.name AS "productName", a.types AS "alertTypes"
+                   h.status AS "headStatus", h.expires_at AS "headExpiresAt", p.id AS "productId", p.name AS "productName", a.types AS "alertTypes",
+                   s.low_stock_threshold AS "lowStockThreshold", s.refill_target AS "refillTarget", q.id AS "lastProductId", q.name AS "lastProductName"
             FROM machine_slots s
             LEFT JOIN counts c ON c.slot_id = s.id LEFT JOIN heads h ON h.slot_id = s.id LEFT JOIN latest l ON l.slot_id = s.id
             LEFT JOIN products p ON p.id = l.product_id LEFT JOIN open_alerts a ON a.slot_id = s.id
+            LEFT JOIN LATERAL (
+                SELECT b.product_id FROM inventory_items i JOIN product_batches b ON b.id = i.batch_id
+                WHERE c.slot_id IS NULL AND i.slot_id = s.id ORDER BY i.loaded_at DESC, i.id DESC LIMIT 1
+            ) last ON TRUE LEFT JOIN products q ON q.id = last.product_id
             WHERE s.machine_id = :machineId
             ORDER BY s.slot_code, s.id""", nativeQuery = true)
     List<SlotState> slotStates(@Param("machineId") UUID machineId, @Param("now") Instant now, @Param("holdDeadline") Instant holdDeadline,
             @Param("dayEnd") Instant dayEnd);
+
+    /** Issue #110: batches that can still be loaded: bowls left of the declared quantity, expiring after today, first expiry first. */
+    interface LoadableBatch {
+        UUID getId(); UUID getProductId(); String getBatchCode(); Instant getExpiresAt(); Long getRemaining();
+    }
+
+    @Query(value = """
+            SELECT * FROM (
+                SELECT b.id AS "id", b.product_id AS "productId", b.batch_code AS "batchCode", b.expires_at AS "expiresAt",
+                       b.quantity - (SELECT count(*) FROM inventory_items i WHERE i.batch_id = b.id) AS "remaining"
+                FROM product_batches b JOIN products p ON p.id = b.product_id
+                WHERE b.product_id IN (:productIds) AND p.status = 'ACTIVE' AND b.expires_at >= :dayEnd
+            ) x WHERE x."remaining" > 0 ORDER BY x."expiresAt", x."batchCode", x."id"
+            """, nativeQuery = true)
+    List<LoadableBatch> loadableBatches(@Param("productIds") List<UUID> productIds, @Param("dayEnd") Instant dayEnd);
 
     @Query(value = """
             SELECT id FROM alerts WHERE machine_id = :machineId AND slot_id IN (:slotIds) AND status <> 'RESOLVED'

@@ -38,7 +38,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order
      * checklists (#82, WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
-    static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/users/options", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
+    static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/users/options", "PUT /api/v1/inventory-settings", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
             "POST /api/v1/machines/{machineId}/reset", "POST /api/v1/work-orders", "GET /api/v1/work-orders", "PATCH /api/v1/work-orders/{id}",
             "POST /api/v1/work-orders/{id}/assign", "POST /api/v1/work-orders/{id}/unassign", "POST /api/v1/work-orders/{id}/cancel",
             "POST /api/v1/work-orders/{id}/alerts", "DELETE /api/v1/work-orders/{id}/alerts/{alertId}", "POST /api/v1/alerts/{alertId}/work-orders",
@@ -65,7 +65,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "GET /api/v1/products/options", "GET /api/v1/product-batches/options", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
             "GET /api/v1/machines/{machineId}/events", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge",
             "POST /api/v1/alerts/{id}/resolve", "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
-            "POST /api/v1/notifications/{id}/read", "POST /api/v1/notifications/me/read-all", "GET /api/v1/pricing/near-expiry-discount",
+            "POST /api/v1/notifications/{id}/read", "POST /api/v1/notifications/me/read-all", "GET /api/v1/pricing/near-expiry-discount", "GET /api/v1/inventory-settings",
             "GET /api/v1/maintenance-commands", "GET /api/v1/maintenance-commands/{id}", "GET /api/v1/work-orders/me",
             "GET /api/v1/work-orders/{id}", "GET /api/v1/work-orders/{id}/events", "POST /api/v1/work-orders/{id}/accept", "POST /api/v1/work-orders/{id}/decline",
             "POST /api/v1/work-orders/{id}/notes", "POST /api/v1/work-orders/{id}/check-in", "POST /api/v1/work-orders/{id}/check-out", "GET /api/v1/work-orders/{id}/work-log",

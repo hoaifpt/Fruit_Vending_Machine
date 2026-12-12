@@ -15,7 +15,10 @@ public record UpdateMachineRequest(
         @NotNull @DecimalMin("-100") @DecimalMax("100") @Digits(integer = 3, fraction = 2)
         @Schema(description = "Minimum configured Celsius threshold, strictly below maxTemperature; at most two decimals.", multipleOf = 0.01, example = "2.00") BigDecimal minTemperature,
         @NotNull @DecimalMin("-100") @DecimalMax("100") @Digits(integer = 3, fraction = 2)
-        @Schema(description = "Maximum configured Celsius threshold, strictly above minTemperature; at most two decimals.", multipleOf = 0.01, example = "8.00") BigDecimal maxTemperature) {
+        @Schema(description = "Maximum configured Celsius threshold, strictly above minTemperature; at most two decimals.", multipleOf = 0.01, example = "8.00") BigDecimal maxTemperature,
+        @Min(0) @Max(100) @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = com.fruitmachine.backend.machine.dto.slot.SlotRequestDeserializers.Capacity.class)
+        @Schema(description = "Issue #110: low-stock threshold of the slots that set none, 0 to 100. null or omitted: the system default (inventory settings).",
+                types = {"integer", "null"}, format = "int32", minimum = "0", maximum = "100", example = "3") Integer lowStockThreshold) {
     public UpdateMachineRequest {
         name = name == null ? null : name.strip();
         location = location == null ? null : location.strip();

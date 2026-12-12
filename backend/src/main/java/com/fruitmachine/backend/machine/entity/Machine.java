@@ -55,6 +55,10 @@ public class Machine extends UpdatedEntity {
     @Column(name = "temperature_max", precision = 5, scale = 2, nullable = false)
     private BigDecimal temperatureMax = new BigDecimal("8");
 
+    /** Issue #110: for the slots that set none; null = the system default (ThresholdResolver). */
+    @Column(name = "low_stock_threshold")
+    private Integer lowStockThreshold;
+
     // Presence and diagnostics (V2 last_seen_at, V15 the rest) are written only by MachinePresenceService with conditional SQL
     // updates. They are not insertable/updatable here, so a configuration change never writes back a stale value.
     @Column(name = "last_seen_at", columnDefinition = "timestamptz", insertable = false, updatable = false)

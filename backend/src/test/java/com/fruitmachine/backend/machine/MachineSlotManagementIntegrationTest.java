@@ -111,7 +111,8 @@ class MachineSlotManagementIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("ACTIVE")).andExpect(jsonPath("$.data.machineId").value(parent.getId().toString()))
                 .andReturn().getResponse();
         var data = mapper.readTree(response.getContentAsString()).path("data");
-        assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
+        assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
+                "refillTarget", "effectiveRefillTarget", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
         UUID id = UUID.fromString(data.path("id").asText());
         assertThat(response.getHeader("Location")).isEqualTo(path() + "/" + id);
         var saved = slots.findById(id).orElseThrow();
@@ -262,7 +263,8 @@ class MachineSlotManagementIntegrationTest {
             var read = mvc.perform(get(detail()).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(mapper.readTree(read).path("data").fieldNames()).toIterable()
-                    .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
+                    .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
+                "refillTarget", "effectiveRefillTarget", "status", "refillGateOpen", "columnOpen", "createdAt", "updatedAt");
             var first = mvc.perform(get(path()).header("Authorization", "Bearer " + token).param("size", "1"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(2)).andExpect(jsonPath("$.data.totalPages").value(2))
                     .andExpect(jsonPath("$.data.content", hasSize(1))).andExpect(jsonPath("$.data.content[0].slotCode").value("A"))
@@ -363,7 +365,7 @@ class MachineSlotManagementIntegrationTest {
     @WithMockUser(authorities = {"ROLE_ADMIN", "MACHINE_READ", "MACHINE_WRITE"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceValidatesRequestsOutsideMvc() {
         assertThatThrownBy(() -> service.createSlot(parent.getId(), new CreateMachineSlotRequest("BAD", 0))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateSlot(parent.getId(), a1.getId(), new UpdateMachineSlotRequest(-1))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
+        assertThatThrownBy(() -> service.updateSlot(parent.getId(), a1.getId(), new UpdateMachineSlotRequest(-1, null, null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         assertThatThrownBy(() -> service.updateStatus(parent.getId(), a1.getId(), new UpdateMachineSlotStatusRequest(null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
     }
 
@@ -371,7 +373,7 @@ class MachineSlotManagementIntegrationTest {
     @WithMockUser(authorities = {"ROLE_STAFF", "MACHINE_READ"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceWritesRequireAdminOutsideController() {
         assertThatThrownBy(() -> service.createSlot(parent.getId(), new CreateMachineSlotRequest("DENIED", 6))).isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.updateSlot(parent.getId(), a1.getId(), new UpdateMachineSlotRequest(8))).isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.updateSlot(parent.getId(), a1.getId(), new UpdateMachineSlotRequest(8, null, null))).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateStatus(parent.getId(), a1.getId(), new UpdateMachineSlotStatusRequest(SlotStatus.INACTIVE))).isInstanceOf(AccessDeniedException.class);
     }
 }

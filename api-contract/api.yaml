@@ -18,6 +18,8 @@ tags:
     description: "Operations dashboard (issue #76) for ADMIN and STAFF; money only for REPORT_SALES_READ holders."
   - name: "Inventory"
     description: "Management of individual physical boxes. ACTIVE ADMIN/STAFF read stock; ADMIN loads directly; Staff or Admin record bowls taken out by hand under an IN_PROGRESS work order (issues #89, #104). No order/payment/reservation/dispense workflows."
+  - name: "Inventory Settings"
+    description: "System default of the low-stock threshold (issue #110). A slot is low when its sellable bowls are at most its effective threshold: the slot's own, else the machine's, else this default. Used alike by the LOW_STOCK alert, restock suggestions, the dashboard and the stock map. INVENTORY_READ (ADMIN, STAFF) views, MACHINE_WRITE (ADMIN) changes."
   - name: "Kiosk"
     description: "Kiosk-facing APIs authenticated with the machine-bound X-Kiosk-Key header (not a user JWT). The machine is always derived from the credential."
   - name: "Kiosk Credentials"
@@ -1627,7 +1629,6 @@ paths:
           "bearerAuth": []
   "/api/v1/machines/{machineId}/slots/{slotId}":
     "get":
-      "x-required-permission": "MACHINE_READ"
       "tags":
         - "Machine Slots"
       "summary": "Get a slot in the specified machine"
@@ -1659,10 +1660,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Bad Request"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -1676,10 +1677,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Unauthorized"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks required role"
           "content":
@@ -1688,10 +1689,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Forbidden"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "404":
           "description": "Machine not found or slot not found in the specified machine"
           "content":
@@ -1700,10 +1701,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 404
-                "message": "Slot not found in specified machine"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Not Found"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Slot not found in specified machine"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1712,10 +1713,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Internal Server Error"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
         "200":
           "description": "Slot configuration"
           "headers":
@@ -1728,25 +1729,25 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineSlotResponse"
               "example":
-                "message": "Machine slot retrieved"
+                "timestamp": "2026-10-10T00:00:00Z"
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "updatedAt": "2026-10-10T00:00:00Z"
                   "capacity": 6
-                  "slotCode": "A"
+                  "updatedAt": "2026-10-10T00:00:00Z"
                   "status": "ACTIVE"
-                "timestamp": "2026-10-10T00:00:00Z"
+                  "slotCode": "A"
+                "message": "Machine slot retrieved"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "MACHINE_READ"
     "put":
-      "x-required-permission": "MACHINE_WRITE"
       "tags":
         - "Machine Slots"
-      "summary": "Replace slot capacity"
-      "description": "ADMIN only. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management."
+      "summary": "Replace slot configuration"
+      "description": "ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management."
       "operationId": "updateMachineSlot"
       "parameters":
         -
@@ -1771,7 +1772,9 @@ paths:
             "schema":
               "$ref": "#/components/schemas/UpdateMachineSlotRequest"
             "example":
+              "lowStockThreshold": 3
               "capacity": 8
+              "refillTarget": 8
         "required": true
       "responses":
         "400":
@@ -1782,10 +1785,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Bad Request"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -1799,10 +1802,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Unauthorized"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks required role"
           "content":
@@ -1811,10 +1814,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Forbidden"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "404":
           "description": "Machine not found or slot not found in the specified machine"
           "content":
@@ -1823,10 +1826,10 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 404
-                "message": "Slot not found in specified machine"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Not Found"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Slot not found in specified machine"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1835,12 +1838,12 @@ paths:
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
-                "error": "Internal Server Error"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
         "200":
-          "description": "Updated slot capacity"
+          "description": "Updated slot configuration"
           "headers":
             "Cache-Control":
               "schema":
@@ -1851,19 +1854,24 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineSlotResponse"
               "example":
-                "message": "Machine slot updated"
+                "timestamp": "2026-10-10T00:00:00Z"
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "lowStockThreshold": 3
+                  "refillTarget": 8
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "updatedAt": "2026-10-10T00:00:00Z"
+                  "effectiveRefillTarget": 8
+                  "effectiveLowStockThreshold": 3
                   "capacity": 8
-                  "slotCode": "A"
+                  "updatedAt": "2026-10-10T00:00:00Z"
                   "status": "ACTIVE"
-                "timestamp": "2026-10-10T00:00:00Z"
+                  "slotCode": "A"
+                "message": "Machine slot updated"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
   "/api/v1/machines/{machineId}/slots":
     "get":
       "x-required-permission": "MACHINE_READ"
@@ -2304,12 +2312,12 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
                 "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine retrieved"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
                   "createdAt": "2026-10-10T00:00:00Z"
@@ -2321,9 +2329,11 @@ paths:
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "wifiRssi": null
                   "firmwareVersion": null
+                  "effectiveLowStockThreshold": 3
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
+                "message": "Machine retrieved"
         "404":
           "description": "Machine not found"
           "content":
@@ -2331,11 +2341,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 404
-                "message": "Machine not found"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine not found"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2343,11 +2353,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2360,11 +2370,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2372,11 +2382,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2384,11 +2394,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
       "security":
         -
           "bearerAuth": []
@@ -2397,7 +2407,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Replace machine configuration"
-      "description": "ADMIN only. Replaces required name/location and four environmental thresholds. Minimum must be strictly below maximum; schema bounds and two decimal places enforced. code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records."
+      "description": "ADMIN only. Replaces required name/location and four environmental thresholds. Minimum must be strictly below maximum; schema bounds and two decimal places enforced. lowStockThreshold (issue #110) is part of the replacement: omitted or null clears it. code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records."
       "operationId": "updateMachine"
       "parameters":
         -
@@ -2416,6 +2426,7 @@ paths:
             "example":
               "maxTemperature": 8.0
               "minTemperature": 2.0
+              "lowStockThreshold": 3
               "name": "Updated Campus Machine"
               "location": "Building A - Ground Floor"
         "required": true
@@ -2433,12 +2444,12 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
                 "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
                   "createdAt": "2026-10-10T00:00:00Z"
@@ -2450,9 +2461,11 @@ paths:
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "wifiRssi": null
                   "firmwareVersion": null
+                  "effectiveLowStockThreshold": 3
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
+                "message": "Machine updated"
         "404":
           "description": "Machine not found"
           "content":
@@ -2460,11 +2473,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 404
-                "message": "Machine not found"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Not Found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine not found"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2472,11 +2485,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2489,11 +2502,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2501,11 +2514,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2513,11 +2526,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines/{id}"
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines/{id}"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
       "security":
         -
           "bearerAuth": []
@@ -2599,11 +2612,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2616,11 +2629,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2628,11 +2641,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2640,11 +2653,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
         "200":
           "description": "Paginated machines"
           "headers":
@@ -2658,14 +2671,15 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseMachinePageResponse"
               "example":
                 "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machines retrieved"
                 "data":
+                  "totalElements": 1
                   "content":
                     -
                       "maxTemperature": 8.0
                       "lastSeenAt": null
                       "code": "FV-HCM-001"
                       "freeHeapBytes": null
+                      "lowStockThreshold": 3
                       "lastHeartbeatAt": null
                       "uptimeSeconds": null
                       "createdAt": "2026-10-10T00:00:00Z"
@@ -2677,13 +2691,14 @@ paths:
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                       "wifiRssi": null
                       "firmwareVersion": null
+                      "effectiveLowStockThreshold": 3
                       "status": "INACTIVE"
                       "thumbnailUrl": null
                       "updatedAt": "2026-10-10T00:00:00Z"
-                  "totalElements": 1
-                  "totalPages": 1
-                  "page": 0
                   "size": 20
+                  "page": 0
+                  "totalPages": 1
+                "message": "Machines retrieved"
       "security":
         -
           "bearerAuth": []
@@ -2724,12 +2739,12 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
                 "timestamp": "2026-10-10T00:00:00Z"
-                "message": "Machine created"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
                   "createdAt": "2026-10-10T00:00:00Z"
@@ -2741,9 +2756,11 @@ paths:
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "wifiRssi": null
                   "firmwareVersion": null
+                  "effectiveLowStockThreshold": 3
                   "status": "INACTIVE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
+                "message": "Machine created"
         "409":
           "description": "code already exists or concurrent database uniqueness conflict"
           "content":
@@ -2751,11 +2768,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 409
-                "message": "Machine code is already in use"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Conflict"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine code is already in use"
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2763,11 +2780,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 400
-                "message": "Request body is missing or malformed"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Bad Request"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Request body is missing or malformed"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2780,11 +2797,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 401
-                "message": "Authentication required or access token invalid"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Unauthorized"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Authentication required or access token invalid"
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2792,11 +2809,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 403
-                "message": "Access denied"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Forbidden"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Access denied"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2804,11 +2821,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/machines"
                 "status": 500
-                "message": "An unexpected error occurred"
-                "timestamp": "2026-10-10T00:00:00Z"
+                "path": "/api/v1/machines"
                 "error": "Internal Server Error"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "An unexpected error occurred"
       "security":
         -
           "bearerAuth": []
@@ -2856,6 +2873,7 @@ paths:
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
                   "createdAt": "2026-10-10T00:00:00Z"
@@ -2867,6 +2885,7 @@ paths:
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "wifiRssi": null
                   "firmwareVersion": null
+                  "effectiveLowStockThreshold": 3
                   "status": "MAINTENANCE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
@@ -14448,6 +14467,95 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_READ_ASSIGNED"
+  "/api/v1/inventory-settings":
+    "get":
+      "tags":
+        - "Inventory Settings"
+      "summary": "Get the inventory settings"
+      "description": "INVENTORY_READ. Current settings with their version."
+      "operationId": "getInventorySettings"
+      "responses":
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks INVENTORY_READ / MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "Current settings"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseInventorySettingsResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "INVENTORY_READ"
+    "put":
+      "tags":
+        - "Inventory Settings"
+      "summary": "Change the inventory settings"
+      "description": "MACHINE_WRITE. Replaces the settings when version matches the stored one; otherwise 409. Same value: 200, version unchanged, no audit row. A change writes one audit_logs row INVENTORY_SETTINGS_UPDATED; alerts follow at the next health check."
+      "operationId": "updateInventorySettings"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/UpdateInventorySettingsRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Settings after the change"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseInventorySettingsResponse"
+        "400":
+          "description": "Missing field, threshold outside 0..100 or not an integer, unknown field, malformed JSON"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "Stale version: changed by someone else"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks INVENTORY_READ / MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
 
 components:
   securitySchemes:
@@ -14897,7 +15005,7 @@ components:
     "UpdateMachineSlotRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Replace capacity only. Identity, parent, slot code, status and timestamps are rejected."
+      "description": "Replace the slot configuration: capacity, low-stock threshold and refill target (omitted or null clears the last two). Identity, parent, slot code, status and timestamps are rejected."
       "properties":
         "capacity":
           "type": "integer"
@@ -14906,6 +15014,22 @@ components:
           "example": 8
           "exclusiveMinimum": 0
           "maximum": 2147483647
+          "minimum": 1
+        "lowStockThreshold":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: the slot is low at this many sellable bowls or fewer, 0 to capacity. null: the machine's threshold, else the system default."
+          "example": 3
+          "minimum": 0
+        "refillTarget":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: bowls the column should hold after a refill, 1 to capacity. null: capacity."
+          "example": 8
           "minimum": 1
       "required":
         - "capacity"
@@ -14921,7 +15045,7 @@ components:
           "$ref": "#/components/schemas/MachineSlotResponse"
     "MachineSlotResponse":
       "type": "object"
-      "description": "Slot identity, parent UUID, capacity and status only; no nested entities or current stock."
+      "description": "Slot identity, parent UUID, capacity, stock thresholds and status only; no nested entities or current stock."
       "properties":
         "id":
           "type": "string"
@@ -14944,6 +15068,26 @@ components:
           "description": "Maximum physical capacity, not inventory quantity."
           "maximum": 2147483647
           "minimum": 1
+        "lowStockThreshold":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: low-stock threshold set for this slot; null = inherited."
+        "effectiveLowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: the slot is low at this many sellable bowls or fewer: the slot's threshold, else the machine's, else the system default."
+        "refillTarget":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: refill target set for this slot; null = capacity."
+        "effectiveRefillTarget":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: bowls the column should hold after a refill."
         "status":
           "type": "string"
           "description": "Administrative slot status; independent of machine status."
@@ -14969,6 +15113,8 @@ components:
         - "capacity"
         - "columnOpen"
         - "createdAt"
+        - "effectiveLowStockThreshold"
+        - "effectiveRefillTarget"
         - "id"
         - "machineId"
         - "refillGateOpen"
@@ -15091,6 +15237,15 @@ components:
           "maximum": 100
           "minimum": -100
           "multipleOf": 0.01
+        "lowStockThreshold":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: low-stock threshold of the slots that set none, 0 to 100. null or omitted: the system default (inventory settings)."
+          "example": 3
+          "maximum": 100
+          "minimum": 0
       "required":
         - "location"
         - "maxTemperature"
@@ -15139,6 +15294,16 @@ components:
         "maxTemperature":
           "type": "number"
           "description": "Configured maximum Celsius threshold."
+        "lowStockThreshold":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: low-stock threshold set for this machine; null = the system default."
+        "effectiveLowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: threshold its slots use unless they set one."
         "connectivity":
           "type": "string"
           "description": "Derived from presence, never stored: NEVER_SEEN (no message yet), OFFLINE (Last Will after the last message, or silent more than 180 s), WARNING (silent more than 60 s), otherwise ONLINE. Independent of status; does not block sales."
@@ -15208,6 +15373,7 @@ components:
         - "code"
         - "connectivity"
         - "createdAt"
+        - "effectiveLowStockThreshold"
         - "id"
         - "maxTemperature"
         - "minTemperature"
@@ -16959,6 +17125,10 @@ components:
             - "string"
             - "null"
           "description": "Issue #66: its code, e.g. WO-20261113-K7QF; null if none."
+        "details":
+          "type": "null"
+          "$ref": "#/components/schemas/LowStockDetails"
+          "description": "Issue #110: the restock suggestion of a LOW_STOCK alert; null for other types."
       "required":
         - "id"
         - "machineCode"
@@ -18145,7 +18315,7 @@ components:
         "lowStockThreshold":
           "type": "integer"
           "format": "int32"
-          "description": "LOW_STOCK threshold used: sellable at most this many is low."
+          "description": "Threshold of the machine's slots that set none (issue #110); each slot carries the one it uses."
         "slots":
           "type": "array"
           "items":
@@ -18200,11 +18370,39 @@ components:
         "suggestedLoadQuantity":
           "type": "integer"
           "format": "int32"
-          "description": "Capacity minus the bowls left after the suggested action."
+          "description": "Refill target minus the bowls left after the suggested action."
         "openAlerts":
           "type": "array"
           "items":
             "type": "string"
+        "lowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: effective low-stock threshold of the slot."
+        "refillTarget":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: effective refill target of the slot."
+        "suggestedProduct":
+          "type": "null"
+          "$ref": "#/components/schemas/CurrentProduct"
+          "description": "Issue #110: product to load: currentProduct, or the last one an empty column held; null when none was."
+        "suggestedBatchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #110: its batch expiring first (after today) with enough bowls left, else the one with the most; null when nothing is to be loaded or no batch is left."
+        "suggestedBatchCode":
+          "type":
+            - "string"
+            - "null"
+        "suggestedBatch":
+          "type": "null"
+          "$ref": "#/components/schemas/SuggestedBatch"
+        "batchShort":
+          "type": "boolean"
+          "description": "No batch has enough bowls left for suggestedLoadQuantity."
     "CurrentProduct":
       "type": "object"
       "properties":
@@ -19721,7 +19919,7 @@ components:
           "description": "Always 0 since issue #109 (no review step); kept for older clients."
     "Stock":
       "type": "object"
-      "description": "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today."
+      "description": "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= their effective low-stock threshold (slot, else machine, else system default); blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today."
       "properties":
         "lowStockSlots":
           "type": "integer"
@@ -21041,6 +21239,28 @@ components:
         "capacity":
           "type": "integer"
           "format": "int32"
+        "lowStockThreshold":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: threshold set for the slot; null = inherited."
+        "effectiveLowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #110: slot threshold, else the machine's, else the system default."
+        "refillTarget":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #110: refill target set for the slot; null = capacity."
+        "effectiveRefillTarget":
+          "type": "integer"
+          "format": "int32"
+        "belowThreshold":
+          "type": "boolean"
+          "description": "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. Unlike counts.sellable it does not depend on the machine being ACTIVE."
         "refillGateOpen":
           "type": "boolean"
         "columnOpen":
@@ -21289,3 +21509,132 @@ components:
             - "CANCELLED"
         "machineCode":
           "type": "string"
+    "UpdateInventorySettingsRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Whole replacement of the settings. version is the value last read; unknown fields are rejected."
+      "properties":
+        "defaultLowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Integer 0 to 100."
+          "example": 3
+          "maximum": 100
+          "minimum": 0
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "version from the last GET."
+          "example": 3
+          "minimum": 0
+      "required":
+        - "defaultLowStockThreshold"
+        - "version"
+    "ApiResponseInventorySettingsResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/InventorySettingsResponse"
+    "InventorySettingsResponse":
+      "type": "object"
+      "description": "Issue #110: system-wide stock settings."
+      "properties":
+        "defaultLowStockThreshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Low-stock threshold of every slot whose slot and machine set none."
+          "example": 2
+          "maximum": 100
+          "minimum": 0
+        "version":
+          "type": "integer"
+          "format": "int64"
+          "description": "Send it back on PUT; a stale value is 409."
+          "example": 3
+        "updatedAt":
+          "type": "string"
+          "format": "date-time"
+        "updatedBy":
+          "type": "null"
+          "$ref": "#/components/schemas/PricingActorResponse"
+          "description": "Last Admin who changed it; null for the seeded value."
+      "required":
+        - "defaultLowStockThreshold"
+        - "updatedAt"
+        - "version"
+    "LowStockDetails":
+      "type": "object"
+      "description": "Issue #110: what to load into the slot of a LOW_STOCK alert, as of the last health check (refreshed while the alert is not resolved)."
+      "properties":
+        "sellable":
+          "type": "integer"
+          "format": "int64"
+          "description": "Bowls a customer can buy now."
+        "threshold":
+          "type": "integer"
+          "format": "int32"
+          "description": "Effective low-stock threshold of the slot."
+        "refillTarget":
+          "type": "integer"
+          "format": "int32"
+          "description": "Effective refill target of the slot."
+        "suggestedQty":
+          "type": "integer"
+          "format": "int32"
+          "description": "Bowls to load; 0 when the column holds its target already (e.g. every bowl is reserved)."
+        "action":
+          "type": "string"
+          "description": "LOAD, or EMPTY_THEN_LOAD when the bowls in the column have to come out first; NONE when there is nothing to load."
+          "enum":
+            - "NONE"
+            - "LOAD"
+            - "EMPTY_THEN_LOAD"
+        "productId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Product of the column, or the last one loaded into an empty column; null when none was."
+        "productName":
+          "type":
+            - "string"
+            - "null"
+        "batchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Batch to load (first expiry first out); null without one."
+        "batchCode":
+          "type":
+            - "string"
+            - "null"
+        "batchExpiresAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "batchShort":
+          "type": "boolean"
+          "description": "No batch has enough bowls left for suggestedQty."
+    "SuggestedBatch":
+      "type": "object"
+      "description": "Issue #110: batch to load, first expiry first out."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+        "remaining":
+          "type": "integer"
+          "format": "int64"
+          "description": "Declared quantity minus the bowls already loaded."

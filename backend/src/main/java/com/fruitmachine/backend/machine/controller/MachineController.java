@@ -99,7 +99,7 @@ public class MachineController {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     @Operation(operationId = "updateMachine", summary = "Replace machine configuration",
             description = "ADMIN only. Replaces required name/location and four environmental thresholds. Minimum must be strictly below maximum; schema bounds and two decimal places enforced. "
-                    + "code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records.")
+                    + "lowStockThreshold (issue #110) is part of the replacement: omitted or null clears it. code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Updated machine configuration"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

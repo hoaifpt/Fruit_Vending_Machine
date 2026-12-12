@@ -260,6 +260,8 @@ public class OpenApiConfig {
             machine.put("name", "Fruit Machine - Campus A");
             machine.put("location", "Building A - Ground Floor");
             machine.put("status", "INACTIVE");
+            machine.put("lowStockThreshold", 3);
+            machine.put("effectiveLowStockThreshold", 3);
             machine.put("minTemperature", new java.math.BigDecimal("2.00"));
             machine.put("maxTemperature", new java.math.BigDecimal("8.00"));
             machine.put("connectivity", "NEVER_SEEN");
@@ -284,6 +286,7 @@ public class OpenApiConfig {
                         fields.put("minTemperature", new java.math.BigDecimal("2.00"));
                         fields.put("maxTemperature", new java.math.BigDecimal("8.00"));
                         if (id.equals("createMachine")) fields.put("code", "FV-HCM-001");
+                        if (id.equals("updateMachine")) fields.put("lowStockThreshold", 3);
                     }
                     operation.getRequestBody().getContent().get("application/json").setExample(fields);
                 }
@@ -496,7 +499,7 @@ public class OpenApiConfig {
                 if (operation.getRequestBody() != null) {
                     Object request = switch (id) {
                         case "createMachineSlot" -> Map.of("slotCode", "A", "capacity", 6);
-                        case "updateMachineSlot" -> Map.of("capacity", 8);
+                        case "updateMachineSlot" -> Map.of("capacity", 8, "lowStockThreshold", 3, "refillTarget", 8);
                         default -> Map.of("status", "INACTIVE");
                     };
                     operation.getRequestBody().getContent().get("application/json").setExample(request);
@@ -508,7 +511,7 @@ public class OpenApiConfig {
                         if (code.equals("201")) response.addHeaderObject("Location", new Header()
                                 .description("Relative machine-scoped URL of the created slot.").schema(new StringSchema()));
                         var updated = new java.util.HashMap<String, Object>(slot);
-                        if (id.equals("updateMachineSlot")) updated.put("capacity", 8);
+                        if (id.equals("updateMachineSlot")) updated.putAll(Map.of("capacity", 8, "lowStockThreshold", 3, "effectiveLowStockThreshold", 3, "refillTarget", 8, "effectiveRefillTarget", 8));
                         if (id.equals("updateMachineSlotStatus")) updated.put("status", "INACTIVE");
                         Object data = id.equals("listMachineSlots") ? Map.of("content", List.of(slot), "page", 0, "size", 20,
                                 "totalElements", 1, "totalPages", 1) : updated;
@@ -593,6 +596,7 @@ public class OpenApiConfig {
     @Bean
     public OpenApiCustomizer inventoryDocumentation() {
         return api -> api.getPaths().forEach((name, path) -> {
+            if (name.equals("/api/v1/inventory-settings")) return;
             if (!name.startsWith("/api/v1/inventory") && !name.endsWith("/inventory") && !name.endsWith("/inventory/summary")) return;
             String itemId = "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06", batchId = "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05";
             String machineId = "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03", slotId = "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04";

@@ -137,7 +137,7 @@ class MachineManagementIntegrationTest {
                 .andReturn().getResponse();
         var data = mapper.readTree(response.getContentAsString()).path("data");
         assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "code", "name", "location", "status",
-                "minTemperature", "maxTemperature", "connectivity", "lastSeenAt", "lastHeartbeatAt",
+                "minTemperature", "maxTemperature", "lowStockThreshold", "effectiveLowStockThreshold", "connectivity", "lastSeenAt", "lastHeartbeatAt",
                 "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
         assertThat(data.path("lastSeenAt").isNull()).isTrue();
         assertThat(data.path("connectivity").asText()).isEqualTo("NEVER_SEEN");
@@ -407,9 +407,9 @@ class MachineManagementIntegrationTest {
     void serviceValidationAlsoProtectsNonMvcCalls() {
         assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", new BigDecimal("-100.01"), BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", new BigDecimal("-100.01"), BigDecimal.TEN, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.TEN, BigDecimal.ONE)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.TEN, BigDecimal.ONE, null)))
                 .isInstanceOf(com.fruitmachine.backend.common.exception.BadRequestException.class);
         assertThatThrownBy(() -> service.updateStatus(campus.getId(), new UpdateMachineStatusRequest(null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
@@ -420,7 +420,7 @@ class MachineManagementIntegrationTest {
     void serviceWriteBoundaryRequiresAdmin() {
         assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN)))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN, null)))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateStatus(campus.getId(), new UpdateMachineStatusRequest(MachineStatus.INACTIVE)))
                 .isInstanceOf(AccessDeniedException.class);

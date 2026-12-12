@@ -11,6 +11,7 @@ import com.fruitmachine.backend.inventory.repository.InventoryItemRepository;
 import com.fruitmachine.backend.inventory.repository.InventoryItemRepository.StockMapRow;
 import com.fruitmachine.backend.machine.enums.SlotStatus;
 import com.fruitmachine.backend.security.permission.Permissions;
+import com.fruitmachine.backend.config.properties.OrderProperties;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -30,24 +31,29 @@ import org.springframework.transaction.annotation.Transactional;
 public class StockMapService {
     private final InventoryItemRepository items;
     private final Clock clock;
+    private final ThresholdResolver thresholds;
+    private final OrderProperties orders;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public StockMapResponse stockMap(UUID machineId) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        List<StockMapRow> rows = items.findStockMap(machineId, now);
+        List<StockMapRow> rows = items.findStockMap(machineId, now, now.plus(orders.reservationTtl()));
         if (rows.isEmpty()) throw new ResourceNotFoundException("Machine not found");
         var bySlot = new LinkedHashMap<UUID, List<StockMapRow>>();
         // A machine without columns is one row without a slot.
         for (StockMapRow row : rows) if (row.getSlotId() != null) bySlot.computeIfAbsent(row.getSlotId(), id -> new ArrayList<>()).add(row);
-        return new StockMapResponse(machineId, rows.getFirst().getMachineCode(), now, bySlot.values().stream().map(StockMapService::slot).toList());
+        return new StockMapResponse(machineId, rows.getFirst().getMachineCode(), now, bySlot.values().stream().map(this::slot).toList());
     }
 
-    private static StockMapSlot slot(List<StockMapRow> rows) {
+    private StockMapSlot slot(List<StockMapRow> rows) {
         StockMapRow first = rows.getFirst();
         var head = first.getHeadId() == null ? null : new StockMapHead(first.getHeadId(), InventoryStatus.valueOf(first.getHeadStatus()),
                 first.getHeadProductId(), first.getHeadProductName(), first.getHeadBatchCode(), first.getHeadExpiresAt());
+        int threshold = thresholds.lowStock(first.getSlotThreshold(), first.getMachineThreshold(), first.getSystemThreshold());
+        boolean low = "ACTIVE".equals(first.getSlotStatus()) && first.getLowStockSellable() <= threshold;
         return new StockMapSlot(first.getSlotId(), first.getSlotCode(), SlotStatus.valueOf(first.getSlotStatus()), first.getCapacity(),
+                first.getSlotThreshold(), threshold, first.getRefillTarget(), ThresholdResolver.refillTarget(first.getRefillTarget(), first.getCapacity()), low,
                 first.getRefillGateOpen(), first.getColumnOpen(),
                 new StockMapCounts(sum(rows, StockMapRow::getAvailable), sum(rows, StockMapRow::getReserved), sum(rows, StockMapRow::getExpired),
                         sum(rows, StockMapRow::getDispenseFailed), sum(rows, StockMapRow::getSellable)),
