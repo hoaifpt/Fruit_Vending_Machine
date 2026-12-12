@@ -1,43 +1,33 @@
 // I2/I3 Tồn kho: map of a machine (`?machineId=`, default view) where each slot is a column of stacked boxes, the bottom
-// one (the head) being the box sold next. A head that is expired or failed to dispense blocks the slot: it says
-// "Đang chặn ngăn" and, when the API allows it, offers "Rút hộp". `?view=list` keeps the list of boxes with its filters.
-// INVENTORY_LOAD_DIRECT (ADMIN, backend #68): load N boxes without a work order in a Sheet (from the page header, or
-// "Nạp hộp" on a slot column with machine and slot filled in) showing the free places and what the batch can still take;
-// STAFF load through a restock work order. INVENTORY_REMOVE_EXECUTE (STAFF, #89): take a box out in a Sheet, under their work order of the machine. A box whose
-// batch expires today carries "Giảm giá hôm nay" (discountEligibleToday, backend #61); the setting is shown above. Rules: ../inventory-map.ts (map), ../inventory-load.ts (load/remove). Each slot links to its history and a
-// blocking head to the history of that box (screen I4, ./InventoryHistoryPage.tsx).
+// one (the head) being the box sold next. A head that is expired or failed to dispense blocks the slot and says why.
+// `?view=list` keeps the list of boxes with its filters. Đợt 4 (ĐX-5): the page only shows stock; loading and taking
+// bowls out are done with the six gate buttons of the machine's maintenance tab (../slot-control-parts.tsx), under the
+// worker's work order: a column links there ("Nạp tô", "Lấy tô hết hạn", "Gỡ tô kẹt"). A box whose batch expires today
+// carries "Giảm giá hôm nay" (discountEligibleToday, backend #61). Rules: ../inventory-map.ts. Each slot links to its
+// history and a blocking head to the history of that box (screen I4, ./InventoryHistoryPage.tsx).
 // Connectivity (FE 6.4): the machine picker and the map header show "Trực tuyến" / "Mất kết nối (OFFLINE)" (180 s rule of
 // ../connection.ts), reloaded every 30 s, with a warning on the map while the machine is OFFLINE.
-import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowDownToLine, CircleAlert, Lock, Minus, PackageMinus, Plus, RefreshCw, TriangleAlert } from 'lucide-react'
+import { useId, useState } from 'react'
+import { ArrowDownToLine, CircleAlert, Lock, PackageMinus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { inventoryApi, machinesApi, slotsApi } from '../../api/resources.ts'
 import type { InventoryItem } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
-import { FormField } from '../../components/ui/form-field.tsx'
-import { Input, NativeSelect } from '../../components/ui/input.tsx'
 import { Skeleton } from '../../components/ui/skeleton.tsx'
 import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { linkHandler, useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
-import { countLoaded } from '../batches.ts'
-import {
-  NEW_LOAD, describeLoadError, fitConflictText, loadBody, loadLoadableBatches, loadMax, parseBoxCount,
-  quantityHint, quantityProblem, roomLines, selectionProblems, validateLoad,
-} from '../inventory-load.ts'
-import type { FitConflict, LoadRoom, LoadValues, Reload } from '../inventory-load.ts'
 import {
   ITEM_STATUSES, LIST_FILTER_KEYS, LIST_PARAM_LABELS, LIST_SORT, REMOVE_LOCKED, blockedText, boxDescription, boxStatusText, columnLabel, columnSaleText, lowStockText,
-  headLabel, isExpiredBox, listApiQuery, listFilterCount, listRemoveState, loadMachineMap, lockedNextStep, mapColumns, mapOverview, overviewText,
+  headLabel, listApiQuery, listFilterCount, loadMachineMap, lockedNextStep, mapColumns, mapOverview, overviewText,
   readListQuery, readMapQuery,
 } from '../inventory-map.ts'
 import type { InventoryView, MachineMap, SlotColumn } from '../inventory-map.ts'
-import { Badge, DataTable, ErrorState, FormSheet, Link, Loading, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, pageParam, useDialog, useForm } from '../kit.tsx'
+import { Badge, DataTable, ErrorState, Link, Loading, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, pageParam } from '../kit.tsx'
 import { useBatchOptions, useMachineOptions, useSlotOptions } from '../options.ts'
-import { focusByKey, focusLost } from '../return-focus.ts'
 import { ConnectionStatus, OfflineNotice } from '../connection-parts.tsx'
 import { CONNECTION_POLL_MS } from '../connection.ts'
 import type { Connectivity } from '../connection.ts'
@@ -48,11 +38,10 @@ import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
 import { LowStockSetting } from '../stock-settings-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
-import { RemoveSheet } from '../inventory-remove-parts.tsx'
-import type { RemoveTarget } from '../inventory-remove-parts.tsx'
-/** Đợt 4: the maintenance tab of the column's machine, with the column picked. */
-const jamPath = (slot: { machineId?: string; id?: string }) => `/admin/machines/${encodeURIComponent(slot.machineId ?? '')}?tab=maintenance&maintenanceSlot=${encodeURIComponent(slot.id ?? '')}`
 import { columnOpenText } from '../maintenance-commands.ts'
+
+/** Đợt 4: the maintenance tab of the column's machine, with the column picked: where its gate buttons are. */
+const controlPath = (slot: { machineId?: string; id?: string }) => `/admin/machines/${encodeURIComponent(slot.machineId ?? '')}?tab=maintenance&maintenanceSlot=${encodeURIComponent(slot.id ?? '')}`
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
 const VIEW_LABELS: Record<InventoryView, string> = { map: 'Sơ đồ ngăn', list: 'Danh sách hộp' }
@@ -71,42 +60,14 @@ export function InventoryTabs({ current }: { current: 'items' | 'history' }) {
 const slotHistoryPath = (machineId: string | undefined, slotId: string | undefined) => `/admin/inventory/history?machineId=${machineId ?? ''}&slotId=${slotId ?? ''}`
 const boxHistoryPath = (itemId: string | undefined) => `/admin/inventory/history?inventoryItemId=${itemId ?? ''}`
 
-/** What the load Sheet starts with: the machine and slot of a column, and the batch of its newest loadable box. */
-interface LoadPrefill { machineId?: string; slotId?: string; batchId?: string }
-/** Current time, read in event handlers only (after a refused load). */
-const clock = () => Date.now()
-
-/** Where focus goes once the map has reloaded after a load or a removal (the button used may be gone by then). */
-interface FocusAfter { set: (keys: string[]) => void; take: () => string[] | null }
-
-function useFocusAfter(): FocusAfter {
-  const keys = useRef<string[] | null>(null)
-  const [api] = useState<FocusAfter>(() => ({
-    set: next => { keys.current = next },
-    take: () => { const next = keys.current; keys.current = null; return next },
-  }))
-  return api
-}
-
 function InventoryPage() {
   const { params, update } = useQueryParams()
-  const { view, machineId, slotId } = readMapQuery(params)
-  const { can } = useSession()
-  const canWrite = can('INVENTORY_REMOVE_EXECUTE'), canLoad = can('INVENTORY_LOAD_DIRECT')
-  const [load, setLoad] = useState<LoadPrefill | null>(null)
-  const [changes, setChanges] = useState(0)
-  const focusAfter = useFocusAfter()
-  // The list view keeps its own filters; a slot there needs its machine too.
-  const listSlot = view === 'list' ? readListQuery(params).query.slotId : ''
-  // The header "Nạp hộp" is hidden while the view says loading makes no sense: no permission to read stock (403), or the
-  // machine shown has no slot yet. Each view reports it (see useReportLoadable).
-  const [loadHidden, setLoadHidden] = useState(false)
+  const { view } = readMapQuery(params)
+  const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
 
   return <>
     <PageHead title="Tồn kho"
-      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được rút ra.${canWrite ? '' : ' Bạn chỉ xem; nạp và rút hộp do người có quyền thực hiện.'}${canWrite && !canLoad ? ' Nạp hộp làm qua phiếu nạp hàng được giao (mục Phiếu công việc).' : ''}`}
-      actions={canLoad && !loadHidden ? <Button type="button" data-focus-key="inventory-load" className="max-sm:h-11" onClick={() => setLoad({ machineId: machineId || undefined, slotId: (view === 'map' ? slotId : listSlot) || undefined })}>
-        <ArrowDownToLine aria-hidden="true" />Nạp hộp</Button> : undefined} />
+      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được lấy ra. ${canMaintain ? 'Nạp và lấy tô ra bằng các nút cổng ở tab Bảo trì của máy, theo phiếu bạn đang làm.' : 'Bạn chỉ xem; nạp và lấy tô do nhân viên làm theo phiếu công việc.'}`} />
     <InventoryTabs current="items" />
     <DiscountSetting />
     <LowStockSetting />
@@ -118,46 +79,20 @@ function InventoryPage() {
           onClick={() => update({ view: name === 'map' ? undefined : name })}>{VIEW_LABELS[name]}</Button>)}
       </div>
     </div>
-    {view === 'map'
-      ? <MapView canWrite={canWrite} changes={changes} focusAfter={focusAfter} load={setLoad} hideLoad={setLoadHidden} />
-      : <ListView canWrite={canWrite} changes={changes} changed={() => setChanges(count => count + 1)} load={setLoad} hideLoad={setLoadHidden} />}
-    {load && <LoadSheet prefill={load} close={() => setLoad(null)} done={slot => {
-      if (view === 'map') focusAfter.set([`load-${slot}`, `slot-${slot}`, `head-remove-${slot}`])
-      setChanges(count => count + 1)
-    }} />}
+    {view === 'map' ? <MapView canMaintain={canMaintain} /> : <ListView />}
   </>
-}
-
-/** Tells the page whether its header "Nạp hộp" should be hidden for what this view shows. */
-function useReportLoadable(hidden: boolean, hideLoad: (hidden: boolean) => void) {
-  useEffect(() => { hideLoad(hidden) }, [hidden, hideLoad])
 }
 
 // ---- map
 
-function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
-  canWrite: boolean; changes: number; focusAfter: FocusAfter; load: (prefill: LoadPrefill) => void; hideLoad: (hidden: boolean) => void
-}) {
+function MapView({ canMaintain }: { canMaintain: boolean }) {
   const { params, update } = useQueryParams()
   const { machineId, slotId } = readMapQuery(params)
   const machines = useMachineOptions()
-  const state = useApi(signal => machineId ? loadMachineMap(machineId, signal) : Promise.resolve(undefined), `${machineId}|${changes}`)
+  const state = useApi(signal => machineId ? loadMachineMap(machineId, signal) : Promise.resolve(undefined), machineId)
   // While another machine loads, the previous one's map (and its slots in the Ngăn filter) is not shown.
   const data = machineId && state.data?.machine.id === machineId ? state.data : undefined
-  const [target, setTarget] = useState<RemoveTarget | null>(null)
-  // Đợt 4 (ĐX-5): a dispense-failed head is taken out with "Mở ngăn dưới" / "Đóng ngăn dưới" on the machine's maintenance tab.
-  const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
-  const failedHead = !!data && mapColumns(data).some(column => column.state.kind === 'blocked' && column.state.reason === 'dispenseFailed')
-  const headCommand = canMaintain && failedHead
-  // After a load or a removal the button used may disappear with the new data: focus goes to the slot, not <body>.
-  useEffect(() => {
-    if (state.loading) return
-    const keys = focusAfter.take()
-    if (keys && focusLost(document)) keys.some(key => focusByKey(document, key))
-  }, [state.loading, state.updatedAt, focusAfter])
-
   const forbidden = state.error instanceof ApiError && state.error.status === 403
-  useReportLoadable(forbidden || (!!data && !data.slots.length), hideLoad)
   const slotOptions = (data?.slots ?? []).map(slot => ({ value: slot.id, label: `Ngăn ${slot.slotCode}` }))
   return <>
     {!forbidden && <FilterBar activeCount={slotId ? 1 : 0} onClear={() => update({ slotId: undefined })}>
@@ -166,18 +101,15 @@ function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
     </FilterBar>}
     {!machineId
       ? <MachinePicker choose={id => update({ machineId: id })} />
-      : <MapBody state={state} data={data} slotId={slotId} canWrite={canWrite} headCommand={headCommand} remove={setTarget} load={load} showAll={() => update({ slotId: undefined })} />}
-    {target && <RemoveSheet target={target} close={() => setTarget(null)} stale={state.reload} done={() => {
-      const slot = target.item.slotId ?? ''
-      focusAfter.set([`head-remove-${slot}`, `slot-${slot}`])
-      state.reload()
-    }} />}
+      : <MapBody state={state} data={data} slotId={slotId} canMaintain={canMaintain} showAll={() => update({ slotId: undefined })} />}
   </>
 }
 
 /** No machine in the URL yet: the machines to choose from, as buttons. */
 function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
-  const state = useApi(signal => machinesApi.list({ page: 0, size: 100, sort: 'name,asc' }, signal), 'inventory-machines', { pollMs: CONNECTION_POLL_MS })
+  // ĐX-9: one page of 20 machines at a time (no list of 100).
+  const [page, setPage] = useState(0)
+  const state = useApi(signal => machinesApi.list({ page, size: 20, sort: 'name,asc' }, signal), `inventory-machines|${page}`, { pollMs: CONNECTION_POLL_MS })
   const titleId = useId()
   if (state.error && !state.data) return <ErrorState error={state.error} retry={state.reload} />
   if (!state.data) return <Loading label="Đang tải danh sách máy…" rows={3} />
@@ -198,14 +130,15 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
             </Button>
           </li>)}
         </ul>
+        <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={setPage} />
       </>
       : <p className="mt-1! text-[13px] text-muted-foreground">Chưa có máy nào. Quản trị viên đăng ký máy và thêm ngăn ở mục Máy bán hàng trước khi nạp hộp.</p>}
   </section>
 }
 
-function MapBody({ state, data, slotId, canWrite, headCommand, remove, load, showAll }: {
+function MapBody({ state, data, slotId, canMaintain, showAll }: {
   state: { loading: boolean; refreshing: boolean; error?: unknown; updatedAt?: number; reload: () => void }
-  data?: MachineMap; slotId: string; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void; showAll: () => void
+  data?: MachineMap; slotId: string; canMaintain: boolean; showAll: () => void
 }) {
   if (state.error && !data) {
     const status = state.error instanceof ApiError ? state.error.status : undefined
@@ -249,7 +182,7 @@ function MapBody({ state, data, slotId, canWrite, headCommand, remove, load, sho
         </div>
         // Columns of a row stretch to the same height and stack from the bottom, so the heads share one floor line.
         : <ul aria-label="Các ngăn của máy" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-stretch gap-3">
-          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canWrite={canWrite} headCommand={headCommand} remove={remove} load={load} /></li>)}
+          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canMaintain={canMaintain} /></li>)}
         </ul>}
   </section>
 }
@@ -294,18 +227,14 @@ const SALE_TONE: Record<SlotColumn['state']['kind'], string> = {
  * load Sheet for this slot when it can take boxes (slot ACTIVE, machine not INACTIVE, free places), with the batch of
  * the newest box suggested when it can still be loaded.
  */
-function Column({ column, canWrite, headCommand, remove, load }: { column: SlotColumn; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void }) {
+function Column({ column, canMaintain }: { column: SlotColumn; canMaintain: boolean }) {
   const titleId = useId()
   const { slot, summary } = column
   const inactive = slot.status !== 'ACTIVE'
-  const removable = canWrite && column.state.kind === 'blocked' && column.state.removable
-  const canLoad = useSession().can('INVENTORY_LOAD_DIRECT')
-  const loadable = canLoad && !inactive && column.machineStatus !== 'INACTIVE' && column.free > 0
+  const loadable = canMaintain && !inactive && column.machineStatus !== 'INACTIVE' && column.free > 0
   const canTicket = useSession().can('WORK_ORDER_MANAGE')
   const low = lowStockText(column)
-  const newest = column.boxes[column.boxes.length - 1]
-  const suggested = newest && !isExpiredBox(newest) ? newest.batchId : undefined
-  return <section aria-labelledby={titleId} tabIndex={-1} data-focus-key={removable ? undefined : `slot-${slot.id}`} data-slot-column={slot.slotCode}
+  return <section aria-labelledby={titleId} tabIndex={-1} data-focus-key={`slot-${slot.id}`} data-slot-column={slot.slotCode}
     className={cn('flex w-full flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40', column.state.kind === 'blocked' && !inactive ? 'border-destructive/50' : low && 'border-status-warning-foreground/60 bg-status-warning/10')}
     data-low-stock={low ? 'true' : undefined}>
     <header className="grid gap-1">
@@ -313,8 +242,10 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
         <h3 id={titleId} className="text-[15px] font-semibold"><span className="sr-only">Ngăn </span><span className="font-mono">{slot.slotCode}</span></h3>
         <span className="flex items-center gap-2">
           <span className="text-[13px] tabular-nums text-muted-foreground">{column.occupied}/{slot.capacity} hộp</span>
-          {loadable && <Button type="button" size="sm" variant="outline" className="max-sm:h-11" data-focus-key={`load-${slot.id}`} aria-label={`Nạp hộp vào ngăn ${slot.slotCode}`}
-            onClick={() => load({ machineId: slot.machineId, slotId: slot.id, batchId: suggested })}><ArrowDownToLine aria-hidden="true" />Nạp hộp</Button>}
+          {loadable && <Button asChild size="sm" variant="outline" className="max-sm:h-11">
+            <a href={controlPath(slot)} onClick={linkHandler(controlPath(slot))} aria-label={`Nạp tô vào ngăn ${slot.slotCode} (Mở ngăn trên)`} className="no-underline">
+              <ArrowDownToLine aria-hidden="true" />Nạp tô</a>
+          </Button>}
         </span>
       </div>
       {inactive && <StatusBadge domain="slot" value={slot.status} />}
@@ -333,7 +264,7 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
       {column.outOfSync && <p className="text-xs text-muted-foreground">Ngăn vừa thay đổi trong lúc tải. Bấm Tải lại để xem bản mới nhất.</p>}
     </header>
     <ol aria-label={`${columnLabel(column)} Các hộp, từ đáy lên`} className="mt-auto flex flex-col-reverse gap-1.5">
-      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canWrite={canWrite} headCommand={headCommand} remove={remove} />)}
+      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canMaintain={canMaintain} />)}
       {column.hiddenBoxes > 0 && <li className="rounded-md border border-dashed px-2 py-1.5 text-center text-xs text-muted-foreground">+{column.hiddenBoxes} hộp phía trên</li>}
       {Array.from({ length: column.emptyCells }, (_, index) => <li key={`empty-${index}`} aria-hidden="true" className="h-7 rounded-md border border-dashed border-muted-foreground/40" />)}
       {column.free > 0 && <li className={cn('text-center text-xs text-muted-foreground', column.hiddenFree ? '' : 'sr-only')}>
@@ -351,13 +282,12 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
  * "Rút hộp" when the API allows it. A box whose batch expires today says "Giảm giá hôm nay" (discountEligibleToday of
  * backend #61: the server decides; the price itself is only known on the kiosk and the order).
  */
-function Box({ item, position, column, canWrite, headCommand, remove }: { item: InventoryItem; position: number; column: SlotColumn; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void }) {
+function Box({ item, position, column, canMaintain }: { item: InventoryItem; position: number; column: SlotColumn; canMaintain: boolean }) {
   const head = position === 1
   const state = column.state
   const blocking = head && state.kind === 'blocked'
   const status = boxStatusText(item)
   const describedBy = useId()
-  const lockedId = useId()
   const isAdmin = useSession().roles.includes('ADMIN')
   const tone = blocking
     ? 'border-2 border-destructive bg-destructive/8'
@@ -386,25 +316,13 @@ function Box({ item, position, column, canWrite, headCommand, remove }: { item: 
       <p id={describedBy} className="text-xs text-foreground"><strong className="text-destructive">{state.reason === 'expired' ? 'Hết hạn' : 'Nhả hàng thất bại'}.</strong> {blockedText(state, column.occupied - 1)}</p>
       <a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))} aria-label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`}
         className="inline-flex min-h-6 items-center justify-self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử hộp</a>
-      {state.removable
-        ? canWrite
-          ? <Button type="button" size="sm" variant="destructive" className="justify-self-start max-sm:h-11" data-focus-key={`head-remove-${column.slot.id}`}
-            aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={describedBy}
-            onClick={() => remove({ item, slotCode: column.slot.slotCode, head: true })}><PackageMinus aria-hidden="true" />Rút hộp</Button>
-          : <p className="text-xs text-muted-foreground">Người có quyền nạp/rút hộp cần rút hộp này để ngăn bán lại.</p>
-        : state.reason === 'dispenseFailed' && headCommand
-          // The stuck bowl comes out through the lower gate: the six buttons of the maintenance tab (../slot-control-parts.tsx).
-          ? <Button asChild size="sm" variant="destructive" className="justify-self-start max-sm:h-11">
-            <a href={jamPath(column.slot)} onClick={linkHandler(jamPath(column.slot))} aria-describedby={describedBy} className="no-underline">
-              <PackageMinus aria-hidden="true" />Gỡ tô kẹt (Mở ngăn dưới)</a>
-          </Button>
-          : <>
-          {/* Without MAINTENANCE_COMMAND_EXECUTE the button is shown locked, with why and what to do. */}
-          {canWrite && <Button type="button" size="sm" variant="outline" className="cursor-not-allowed justify-self-start opacity-60 hover:bg-card"
-            aria-disabled="true" aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={`${describedBy} ${lockedId}`}
-            onClick={event => event.preventDefault()}><PackageMinus aria-hidden="true" />Rút hộp</Button>}
-          <p id={lockedId} className="text-xs text-muted-foreground">{REMOVE_LOCKED} {lockedNextStep(isAdmin)}</p>
-        </>}
+      {canMaintain
+        // Đợt 4 (ĐX-5): an expired head comes out with "Mở tất cả", a stuck one with "Mở ngăn dưới" (maintenance tab).
+        ? <Button asChild size="sm" variant="destructive" className="justify-self-start max-sm:h-11">
+          <a href={controlPath(column.slot)} onClick={linkHandler(controlPath(column.slot))} aria-describedby={describedBy} className="no-underline">
+            <PackageMinus aria-hidden="true" />{state.reason === 'dispenseFailed' ? 'Gỡ tô kẹt (Mở ngăn dưới)' : 'Lấy tô hết hạn (Mở tất cả)'}</a>
+        </Button>
+        : <p className="text-xs text-muted-foreground">{REMOVE_LOCKED} {lockedNextStep(isAdmin)}</p>}
     </div>}
   </li>
 }
@@ -422,22 +340,16 @@ const LIST_EXPIRED_OPTIONS = [{ value: 'true', label: 'Đã quá hạn' }, { val
  * Boxes with server-side filters kept in the URL. Values GET /inventory would refuse (non-UUID ids, unknown status,
  * expiry flag or sort) are not sent; a note lists them and can drop them from the URL (rules: readListQuery).
  */
-function ListView({ canWrite, changes, changed, load, hideLoad }: {
-  canWrite: boolean; changes: number; changed: () => void; load: (prefill: LoadPrefill) => void; hideLoad: (hidden: boolean) => void
-}) {
+function ListView() {
   const { params, update } = useQueryParams()
   const { query, ignored } = readListQuery(params)
   const { machineId, slotId, batchId, status, expired, sort } = query
   const page = pageParam(params)
   const machines = useMachineOptions(), slots = useSlotOptions(machineId), batches = useBatchOptions()
   const apiQuery = listApiQuery(query, page, PAGE_SIZE)
-  const state = useApi(signal => inventoryApi.list(apiQuery, signal), `${JSON.stringify(apiQuery)}|${changes}`)
-  const dialog = useDialog<InventoryItem>()
-  const target = dialog.value
+  const state = useApi(signal => inventoryApi.list(apiQuery, signal), JSON.stringify(apiQuery))
   const forbidden = state.error instanceof ApiError && state.error.status === 403
-  useReportLoadable(forbidden, hideLoad)
   const filters = listFilterCount(query)
-  const canLoad = useSession().can('INVENTORY_LOAD_DIRECT')
   const clearFilters = () => update(Object.fromEntries(LIST_FILTER_KEYS.map(key => [key, undefined])))
 
   const empty = filters
@@ -446,7 +358,6 @@ function ListView({ canWrite, changes, changed, load, hideLoad }: {
       <span className="block">Chưa có hộp nào trong kho. Hộp xuất hiện ở đây sau khi được nạp vào ngăn của một máy.</span>
       <span className="mt-3 flex flex-wrap justify-center gap-2">
         <Button type="button" variant="outline" size="sm" onClick={() => update({ view: undefined })}>Mở sơ đồ ngăn</Button>
-        {canLoad && <Button type="button" size="sm" onClick={() => load({})}><ArrowDownToLine aria-hidden="true" />Nạp hộp</Button>}
       </span>
     </>
 
@@ -469,7 +380,7 @@ function ListView({ canWrite, changes, changed, load, hideLoad }: {
       <SelectFilter label="Hạn dùng" value={expired} onChange={value => update({ expired: value || undefined })} options={LIST_EXPIRED_OPTIONS} />
       <SelectFilter label="Sắp xếp" value={sort} onChange={value => update({ sort: value && value !== LIST_SORT.fallback ? value : undefined })} options={SORTS} empty="Mặc định" />
     </FilterBar>}
-    {!forbidden && machineId && slotId && <SlotSummaryPanel machineId={machineId} slotId={slotId} refresh={changes} />}
+    {!forbidden && machineId && slotId && <SlotSummaryPanel machineId={machineId} slotId={slotId} />}
     <DataTable state={state} rows={state.data?.content} rowKey={item => item.id ?? ''} caption="Danh sách hộp" empty={empty} columns={[
       { head: 'Sản phẩm', cell: item => item.productName },
       { head: 'Lô', cell: item => item.batchCode },
@@ -481,198 +392,18 @@ function ListView({ canWrite, changes, changed, load, hideLoad }: {
       { head: 'Thao tác', cell: item => <div className="flex flex-wrap items-center gap-1.5">
         <Button asChild size="sm" variant="ghost"><a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))}
           aria-label={['Lịch sử hộp', item.productName, item.slotCode && `ngăn ${item.slotCode}`, item.batchCode && `lô ${item.batchCode}`].filter(Boolean).join(', ')}>Lịch sử</a></Button>
-        {canWrite && <RowRemove item={item} open={() => dialog.open(item)} />}
       </div> },
     ]} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
-    {target && <RemoveSheet target={{ item: target, slotCode: target.slotCode }} close={dialog.close} done={changed} stale={changed} />}
   </>
 }
 
-/**
- * "Rút hộp" of one row: a box the API refuses to take out (held for an order, failed to dispense) keeps a locked button
- * with the reason shown beside it, as on the map; a box no longer in the slot (sold, taken out) has no button.
- */
-function RowRemove({ item, open }: { item: InventoryItem; open: () => void }) {
-  const reasonId = useId()
-  const removal = listRemoveState(item)
-  if (removal.kind === 'hidden') return null
-  if (removal.kind === 'ok') return <Button type="button" size="sm" variant="outline" onClick={open}>Rút hộp</Button>
-  return <span className="grid max-w-56 gap-1">
-    <Button type="button" size="sm" variant="outline" className="cursor-not-allowed justify-self-start opacity-60 hover:bg-card"
-      aria-disabled="true" aria-describedby={reasonId} onClick={event => event.preventDefault()}>Rút hộp</Button>
-    <span id={reasonId} className="text-xs text-muted-foreground">{removal.reason}</span>
-  </span>
-}
-
-function SlotSummaryPanel({ machineId, slotId, refresh }: { machineId: string; slotId: string; refresh: number }) {
-  const summary = useApi(signal => slotsApi.summary(machineId, slotId, signal), `${machineId}|${slotId}|${refresh}`)
+function SlotSummaryPanel({ machineId, slotId }: { machineId: string; slotId: string }) {
+  const summary = useApi(signal => slotsApi.summary(machineId, slotId, signal), `${machineId}|${slotId}`)
   const data = summary.data
   if (!data) return null
   const cells: [string, number | undefined][] = [['Sức chứa', data.capacity], ['Đang có', data.occupiedCount], ['Sẵn sàng', data.availableCount], ['Quá hạn', data.expiredCount], ['Giữ chỗ', data.reservedCount], ['Còn trống', data.remainingCapacity]]
   return <section className="mb-4 grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-3" aria-label="Tóm tắt ngăn">{cells.map(([label, value]) => <div key={label} className="rounded-[10px] border border-border bg-card px-3.5 py-3"><strong className="block text-[22px] font-semibold tabular-nums">{value}</strong><small className="text-[12px] text-muted-foreground">{label}</small></div>)}</section>
-}
-
-// ---- load
-
-/** Why a list the Sheet needs did not load, and how to retry; a 403 says what permission is missing instead. */
-function SourceProblem({ error, what, retry }: { error: unknown; what: string; retry: () => void }) {
-  const status = error instanceof ApiError ? error.status : undefined
-  if (status === 403) return <p className="mt-1.5 text-xs text-destructive">Bạn không có quyền xem {what}, nên chưa nạp hộp được. Nhờ quản trị viên cấp quyền.</p>
-  return <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-destructive">
-    Không tải được {what}.
-    <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={retry}>Thử lại</Button>
-  </p>
-}
-
-/**
- * Load N boxes into one slot. Before sending it shows the free places of the slot and how many boxes the batch can
- * still take, and refuses a count above either as it is typed; a backend refusal (409) is explained under the field it
- * concerns and the figures are read again. Sends only { batchId, slotId, quantity }.
- */
-function LoadSheet({ prefill, close, done }: { prefill: LoadPrefill; close: () => void; done: (slotId: string) => void }) {
-  const form = useForm<LoadValues>({ ...NEW_LOAD, machineId: prefill.machineId ?? '', slotId: prefill.machineId ? prefill.slotId ?? '' : '' })
-  const { values, errors } = form
-  // Reference time for "expired"; read again with the figures after a refusal, so a batch that just expired goes away.
-  const [now, setNow] = useState(() => Date.now())
-  // Bumped after a refusal: free places, batch count and lists are read again.
-  const [refresh, setRefresh] = useState(0)
-  // A 409 "does not fit": its text follows the figures read again after it (fitConflictText).
-  const [conflict, setConflict] = useState<(FitConflict & { since: number }) | null>(null)
-  // Until the batch picker is used, the column's suggestion stands in for it, only if that batch can still be loaded.
-  const [batchTouched, setBatchTouched] = useState(false)
-  const pickedBatchId = batchTouched ? values.batchId : prefill.batchId ?? ''
-  const machines = useApi(signal => machinesApi.list({ page: 0, size: 100, sort: 'name,asc' }, signal), `load-machines|${refresh}`)
-  const slots = useApi(signal => values.machineId ? slotsApi.list(values.machineId, { page: 0, size: 100, sort: 'slotCode,asc' }, signal) : Promise.resolve(undefined), `load-slots|${values.machineId}|${refresh}`)
-  const batches = useApi(signal => loadLoadableBatches(now, signal), `load-batches|${refresh}`)
-  const summary = useApi(signal => values.machineId && values.slotId ? slotsApi.summary(values.machineId, values.slotId, signal) : Promise.resolve(undefined),
-    `load-summary|${values.machineId}|${values.slotId}|${refresh}`)
-  const loaded = useApi(signal => pickedBatchId ? countLoaded([pickedBatchId], signal) : Promise.resolve(undefined), `load-count|${pickedBatchId}|${refresh}`)
-
-  const machine = machines.data?.content.find(candidate => candidate.id === values.machineId)
-  const slotList = slots.data?.content.filter(candidate => candidate.machineId === values.machineId)
-  const slot = slotList?.find(candidate => candidate.id === values.slotId)
-  const eligible = batches.data?.batches ?? []
-  const pickedCount = pickedBatchId ? loaded.data?.[pickedBatchId] : undefined
-  const pickedBatch = eligible.find(candidate => candidate.id === pickedBatchId)
-  const suggestionFits = !!pickedBatch && !!pickedCount?.ok && (pickedBatch.quantity ?? 0) > pickedCount.loaded
-  const batchId = batchTouched || suggestionFits ? pickedBatchId : ''
-  const batch = batchId ? pickedBatch : undefined
-  const batchCount = batchId ? pickedCount : undefined
-  const slotSummary = summary.data && summary.data.slotId === values.slotId ? summary.data : undefined
-  const room: LoadRoom = {
-    slotCode: slot?.slotCode, free: slotSummary?.remainingCapacity, capacity: slotSummary?.capacity ?? slot?.capacity,
-    batchCode: batch?.batchCode, declared: batch?.quantity, loaded: batchCount?.ok ? batchCount.loaded : undefined,
-  }
-  const selection = { machine, slot, batch, room, now }
-  // A prefilled slot or batch that is not offered (expired, other machine) counts as not chosen: never sent.
-  const chosen: LoadValues = { ...values, slotId: slot ? values.slotId : '', batchId: batch ? batchId : '' }
-  const live = selectionProblems(selection)
-  const lines = roomLines(room)
-  const { max } = loadMax(room)
-  const quantity = parseBoxCount(values.quantity)
-  const source = conflict?.kind === 'slot' ? summary : loaded
-  const reload: Reload = !conflict ? 'ok'
-    : source.loading || (!source.error && !((source.updatedAt ?? 0) > conflict.since)) ? 'pending'
-      : source.error || (conflict.kind === 'batch' && !batchCount?.ok) ? 'failed' : 'ok'
-  const quantityError = errors.quantity
-    ? (conflict ? fitConflictText(conflict, room, reload) : errors.quantity)
-    : quantityProblem(values.quantity, room)
-  const knowsRoom = room.free !== undefined || room.declared !== undefined && room.loaded !== undefined
-  // Another machine, slot or batch: a refusal about the previous one no longer applies.
-  const clearQuantityError = () => { setConflict(null); form.setErrors(previous => (previous.quantity ? { ...previous, quantity: '' } : previous)) }
-  const listNote = (shown: number, total: number | undefined, what: string) => total !== undefined && total > shown
-    ? <p className="mt-1.5 text-xs text-muted-foreground">Chỉ hiện {shown} {what} đầu tiên; nếu không thấy, hãy mở từ sơ đồ của đúng máy.</p> : null
-
-  const setQuantity = (next: number) => form.set('quantity')(String(Math.max(1, Math.min(next, Math.max(max, 1)))))
-  const big = 'max-sm:h-11 max-sm:text-base'
-  // Pickers stay enabled while their list loads (so the prefilled step can take focus at once); they say "Đang tải…".
-
-  return <FormSheet title="Nạp hộp vào ngăn" submitLabel="Nạp hộp" close={close} onFieldErrors={form.setErrors}
-    successMessage={quantity ? `Đã nạp ${quantity} hộp` : 'Đã nạp hộp'} successDescription={slot ? `Ngăn ${slot.slotCode}${machine ? ` · ${machine.name}` : ''}` : null}
-    description="Xếp hộp vào ngăn trước, rồi ghi nhận số hộp đã xếp. Hộp nạp sau nằm phía trên, được bán sau các hộp đang có."
-    onSubmit={async () => {
-      setConflict(null)
-      const problems = validateLoad(chosen, selection)
-      if (Object.keys(problems).length) form.fail(problems)
-      const body = loadBody(chosen)
-      try { await inventoryApi.load(body) } catch (error) {
-        const described = describeLoadError(error, body.quantity, room)
-        const at = clock()
-        if (described.refresh) { setRefresh(value => value + 1); setNow(at) }
-        if (described.conflict) setConflict({ ...described.conflict, since: at })
-        throw described.error
-      }
-      done(body.slotId)
-    }}>
-    <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <div className="mb-4">
-        <FormField label="Máy" required error={errors.machineId || live.machineId}>
-          <NativeSelect value={values.machineId} className={big} autoFocus={!prefill.machineId}
-            onChange={event => { form.set('machineId')(event.target.value); form.set('slotId')(''); clearQuantityError() }}>
-            <option value="">{machines.data ? 'Chọn máy…' : machines.error ? 'Không tải được danh sách máy' : 'Đang tải máy…'}</option>
-            {machines.data?.content.map(option => <option key={option.id} value={option.id}>{option.name} ({option.code}){option.status === 'INACTIVE' ? ' · Ngừng hoạt động' : ''}</option>)}
-          </NativeSelect>
-        </FormField>
-        {machines.error && <SourceProblem error={machines.error} what="danh sách máy" retry={machines.reload} />}
-        {machines.data && listNote(machines.data.content.length, machines.data.totalElements, 'máy')}
-      </div>
-      <div className="mb-4">
-        <FormField label="Ngăn" required error={errors.slotId || live.slotId} hint={values.machineId ? undefined : 'Chọn máy trước.'}>
-          <NativeSelect value={chosen.slotId} className={big} autoFocus={!!prefill.machineId && !prefill.slotId} disabled={!values.machineId}
-            onChange={event => { form.set('slotId')(event.target.value); clearQuantityError() }}>
-            <option value="">{!values.machineId || slotList ? 'Chọn ngăn…' : slots.error ? 'Không tải được ngăn' : 'Đang tải ngăn…'}</option>
-            {slotList?.map(option => <option key={option.id} value={option.id}>Ngăn {option.slotCode} · sức chứa {option.capacity}{option.status !== 'ACTIVE' ? ` · ${statusMeta('slot', option.status).label}` : ''}</option>)}
-          </NativeSelect>
-        </FormField>
-        {slots.error && <SourceProblem error={slots.error} what="ngăn của máy" retry={slots.reload} />}
-        {slots.data && listNote(slots.data.content.length, slots.data.totalElements, 'ngăn')}
-        {slotList && !slotList.length && <p className="mt-1.5 text-xs text-muted-foreground">Máy chưa có ngăn nào. Quản trị viên thêm ngăn ở mục Máy bán hàng.</p>}
-      </div>
-    </div>
-    <div className="mb-4">
-      <FormField label="Lô hàng" required error={errors.batchId || live.batchId}
-        hint={batch ? `${batch.productName} · HSD ${formatDateTime(batch.expiresAt)}` : 'Lô sắp hết hạn đứng đầu danh sách, nên nạp trước.'}>
-        <NativeSelect value={chosen.batchId} className={big} autoFocus={!!prefill.slotId && !!prefill.machineId}
-          onChange={event => { setBatchTouched(true); form.set('batchId')(event.target.value); clearQuantityError() }}>
-          <option value="">{batches.data ? 'Chọn lô…' : batches.error ? 'Không tải được danh sách lô' : 'Đang tải lô…'}</option>
-          {eligible.map(option => <option key={option.id} value={option.id}>{option.batchCode} · {option.productName} · HSD {formatDateTime(option.expiresAt)}</option>)}
-        </NativeSelect>
-      </FormField>
-      {batches.error && <SourceProblem error={batches.error} what="danh sách lô" retry={batches.reload} />}
-      {batches.data?.truncated && <p className="mt-1.5 text-xs text-muted-foreground">Chỉ hiện {eligible.length} lô còn hạn sớm hết hạn nhất; lô hết hạn muộn hơn chưa có trong danh sách.</p>}
-      {batches.data && !eligible.length && <p className="mt-1.5 text-xs text-muted-foreground">
-        Chưa có lô nào còn hạn để nạp. <Link to="/admin/batches" className="font-medium text-primary underline underline-offset-4">Tạo lô hàng</Link> trước rồi quay lại.
-      </p>}
-    </div>
-
-    <div role="status" aria-live="polite" className="mb-4 grid gap-1 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">
-      {!chosen.slotId && !batchId
-        ? <span className="text-muted-foreground">Chọn ngăn và lô để biết còn nạp được bao nhiêu hộp.</span>
-        : <>
-          {chosen.slotId && (lines.slot
-            ? <span>{lines.slot}</span>
-            : <span className="text-muted-foreground">{summary.error ? 'Chưa biết số chỗ trống của ngăn; máy chủ vẫn kiểm tra khi nạp.' : 'Đang đọc số chỗ trống của ngăn…'}</span>)}
-          {batch && (lines.batch
-            ? <span>{lines.batch}</span>
-            : <span className="text-muted-foreground">{batchCount && !batchCount.ok || loaded.error ? 'Chưa đếm được số hộp đã nạp từ lô; máy chủ vẫn kiểm tra khi nạp.' : 'Đang đếm số hộp đã nạp từ lô…'}</span>)}
-          {lines.max && <strong className="font-semibold">{lines.max}</strong>}
-        </>}
-    </div>
-
-    <FormField label="Số hộp đã xếp vào ngăn" required error={quantityError}
-      hint={quantityHint(room)} className="mb-2">
-      <Input value={values.quantity} inputMode="numeric" pattern="[0-9]*" enterKeyHint="done" autoComplete="off" className={cn(big, 'tabular-nums')}
-        onChange={event => form.set('quantity')(event.target.value)} />
-    </FormField>
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <Button type="button" variant="outline" size="icon" className="max-sm:size-11" aria-label="Bớt 1 hộp" disabled={!quantity || quantity <= 1}
-        onClick={() => setQuantity((quantity ?? 1) - 1)}><Minus aria-hidden="true" /></Button>
-      <Button type="button" variant="outline" size="icon" className="max-sm:size-11" aria-label="Thêm 1 hộp" disabled={knowsRoom && (quantity ?? 0) >= max}
-        onClick={() => setQuantity((quantity ?? 0) + 1)}><Plus aria-hidden="true" /></Button>
-      {knowsRoom && max > 0 && <Button type="button" variant="outline" className="max-sm:h-11" onClick={() => setQuantity(max)}>Tối đa {max} hộp</Button>}
-    </div>
-  </FormSheet>
 }
 
 export default InventoryPage

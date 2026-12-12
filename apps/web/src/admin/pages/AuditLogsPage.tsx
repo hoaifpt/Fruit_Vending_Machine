@@ -2,7 +2,7 @@
 // when, newest first, filters on the URL and applied by the server. A row opens a side panel with the state before and
 // after as recorded (escaped text, never HTML). Rules and labels: ../audit-logs.ts.
 import { useState } from 'react'
-import { auditLogsApi, usersApi } from '../../api/resources.ts'
+import { auditLogsApi } from '../../api/resources.ts'
 import type { AuditLog } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
@@ -14,7 +14,8 @@ import {
   AUDIT_ACTION_LABELS, AUDIT_ENTITY_LABELS, AUDIT_FILTER_KEYS, auditActionLabel, auditActorText, auditChangedKeys, auditEntityLabel, auditEntityPath,
   auditListQuery, auditOptions, auditRangeProblem, auditValueText, readAuditFilters,
 } from '../audit-logs.ts'
-import { DataTable, DateFilter, Link, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter } from '../kit.tsx'
+import { DataTable, DateFilter, Field, Link, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter } from '../kit.tsx'
+import { SearchSelect } from '../options-parts.tsx'
 import { LINK } from '../payment-parts.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -28,17 +29,14 @@ function AuditLogsPage() {
   const rangeProblem = auditRangeProblem(filters)
   const { can } = useSession()
   const canUsers = can('USER_READ')
-  const users = useApi(signal => (canUsers ? usersApi.list({ page: 0, size: 100 }, signal) : Promise.resolve(undefined)), `audit-users|${canUsers}`)
   const state = useApi(signal => (rangeProblem ? Promise.resolve(undefined) : auditLogsApi.list(auditListQuery(filters, PAGE_SIZE), signal)), `${params.toString()}|${rangeProblem}`)
   const [open, setOpen] = useState<AuditLog | null>(null)
-  const userOptions = (users.data?.content ?? []).map(user => ({ value: user.id, label: `${user.fullName} (${user.email})` }))
-  if (filters.userId && !userOptions.some(option => option.value === filters.userId)) userOptions.unshift({ value: filters.userId, label: filters.userId })
   return <>
     <PageHead title="Nhật ký thao tác" subtitle="Ai đã thay đổi gì và khi nào: đổi quyền, ảnh, lịch bảo trì, hoàn tiền, ghép kiosk, đối soát lệnh và các thay đổi tự động của hệ thống. Mới nhất ở trên. Chỉ xem." />
     <FilterBar activeCount={activeFilterCount(AUDIT_FILTER_KEYS.map(key => filters[key]))} onClear={() => update(clearFiltersPatch(AUDIT_FILTER_KEYS))}>
       <SelectFilter label="Hành động" value={filters.action} onChange={value => update({ action: value })} options={auditOptions(AUDIT_ACTION_LABELS, filters.action)} />
       <SelectFilter label="Loại đối tượng" value={filters.entityType} onChange={value => update({ entityType: value })} options={auditOptions(AUDIT_ENTITY_LABELS, filters.entityType)} />
-      {canUsers && <SelectFilter label="Người thực hiện" value={filters.userId} onChange={value => update({ userId: value })} options={userOptions} />}
+      {canUsers && <Field label="Người thực hiện"><SearchSelect kind="users" label="Người thực hiện" value={filters.userId} empty="Tất cả" onChange={value => update({ userId: value })} /></Field>}
       <SearchFilter label="Mã đối tượng (UUID)" value={filters.entityId} placeholder="Dán mã của bản ghi"
         onCommit={value => update({ entityId: UUID.test(value.trim()) ? value.trim() : '' })} />
       <DateFilter label="Từ ngày" value={filters.from} onChange={value => update({ from: value })} />

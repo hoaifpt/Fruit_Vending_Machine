@@ -579,4 +579,4 @@ export const optionsApi = {
   batches: optionsOf('/batches/options'),
   users: optionsOf('/users/options'),
 }
-export type { GateCommandBody, GateOperation, LoadedBowls, OptionRow, RemovedBowls, StuckOrder } from './drafts/slot-control'
+export type { GateCommandBody, GateOperation, LoadedBowls, OptionRow, OptionsQuery, RemovedBowls, StuckOrder } from './drafts/slot-control'

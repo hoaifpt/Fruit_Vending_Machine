@@ -129,7 +129,7 @@ test('columns: a failed dispense at the bottom blocks; boxes behind a held head 
   assert.equal(blockedText(failed.state, 1), 'Máy không nhả được hộp này. 1 hộp phía trên phải chờ hộp này được xử lý xong.', 'not "after removing it": it cannot be removed here')
   assert.match(lockedNextStep(false), /báo Quản trị viên/, 'without MAINTENANCE_COMMAND_EXECUTE someone else sends REMOVE_ITEM')
   assert.doesNotMatch(lockedNextStep(true), /báo Quản trị viên/)
-  assert.match(REMOVE_LOCKED, /lệnh cho máy/, 'a failed dispense is taken out by the machine (REMOVE_ITEM), not recorded by hand')
+  assert.match(REMOVE_LOCKED, /nút cổng ở tab Bảo trì/, 'Đợt 4: bowls come out with the gate buttons, not recorded by hand')
   assert.equal(held.state.kind, 'reserved')
   assert.equal(boxStatusText(held.head), 'Đang giữ')
   assert.equal(empty.state.kind, 'empty')

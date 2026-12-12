@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Download, FileText, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { serverNow } from '../../api/client.ts'
-import { machinesApi, productsApi, salesReportsApi } from '../../api/resources.ts'
+import { salesReportsApi } from '../../api/resources.ts'
 import type { MachineSales, ProductSales, SalesBucket, SalesExportFormat } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { DataTable } from '../../components/ui/data-table.tsx'
@@ -21,6 +21,7 @@ import { useQueryParams } from '../../lib/router.ts'
 import { vietnamDate } from '../maintenance-schedules.ts'
 import { ErrorState, Loading, Notice, PageHead } from '../kit.tsx'
 import { BarChart } from '../chart-parts.tsx'
+import { SearchSelect } from '../options-parts.tsx'
 import { HINT, PANEL } from '../payment-parts.tsx'
 import {
   EXPORT_HINT, FIGURES, FILTER_LABELS, GRANULARITIES, GRANULARITY_LABELS, PRESETS, PRODUCT_LIMIT, PRODUCT_SORT_LABELS, WEEKDAYS, bucketKey, bucketLabel, bucketShortLabel,
@@ -55,15 +56,11 @@ function RevenueReportPage() {
   const key = revenueKey(filters)
   const state = useApi(signal => valid ? loadSalesReport(filters, signal) : Promise.resolve(undefined), `revenue|${key}|${valid}`)
   const canProducts = can('PRODUCT_READ'), canMachines = can('MACHINE_READ'), canExport = can('REPORT_EXPORT')
-  const products = useApi(signal => canProducts ? productsApi.list({ page: 0, size: 100, sort: 'name,asc' }, signal) : Promise.resolve(undefined), `revenue-products|${canProducts}`)
-  const machines = useApi(signal => canMachines ? machinesApi.list({ page: 0, size: 100, sort: 'code,asc' }, signal) : Promise.resolve(undefined), `revenue-machines|${canMachines}`)
   const report = valid && state.data?.key === key ? state.data : undefined
-  const productList = products.data?.content ?? []
-  const machineList = machines.data?.content ?? []
-  const product = filters.productId ? productList.find(candidate => candidate.id === filters.productId) : undefined
-  const machine = filters.machineId ? machineList.find(candidate => candidate.id === filters.machineId) : undefined
-  const productName = filters.productId ? product?.name ?? report?.products.products?.find(row => row.productId === filters.productId)?.name ?? 'Sản phẩm đang lọc' : undefined
-  const machineName = filters.machineId ? (machine ? `${machine.code} · ${machine.name}` : report?.machines.machines?.find(row => row.machineId === filters.machineId)?.code ?? 'Máy đang lọc') : undefined
+  // ĐX-9: the pickers search the server (SearchSelect); the name of the filtered one comes from the report itself.
+  const productName = filters.productId ? report?.products.products?.find(row => row.productId === filters.productId)?.name ?? 'Sản phẩm đang lọc' : undefined
+  const machineRow = filters.machineId ? report?.machines.machines?.find(row => row.machineId === filters.machineId) : undefined
+  const machineName = filters.machineId ? (machineRow ? [machineRow.code, machineRow.name].filter(Boolean).join(' · ') : 'Máy đang lọc') : undefined
   const [exporting, setExporting] = useState<SalesExportFormat | null>(null)
 
   // 400 from the server: its field errors go next to the matching filter.
@@ -123,19 +120,13 @@ function RevenueReportPage() {
       <FormField label="Đến ngày" error={fieldError('to')}>
         <Input type="date" value={filters.to} min={filters.from} onChange={event => update({ to: event.target.value || undefined })} />
       </FormField>
-      <FormField label="Máy" error={fieldError('machineId')} hint={!canMachines ? 'Không có quyền xem danh sách máy.' : machines.error ? 'Không tải được danh sách máy.' : undefined}>
-        <NativeSelect value={filters.machineId} onChange={event => update({ machineId: event.target.value || undefined })}>
-          <option value="">Tất cả máy</option>
-          {filters.machineId && !machine && <option value={filters.machineId}>{machineName}</option>}
-          {machineList.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.code} · {candidate.name}{candidate.status === 'INACTIVE' ? ' · ngừng hoạt động' : ''}</option>)}
-        </NativeSelect>
+      <FormField label="Máy" error={fieldError('machineId')} hint={!canMachines ? 'Không có quyền xem danh sách máy.' : undefined}>
+        <SearchSelect kind="machines" label="Máy" enabled={canMachines} value={filters.machineId} empty="Tất cả máy" currentLabel={machineName}
+          onChange={value => update({ machineId: value || undefined })} />
       </FormField>
-      <FormField label="Sản phẩm" error={fieldError('productId')} hint={!canProducts ? 'Không có quyền xem danh sách sản phẩm.' : products.error ? 'Không tải được danh sách sản phẩm.' : undefined}>
-        <NativeSelect value={filters.productId} onChange={event => update({ productId: event.target.value || undefined })}>
-          <option value="">Tất cả sản phẩm</option>
-          {filters.productId && !product && <option value={filters.productId}>{productName}</option>}
-          {productList.map(candidate => <option key={candidate.id} value={candidate.id}>{candidate.name} ({candidate.sku}){candidate.status === 'INACTIVE' ? ' · ngừng bán' : ''}</option>)}
-        </NativeSelect>
+      <FormField label="Sản phẩm" error={fieldError('productId')} hint={!canProducts ? 'Không có quyền xem danh sách sản phẩm.' : undefined}>
+        <SearchSelect kind="products" label="Sản phẩm" enabled={canProducts} value={filters.productId} empty="Tất cả sản phẩm" currentLabel={productName}
+          onChange={value => update({ productId: value || undefined })} />
       </FormField>
       <FormField label="Chia theo">
         <NativeSelect value={filters.granularity} onChange={event => update({ granularity: event.target.value === 'DAY' ? undefined : event.target.value.toLowerCase() })}>
