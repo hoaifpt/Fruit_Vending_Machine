@@ -51,9 +51,6 @@ import { RemoveSheet } from '../inventory-remove-parts.tsx'
 import type { RemoveTarget } from '../inventory-remove-parts.tsx'
 import { useHeadCommandEnv } from '../head-remove.ts'
 import { columnOpenText } from '../maintenance-commands.ts'
-import { ASSIGN_REMOVE, ASSIGN_WORK } from '../my-work.ts'
-import { assignsOnly } from '../permissions.ts'
-import { TICKETS_PATH } from '../tickets.ts'
 import type { HeadCommandEnv } from '../head-remove.ts'
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
@@ -95,7 +92,6 @@ function InventoryPage() {
   const { view, machineId, slotId } = readMapQuery(params)
   const { can } = useSession()
   const canWrite = can('INVENTORY_REMOVE_EXECUTE'), canLoad = can('INVENTORY_LOAD_DIRECT')
-  const assigns = assignsOnly(useSession().roles)
   const [load, setLoad] = useState<LoadPrefill | null>(null)
   const [changes, setChanges] = useState(0)
   const focusAfter = useFocusAfter()
@@ -107,7 +103,7 @@ function InventoryPage() {
 
   return <>
     <PageHead title="Tồn kho"
-      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được rút ra.${assigns ? ` ${ASSIGN_WORK}` : canWrite ? '' : ' Bạn chỉ xem; nạp và rút hộp do người có quyền thực hiện.'}${canWrite && !canLoad ? ' Nạp hộp làm qua phiếu nạp hàng được giao (mục Phiếu công việc).' : ''}`}
+      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được rút ra.${canWrite ? '' : ' Bạn chỉ xem; nạp và rút hộp do người có quyền thực hiện.'}${canWrite && !canLoad ? ' Nạp hộp làm qua phiếu nạp hàng được giao (mục Phiếu công việc).' : ''}`}
       actions={canLoad && !loadHidden ? <Button type="button" data-focus-key="inventory-load" className="max-sm:h-11" onClick={() => setLoad({ machineId: machineId || undefined, slotId: (view === 'map' ? slotId : listSlot) || undefined })}>
         <ArrowDownToLine aria-hidden="true" />Nạp hộp</Button> : undefined} />
     <InventoryTabs current="items" />
@@ -381,10 +377,7 @@ function Box({ item, position, column, canWrite, headCommand, remove }: { item: 
       <p id={describedBy} className="text-xs text-foreground"><strong className="text-destructive">{state.reason === 'expired' ? 'Hết hạn' : 'Nhả hàng thất bại'}.</strong> {blockedText(state, column.occupied - 1)}</p>
       <a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))} aria-label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`}
         className="inline-flex min-h-6 items-center justify-self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử hộp</a>
-      {isAdmin
-        // An ADMIN assigns the pull to a STAFF member (work order); they do not take boxes out themselves.
-        ? <p className="text-xs text-muted-foreground">{ASSIGN_REMOVE} <Link to={TICKETS_PATH} className="font-medium text-primary no-underline hover:underline">Mở Phiếu công việc</Link></p>
-        : state.removable
+      {state.removable
         ? canWrite
           ? <Button type="button" size="sm" variant="destructive" className="justify-self-start max-sm:h-11" data-focus-key={`head-remove-${column.slot.id}`}
             aria-label={`Rút hộp đáy ngăn ${column.slot.slotCode}`} aria-describedby={describedBy}

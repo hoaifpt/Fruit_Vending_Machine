@@ -103,7 +103,3 @@ export function clearExpiredFailure(done: number, total: number, error: unknown)
     ? `Đã ghi nhận rút ${done}/${total} hộp; hộp tiếp theo bị từ chối: ${why} Ngăn đã được tải lại, kiểm tra rồi dọn tiếp.`
     : `Chưa rút được hộp nào: ${why} Ngăn đã được tải lại, kiểm tra rồi thử lại.`
 }
-
-/** What an ADMIN sees where field work would be: they assign it in a work order (permissions.ts FIELD_WORK_PERMISSIONS). */
-export const ASSIGN_WORK = 'Quản trị viên giao việc: nạp hộp, rút hộp kẹt và dọn hộp hết hạn do nhân viên làm theo phiếu công việc.'
-export const ASSIGN_REMOVE = 'Giao cho nhân viên rút hộp này: tạo hoặc phân công phiếu Bảo trì của máy.'

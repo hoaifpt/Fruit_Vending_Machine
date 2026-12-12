@@ -271,8 +271,8 @@ test('mock: RESET needs MACHINE_RESET; offline machine 409; seed has a command w
   await rejects(maintenanceCommandsApi.list({ operation: 'DISPENSE', page: 0, size: 10 }), 400)
   await signIn(state, 'admin')
   await rejects(maintenanceCommandsApi.reset(MACHINE_2, {}, key()), 409, error => error.message.startsWith('MACHINE_OFFLINE'))
-  // #89: ADMIN no longer holds MAINTENANCE_COMMAND_EXECUTE.
-  await rejects(maintenanceCommandsApi.create(MACHINE_1, M1_A1, { operation: 'OPEN_REFILL', ...W }, key()), 403)
+  // ĐX-1: ADMIN holds MAINTENANCE_COMMAND_EXECUTE again, but still needs a work order of the machine assigned to them.
+  await assert.rejects(maintenanceCommandsApi.create(MACHINE_1, M1_A1, { operation: 'OPEN_REFILL', ...W }, key()), error => error.status !== 403)
   await signIn(state, 'staff')
   await rejects(maintenanceCommandsApi.create(MACHINE_2, M2_A1, { operation: 'OPEN_REFILL', ...W }, key()), 409, error => error.message.startsWith('WORK_ORDER_OTHER_MACHINE'))
   await rejects(maintenanceCommandsApi.create(MACHINE_1, M2_A1, { operation: 'OPEN_REFILL', ...W }, key()), 404)

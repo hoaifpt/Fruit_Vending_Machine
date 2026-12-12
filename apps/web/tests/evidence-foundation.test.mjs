@@ -15,7 +15,6 @@ import { EVIDENCE_RULES } from '../src/api/mock/work-order-evidence.ts'
 import { STATUS_CATALOG, statusMeta } from '../src/lib/status.ts'
 import { safeMediaUrl } from '../src/lib/media-url.ts'
 import { PERMISSIONS, ROLE_PERMISSIONS, can } from '../src/admin/permissions.ts'
-import { PERMISSION_GROUPS, permissionLabel } from '../src/admin/roles.ts'
 import { PENDING_REVIEW_TICKETS_PATH, workOrderRows } from '../src/admin/overview.ts'
 import {
   EVIDENCE_REQUIREMENT_LABELS, TICKET_STATUSES, UNFINISHED_TICKET_STATUSES, evidenceMissingLines, isStale, ticketActionError, ticketSteps,
@@ -75,8 +74,6 @@ test('WORK_ORDER_REVIEW (V28): ADMIN only, in the work order group with a label'
   assert.equal(can(['ADMIN'], 'WORK_ORDER_REVIEW'), true)
   assert.equal(can(['STAFF'], 'WORK_ORDER_REVIEW'), false)
   assert.ok(!ROLE_PERMISSIONS.STAFF.includes('WORK_ORDER_REVIEW'))
-  assert.ok(PERMISSION_GROUPS.find(group => group.key === 'operations').codes.includes('WORK_ORDER_REVIEW'))
-  assert.equal(permissionLabel('WORK_ORDER_REVIEW'), 'Duyệt hoặc trả lại phiếu công việc đã gửi')
 })
 
 test('EVIDENCE_INCOMPLETE: the dialog lists what is missing in Vietnamese and stays open', () => {

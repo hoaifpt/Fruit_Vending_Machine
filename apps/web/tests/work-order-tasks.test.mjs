@@ -117,11 +117,13 @@ test('wording: progress, summary, input body, duplicates, errors, warnings, TASK
 test('mock: a work order with tasks; commands only inside them with the task reason; automatic DONE; submission needs every task closed', async () => {
   const state = setup()
   await signIn(state, 'admin')
-  await rejects(workOrdersApi.create({ type: 'MAINTENANCE', machineId: MACHINE_1, title: 'Admin tự làm', assigneeId: ADMIN, tasks: [{ slotId: M1_B1, type: 'REMOVE_EXPIRED' }] }), 400, error => error.message.startsWith('ASSIGNEE_CANNOT_OPERATE'))
+  // ĐX-1: an ADMIN holds MAINTENANCE_COMMAND_EXECUTE, so a work order with column tasks may go to them ("Tự làm").
+  const own = await workOrdersApi.create({ type: 'MAINTENANCE', machineId: MACHINE_1, title: 'Admin tự làm', assigneeId: ADMIN, tasks: [{ slotId: M1_B1, type: 'REMOVE_EXPIRED' }] })
+  assert.equal(own.assignee?.id, ADMIN)
+  await workOrdersApi.cancel(own.id, { version: own.version, reason: 'Thử' })
   await rejects(workOrdersApi.create({ type: 'MAINTENANCE', machineId: MACHINE_1, title: 'Trùng', assigneeId: STAFF, tasks: [{ slotId: M1_B1, type: 'REMOVE_EXPIRED' }, { slotId: M1_B1, type: 'REMOVE_EXPIRED' }] }), 409, error => error.message.startsWith('TASK_DUPLICATE'))
   const wo = await workOrdersApi.create({ type: 'MAINTENANCE', machineId: MACHINE_1, title: 'Rút hộp hết hạn B1', assigneeId: STAFF, tasks: [{ slotId: M1_B1, type: 'REMOVE_EXPIRED', instructions: 'Rút hết hộp quá hạn' }] })
   assert.deepEqual([wo.legacyColumnScope, wo.canOperateMachine, wo.taskSummary], [false, true, { open: 1, done: 0, skipped: 0 }])
-  await rejects(workOrdersApi.assign(wo.id, { assigneeId: ADMIN, version: wo.version }), 400, error => error.message.startsWith('ASSIGNEE_CANNOT_OPERATE'))
   await signIn(state, 'staff')
   await workOrdersApi.start(wo.id)
   const [expired] = await workOrderTasksApi.list(wo.id)

@@ -4,9 +4,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
-import { authApi, dashboardApi, rolesApi } from '../src/api/resources.ts'
+import { authApi, dashboardApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
-import { MOCK_ACCOUNTS, MOCK_PASSWORDS, SEED_ROLE_IDS, SEED_STAFF_PERMISSIONS } from '../src/api/mock/seed.ts'
+import { MOCK_ACCOUNTS, MOCK_PASSWORDS, SEED_STAFF_PERMISSIONS } from '../src/api/mock/seed.ts'
 import {
   CRITICAL_LIST_PATH, CRITICAL_QUERY, EMPTY_TEXT, MAINTENANCE_LIST_PATH, OVERDUE_TICKETS_PATH, OVERVIEW_POLL_MS, OVERVIEW_ROWS, alertRows, inventoryPath, loadCritical,
   loadDashboard, machineDetailPath, machineFacts, machineSummary, maintenanceMachines, offlineMachines, sensorsPath, stockRows, temperatureText, versusYesterday,
@@ -134,6 +134,7 @@ test('rows: a few, then all in place; empty states are worded positively; 30 s p
 function setup() {
   const state = { token: null, clock: Date.now(), search: '', calls: [] }
   const mock = createMockFetcher(parseSelection('all'), { now: () => state.clock, getSearch: () => state.search })
+  state.control = mock.control
   const fetcher = (input, init) => { state.calls.push(String(input)); return mock(input, init) }
   configureClient({ baseUrl: '', fetcher, getToken: () => state.token, onUnauthorized: () => {} })
   return state
@@ -184,7 +185,7 @@ test('mock: today and refunds only with REPORT_SALES_READ (absent for STAFF, not
   assert.ok(admin.refunds.pendingCount > 0 && admin.refunds.pendingAmount > 0)
   assert.equal(admin.workOrders.assignedToMe, 0, 'assigned to the caller, not to anyone')
   // A permission change applies to the next call (backend #48 style): STAFF given REPORT_SALES_READ now gets money.
-  await rolesApi.replacePermissions(SEED_ROLE_IDS.STAFF, { permissions: [...SEED_STAFF_PERMISSIONS, 'REPORT_SALES_READ'] })
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'REPORT_SALES_READ'])
   await signIn(state, 'staff')
   assert.equal(typeof (await dashboardApi.overview()).today.netSales, 'number')
 })
@@ -192,7 +193,7 @@ test('mock: today and refunds only with REPORT_SALES_READ (absent for STAFF, not
 test('mock: DASHBOARD_READ is required; failures and the empty scenario are per request', async () => {
   const state = setup()
   await signIn(state, 'admin')
-  await rolesApi.replacePermissions(SEED_ROLE_IDS.STAFF, { permissions: SEED_STAFF_PERMISSIONS.filter(code => code !== 'DASHBOARD_READ') })
+  state.control.setRolePermissions('STAFF', SEED_STAFF_PERMISSIONS.filter(code => code !== 'DASHBOARD_READ'))
   await signIn(state, 'staff')
   await assert.rejects(loadDashboard(), error => error instanceof ApiError && error.status === 403)
   await signIn(state, 'admin')

@@ -3,9 +3,8 @@
 // backend/src/main/resources/db/migration): UPPER_SNAKE, one per endpoint group, read and write kept apart exactly as the
 // backend's @PreAuthorize checks them.
 //
-// Today the permissions are derived from the roles in the JWT (the backend has no endpoint returning them yet, see
-// api-contract/drafts/auth-me.yaml). When GET /auth/me ships, pass its `permissions` array as `Subject.permissions`
-// and nothing else changes. This is a UI hint only: the backend remains the authority and every call must still handle 403.
+// The permissions come from GET /auth/me (api/session.ts loadMe) as `Subject.permissions`; until it answers, they are
+// derived from the roles in the JWT (ROLE_PERMISSIONS). Roles and permissions have no screen (ĐX-2). This is a UI hint only: the backend remains the authority and every call must still handle 403.
 import type { Role } from '../api/session.ts'
 
 /** Every code of the backend's permissions table, in migration order. */
@@ -32,9 +31,9 @@ export const PERMISSIONS = [
   'DASHBOARD_READ', 'REPORT_SALES_READ', 'REPORT_EXPORT',
   // V26 kiosk pairing codes (#78), ADMIN only
   'KIOSK_PAIRING_MANAGE',
-  // V28 work order evidence (#82), ADMIN only: approve / reject submitted work orders
+  // V28 work order evidence (#82); review step removed in V33, code kept so older tokens still parse
   'WORK_ORDER_REVIEW',
-  // V30 staff column operations (#89), STAFF only: take a bowl out by hand under an assigned work order
+  // V30 column operations (#89): take a bowl out by hand under an assigned work order (ADMIN too since V33)
   'INVENTORY_REMOVE_EXECUTE',
 ] as const
 export type Permission = (typeof PERMISSIONS)[number]
@@ -42,18 +41,12 @@ export type Permission = (typeof PERMISSIONS)[number]
 export const ROLES: readonly Role[] = ['ADMIN', 'STAFF']
 
 /**
- * Column work (#89, V30): sending column commands, reconciling them and taking bowls out by hand belong to STAFF under an
- * assigned work order. The backend never grants them to ADMIN (400 ADMIN_CANNOT_OPERATE_MACHINE on the role API).
- */
-export const STAFF_ONLY_PERMISSIONS: readonly Permission[] = ['MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']
-
-/**
- * Role → permission seed of the migrations (the backend grants each code separately; a write code does not imply its
- * read code). ADMIN: every permission but the column work of STAFF (V30). STAFF: operations on site, never payments,
- * refunds, users, roles or sales figures.
+ * Role → permission seed (V33, ĐX-1): ADMIN holds every permission, field work included, so an ADMIN can do a job
+ * themselves ("Tự làm"). STAFF: operations on site, never payments, refunds, users or sales figures. Only a fallback
+ * until GET /auth/me answers: its `permissions` array is the authority (Subject.permissions).
  */
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
-  ADMIN: PERMISSIONS.filter(code => !STAFF_ONLY_PERMISSIONS.includes(code)),
+  ADMIN: PERMISSIONS,
   STAFF: [
     'PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'BATCH_CREATE', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ', // V13
     'ALERT_READ', 'ALERT_MANAGE', // V17
@@ -91,26 +84,9 @@ export function rolesWith(permission: Permission): Role[] {
 }
 
 /**
- * Field work: pulling a jammed box, taking expired boxes out, loading boxes (restock, with or without a work order),
- * sending maintenance commands and carrying out a work order on site. It is done by STAFF; an ADMIN only assigns it
- * (ko, 2026-12-07). The backend still grants ADMIN every permission, so the screens (useSession().can) do not offer
- * these actions to an ADMIN account and point to the work orders instead.
+ * Someone working on site (STAFF): carries out work orders but does not see every work order. Their home is
+ * "Việc của tôi". An ADMIN sees "Việc của tôi" in the menu too, but starts on the overview.
  */
-export const FIELD_WORK_PERMISSIONS: readonly Permission[] = [
-  'WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_LOAD_DIRECT', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE',
-]
-const rolesOf = (subject: Subject | readonly Role[]) => Array.isArray(subject) ? subject as readonly Role[] : (subject as Subject).roles
-/** Whether this account only assigns field work (ADMIN) instead of doing it. */
-export function assignsOnly(subject: Subject | readonly Role[]): boolean {
-  return rolesOf(subject).includes('ADMIN')
-}
-/** What the screens offer: the granted permissions, without field work for an ADMIN. */
-export function screenPermissions(subject: Subject | readonly Role[]): Set<Permission> {
-  const granted = permissionsOf(subject)
-  if (assignsOnly(subject)) for (const code of FIELD_WORK_PERMISSIONS) granted.delete(code)
-  return granted
-}
-/** STAFF doing work orders on site: their home is "Việc của tôi". */
-export function doesFieldWork(subject: Subject | readonly Role[]): boolean {
-  return screenPermissions(subject).has('WORK_ORDER_EXECUTE')
+export function worksOnSite(subject: Subject | readonly Role[]): boolean {
+  return can(subject, 'WORK_ORDER_EXECUTE') && !can(subject, 'WORK_ORDER_READ_ALL')
 }

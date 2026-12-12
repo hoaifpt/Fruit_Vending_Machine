@@ -11,7 +11,7 @@ import type { Scenario, ScenarioStorage } from './scenario.ts'
 import { createStore } from './seed.ts'
 import type { MockAlert, MockUser } from './seed.ts'
 
-export const MOCK_GROUPS = ['auth', 'users', 'products', 'machines', 'slots', 'kiosk-credentials', 'batches', 'inventory', 'orders', 'payments', 'webhook-logs', 'kiosk', 'roles', 'alerts', 'telemetry', 'tickets', 'maintenance-schedules', 'maintenance-commands', 'pricing', 'customer-reports', 'refunds', 'reports', 'dashboard', 'audit-logs'] as const
+export const MOCK_GROUPS = ['auth', 'users', 'products', 'machines', 'slots', 'kiosk-credentials', 'batches', 'inventory', 'orders', 'payments', 'webhook-logs', 'kiosk', 'alerts', 'telemetry', 'tickets', 'maintenance-schedules', 'maintenance-commands', 'pricing', 'customer-reports', 'refunds', 'reports', 'dashboard', 'audit-logs'] as const
 export type MockGroup = (typeof MOCK_GROUPS)[number]
 
 export interface MockSelection { all: boolean; groups: MockGroup[]; unknown: string[] }
@@ -27,7 +27,7 @@ export const isMockEnabled = (selection: MockSelection) => selection.all || sele
 const TOP_LEVEL_GROUPS: Record<string, MockGroup> = {
   auth: 'auth', users: 'users', products: 'products', machines: 'machines', 'product-batches': 'batches',
   inventory: 'inventory', orders: 'orders', payments: 'payments', 'payment-webhook-logs': 'webhook-logs', kiosk: 'kiosk',
-  roles: 'roles', permissions: 'roles', 'audit-logs': 'audit-logs',
+  'audit-logs': 'audit-logs',
   // Alerts of backend #58 (api.yaml); POST /alerts/{id}/work-orders belongs here too.
   alerts: 'alerts',
   // Refunds of backend #72 (api.yaml): candidates, list, summary; POST /payments/{id}/refund belongs here too.
@@ -167,6 +167,8 @@ function emptied(data: unknown): unknown {
 
 /** Mock-only controls for tests and demos (never in a production build: this module is only loaded with VITE_API_MOCK). */
 export interface MockControl {
+  /** Replaces a role's permission set (the backend's role table has no screen since ĐX-2; tests change it here). */
+  setRolePermissions: (role: 'ADMIN' | 'STAFF', permissions: readonly string[]) => void
   raiseAlert: (input?: RaiseAlertInput) => MockAlert
   /** The machine (id or code) sends a last message now, then goes silent; returns that lastSeenAt. */
   stopHeartbeat: (machine: string) => string | null
@@ -272,6 +274,11 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
       options: kioskSimulation(options, readScenario(options.getSearch(), options.storage)),
     }),
     requests: (prefix = '') => requestLog.filter(entry => entry.path.startsWith(prefix)).map(entry => ({ ...entry })),
+    setRolePermissions: (role, permissions) => {
+      const target = store.roles.find(candidate => candidate.name === role)
+      if (!target) throw new Error(`Không có vai trò ${role}`)
+      target.permissions = [...permissions].sort()
+    },
     raiseAlert: input => raiseAlert(store, options.now(), input),
     stopHeartbeat: machine => setHeartbeat(store, options.now(), machine, false),
     resumeHeartbeat: machine => setHeartbeat(store, options.now(), machine, true),

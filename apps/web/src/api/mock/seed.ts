@@ -174,7 +174,7 @@ export const SEED_ROLE_IDS = { ADMIN: '10000000-0000-0000-0000-000000000001', ST
 export const SEED_STAFF_PERMISSIONS = ['ALERT_MANAGE', 'ALERT_READ', 'BATCH_CREATE', 'BATCH_READ', 'CUSTOMER_REPORT_READ', 'DASHBOARD_READ', 'INVENTORY_READ', 'INVENTORY_REMOVE_EXECUTE', 'INVENTORY_WRITE', 'MACHINE_READ', 'MAINTENANCE_COMMAND_EXECUTE', 'MAINTENANCE_COMMAND_READ', 'MAINTENANCE_PLAN_READ', 'ORDER_READ', 'PRICING_READ', 'PRODUCT_READ', 'RESTOCK_EXECUTE', 'WORK_ORDER_EXECUTE', 'WORK_ORDER_READ_ASSIGNED'] as const
 const seedRoles = (): MockRole[] => [
   // V30 (#89): column work is STAFF only.
-  { id: SEED_ROLE_IDS.ADMIN, name: 'ADMIN', description: 'System administrator', permissions: SEED_PERMISSIONS.map(permission => permission.code).filter(code => code !== 'MAINTENANCE_COMMAND_EXECUTE' && code !== 'INVENTORY_REMOVE_EXECUTE') },
+  { id: SEED_ROLE_IDS.ADMIN, name: 'ADMIN', description: 'System administrator', permissions: SEED_PERMISSIONS.map(permission => permission.code) },
   { id: SEED_ROLE_IDS.STAFF, name: 'STAFF', description: 'Machine operations and inventory staff', permissions: [...SEED_STAFF_PERMISSIONS] },
 ]
 

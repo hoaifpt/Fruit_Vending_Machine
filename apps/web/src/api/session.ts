@@ -3,7 +3,7 @@
 // sign-out, a 401 or the token's exp. The token is never logged or put in a URL.
 // The login response carries no user object, so roles are read from the JWT claims for UI hints only;
 // the backend remains the authority and every call must still handle 403.
-import { configureClient } from './client.ts'
+import { api, configureClient } from './client.ts'
 
 export type Role = 'ADMIN' | 'STAFF'
 export interface SessionUser { id: string; email: string; roles: Role[] }
@@ -82,6 +82,35 @@ export function endSession() {
   persist(null)
   emit()
 }
+/** GET /auth/me (V33): the account's display name and effective permissions, read from the database per request. */
+export interface Me { id: string; email: string; fullName: string; roles: string[]; permissions: string[] }
+let me: Me | null = null
+/** Token the loaded (or loading) profile belongs to: a profile never outlives its session. */
+let meToken: string | null = null
+let meLoading: Promise<Me | null> | null = null
+
+/** The profile of the current session, or null while it loads (screens then use the role table). */
+export function getMe(): Me | null {
+  return me && meToken === (current?.token ?? null) ? me : null
+}
+/**
+ * Loads GET /auth/me for the current session once (call again after a sign-in). A failure other than 401 keeps the
+ * role table: the backend still checks every call.
+ */
+export function loadMe(): Promise<Me | null> {
+  const token = getSession()?.token ?? null
+  if (!token) return Promise.resolve(null)
+  if (meToken === token && (me || meLoading)) return meLoading ?? Promise.resolve(me)
+  meToken = token; me = null
+  const loading = api.get<Me>('/auth/me').then(profile => {
+    if (meToken !== token) return null
+    me = profile; emit()
+    return profile
+  }, () => null).finally(() => { if (meLoading === loading) meLoading = null })
+  meLoading = loading
+  return loading
+}
+
 export function subscribeSession(listener: () => void) {
   listeners.add(listener)
   return () => { listeners.delete(listener) }
