@@ -689,8 +689,8 @@ Every protected management endpoint checks one permission at both levels, which 
 `SecurityConfig` URL rules (`hasAuthority`, GET = read permission, other methods = write permission of the path, so 403 precedes
 request validation) and `@PreAuthorize(Permissions.HAS_<CODE>)` on controller and service methods (constants in
 `security.permission.Permissions`, so typos fail compilation). The kiosk keeps `hasRole('KIOSK')`; login and the provider webhook stay public.
-`user.service.RolePermissionService` + `RoleController`/`PermissionController` (tag "Roles & Permissions", PERMISSION_MANAGE) list
-permissions/roles and replace a role's set under a role row lock, with the ADMIN lockout guard (must keep PERMISSION_MANAGE and
-USER_WRITE) and one `ROLE_PERMISSIONS_CHANGED` audit row. Swagger adds `x-required-permission` to each operation from the handler's
-@PreAuthorize (OpenApiConfig). Adding a permission later: migration (permission + role_permissions rows, fixed UUIDs), constant,
-URL rule + @PreAuthorize, extend the authorization tests. See [permission-authorization.md](../../docs/permission-authorization.md).
+Role permissions are fixed by migrations (issue #104, V34): ADMIN holds every permission, STAFF a field set; there is no editing API.
+`GET /api/v1/auth/me` (`AuthService.me`, any signed-in user) returns profile, roles and permissions from the database. `ColumnOperationGuard`
+lets the assignee or a WORK_ORDER_MANAGE holder operate columns under an IN_PROGRESS work order. Swagger adds `x-required-permission` to each operation from the handler's
+@PreAuthorize (OpenApiConfig). Adding a permission later: migration (permission + role_permissions rows, always ADMIN, fixed UUIDs), constant,
+URL rule + @PreAuthorize, extend the authorization tests.

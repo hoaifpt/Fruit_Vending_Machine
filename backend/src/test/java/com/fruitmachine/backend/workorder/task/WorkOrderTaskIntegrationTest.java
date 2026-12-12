@@ -102,10 +102,14 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     JsonNode command(Rig rig, UUID slot, Map<String, Object> body, int expected) throws Exception {
+        return command(rig, slot, body, expected, staff.token());
+    }
+
+    JsonNode command(Rig rig, UUID slot, Map<String, Object> body, int expected, String token) throws Exception {
         var sent = new HashMap<String, Object>(body);
         sent.putIfAbsent("workOrderId", rig.workOrder());
         var builder = request(org.springframework.http.HttpMethod.POST, "/api/v1/machines/" + rig.machine() + "/slots/" + slot + "/maintenance-commands")
-                .contentType("application/json").header("Authorization", "Bearer " + staff.token())
+                .contentType("application/json").header("Authorization", "Bearer " + token)
                 .header("Idempotency-Key", "t-" + UUID.randomUUID().toString().substring(0, 12)).content(json.writeValueAsString(sent));
         var result = mvc.perform(builder).andReturn();
         assertThat(result.getResponse().getStatus()).as(result.getResponse().getContentAsString()).isEqualTo(expected);
@@ -359,6 +363,56 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(code(command(restockRig, rig.b(), op("OPEN_REFILL"), 409))).isEqualTo("OPERATION_NOT_IN_TASKS");
     }
 
+    // ---- issue #104: Admin operates columns ----
+
+    /** Every column operation by an ADMIN, as the assignee and as a manager of a Staff member's work order; the tasks still scope it. */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void anAdminRunsEveryColumnOperationWithinTheTasksAndTheHistoryNamesTheAdmin(boolean assignee) throws Exception {
+        var rig = rig(4, 2);
+        if (assignee) jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), rig.workOrder());
+        String token = admin.token();
+        var other = fixtures.staff(admin.token(), PASSWORD);
+
+        // Task scope (#93) applies to the Admin too.
+        for (var body : List.of(op("REMOVE_ITEM", "reason", "DAMAGED", "note", "x"), op("EMPTY_COLUMN"), op("OPEN_REFILL")))
+            assertThat(code(command(rig, rig.a(), body, 409, token))).as(body.toString()).isEqualTo("OPERATION_NOT_IN_TASKS");
+        UUID bowl = bowls(rig.a()).getFirst();
+        assertThat(code(fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", rig.workOrder()), token, 409)))
+                .isEqualTo("OPERATION_NOT_IN_TASKS");
+
+        addTask(rig.workOrder(), rig.a(), "REMOVE_DAMAGED");
+        addTask(rig.workOrder(), rig.a(), "GATE_SERVICE");
+        addTask(rig.workOrder(), rig.b(), "EMPTY_COLUMN");
+        // A Staff member who is not the assignee still sees nothing.
+        command(rig, rig.a(), op("OPEN_REFILL"), 404, other.token());
+        fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Nứt nắp"), other.token(), 404);
+
+        var sent = new java.util.ArrayList<String>();
+        for (var step : List.of(Map.entry(rig.a(), op("REMOVE_ITEM", "note", "Nứt nắp")), Map.entry(rig.a(), op("OPEN_REFILL")), Map.entry(rig.a(), op("CLOSE_REFILL")),
+                Map.entry(rig.b(), op("EMPTY_COLUMN")), Map.entry(rig.b(), op("CLOSE_COLUMN")))) {
+            var command = command(rig, step.getKey(), step.getValue(), 201, token);
+            assertThat(command.path("requestedBy").path("id").asText()).isEqualTo(admin.id().toString());
+            complete(rig, command);
+            sent.add(command.path("operation").asText());
+        }
+        assertThat(sent).containsExactly("REMOVE_ITEM", "OPEN_REFILL", "CLOSE_REFILL", "EMPTY_COLUMN", "CLOSE_COLUMN");
+        assertThat(bowls(rig.b())).isEmpty();
+
+        // By hand.
+        UUID byHand = bowls(rig.a()).getFirst();
+        fixtures.api("POST", "/api/v1/inventory/" + byHand + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Nứt nắp"), token, 200);
+        assertThat(jdbc.queryForObject("SELECT performed_by FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", UUID.class, byHand))
+                .isEqualTo(admin.id());
+
+        // Reconcile an uncertain command.
+        var aborted = command(rig, rig.a(), op("OPEN_REFILL"), 201, token);
+        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText(), Map.of());
+        String reconcile = "/api/v1/maintenance-commands/" + aborted.path("id").asText() + "/reconcile";
+        fixtures.response("POST", reconcile, Map.of("outcome", "NOT_DONE"), other.token(), 404);
+        assertThat(fixtures.api("POST", reconcile, Map.of("outcome", "NOT_DONE"), token, 200).path("reconciledBy").path("id").asText()).isEqualTo(admin.id().toString());
+    }
+
     // ---- completion, assignment, defaults ----
 
     @Test
@@ -389,15 +443,21 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID order = UUID.fromString(created.path("id").asText());
         assertThat(created.path("taskSummary").path("open").asLong()).isEqualTo(1);
         long version = created.path("version").asLong();
-        assertThat(code(fixtures.response("POST", wo(order, "assign"), Map.of("assigneeId", admin.id(), "version", version), admin.token(), 400)))
+        var limited = fixtures.staff(admin.token(), PASSWORD);
+        WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
+        assertThat(code(fixtures.response("POST", wo(order, "assign"), Map.of("assigneeId", limited.id(), "version", version), admin.token(), 400)))
                 .isEqualTo("ASSIGNEE_CANNOT_OPERATE");
-        fixtures.api("POST", wo(order, "assign"), Map.of("assigneeId", staff.id(), "version", version), admin.token(), 200);
-        // Created with an Admin assignee and tasks: 400; a task added later to an Admin-assigned work order: 400.
-        body.put("assigneeId", admin.id());
+        // Issue #104: an ADMIN may take a work order with tasks, like a Staff member.
+        var toAdmin = fixtures.api("POST", wo(order, "assign"), Map.of("assigneeId", admin.id(), "version", version), admin.token(), 200);
+        assertThat(toAdmin.path("assignee").path("id").asText()).isEqualTo(admin.id().toString());
+        assertThat(toAdmin.path("canOperateMachine").asBoolean()).isTrue();
+        fixtures.api("POST", wo(order, "assign"), Map.of("assigneeId", staff.id(), "version", toAdmin.path("version").asLong()), admin.token(), 200);
+        // Created with an assignee who may not operate columns and tasks: 400; a task added later to their work order: 400.
+        body.put("assigneeId", limited.id());
         assertThat(code(fixtures.response("POST", "/api/v1/work-orders", body, admin.token(), 400))).isEqualTo("ASSIGNEE_CANNOT_OPERATE");
         body.remove("tasks");
-        UUID adminOrder = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
-        assertThat(code(fixtures.response("POST", wo(adminOrder, "tasks"), Map.of("slotId", rig.a(), "type", "GATE_SERVICE"), admin.token(), 400)))
+        UUID limitedOrder = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
+        assertThat(code(fixtures.response("POST", wo(limitedOrder, "tasks"), Map.of("slotId", rig.a(), "type", "GATE_SERVICE"), admin.token(), 400)))
                 .isEqualTo("ASSIGNEE_CANNOT_OPERATE");
         // Planning rules: slot of another machine, duplicate, edit with version, delete while unused.
         var other = rig(0, 0);

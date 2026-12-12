@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Issue #48: Swagger and api-contract/api.yaml agree on the role/permission APIs and on every operation's required permission. */
+/** Issue #48: Swagger and api-contract/api.yaml agree on GET /auth/me (issue #104) and on every operation's required permission. */
 @SpringBootTest(properties = {"spring.config.import=", "app.payment.provider=MOCK", "springdoc.api-docs.enabled=true", "springdoc.swagger-ui.enabled=true"})
 @AutoConfigureMockMvc(print = org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint.NONE)
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
@@ -31,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PermissionDocumentationTest {
     @Container static final PostgreSQLContainer<?> POSTGRES = com.fruitmachine.backend.support.TestPostgres.create();
     static final String KEY = "dGVzdC1vbmx5LXBlcm1pc3Npb24tZG9jcy1qd3Qtc2VjcmV0LWtleS0zMmIhIQ==";
-    static final List<String> PATHS = List.of("/api/v1/permissions", "/api/v1/roles", "/api/v1/roles/{id}", "/api/v1/roles/{id}/permissions");
+    static final List<String> PATHS = List.of("/api/v1/auth/login", "/api/v1/auth/me");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -55,20 +55,23 @@ class PermissionDocumentationTest {
     }
 
     @Test
-    void swaggerAndContractAgreeOnRolePermissionApisAndRequiredPermissions() throws Exception {
+    void swaggerAndContractAgreeOnTheCurrentUserApiAndRequiredPermissions() throws Exception {
         mvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
         var actual = mapper.readTree(mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var expected = new ObjectMapper(new YAMLFactory()).readTree(Path.of("../api-contract/api.yaml").toFile());
 
         assertThat(actual.path("tags")).isEqualTo(expected.path("tags"));
-        assertThat(actual.path("tags").findValuesAsText("name")).contains("Roles & Permissions");
+        assertThat(actual.path("tags").findValuesAsText("name")).contains("Auth").doesNotContain("Roles & Permissions");
         assertThat(actual.path("paths").fieldNames()).toIterable().containsExactlyInAnyOrderElementsOf(() -> expected.path("paths").fieldNames());
         for (String path : PATHS) {
             assertThat(canonical(actual.path("paths").path(path))).as("operation %s", path).isEqualTo(canonical(expected.path("paths").path(path)));
         }
         List<String> schemas = new ArrayList<>();
         PATHS.forEach(path -> collect(actual, actual.path("paths").path(path), schemas));
-        assertThat(schemas).contains("PermissionResponse", "RoleResponse", "ReplaceRolePermissionsRequest");
+        assertThat(schemas).contains("CurrentUserResponse");
+        for (var spec : List.of(actual, expected)) {
+            assertThat(spec.at("/components/schemas").fieldNames()).toIterable().doesNotContain("PermissionResponse", "RoleResponse", "ReplaceRolePermissionsRequest");
+        }
         for (String schema : schemas) {
             if (schema.equals("ApiErrorResponse")) continue;
             assertThat(canonical(actual.at("/components/schemas/" + schema))).as("schema %s", schema).isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
@@ -77,23 +80,22 @@ class PermissionDocumentationTest {
         // Every bearer operation states its permission, from the endpoint's own @PreAuthorize, identically in Swagger and the contract.
         Map<String, String> served = requiredPermissions(actual);
         assertThat(served).isEqualTo(requiredPermissions(expected));
-        assertThat(served).hasSize(133);
+        assertThat(served).hasSize(129);
         assertThat(served.values()).allMatch(Permissions.ALL::contains);
         assertThat(served).containsEntry("POST /api/v1/products", "PRODUCT_WRITE").containsEntry("GET /api/v1/products", "PRODUCT_READ")
                 .containsEntry("POST /api/v1/inventory/load", "INVENTORY_LOAD_DIRECT").containsEntry("GET /api/v1/machines/{machineId}/inventory", "INVENTORY_READ")
-                .containsEntry("PUT /api/v1/roles/{id}/permissions", "PERMISSION_MANAGE");
+                .doesNotContainValue("PERMISSION_MANAGE");
         actual.path("paths").fields().forEachRemaining(path -> path.getValue().fields().forEachRemaining(op -> {
-            // Own notifications (#58) need a signed-in user only, so they carry no permission.
-            boolean bearer = op.getValue().path("security").toString().contains("bearerAuth") && !path.getKey().startsWith("/api/v1/notifications");
+            // Own notifications (#58) and the own profile (#104) need a signed-in user only, so they carry no permission.
+            boolean bearer = op.getValue().path("security").toString().contains("bearerAuth") && !path.getKey().startsWith("/api/v1/notifications")
+                    && !path.getKey().equals("/api/v1/auth/me");
             assertThat(op.getValue().has("x-required-permission")).as("%s %s", op.getKey(), path.getKey()).isEqualTo(bearer);
         }));
 
-        var request = actual.at("/components/schemas/ReplaceRolePermissionsRequest");
-        assertThat(request.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(request.at("/properties").fieldNames()).toIterable().containsExactly("permissions");
-        assertThat(actual.at("/paths/~1api~1v1~1roles~1{id}~1permissions/put/responses").fieldNames()).toIterable().contains("200", "400", "401", "403", "404", "409");
-        assertThat(actual.path("paths").fieldNames()).toIterable().noneMatch(p -> p.startsWith("/api/v1/roles") && !PATHS.contains(p));
-        assertThat(actual.at("/paths/~1api~1v1~1roles").fieldNames()).toIterable().containsExactly("get");
+        assertThat(actual.at("/components/schemas/CurrentUserResponse/properties").fieldNames()).toIterable()
+                .containsExactlyInAnyOrder("id", "email", "fullName", "roles", "permissions");
+        assertThat(actual.at("/paths/~1api~1v1~1auth~1me/get/responses").fieldNames()).toIterable().containsExactlyInAnyOrder("200", "401", "500");
+        assertThat(actual.path("paths").fieldNames()).toIterable().noneMatch(p -> p.startsWith("/api/v1/roles") || p.startsWith("/api/v1/permissions"));
     }
 
     private void collect(JsonNode root, JsonNode node, List<String> found) {

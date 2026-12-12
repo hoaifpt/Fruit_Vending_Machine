@@ -48,8 +48,7 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
     @AfterEach
     void restoreSeededMapping() {
         jdbc.update("DELETE FROM role_permissions WHERE role_id = ?", ADMIN_ROLE);
-        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code <> ALL (?)", ADMIN_ROLE,
-                Permissions.ADMIN_FORBIDDEN.toArray(String[]::new));
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions", ADMIN_ROLE);
     }
 
     List<String> authorities(UUID userId) {
@@ -58,7 +57,7 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
 
     @Test
     void principalCarriesRoleAuthoritiesAndPermissionCodes() {
-        var expectedAdmin = new java.util.ArrayList<>(Permissions.ALL.stream().filter(c -> !Permissions.ADMIN_FORBIDDEN.contains(c)).toList());
+        var expectedAdmin = new java.util.ArrayList<>(Permissions.ALL);
         expectedAdmin.add("ROLE_ADMIN");
         assertThat(authorities(admin.id())).containsExactlyInAnyOrderElementsOf(expectedAdmin);
         var expectedStaff = new java.util.ArrayList<>(STAFF_CODES);

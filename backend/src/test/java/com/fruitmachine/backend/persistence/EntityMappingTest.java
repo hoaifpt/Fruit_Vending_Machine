@@ -107,7 +107,7 @@ class EntityMappingTest {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.jpa.generate-ddl")).isEqualTo("false");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(33);
+                .isEqualTo(34);
 
         var entities = entityManagerFactory.getMetamodel().getEntities();
         assertThat(entities).hasSize(39);
@@ -320,8 +320,7 @@ class EntityMappingTest {
         // Issue #48: Role.permissions through the RolePermission join entity (seeded by V13, read only here).
         Role reloadedAdmin = entityManager.find(Role.class, membership.getRole().getId());
         assertThat(reloadedAdmin.getPermissions()).extracting(com.fruitmachine.backend.user.entity.Permission::getCode)
-                .containsExactlyInAnyOrderElementsOf(com.fruitmachine.backend.security.permission.Permissions.ALL.stream()
-                        .filter(c -> !com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.contains(c)).toList());
+                .containsExactlyInAnyOrderElementsOf(com.fruitmachine.backend.security.permission.Permissions.ALL);
         var grant = reloadedAdmin.getPermissionGrants().iterator().next();
         assertThat(grant.getId().getRoleId()).isEqualTo(reloadedAdmin.getId());
         assertThat(grant.getId().getPermissionId()).isEqualTo(grant.getPermission().getId());

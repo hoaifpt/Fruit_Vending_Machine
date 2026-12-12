@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.*;
 @RestController @RequiredArgsConstructor
 @RequestMapping(produces = "application/json")
 @SecurityRequirement(name = "bearerAuth")
-@Tag(name = "Inventory", description = "Management of individual physical boxes. ACTIVE ADMIN/STAFF read stock; ADMIN loads directly; STAFF records bowls taken out by hand under an assigned work order (issue #89). No order/payment/reservation/dispense workflows.")
+@Tag(name = "Inventory", description = "Management of individual physical boxes. ACTIVE ADMIN/STAFF read stock; ADMIN loads directly; Staff or Admin record bowls taken out by hand under an IN_PROGRESS work order (issues #89, #104). No order/payment/reservation/dispense workflows.")
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid parameters, malformed/unknown JSON or validation failure", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token or unavailable account", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -48,9 +48,9 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_REMOVE_EXECUTE)
     @PostMapping(value = "/api/v1/inventory/{id}/remove", consumes = "application/json")
-    @Operation(operationId = "removeInventory", summary = "Record a bowl taken out by hand (Staff, assigned work order)",
-            description = "Issue #89: STAFF only (INVENTORY_REMOVE_EXECUTE; ADMIN 403), and only by the assignee of an IN_PROGRESS work order of the bowl's "
-                    + "machine (workOrderId missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not "
+    @Operation(operationId = "removeInventory", summary = "Record a bowl taken out by hand (Staff or Admin, work order)",
+            description = "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager "
+                    + "(WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not "
                     + "IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. "
                     + "Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, "
                     + "the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN "
@@ -60,8 +60,8 @@ public class InventoryController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Item retained as REMOVED"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failure or WORK_ORDER_REQUIRED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Missing INVENTORY_REMOVE_EXECUTE (ADMIN never has it)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Item not found, or work order not found / not assigned to the caller", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Missing INVENTORY_REMOVE_EXECUTE", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Item not found, or work order not found / caller neither its assignee nor a manager", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<InventoryItemResponse>> remove(@PathVariable @Parameter(description = "Inventory item UUID.") UUID id, @Valid @RequestBody RemoveInventoryRequest request) {

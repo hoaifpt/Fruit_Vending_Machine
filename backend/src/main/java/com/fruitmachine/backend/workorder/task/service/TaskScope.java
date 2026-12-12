@@ -28,8 +28,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Issue #93: which task of the work order allows a column operation on a slot, and the reason it records. Called after the
- * ColumnOperationGuard (assignee of an IN_PROGRESS work order of the machine) and the command's own preconditions, under their locks.
- * A work order with {@code legacy_column_scope} keeps the V30 rule (no task, reason chosen by the Staff): the caller does not ask.
+ * ColumnOperationGuard (assignee or manager, IN_PROGRESS work order of the machine) and the command's own preconditions, under their locks.
+ * A work order with {@code legacy_column_scope} keeps the V30 rule (no task, reason chosen by the caller): the caller does not ask.
  */
 @Component
 @RequiredArgsConstructor

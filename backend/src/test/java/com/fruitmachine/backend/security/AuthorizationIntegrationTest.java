@@ -320,7 +320,7 @@ class AuthorizationIntegrationTest {
                 "/api/v1/kiosk/me", "/api/v1/kiosk/catalog", "/api/v1/kiosk/orders", "/api/v1/kiosk/orders/{orderId}",
                 "/api/v1/kiosk/orders/{orderId}/cancel", "/api/v1/orders", "/api/v1/orders/{id}", "/api/v1/kiosk/orders/{orderId}/payments", "/api/v1/payments", "/api/v1/payments/{id}",
                 "/api/v1/webhooks/payments/{provider}", "/api/v1/payment-webhook-logs", "/api/v1/payment-webhook-logs/{id}",
-                "/api/v1/permissions", "/api/v1/roles", "/api/v1/roles/{id}", "/api/v1/roles/{id}/permissions",
+                "/api/v1/auth/me",
                 "/api/v1/machines/{machineId}/telemetry", "/api/v1/machines/{machineId}/telemetry/latest",
                 "/api/v1/machines/{machineId}/events", "/api/v1/audit-logs", "/api/v1/audit-logs/{id}",
                 "/api/v1/alerts", "/api/v1/alerts/{id}", "/api/v1/alerts/{id}/acknowledge", "/api/v1/alerts/{id}/resolve",
@@ -367,9 +367,8 @@ class AuthorizationIntegrationTest {
         var permissions = new java.util.TreeSet<String>();
         for (String role : roles) {
             permissions.add("ROLE_" + role);
-            // Issue #89 (V30): ADMIN holds everything except the column operations; STAFF has INVENTORY_REMOVE_EXECUTE.
-            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL.stream()
-                    .filter(c -> !com.fruitmachine.backend.security.permission.Permissions.ADMIN_FORBIDDEN.contains(c)).toList()
+            // Issue #104 (V34): ADMIN holds every permission.
+            permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL
                     : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "BATCH_CREATE", "INVENTORY_READ", "INVENTORY_WRITE", "INVENTORY_REMOVE_EXECUTE", "ORDER_READ",
                             "ALERT_READ", "ALERT_MANAGE", "PRICING_READ", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_COMMAND_EXECUTE",
                             "WORK_ORDER_READ_ASSIGNED", "WORK_ORDER_EXECUTE", "RESTOCK_EXECUTE",

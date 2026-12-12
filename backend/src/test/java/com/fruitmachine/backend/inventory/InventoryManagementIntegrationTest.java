@@ -227,8 +227,6 @@ class InventoryManagementIntegrationTest {
     void staffRemovesAllowedStatesUnderTheWorkOrderAndRetainsDetailedHistoryAndLocation(String value) throws Exception {
         UUID id=fixture(InventoryStatus.valueOf(value),batch,slot);
         String token=staffToken;
-        // Issue #89: ADMIN never removes a bowl (INVENTORY_REMOVE_EXECUTE is Staff only).
-        mvc.perform(auth(post(PATH+"/"+id+"/remove"),adminToken).contentType("application/json").content(removal(" Maintenance removal "))).andExpect(status().isForbidden());
         mvc.perform(auth(post(PATH+"/"+id+"/remove"),token).contentType("application/json").content(removal(" Maintenance removal ")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.status").value("REMOVED")).andExpect(jsonPath("$.data.slotId").value(slot.getId().toString())).andExpect(jsonPath("$.data.removedAt").value(NOW.toString()));
         var event=jdbc.queryForMap("SELECT * FROM inventory_transactions WHERE inventory_item_id=?",id);
@@ -244,20 +242,19 @@ class InventoryManagementIntegrationTest {
         mvc.perform(auth(post(PATH+"/"+id+"/remove"),staffToken).contentType("application/json").content(removal("test"))).andExpect(status().isConflict());
         assertThat(items.findById(id).orElseThrow().getStatus()).isEqualTo(InventoryStatus.valueOf(value)); assertThat(countHistory()).isZero(); assertThat(summary()).isEqualTo(before);
     }
-    @Test void manualRemovalIsStaffWorkUnderAnAssignedInProgressWorkOrderOfTheBowlsMachine() throws Exception {
+    @Test void manualRemovalNeedsAnInProgressWorkOrderOfTheBowlsMachineAsItsAssigneeOrAManager() throws Exception {
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
         String path=PATH+"/"+id+"/remove";
         mvc.perform(auth(post(path),staffToken).contentType("application/json").content(removal(null,"no work order")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_REQUIRED")));
         UUID firstStaffId=staffId; String otherStaff=login("STAFF"); UUID otherStaffId=staffId; staffId=firstStaffId;
         UUID theirs=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,machine.getId(),otherStaffId);
-        mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(theirs,"admin"))).andExpect(status().isForbidden());
         UUID elsewhere=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,otherMachine.getId(),otherStaffId);
         mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(elsewhere,"other machine")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));
         for (String state:List.of("ASSIGNED","PENDING_REVIEW","DONE","CANCELLED")) {
             UUID notRunning=com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc,machine.getId(),otherStaffId,state);
-            mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(notRunning,state)))
+            for (String token:List.of(otherStaff,adminToken)) mvc.perform(auth(post(path),token).contentType("application/json").content(removal(notRunning,state)))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_NOT_IN_PROGRESS")));
         }
         assertThat(countHistory()).isZero();
@@ -265,6 +262,10 @@ class InventoryManagementIntegrationTest {
         mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(workOrder,"not mine"))).andExpect(status().isNotFound());
         mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(theirs,"mine"))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT reference_id FROM inventory_transactions WHERE inventory_item_id=?",UUID.class,id)).isEqualTo(theirs);
+        // Issue #104: an Admin (WORK_ORDER_MANAGE) removes under someone else's work order; the history names the Admin.
+        UUID second=fixture(InventoryStatus.AVAILABLE,batch,slot);
+        mvc.perform(auth(post(PATH+"/"+second+"/remove"),adminToken).contentType("application/json").content(removal(theirs,"admin"))).andExpect(status().isOk());
+        assertThat(jdbc.queryForObject("SELECT r.name FROM inventory_transactions t JOIN user_roles ur ON ur.user_id=t.performed_by JOIN roles r ON r.id=ur.role_id WHERE t.inventory_item_id=?",String.class,second)).isEqualTo("ADMIN");
     }
     @Test void removalReasonRequiredBoundedAndUnknownActorRejected() throws Exception {
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);

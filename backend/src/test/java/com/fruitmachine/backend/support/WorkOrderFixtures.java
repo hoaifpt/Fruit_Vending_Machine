@@ -33,6 +33,15 @@ public final class WorkOrderFixtures {
                 + "SELECT ?, machine_id, id, ? FROM machine_slots WHERE id = ? RETURNING id", UUID.class, workOrderId, type, slotId);
     }
 
+    /** Issue #104: ADMIN and STAFF may both operate columns; this moves a user to a test role that only executes work orders. */
+    public static void cannotOperateColumns(JdbcTemplate jdbc, UUID userId) {
+        UUID role = UUID.randomUUID();
+        jdbc.update("INSERT INTO roles (id, name, description) VALUES (?, ?, 'test only')", role, "TEST_" + role.toString().substring(0, 8).toUpperCase());
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code IN ('WORK_ORDER_EXECUTE', 'WORK_ORDER_READ_ASSIGNED')", role);
+        jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
+        jdbc.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", userId, role);
+    }
+
     /** A work order in another status (OPEN has no assignee; DONE and CANCELLED get their required fields). */
     public static UUID withStatus(JdbcTemplate jdbc, UUID machineId, UUID assigneeId, String status) {
         return insert(jdbc, machineId, assigneeId, status);

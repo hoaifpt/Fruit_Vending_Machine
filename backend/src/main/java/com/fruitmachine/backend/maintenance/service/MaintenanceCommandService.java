@@ -197,7 +197,7 @@ public class MaintenanceCommandService {
         Machine machine = machines.findForUpdateById(machineId).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
         MachineSlot slot = slotId == null ? null
                 : slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(() -> new ResourceNotFoundException("Slot not found in specified machine"));
-        // Issue #89: every column operation is done by the assignee of an IN_PROGRESS work order of this machine (RESET is ADMIN's).
+        // Issue #89, #104: a column operation needs an IN_PROGRESS work order of this machine; assignee or manager (RESET: no work order).
         var workOrder = operation == MaintenanceOperation.RESET ? null : columnGuard.require(workOrderId, machineId, actor.getId());
         if (machine.getStatus() != MachineStatus.MAINTENANCE)
             throw conflict(MACHINE_NOT_IN_MAINTENANCE, "maintenance commands need the machine in MAINTENANCE (sales stopped)");
@@ -291,7 +291,7 @@ public class MaintenanceCommandService {
     }
 
     /**
-     * Issue #89: only the assignee of the command's work order reconciles it, while that work order is IN_PROGRESS or PENDING_REVIEW
+     * Issue #89: the assignee of the command's work order or a manager (WORK_ORDER_MANAGE, #104) reconciles it, while that work order is IN_PROGRESS or PENDING_REVIEW
      * (another user: 404). A command without work order (legacy) or whose work order ended (DONE, CANCELLED) follows the legacy rule:
      * any MAINTENANCE_COMMAND_EXECUTE holder.
      */
@@ -299,7 +299,7 @@ public class MaintenanceCommandService {
         if (command.getWorkOrderId() == null) return;
         var order = workOrders.findById(command.getWorkOrderId()).orElse(null);
         if (order == null || order.getStatus() == WorkOrderStatus.DONE || order.getStatus() == WorkOrderStatus.CANCELLED) return;
-        if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw new ResourceNotFoundException("Maintenance command not found");
+        if (!ColumnOperationGuard.mayOperate(order, actor.getId())) throw new ResourceNotFoundException("Maintenance command not found");
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS && order.getStatus() != WorkOrderStatus.PENDING_REVIEW)
             throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS or PENDING_REVIEW");
     }
