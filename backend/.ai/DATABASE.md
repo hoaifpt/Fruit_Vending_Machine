@@ -623,3 +623,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Effective threshold = slot, machine, inventory_settings; `ALERT_LOW_STOCK_THRESHOLD` only when the settings row is missing.
 - `alerts.details` JSONB: the suggestion of a LOW_STOCK alert (`LowStockDetails`), NULL for other types. Written by `AlertWriter` only:
   on insert, and refreshed with `message` by every health check while the alert is not resolved.
+
+## 41. Issue #113 — V38 order report token and follow-ups
+
+- `orders.report_token` VARCHAR(32), UNIQUE, CHECK `^[A-Za-z0-9_-]{22,32}$`, NULL for orders older than 7 days at the migration. Written once by
+  `OrderService.createOrder` (22 base64url characters, SecureRandom). Never in order responses, logs or audit rows. The link expires at
+  `created_at + 7 days` (computed, not stored).
+- `customer_reports.parent_report_id`: a later submission for an order whose report is open (CHECK: not itself, needs order_id). It shares the
+  status, decision and work order of its parent. V38 turned the later open reports of one order into follow-ups of the oldest.
+- `uq_customer_reports_open_order (order_id)` WHERE parent_report_id IS NULL AND status IN (NEW, IN_REVIEW): one open report per order.

@@ -29,8 +29,12 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
     @EntityGraph(attributePaths = {"items", "items.product"})
     Optional<Order> findFirstByMachineIdAndStatusInOrderByCreatedAtDescIdDesc(UUID machineId, java.util.Collection<com.fruitmachine.backend.order.enums.OrderStatus> statuses);
 
-    /** Issue #74: an order of one machine by its code (kiosk report link). */
-    Optional<Order> findByOrderCodeAndMachineId(String orderCode, UUID machineId);
+    /** Issue #113: an order of one machine (kiosk report link). */
+    Optional<Order> findByIdAndMachineId(UUID id, UUID machineId);
+
+    /** Issue #113: the order of a public report link. */
+    @EntityGraph(attributePaths = {"machine", "items", "items.product"})
+    Optional<Order> findByReportToken(String reportToken);
 
     /** Issue #66: a customer order of the machine in one of these states (work orders wait for it). */
     boolean existsByMachineIdAndStatusIn(UUID machineId, java.util.Collection<com.fruitmachine.backend.order.enums.OrderStatus> statuses);

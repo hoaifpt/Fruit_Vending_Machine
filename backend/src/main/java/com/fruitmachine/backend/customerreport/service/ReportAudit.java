@@ -44,6 +44,16 @@ public class ReportAudit {
         audits.save(row);
     }
 
+    /** A change made by an anonymous submission: no user and no address (only its hash is ever stored, in the report). */
+    public void writePublic(String action, String entityType, UUID entityId, JsonNode after) {
+        var row = new AuditLog();
+        row.setAction(action);
+        row.setEntityType(entityType);
+        row.setEntityId(entityId);
+        row.setNewValue(after);
+        audits.save(row);
+    }
+
     private static String clientIp() {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
         String address = attributes.getRequest().getRemoteAddr();

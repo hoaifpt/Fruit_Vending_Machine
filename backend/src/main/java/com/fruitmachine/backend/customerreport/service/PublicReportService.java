@@ -1,5 +1,13 @@
 package com.fruitmachine.backend.customerreport.service;
 
+import com.fruitmachine.backend.customerreport.dto.OrderReportFormResponse;
+import com.fruitmachine.backend.customerreport.dto.OrderReportRequest;
+import com.fruitmachine.backend.order.entity.Order;
+import java.time.temporal.ChronoUnit;
+import java.util.EnumMap;
+import java.util.Map;
+import java.util.function.Function;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.ApplicationEventPublisher;
 import com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent;
 import com.fruitmachine.backend.security.permission.Permissions;
@@ -66,6 +74,9 @@ public class PublicReportService {
     private static final Pattern TOKEN = Pattern.compile("^[A-Za-z0-9_-]{22,32}$");
     private static final Duration DUE_AFTER = Duration.ofHours(24);
     public static final int MAX_PHOTOS = 3;
+    public static final String AUDIT_FOLLOW_UP = "CUSTOMER_REPORT_FOLLOW_UP";
+    /** "FVR": advisory lock class of the submissions of one order. */
+    private static final int ORDER_REPORTS = 0x465652;
     /** Input limit of one public photo (issue #74); the stored image is re-encoded and at most 1600 px (issue #80). */
     public static final int MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
@@ -81,6 +92,9 @@ public class PublicReportService {
     private final Clock clock;
     private final NotificationPublisher notifications;
     private final ApplicationEventPublisher events;
+    private final OrderReportLinks orderLinks;
+    private final ReportAudit audit;
+    private final JdbcTemplate jdbc;
 
     @Transactional(readOnly = true)
     public ReportFormResponse form(String token) {
@@ -89,9 +103,40 @@ public class PublicReportService {
                 MAX_PHOTO_BYTES);
     }
 
+    /** Issue #113: the form of one order, with the order shown read-only. */
+    @Transactional(readOnly = true)
+    public OrderReportFormResponse orderForm(String orderToken) {
+        Order order = orderLinks.require(orderToken);
+        String product = order.getItems().stream().map(item -> item.getProduct().getName()).sorted().findFirst().orElse(null);
+        Map<ReportType, List<String>> required = new EnumMap<>(ReportType.class);
+        for (ReportType type : ReportType.values()) {
+            List<String> fields = new ArrayList<>();
+            if (type != ReportType.PAID_NOT_RECEIVED) fields.add("description");
+            if (type.needsContact()) fields.add("contact");
+            fields.add("consent");
+            required.put(type, fields);
+        }
+        return new OrderReportFormResponse("ORDER", order.getMachine().getName(), order.getMachine().getCode(), order.getOrderCode(), product,
+                order.getTotalAmount().longValueExact(), order.getCreatedAt(), OrderReportLinks.expiresAt(order), Arrays.asList(ReportType.values()), required,
+                MAX_PHOTOS, MAX_PHOTO_BYTES);
+    }
+
+    /** Issue #113: order and machine come from the link; the verdict is computed from that order whatever the type. */
+    @Transactional
+    public ReportSubmittedResponse submitForOrder(String orderToken, OrderReportRequest request, List<MultipartFile> files, String clientIp) {
+        Order order = orderLinks.require(orderToken);
+        return submit(order.getMachine(), request == null ? null : request.withOrder(order.getOrderCode()), files, clientIp,
+                input -> verifier.known(input.type(), order.getId(), order.getStatus()));
+    }
+
     @Transactional
     public ReportSubmittedResponse submit(String token, PublicReportRequest request, List<MultipartFile> files, String clientIp) {
         Machine machine = machineByToken(token);
+        return submit(machine, request, files, clientIp, input -> verifier.verify(machine.getId(), input.type(), input.orderCode()));
+    }
+
+    private ReportSubmittedResponse submit(Machine machine, PublicReportRequest request, List<MultipartFile> files, String clientIp,
+            Function<Input, ReportOrderVerifier.Result> verify) {
         if (request == null) throw new BadRequestException("The report part is required");
         // Honeypot: bots fill every field. Pretend success, store nothing.
         if (request.website() != null && !request.website().isBlank()) {
@@ -100,7 +145,8 @@ public class PublicReportService {
         }
         Input input = validate(request, files);
 
-        ReportOrderVerifier.Result check = verifier.verify(machine.getId(), input.type(), input.orderCode());
+        ReportOrderVerifier.Result check = verify.apply(input);
+        Optional<CustomerReport> open = check.orderId() == null ? Optional.empty() : openReport(check.orderId());
         var report = new CustomerReport();
         report.setCode(support.newCode());
         report.setMachineId(machine.getId());
@@ -114,6 +160,11 @@ public class PublicReportService {
         report.setContactPhone(input.contactPhone());
         report.setContactEmail(input.contactEmail());
         report.setSourceIpHash(support.hashIp(clientIp));
+        open.ifPresent(parent -> {
+            report.setParentReportId(parent.getId());
+            report.setStatus(parent.getStatus());
+            report.setWorkOrderId(parent.getWorkOrderId());
+        });
         reports.saveAndFlush(report);
         // Issue #80: private container; a later failure rolls back and deletes the uploaded blobs.
         for (ImageProcessor.ProcessedImage photo : input.photos()) {
@@ -126,6 +177,12 @@ public class PublicReportService {
             photos.save(row);
         }
         photos.flush();
+        if (open.isPresent()) {
+            followUp(open.get(), report);
+            log.info("Customer report {} ({}, {}) added to the open report {} of the same order", report.getCode(), report.getType(), report.getVerdict(),
+                    open.get().getCode());
+            return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
+        }
         attachWorkOrder(report, machine);
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
@@ -135,22 +192,34 @@ public class PublicReportService {
     }
 
     /**
-     * Same order already reported and still open -> its work order (status IN_REVIEW, no new work order). MACHINE_FAULT / OTHER
-     * while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
+     * Issue #113: the open report of the order, locked until this submission is stored. The advisory lock serialises the submissions of
+     * one order (there may be no row to lock yet) without holding the order row while photos are uploaded.
+     */
+    private Optional<CustomerReport> openReport(UUID orderId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(?, hashtext(?))", (rs, row) -> Boolean.TRUE, ORDER_REPORTS, orderId.toString());
+        return reports.findForUpdateByOrderIdAndStatusIn(orderId, ReportStatus.OPEN).stream().findFirst();
+    }
+
+    /**
+     * A later submission for an order whose report is still open: stored under that report, noted on its work order while that is
+     * unfinished. No new work order and no new report notification.
+     */
+    private void followUp(CustomerReport parent, CustomerReport report) {
+        reports.touch(parent.getId(), clock.instant().truncatedTo(ChronoUnit.MICROS));
+        audit.writePublic(AUDIT_FOLLOW_UP, "CustomerReport", parent.getId(), JsonNodeFactory.instance.objectNode().put("followUpId", report.getId().toString())
+                .put("followUpCode", report.getCode()).put("type", report.getType().name()).put("verdict", report.getVerdict().name()));
+        if (parent.getWorkOrderId() != null)
+            workOrders.findForUpdateById(parent.getWorkOrderId()).filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()))
+                    .ifPresent(w -> join(report, w, "Another customer report for the same order: " + report.getCode()));
+        // What the order is owed may have changed since the first submission; a candidate is told once per order.
+        events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
+    }
+
+    /**
+     * MACHINE_FAULT / OTHER while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
      * order, announced by the work order notifier to every WORK_ORDER_MANAGE holder.
      */
     private void attachWorkOrder(CustomerReport report, Machine machine) {
-        if (report.getOrderId() != null) {
-            Optional<CustomerReport> earlier = reports.findFirstByOrderIdAndStatusInAndWorkOrderIdNotNullOrderByCreatedAtAscIdAsc(report.getOrderId(),
-                    ReportStatus.OPEN).filter(r -> !r.getId().equals(report.getId()));
-            Optional<WorkOrder> open = earlier.flatMap(r -> workOrders.findForUpdateById(r.getWorkOrderId()))
-                    .filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()));
-            if (open.isPresent()) {
-                report.setStatus(ReportStatus.IN_REVIEW);
-                join(report, open.get(), "Another customer report for the same order: " + report.getCode());
-                return;
-            }
-        }
         if (report.getType() == ReportType.MACHINE_FAULT || report.getType() == ReportType.OTHER) {
             List<UUID> open = entityManager.createQuery("select w.id from WorkOrder w where w.machineId = :machine and w.type = :type"
                     + " and w.source = :source and w.status in (:unfinished) order by w.createdAt, w.id", UUID.class)

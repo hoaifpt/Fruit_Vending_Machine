@@ -28,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CustomerReportDocumentationTest {
     @Container static final PostgreSQLContainer<?> POSTGRES = com.fruitmachine.backend.support.TestPostgres.create();
     static final String KEY = "dGVzdC1vbmx5LWN1c3RvbWVyLXJlcG9ydC1kb2NzLWp3dC1zZWNyZXQta2V5LTc0IQ==";
-    static final List<String> PATHS = List.of("/api/v1/public/report-forms/{reportToken}", "/api/v1/public/report-forms/{reportToken}/reports",
+    static final List<String> PATHS = List.of("/api/v1/public/order-reports/{orderToken}", "/api/v1/public/order-reports/{orderToken}/reports",
+            "/api/v1/public/report-forms/{reportToken}", "/api/v1/public/report-forms/{reportToken}/reports",
             "/api/v1/kiosk/incident-report-link", "/api/v1/customer-reports", "/api/v1/customer-reports/{id}",
             "/api/v1/customer-reports/{id}/photos/{photoId}", "/api/v1/customer-reports/{id}/review", "/api/v1/customer-reports/{id}/resolve",
             "/api/v1/customer-reports/{id}/reject", "/api/v1/machines/{id}/report-token/rotate", "/api/v1/refunds/candidates",
@@ -76,6 +77,9 @@ class CustomerReportDocumentationTest {
         assertThat(actual.at("/paths/~1api~1v1~1customer-reports~1{id}~1resolve/post/x-required-permission").asText()).isEqualTo("CUSTOMER_REPORT_MANAGE");
         assertThat(actual.at("/paths/~1api~1v1~1machines~1{id}~1report-token~1rotate/post/x-required-permission").asText()).isEqualTo("MACHINE_REPORT_LINK_MANAGE");
         assertThat(actual.at("/components/schemas/PublicReportRequest/additionalProperties").asBoolean(true)).isFalse();
+        assertThat(actual.at("/components/schemas/OrderReportRequest/additionalProperties").asBoolean(true)).isFalse();
+        assertThat(actual.at("/components/schemas/OrderReportRequest/properties").has("orderCode")).isFalse();
+        assertThat(actual.at("/paths/~1api~1v1~1public~1order-reports~1{orderToken}/get/responses").has("410")).isTrue();
         assertThat(actual.at("/components/schemas/WorkOrderResponse/properties").has("linkedReports")).isTrue();
         assertThat(actual.at("/components/schemas/RefundCandidateResponse/properties").has("customerReport")).isTrue();
     }

@@ -9,5 +9,6 @@ import java.util.UUID;
 
 public record CustomerReportSummaryResponse(UUID id, String code, ReportType type, ReportStatus status, ReportVerdict verdict, UUID machineId,
         String machineCode, String orderCode, UUID orderId, ReportContactResponse contact, ReportWorkOrderResponse workOrder,
-        ReportResolution resolution, Instant createdAt, Instant resolvedAt) {
+        ReportResolution resolution, Instant createdAt, Instant resolvedAt,
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Issue #113: later submissions for the same order; they are not listed on their own.") long followUpCount) {
 }

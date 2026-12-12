@@ -58,9 +58,9 @@ public class SecurityConfig {
                     authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
                     authorize.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
-                    // Issue #74 / #78: the only anonymous operations under /api/v1 (exact paths): the public customer report form and the
+                    // Issue #74 / #78 / #113: the only anonymous operations under /api/v1 (exact paths): the public customer report forms and the
                     // kiosk pairing exchange. Any other /api/v1/public path requires authentication.
-                    authorize.requestMatchers("/api/v1/public/report-forms/**").permitAll();
+                    authorize.requestMatchers("/api/v1/public/report-forms/**", "/api/v1/public/order-reports/**").permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/public/kiosk-pairings").permitAll();
                     if (docsEnabled) {
                         authorize.requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",

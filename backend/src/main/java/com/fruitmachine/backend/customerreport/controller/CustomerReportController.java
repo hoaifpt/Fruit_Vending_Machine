@@ -54,6 +54,7 @@ public class CustomerReportController {
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
     @Operation(operationId = "listCustomerReports", summary = "List customer reports",
             description = "CUSTOMER_REPORT_READ. Newest first, database paging; from/to are business-zone dates of createdAt (inclusive). Contact data is always masked here. "
+                    + "Later submissions for the same order are not listed: followUpCount of their report (issue #113). "
                     + "Without CUSTOMER_REPORT_MANAGE only reports of work orders assigned to the caller are listed.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Page of reports")
     public ResponseEntity<ApiResponse<CustomerReportPageResponse>> list(
@@ -72,7 +73,7 @@ public class CustomerReportController {
     @GetMapping(path = "/api/v1/customer-reports/{id}", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
     @Operation(operationId = "getCustomerReport", summary = "Get a customer report",
-            description = "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE; reports the caller may not see are 404.")
+            description = "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE; reports the caller may not see are 404. followUps: later submissions for the same order (issue #113).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found or not visible", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -112,11 +113,11 @@ public class CustomerReportController {
     @PostMapping(path = "/api/v1/customer-reports/{id}/review", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "reviewCustomerReport", summary = "Take a report into review",
-            description = "CUSTOMER_REPORT_MANAGE (ADMIN). NEW -> IN_REVIEW, audited. 409 REPORT_NOT_NEW or REPORT_ALREADY_CLOSED.")
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). NEW -> IN_REVIEW with its follow-ups, audited. 409 REPORT_NOT_NEW, REPORT_ALREADY_CLOSED or REPORT_IS_FOLLOW_UP.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_NOT_NEW or REPORT_ALREADY_CLOSED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_NOT_NEW, REPORT_ALREADY_CLOSED or REPORT_IS_FOLLOW_UP", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> review(@PathVariable @Parameter(description = "Report UUID.") UUID id) {
         return ok("Customer report in review", reports.review(id));
@@ -130,7 +131,7 @@ public class CustomerReportController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_ALREADY_CLOSED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_ALREADY_CLOSED, or REPORT_IS_FOLLOW_UP: decide the report it was added to", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> resolve(@PathVariable @Parameter(description = "Report UUID.") UUID id,
             @Valid @RequestBody ReportDecisionRequest request) {
@@ -144,7 +145,7 @@ public class CustomerReportController {
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_ALREADY_CLOSED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_ALREADY_CLOSED, or REPORT_IS_FOLLOW_UP: decide the report it was added to", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> reject(@PathVariable @Parameter(description = "Report UUID.") UUID id,
             @Valid @RequestBody ReportDecisionRequest request) {

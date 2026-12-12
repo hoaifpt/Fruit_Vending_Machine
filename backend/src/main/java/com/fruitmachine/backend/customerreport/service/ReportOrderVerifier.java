@@ -48,8 +48,11 @@ public class ReportOrderVerifier {
                 + " and o.createdAt >= :since", Object[].class)
                 .setParameter("code", orderCode).setParameter("machine", machineId).setParameter("since", since).getResultList();
         if (rows.isEmpty()) return Result.of(ReportVerdict.ORDER_NOT_FOUND);
-        UUID orderId = (UUID) rows.getFirst()[0];
-        OrderStatus status = (OrderStatus) rows.getFirst()[1];
+        return known(type, (UUID) rows.getFirst()[0], (OrderStatus) rows.getFirst()[1]);
+    }
+
+    /** Issue #113: the order is certain (it comes from its own link), so every type gets its verdict. */
+    public Result known(ReportType type, UUID orderId, OrderStatus status) {
         ReportVerdict verdict = verdict(orderId, status);
         UUID batch = type == ReportType.PRODUCT_QUALITY && status == OrderStatus.COMPLETED ? soldBatch(orderId) : null;
         return new Result(verdict, orderId, batch);

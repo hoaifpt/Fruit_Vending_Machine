@@ -53,6 +53,10 @@ public class CustomerReport extends BaseEntity {
     @Column(name = "order_id")
     private UUID orderId;
 
+    /** Issue #113: the open report of the same order this submission was added to; it shares that report's status, decision and work order. */
+    @Column(name = "parent_report_id", updatable = false)
+    private UUID parentReportId;
+
     @Column(name = "batch_id")
     private UUID batchId;
 

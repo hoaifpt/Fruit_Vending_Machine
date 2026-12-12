@@ -46,6 +46,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     static final String SECRET = "test-only-report-ip-hash-secret";
     static final String PHONE = "0901234567";
     static final String EMAIL = "an.nguyen@example.com";
+    static final String ORDER_FORM = "/api/v1/public/order-reports/", LINK = "/api/v1/kiosk/incident-report-link";
     static final AtomicInteger NEXT_IP = new AtomicInteger(1);
 
     @Autowired DispenseService dispense;
@@ -381,9 +382,10 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
         String second = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
-        assertThat(column(second, "status")).isEqualTo("IN_REVIEW");
-        // Joined the work order: no new work order to announce, but the report is told (issue #106).
-        assertThat(notifications(second)).isEqualTo(1);
+        // Issue #113: added to the open report of the order; nobody is told again.
+        assertThat(column(second, "parent_report_id")).isEqualTo(reportId(first));
+        assertThat(column(second, "status")).isEqualTo("NEW");
+        assertThat(notifications(second)).isZero();
         assertThat(notifications(first)).isEqualTo(2);
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note LIKE ?", workOrder, "%" + second + "%")).isEqualTo(1);
 
@@ -606,12 +608,18 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void theKioskLinkUsesTheCurrentTokenAndOnlyItsOwnOrders() throws Exception {
         PlacedOrder order = failedOrder();
         String key = order.shop().key();
-        JsonNode link = kioskData("GET", "/api/v1/kiosk/incident-report-link?orderCode=" + order.orderCode().toLowerCase(), key, null, 200);
-        assertThat(link.path("url").asText()).isEqualTo("https://report.test.invalid/report/" + token(order) + "?order=" + order.orderCode());
+        JsonNode link = kioskData("GET", LINK + "?orderId=" + order.orderId(), key, null, 200);
+        assertThat(link.path("url").asText()).isEqualTo("https://report.test.invalid/report/o/" + orderToken(order));
+        assertThat(Instant.parse(link.path("expiresAt").asText())).isEqualTo(createdAt(order).plus(Duration.ofDays(7)));
         PlacedOrder foreign = placeOrder();
-        assertThat(kioskData("GET", "/api/v1/kiosk/incident-report-link?orderCode=" + foreign.orderCode(), key, null, 200).path("url").asText())
-                .isEqualTo("https://report.test.invalid/report/" + token(order));
-        assertThat(kioskData("GET", "/api/v1/kiosk/incident-report-link", key, null, 200).path("url").asText()).doesNotContain("?");
+        kioskJson("GET", LINK + "?orderId=" + foreign.orderId(), key, null, 404);
+        kioskJson("GET", LINK + "?orderId=" + UUID.randomUUID(), key, null, 404);
+        kioskJson("GET", LINK + "?orderId=x", key, null, 400);
+        JsonNode machineLink = kioskData("GET", LINK, key, null, 200);
+        assertThat(machineLink.path("url").asText()).isEqualTo("https://report.test.invalid/report/" + token(order));
+        assertThat(machineLink.path("expiresAt").isNull()).isTrue();
+        // The order code parameter is gone.
+        assertThat(kioskData("GET", LINK + "?orderCode=" + order.orderCode(), key, null, 200).path("url")).isEqualTo(machineLink.path("url"));
         String old = token(order);
         JsonNode rotated = fixtures.api("POST", "/api/v1/machines/" + order.shop().machineId() + "/report-token/rotate", null, admin.token(), 200);
         String fresh = token(order);
@@ -624,7 +632,226 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.response("GET", "/api/v1/kiosk/incident-report-link", null, admin.token(), 403);
     }
 
+    // ---- issue #113: the link of an order ----
+
+    @Test
+    void everyNewOrderHasItsOwnTokenThatIsShownNowhereElse(CapturedOutput output) throws Exception {
+        PlacedOrder first = failedOrder(), second = placeOrder();
+        String token = orderToken(first);
+        assertThat(token).matches("^[A-Za-z0-9_-]{22}$").isNotEqualTo(orderToken(second));
+        assertThatThrownBy(() -> jdbc.update("UPDATE orders SET report_token = ? WHERE id = ?", token, second.orderId())).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("UPDATE orders SET report_token = 'short' WHERE id = ?", second.orderId())).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(kioskJson("GET", first.order(), first.shop().key(), null, 200).toString()).doesNotContain(token);
+        assertThat(fixtures.api("GET", "/api/v1/orders/" + first.orderId(), null, admin.token(), 200).toString()).doesNotContain(token);
+        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201);
+        submitForOrder(token, orderReport("OTHER", "Thêm"), 201);
+        assertThat(jdbc.queryForList("SELECT old_value::text, new_value::text FROM audit_logs").toString()).doesNotContain(token);
+        assertThat(output.getAll()).doesNotContain(token);
+    }
+
+    @Test
+    void theFormOfAnOrderShowsTheOrderOnlyAndExpiresAfterSevenDays() throws Exception {
+        PlacedOrder order = completedOrder();
+        String path = ORDER_FORM + orderToken(order);
+        JsonNode form = publicJson(get(path), 200).path("data");
+        assertThat(fieldNames(form)).containsExactlyInAnyOrder("kind", "machineName", "machineCode", "orderCode", "productName", "amount", "purchasedAt", "expiresAt",
+                "types", "requiredFields", "maxPhotos", "maxPhotoBytes");
+        assertThat(form.path("kind").asText()).isEqualTo("ORDER");
+        assertThat(form.path("machineCode").asText()).isEqualTo(machineCode(order));
+        assertThat(form.path("orderCode").asText()).isEqualTo(order.orderCode());
+        assertThat(form.path("productName").asText()).isEqualTo(jdbc.queryForObject("SELECT p.name FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ?",
+                String.class, order.orderId()));
+        assertThat(form.path("amount").isIntegralNumber()).isTrue();
+        assertThat(form.path("amount").asLong()).isEqualTo(new java.math.BigDecimal(orderTotal(order.orderId())).longValueExact());
+        assertThat(Instant.parse(form.path("purchasedAt").asText())).isEqualTo(createdAt(order));
+        assertThat(Instant.parse(form.path("expiresAt").asText())).isEqualTo(createdAt(order).plus(Duration.ofDays(7)));
+        assertThat(form.path("types")).hasSize(4);
+        assertThat(form.at("/requiredFields/PAID_NOT_RECEIVED")).extracting(JsonNode::asText).containsExactly("contact", "consent");
+        assertThat(form.at("/requiredFields/PRODUCT_QUALITY")).extracting(JsonNode::asText).containsExactly("description", "contact", "consent");
+
+        publicJson(get(ORDER_FORM + "A".repeat(22)), 404);
+        publicJson(get(ORDER_FORM + "bad"), 404);
+        // A machine token is not an order token, nor the other way round.
+        publicJson(get(ORDER_FORM + token(order)), 404);
+        publicJson(get("/api/v1/public/report-forms/" + orderToken(order)), 404);
+        // Retired meanwhile: the customer has paid there, so the link still works.
+        fixtures.api("PATCH", "/api/v1/machines/" + order.shop().machineId() + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
+        publicJson(get(path), 200);
+
+        jdbc.update("UPDATE orders SET created_at = ? WHERE id = ?", java.sql.Timestamp.from(clock.instant().minus(Duration.ofDays(7)).plusSeconds(60)), order.orderId());
+        publicJson(get(path), 200);
+        clock.advance(Duration.ofSeconds(61));
+        JsonNode gone = publicJson(get(path), 410);
+        assertThat(gone.path("error").asText()).isEqualTo("Gone");
+        assertThat(gone.path("message").asText()).startsWith("Liên kết đã hết hạn, vui lòng liên hệ");
+        long before = count("SELECT count(*) FROM customer_reports");
+        submitForOrder(orderToken(order), orderReport("OTHER", "x"), 410);
+        submitForOrder("A".repeat(22), orderReport("OTHER", "x"), 404);
+        assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(before);
+        kioskJson("GET", LINK + "?orderId=" + order.orderId(), order.shop().key(), null, 410);
+    }
+
+    @Test
+    void theOrderAndMachineComeFromTheLink() throws Exception {
+        PlacedOrder order = completedOrder();
+        String token = orderToken(order);
+        var typed = orderReport("PRODUCT_QUALITY", "Táo bị dập");
+        typed.put("orderCode", order.orderCode());
+        submitForOrder(token, typed, 400);
+        typed.put("orderCode", null);
+        submitForOrder(token, typed, 400);
+        submitForOrder(token, orderReport("PRODUCT_QUALITY", null), 400);
+        submitForOrder(token, withoutContact(orderReport("PRODUCT_QUALITY", "x")), 400);
+        limiter.reset();
+        JsonNode accepted = submitForOrder(token, orderReport("PRODUCT_QUALITY", "Táo bị dập"), 201, new MockMultipartFile("photos", "a.png", "image/png", image("png", 20, 20)));
+        assertThat(fieldNames(accepted.path("data"))).containsExactly("reportCode", "message");
+        String code = accepted.path("data").path("reportCode").asText();
+        assertThat(column(code, "order_id")).isEqualTo(order.orderId());
+        assertThat(column(code, "machine_id")).isEqualTo(order.shop().machineId());
+        assertThat(column(code, "order_code_input")).isEqualTo(order.orderCode());
+        assertThat(column(code, "verdict")).isEqualTo("DELIVERED_PER_MACHINE");
+        assertThat(column(code, "batch_id")).isNotNull();
+        assertThat(count("SELECT count(*) FROM customer_report_photos WHERE report_id = ?", reportId(code))).isEqualTo(1);
+        // The verdict does not depend on the type.
+        PlacedOrder failed = failedOrder();
+        String other = submitForOrder(orderToken(failed), withoutContact(orderReport("OTHER", "Máy kêu to")), 201).path("data").path("reportCode").asText();
+        assertThat(column(other, "verdict")).isEqualTo("REFUND_ELIGIBLE");
+        // The honeypot stores nothing.
+        long before = count("SELECT count(*) FROM customer_reports");
+        var bot = orderReport("OTHER", "spam");
+        bot.put("website", "http://spam.example");
+        submitForOrder(token, bot, 201);
+        assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(before);
+    }
+
+    @Test
+    void laterSubmissionsJoinTheOpenReportOfTheOrderAndAreDecidedWithIt() throws Exception {
+        PlacedOrder order = failedOrder();
+        String token = orderToken(order);
+        String first = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Không ra hàng"), 201).path("data").path("reportCode").asText();
+        UUID parent = reportId(first), workOrder = (UUID) column(first, "work_order_id");
+        fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
+                jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
+        long notices = count("SELECT count(*) FROM notifications"), workOrders = count("SELECT count(*) FROM work_orders");
+        Instant touched = ((java.sql.Timestamp) column(first, "updated_at")).toInstant();
+        clock.advance(Duration.ofMinutes(5));
+        limiter.reset();
+        JsonNode again = submitForOrder(token, orderReport("OTHER", "Gửi thêm ảnh"), 201, new MockMultipartFile("photos", "b.png", "image/png", image("png", 20, 20)));
+        String second = again.path("data").path("reportCode").asText();
+        // Through the machine link with the order code typed: the same report.
+        String third = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
+        assertThat(count("SELECT count(*) FROM notifications")).isEqualTo(notices);
+        assertThat(count("SELECT count(*) FROM work_orders")).isEqualTo(workOrders);
+        assertThat(((java.sql.Timestamp) column(first, "updated_at")).toInstant()).isAfter(touched);
+        var audit = jdbc.queryForList("SELECT user_id, ip_address, new_value ->> 'followUpCode' AS code FROM audit_logs WHERE action = 'CUSTOMER_REPORT_FOLLOW_UP' AND entity_id = ? ORDER BY created_at, code", parent);
+        assertThat(audit).extracting(row -> row.get("code")).containsExactlyInAnyOrder(second, third);
+        assertThat(audit).allSatisfy(row -> assertThat(row).containsEntry("user_id", null).containsEntry("ip_address", null));
+
+        JsonNode list = fixtures.api("GET", "/api/v1/customer-reports?machineId=" + order.shop().machineId(), null, admin.token(), 200);
+        assertThat(codes(list)).containsExactly(first);
+        assertThat(list.at("/content/0/followUpCount").asLong()).isEqualTo(2);
+        JsonNode detail = fixtures.api("GET", "/api/v1/customer-reports/" + parent, null, admin.token(), 200);
+        assertThat(detail.path("parentReportId").isNull()).isTrue();
+        assertThat(detail.path("followUps").findValuesAsText("code")).containsExactlyInAnyOrder(second, third);
+        JsonNode added = null;
+        for (JsonNode f : detail.path("followUps")) if (f.path("code").asText().equals(second)) added = f;
+        assertThat(added.path("description").asText()).isEqualTo("Gửi thêm ảnh");
+        assertThat(added.path("contact").path("phone").asText()).isEqualTo(PHONE);
+        assertThat(added.path("photos").get(0).path("url").asText()).contains("sig=");
+        // The worker sees it with masked contact data, and the photo through the follow-up.
+        JsonNode forStaff = fixtures.api("GET", "/api/v1/customer-reports/" + parent, null, staff.token(), 200);
+        assertThat(forStaff.path("followUps")).hasSize(2);
+        assertThat(forStaff.toString()).doesNotContain(PHONE, EMAIL);
+        assertThat(mvc.perform(get("/api/v1/customer-reports/" + reportId(second) + "/photos/" + added.path("photos").get(0).path("id").asText())
+                .header("Authorization", "Bearer " + staff.token())).andReturn().getResponse().getStatus()).isEqualTo(302);
+        assertThat(fixtures.api("GET", "/api/v1/work-orders/" + workOrder, null, admin.token(), 200).path("linkedReports")).hasSize(1);
+
+        // One decision for all of them, taken on the report itself.
+        assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + reportId(second), null, admin.token(), 200).path("parentReportId").asText()).isEqualTo(parent.toString());
+        for (var action : Map.of("review", Map.of(), "resolve", Map.of("resolution", "FIXED"), "reject", Map.of("resolution", "SPAM")).entrySet())
+            assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/" + action.getKey(), action.getValue(), admin.token(), 409)
+                    .path("message").asText()).startsWith("REPORT_IS_FOLLOW_UP");
+        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/review", null, admin.token(), 200);
+        assertThat(column(second, "status")).isEqualTo("IN_REVIEW");
+        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/resolve", Map.of("resolution", "FIXED", "note", "Đã đổi"), admin.token(), 200);
+        for (String code : List.of(first, second, third)) {
+            assertThat(column(code, "status")).isEqualTo("RESOLVED");
+            assertThat(column(code, "resolution")).isEqualTo("FIXED");
+        }
+        // Closed: the next submission is a report of its own, and a refund closes it with its follow-up.
+        limiter.reset();
+        String fourth = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
+        assertThat(column(fourth, "parent_report_id")).isNull();
+        assertThat(column(fourth, "status")).isEqualTo("NEW");
+        assertThat(notifications(fourth)).isPositive();
+        String fifth = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
+        fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(order.orderId())) + "/refund",
+                Map.of("reason", "DISPENSE_FAILED", "transferReference", "FT-FOLLOW-1"), admin.token(), 200);
+        for (String code : List.of(fourth, fifth)) assertThat(column(code, "resolution")).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void submissionsForOneOrderAtTheSameTimeBecomeOneReport() throws Exception {
+        PlacedOrder order = failedOrder();
+        String token = orderToken(order);
+        int parallel = 4;
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(parallel)) {
+            List<java.util.concurrent.Future<Integer>> results = new ArrayList<>();
+            for (int i = 0; i < parallel; i++) {
+                String remote = "198.19.0." + (i + 1);
+                results.add(pool.submit(() -> {
+                    start.await();
+                    var builder = multipart(ORDER_FORM + token + "/reports");
+                    builder.file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(orderReport("PAID_NOT_RECEIVED", null))));
+                    builder.with(r -> { r.setRemoteAddr(remote); return r; });
+                    return mvc.perform(builder).andReturn().getResponse().getStatus();
+                }));
+            }
+            start.countDown();
+            for (var result : results) assertThat(result.get()).isEqualTo(201);
+        }
+        assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ? AND parent_report_id IS NULL", order.orderId())).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ?", order.orderId())).isEqualTo(parallel);
+        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id = ? AND source = 'CUSTOMER_REPORT'", order.shop().machineId())).isEqualTo(1);
+    }
+
+    @Test
+    void orderLinksShareTheLimitsOfTheMachineForm() throws Exception {
+        PlacedOrder order = failedOrder();
+        String token = orderToken(order);
+        for (int i = 0; i < 5; i++) submitForOrder(token, Map.of("type", "NOPE"), 400);
+        submitForOrder(token, orderReport("OTHER", "x"), 429);
+        limiter.reset();
+        for (int i = 0; i < 60; i++) assertThat(raw(token(order), Map.of("type", "NOPE"), "198.18.2." + (i + 1), null).getResponse().getStatus()).isEqualTo(400);
+        submitForOrder(token, orderReport("OTHER", "x"), 429);
+        limiter.reset();
+        for (int i = 0; i < 30; i++) publicJson(get(ORDER_FORM + token), 200);
+        publicJson(get(ORDER_FORM + token), 429);
+    }
+
     // ---- helpers ----
+
+    private Map<String, Object> orderReport(String type, String description) {
+        var body = report(type, null, description);
+        body.remove("orderCode");
+        return body;
+    }
+
+    private JsonNode submitForOrder(String token, Map<String, Object> body, int expected, MockMultipartFile... photos) throws Exception {
+        var builder = multipart(ORDER_FORM + token + "/reports");
+        builder.file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(body)));
+        for (var photo : photos) builder.file(photo);
+        return perform(builder, expected);
+    }
+
+    private String orderToken(PlacedOrder order) {
+        return jdbc.queryForObject("SELECT report_token FROM orders WHERE id=?", String.class, order.orderId());
+    }
+
+    private Instant createdAt(PlacedOrder order) {
+        return jdbc.queryForObject("SELECT created_at FROM orders WHERE id=?", java.sql.Timestamp.class, order.orderId()).toInstant();
+    }
 
     private Map<String, Object> report(String type, String orderCode, String description) {
         Map<String, Object> body = new LinkedHashMap<>();

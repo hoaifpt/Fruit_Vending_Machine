@@ -1,26 +1,25 @@
-# Issue #110 — [BE] Per-slot Low-stock Threshold, Refill Target and Suggested Restock
+# Issue #113 — [BE] Per-order Incident Report Link, Valid 7 Days
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/110
-Branch: feature/110-slot-thresholds (from origin/dev 228adee), git worktree ../backend-110.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/113
+Branch: feature/113-order-report-link (from origin/dev 8d1c395), git worktree ../backend-113.
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge; no issue comments. Ticking verified
-GitHub checkboxes allowed. Backend only: the web is another repository and another team.
+GitHub checkboxes allowed. Backend only: the web and the kiosk UI are another repository and another team.
 
 ## Scope delivered
-- V37 (DATABASE.md §40), GET/PUT /inventory-settings, thresholds and target on the slot and machine PUT and in the responses.
-- LOW_STOCK alerts with details and a Vietnamese suggestion; refreshed quietly; notification link with alertId; RESTOCK assignees told.
-- Restock suggestions with batch; stock map with thresholds and belowThreshold. Swagger, api-contract/api.yaml, .ai docs.
+- V38 (DATABASE.md §41). GET/POST /public/order-reports/{orderToken}[/reports]; GET /kiosk/incident-report-link?orderId= (orderCode removed).
+- One open report per order, follow-ups, followUpCount in the list and followUps in the detail. Swagger, api-contract/api.yaml, .ai docs.
 
 ## Decisions / deviations
-- PUT slot / machine is a whole replacement: lowStockThreshold or refillTarget left out (or null) is cleared.
-- An empty column has no current product; the alert then suggests the last product it held (suggestedProduct). currentProduct and the lines
-  planned by "from suggestions" are unchanged.
-- details.action can also be NONE with suggestedQty 0 (column already holds its target, e.g. all bowls reserved).
-- EMPTY_THEN_LOAD follows the existing suggestion rule, so it also covers bowls expiring today and a blocked head.
-- belowThreshold in the stock map uses the count of the LOW_STOCK alert, not counts.sellable (which is 0 while the machine is not ACTIVE).
-- Two slots of one product may be suggested the same batch; nothing is reserved by a suggestion.
+- The backfill uses gen_random_uuid (32 hexadecimal characters) instead of gen_random_bytes: pgcrypto is not installed.
+- The machine form with a matching order code follows the same rule (one open report per order).
+- types, required fields and maxPhotoBytes (2 MB) are today's values: the two forms, new types and 15 MB photos belong to the next proposal (ĐX-7).
+- The verdict of an order link is computed for every type, so any type can make the order a refund candidate.
+- Works for an INACTIVE machine (the customer has paid there). The kiosk gets 410 for an order older than 7 days.
+- Follow-ups are noted on the unfinished work order, share the parent's status and cannot be decided alone (409 REPORT_IS_FOLLOW_UP).
+- Audit action CUSTOMER_REPORT_FOLLOW_UP (the issue says FOLLOW_UP), named like the other report actions.
 
 ## Non-goals
-Frontend changes (the prefilled restock form itself).
+ĐX-7 (bank account, spoiled fruit, batch check); frontend changes.
 
 ## Status and verification
 See HANDOFF.md.

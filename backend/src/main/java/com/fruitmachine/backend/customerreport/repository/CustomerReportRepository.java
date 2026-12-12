@@ -32,12 +32,26 @@ public interface CustomerReportRepository extends JpaRepository<CustomerReport, 
     @Query("select r from CustomerReport r where r.id = :id")
     Optional<CustomerReport> findForUpdateById(@Param("id") UUID id);
 
-    /** The oldest open report of the order that already has a work order (later reports of the same order join it). */
-    Optional<CustomerReport> findFirstByOrderIdAndStatusInAndWorkOrderIdNotNullOrderByCreatedAtAscIdAsc(UUID orderId, Collection<ReportStatus> statuses);
+    /** Issue #113: the submissions added to a report, oldest first. */
+    List<CustomerReport> findByParentReportIdOrderByCreatedAtAscIdAsc(UUID parentReportId);
 
-    /** Open reports of an order, locked; a recorded refund closes them. */
+    interface FollowUpCount {
+        UUID getParentId();
+
+        long getTotal();
+    }
+
+    @Query("select r.parentReportId as parentId, count(r) as total from CustomerReport r where r.parentReportId in :ids group by r.parentReportId")
+    List<FollowUpCount> countFollowUps(@Param("ids") Collection<UUID> ids);
+
+    /** Issue #113: a follow-up came in. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("update CustomerReport r set r.updatedAt = :now where r.id = :id")
+    void touch(@Param("id") UUID id, @Param("now") java.time.Instant now);
+
+    /** The open report of an order (at most one, uq_customer_reports_open_order), locked: a follow-up joins it, a recorded refund closes it. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select r from CustomerReport r where r.orderId = :orderId and r.status in :statuses order by r.id")
+    @Query("select r from CustomerReport r where r.orderId = :orderId and r.parentReportId is null and r.status in :statuses order by r.id")
     List<CustomerReport> findForUpdateByOrderIdAndStatusIn(@Param("orderId") UUID orderId, @Param("statuses") Collection<ReportStatus> statuses);
 
     interface LinkedReport {
@@ -56,6 +70,6 @@ public interface CustomerReportRepository extends JpaRepository<CustomerReport, 
 
     /** Reports of a page of work orders, one query (work order responses). */
     @Query(value = "SELECT work_order_id AS workOrderId, id, code, type, verdict, status FROM customer_reports"
-            + " WHERE work_order_id IN (:ids) ORDER BY created_at, id", nativeQuery = true)
+            + " WHERE work_order_id IN (:ids) AND parent_report_id IS NULL ORDER BY created_at, id", nativeQuery = true)
     List<LinkedReport> findLinked(@Param("ids") Collection<UUID> workOrderIds);
 }

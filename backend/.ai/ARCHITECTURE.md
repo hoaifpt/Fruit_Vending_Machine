@@ -728,3 +728,13 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
   calls it once per machine, only when a slot is low, and stores the result in the LOW_STOCK alert (`alerts.details` and the text).
 - A LOW_STOCK alert notifies the ALERT_NOTIFY holders (`/admin/tickets/new?machineId=..&from=low-stock&alertId=..`; the form reads
   `GET /alerts/{id}` → `details`) and the assignee of every unfinished RESTOCK work order of the machine (opens that work order).
+
+## 27. Report link of an order — Issue #113
+
+- `OrderReportLinks` resolves the public token (404 unknown, 410 `GoneException` after 7 days). Both public forms end in one private
+  `PublicReportService.submit`; only the source of machine, order and verdict differs.
+- Submissions of one order are serialised by a transaction advisory lock (class "FVR", order id), then the open parent row is locked; a decision or a
+  refund locks the same row first and reads the follow-ups afterwards, so none is missed.
+- Admin actions work on the parent only (409 REPORT_IS_FOLLOW_UP) and apply to its follow-ups. Lists, counts and work orders show parents.
+- Rate limits: the order link counts against the machine of the order (same key as the machine link).
+- The audit row CUSTOMER_REPORT_FOLLOW_UP has no user and no address: the raw IP of a customer is never stored.

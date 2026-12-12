@@ -232,7 +232,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     }
 
     @Test
-    void aCustomerReportIsToldAlsoWhenItJoinsAWorkOrderAndCarriesNoContactData() throws Exception {
+    void aCustomerReportIsToldOncePerOrderAndCarriesNoContactData() throws Exception {
         PlacedOrder order = failedOrder();
         jdbc.update("DELETE FROM notifications");
         UUID machine = order.shop().machineId();
@@ -244,7 +244,8 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(mine(staff, NotificationType.CUSTOMER_REPORT)).isEmpty();
         String second = submitReport(machine, "PAID_NOT_RECEIVED", order.orderCode(), null);
         assertThat(count("SELECT count(DISTINCT work_order_id) FROM customer_reports WHERE code IN (?, ?)", first, second)).isEqualTo(1);
-        assertThat(mine(admin, NotificationType.CUSTOMER_REPORT)).hasSize(2);
+        // Issue #113: added to the open report of the order, which the managers know already.
+        assertThat(mine(admin, NotificationType.CUSTOMER_REPORT)).hasSize(1);
         // An order code that matches no order is the customer's free text: not repeated.
         submitReport(machine, "PAID_NOT_RECEIVED", UNKNOWN_ORDER, null);
         assertThat(mine(admin, NotificationType.CUSTOMER_REPORT).getFirst().path("title").asText()).isEqualTo("Khách báo không nhận hàng máy " + machineCode(machine));

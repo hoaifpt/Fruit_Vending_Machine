@@ -51,6 +51,10 @@ public class Order extends CreatedEntity {
     @Column(name = "total_amount", precision = 12, scale = 2, nullable = false)
     private BigDecimal totalAmount;
 
+    /** Issue #113: token of the order's public report link (valid 7 days); a secret of the customer: never in responses, logs or audit rows. */
+    @Column(name = "report_token", length = 32, unique = true, updatable = false)
+    private String reportToken;
+
     @Column(name = "paid_at", columnDefinition = "timestamptz")
     private Instant paidAt;
 

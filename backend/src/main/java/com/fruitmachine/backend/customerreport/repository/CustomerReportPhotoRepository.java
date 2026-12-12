@@ -12,6 +12,8 @@ public interface CustomerReportPhotoRepository extends JpaRepository<CustomerRep
     interface PhotoInfo {
         UUID getId();
 
+        UUID getReportId();
+
         String getContentType();
 
         int getSizeBytes();
@@ -24,10 +26,10 @@ public interface CustomerReportPhotoRepository extends JpaRepository<CustomerRep
     }
 
     /** Metadata only: the image bytes are loaded by the photo endpoint alone. */
-    @Query("select p.id as id, p.contentType as contentType, p.sizeBytes as sizeBytes, m.thumbnailBlobName as thumbnailBlobName,"
+    @Query("select p.id as id, p.reportId as reportId, p.contentType as contentType, p.sizeBytes as sizeBytes, m.thumbnailBlobName as thumbnailBlobName,"
             + " m.blobName as blobName from CustomerReportPhoto p left join MediaFile m on m.id = p.mediaId"
-            + " where p.reportId = :reportId order by p.createdAt, p.id")
-    List<PhotoInfo> findInfoByReportId(@Param("reportId") UUID reportId);
+            + " where p.reportId in :reportIds order by p.createdAt, p.id")
+    List<PhotoInfo> findInfoByReportIds(@Param("reportIds") java.util.Collection<UUID> reportIds);
 
     Optional<CustomerReportPhoto> findByIdAndReportId(UUID id, UUID reportId);
 

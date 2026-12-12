@@ -21,12 +21,14 @@ public class PublicReportWebConfig implements WebMvcConfigurer {
     private final ObjectProvider<SlidingWindowRateLimiter> limiter;
     private final ObjectProvider<ClientIpResolver> clients;
     private final PublicReportProperties properties;
+    private final ObjectProvider<com.fruitmachine.backend.customerreport.service.OrderReportLinks> orderLinks;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         SlidingWindowRateLimiter rateLimiter = limiter.getIfAvailable();
         ClientIpResolver resolver = clients.getIfAvailable();
         if (rateLimiter == null || resolver == null) return;
-        registry.addInterceptor(new PublicReportRateLimitInterceptor(rateLimiter, resolver, properties)).addPathPatterns("/api/v1/public/report-forms/**");
+        registry.addInterceptor(new PublicReportRateLimitInterceptor(rateLimiter, resolver, properties,
+                token -> orderLinks.getObject().machineToken(token))).addPathPatterns("/api/v1/public/report-forms/**", "/api/v1/public/order-reports/**");
     }
 }

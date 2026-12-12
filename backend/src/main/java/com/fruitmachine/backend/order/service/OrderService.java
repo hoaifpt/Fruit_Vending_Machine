@@ -109,6 +109,7 @@ public class OrderService {
         order.setMachine(machine);
         order.setStatus(OrderStatus.PENDING_PAYMENT);
         order.setOrderCode(newOrderCode());
+        order.setReportToken(com.fruitmachine.backend.customerreport.service.ReportSupport.newReportToken());
         order.setExpiresAt(expiresAt);
         // One purchase = one bowl; immutable price snapshot, later product price or discount changes never alter an existing order.
         order.setSubtotal(price.originalPrice());

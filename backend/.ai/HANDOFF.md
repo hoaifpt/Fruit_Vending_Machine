@@ -1,3 +1,16 @@
+# Chat handoff - Issue #113, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-113 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/113, report link per order, valid 7 days.
+Branch feature/113-order-report-link from origin/dev 8d1c395 (#110 merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 1004 tests, 1 failure
+(AzuriteMediaStorageTest signed URL expiry: the Docker clock of this PC runs behind; passes in CI).
+Checkboxes of #113 ticked except the one that requires a fully green verify.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #110, 2026-12-12
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-110 (git worktree of the backend repository), Spring module backend/.

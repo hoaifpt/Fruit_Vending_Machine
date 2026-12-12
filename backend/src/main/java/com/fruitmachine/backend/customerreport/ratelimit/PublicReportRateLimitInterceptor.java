@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.customerreport.ratelimit;
 
+import java.util.Optional;
+import java.util.function.Function;
 import com.fruitmachine.backend.customerreport.config.PublicReportProperties;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -21,6 +23,8 @@ public class PublicReportRateLimitInterceptor implements HandlerInterceptor {
     private final SlidingWindowRateLimiter limiter;
     private final ClientIpResolver clients;
     private final PublicReportProperties properties;
+    /** Issue #113: the report token of the machine of an order link, so both links share the limit of the machine. */
+    private final Function<String, Optional<String>> machineOfOrder;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -31,6 +35,8 @@ public class PublicReportRateLimitInterceptor implements HandlerInterceptor {
             Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
             if (variables instanceof Map<?, ?> map && map.get("reportToken") instanceof String token) {
                 check("machine:" + token, properties.rateLimitPerMachinePerHour(), HOUR);
+            } else if (variables instanceof Map<?, ?> map && map.get("orderToken") instanceof String token) {
+                machineOfOrder.apply(token).ifPresent(machine -> check("machine:" + machine, properties.rateLimitPerMachinePerHour(), HOUR));
             }
         } else {
             check("form:" + source, properties.formRateLimitPerMinute(), MINUTE);

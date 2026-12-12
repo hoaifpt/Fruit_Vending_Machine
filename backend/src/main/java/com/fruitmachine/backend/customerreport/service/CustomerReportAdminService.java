@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.customerreport.service;
 
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.common.exception.BadRequestException;
@@ -50,6 +53,7 @@ import org.springframework.validation.annotation.Validated;
 public class CustomerReportAdminService {
     public static final String FINAL = "REPORT_ALREADY_CLOSED";
     public static final String NOT_NEW = "REPORT_NOT_NEW";
+    public static final String FOLLOW_UP = "REPORT_IS_FOLLOW_UP";
     public static final String AUDIT_REVIEWED = "CUSTOMER_REPORT_REVIEWED";
     public static final String AUDIT_RESOLVED = "CUSTOMER_REPORT_RESOLVED";
     public static final String AUDIT_REJECTED = "CUSTOMER_REPORT_REJECTED";
@@ -71,6 +75,8 @@ public class CustomerReportAdminService {
         if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) throw new BadRequestException("page must be >= 0 and size 1..100");
         if (from != null && to != null && to.isBefore(from)) throw new BadRequestException("to must not be before from");
         List<Specification<CustomerReport>> filters = new ArrayList<>();
+        // Issue #113: a follow-up is shown under its report.
+        filters.add((r, q, cb) -> cb.isNull(r.get("parentReportId")));
         if (status != null) filters.add((r, q, cb) -> cb.equal(r.get("status"), status));
         if (type != null) filters.add((r, q, cb) -> cb.equal(r.get("type"), type));
         if (verdict != null) filters.add((r, q, cb) -> cb.equal(r.get("verdict"), verdict));
@@ -84,10 +90,12 @@ public class CustomerReportAdminService {
         }
         var result = reports.findAll(Specification.allOf(filters),
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
+        Map<UUID, Long> followUps = result.isEmpty() ? Map.of() : reports.countFollowUps(result.getContent().stream().map(CustomerReport::getId).toList()).stream()
+                .collect(Collectors.toMap(CustomerReportRepository.FollowUpCount::getParentId, CustomerReportRepository.FollowUpCount::getTotal));
         boolean full = false; // lists always mask contact data
         var content = result.getContent().stream().map(r -> new CustomerReportSummaryResponse(r.getId(), r.getCode(), r.getType(), r.getStatus(),
                 r.getVerdict(), r.getMachineId(), r.getMachine().getCode(), r.getOrderCodeInput(), r.getOrderId(), ReportSupport.contact(r, full),
-                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt())).toList();
+                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt(), followUps.getOrDefault(r.getId(), 0L))).toList();
         return new CustomerReportPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -122,6 +130,7 @@ public class CustomerReportAdminService {
         if (report.getStatus() != ReportStatus.NEW) throw conflict(NOT_NEW, "only a NEW report can be taken into review");
         ReportStatus before = report.getStatus();
         report.setStatus(ReportStatus.IN_REVIEW);
+        for (CustomerReport followUp : openFollowUps(report)) followUp.setStatus(ReportStatus.IN_REVIEW);
         reports.flush();
         audit.write(AUDIT_REVIEWED, "CustomerReport", report.getId(), state(before, null), state(report.getStatus(), null));
         return reload(id);
@@ -145,7 +154,7 @@ public class CustomerReportAdminService {
         int closed = 0;
         for (CustomerReport report : reports.findForUpdateByOrderIdAndStatusIn(orderId, ReportStatus.OPEN)) {
             ReportStatus before = report.getStatus();
-            apply(report, ReportStatus.RESOLVED, ReportResolution.REFUNDED, note, actor);
+            applyToAll(report, ReportStatus.RESOLVED, ReportResolution.REFUNDED, note, actor);
             audit.write(actor, AUDIT_RESOLVED, "CustomerReport", report.getId(), state(before, null), state(report.getStatus(), ReportResolution.REFUNDED));
             closed++;
         }
@@ -159,10 +168,21 @@ public class CustomerReportAdminService {
         CustomerReport report = lock(id);
         requireOpen(report);
         ReportStatus before = report.getStatus();
-        apply(report, target, request.resolution(), request.note(), audit.actor());
+        applyToAll(report, target, request.resolution(), request.note(), audit.actor());
         reports.flush();
         audit.write(action, "CustomerReport", report.getId(), state(before, null), state(target, request.resolution()));
         return reload(id);
+    }
+
+    /** Issue #113: one decision for the report and everything added to it. */
+    private void applyToAll(CustomerReport report, ReportStatus target, ReportResolution resolution, String note, User actor) {
+        apply(report, target, resolution, note, actor);
+        for (CustomerReport followUp : openFollowUps(report)) apply(followUp, target, resolution, note, actor);
+    }
+
+    /** Read after the report row is locked: a new follow-up needs that lock, so none can be missed. */
+    private List<CustomerReport> openFollowUps(CustomerReport report) {
+        return reports.findByParentReportIdOrderByCreatedAtAscIdAsc(report.getId()).stream().filter(r -> r.getStatus().open()).toList();
     }
 
     private void apply(CustomerReport report, ReportStatus target, ReportResolution resolution, String note, User actor) {
@@ -175,7 +195,10 @@ public class CustomerReportAdminService {
     }
 
     private CustomerReport lock(UUID id) {
-        return reports.findForUpdateById(id).orElseThrow(CustomerReportAdminService::missing);
+        CustomerReport report = reports.findForUpdateById(id).orElseThrow(CustomerReportAdminService::missing);
+        if (report.getParentReportId() != null)
+            throw conflict(FOLLOW_UP, "the report was added to another report of the same order; decide that one (parentReportId " + report.getParentReportId() + ")");
+        return report;
     }
 
     private static void requireOpen(CustomerReport report) {
@@ -209,15 +232,18 @@ public class CustomerReportAdminService {
                     .setParameter("id", report.getBatchId()).getSingleResult();
             batch = new ReportBatchResponse(report.getBatchId(), (String) row[0], (String) row[1], (Instant) row[2]);
         }
-        var photoList = photos.findInfoByReportId(report.getId()).stream()
-                .map(p -> new ReportPhotoResponse(p.getId(), p.getContentType(), p.getSizeBytes(), media.signedUrl(p.getThumbnailBlobName()),
-                        media.signedUrl(p.getBlobName()))).toList();
+        List<CustomerReport> followUps = reports.findByParentReportIdOrderByCreatedAtAscIdAsc(report.getId());
+        Map<UUID, List<ReportPhotoResponse>> photoLists = photos.findInfoByReportIds(Stream.concat(Stream.of(report), followUps.stream()).map(CustomerReport::getId).toList())
+                .stream().collect(Collectors.groupingBy(CustomerReportPhotoRepository.PhotoInfo::getReportId, Collectors.mapping(p -> new ReportPhotoResponse(p.getId(),
+                        p.getContentType(), p.getSizeBytes(), media.signedUrl(p.getThumbnailBlobName()), media.signedUrl(p.getBlobName())), Collectors.toList())));
         var by = report.getResolvedBy();
         var machine = report.getMachine();
         return new CustomerReportDetailResponse(report.getId(), report.getCode(), report.getType(), report.getStatus(), report.getVerdict(),
                 report.getMachineId(), machine.getCode(), machine.getName(), report.getDescription(), report.getOrderCodeInput(), order, batch,
-                ReportSupport.contact(report, manager()), photoList, workOrder(report), report.getResolution(), report.getResolutionNote(),
-                by == null ? null : new ReportActorResponse(by.getId(), by.getFullName()), report.getResolvedAt(), report.getCreatedAt(), report.getUpdatedAt());
+                ReportSupport.contact(report, manager()), photoLists.getOrDefault(report.getId(), List.of()), workOrder(report), report.getResolution(), report.getResolutionNote(),
+                by == null ? null : new ReportActorResponse(by.getId(), by.getFullName()), report.getResolvedAt(), report.getCreatedAt(), report.getUpdatedAt(),
+                report.getParentReportId(), followUps.stream().map(f -> new ReportFollowUpResponse(f.getId(), f.getCode(), f.getType(), f.getVerdict(), f.getDescription(),
+                        ReportSupport.contact(f, manager()), photoLists.getOrDefault(f.getId(), List.of()), f.getCreatedAt())).toList());
     }
 
     private static ReportWorkOrderResponse workOrder(CustomerReport report) {
