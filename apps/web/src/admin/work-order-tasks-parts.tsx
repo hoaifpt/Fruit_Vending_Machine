@@ -1,7 +1,7 @@
 // "Việc theo cột" of a work order (backend #93, docs/work-orders.md): which job may be done on which column. The Admin
 // (WORK_ORDER_MANAGE) adds a task (column, type, instructions), edits its instructions and takes out one nothing was done
-// for, until the work order is sent for review; the STAFF assignee of an IN_PROGRESS work order does the work from the
-// machine's Bảo trì tab (one link per task), marks a task done (REMOVE_DAMAGED, GATE_SERVICE, or once its condition holds),
+// for, until the work order is sent for review; the STAFF assignee of an IN_PROGRESS work order does the work right here:
+// Đợt 4 (ĐX-5) each OPEN task shows the gate buttons it needs (./task-gates-parts.tsx), marks a task done (REMOVE_DAMAGED, GATE_SERVICE, or once its condition holds),
 // skips it with a reason the reviewer sees, or reopens one closed by hand. Most tasks complete by themselves when the column
 // is in order. A work order started before tasks existed (legacyColumnScope) has none. Rules: ./work-order-tasks.ts.
 import { useState } from 'react'
@@ -14,7 +14,8 @@ import { FormField } from '../components/ui/form-field.tsx'
 import { NativeSelect, Textarea } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
 import { formatDateTime } from '../lib/format.ts'
-import { ConfirmDialog, ErrorState, FormSheet, Link, Loading, useForm } from './kit.tsx'
+import { ConfirmDialog, ErrorState, FormSheet, Loading, useForm } from './kit.tsx'
+import { TicketGatesState, pairsOfTask, useTicketGates } from './task-gates-parts.tsx'
 import { HEADING, HINT, PANEL } from './payment-parts.tsx'
 import type { TicketViewer } from './tickets.ts'
 import { errorMessage, useApi } from './useApi.ts'
@@ -27,12 +28,6 @@ const TOUCH = 'max-sm:h-11'
 const WARN_BOX = 'mb-3 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground'
 const STATUS_TONE: Record<string, string> = { OPEN: 'bg-status-warning text-status-warning-foreground', DONE: 'bg-primary/10 text-primary', SKIPPED: 'bg-muted text-muted-foreground' }
 
-/** The machine's Bảo trì tab, on this work order and column. */
-export function taskConsolePath(ticket: Pick<WorkOrder, 'id' | 'machineId'>, slotId: string | undefined): string {
-  const query = new URLSearchParams({ tab: 'maintenance', workOrder: ticket.id ?? '' })
-  if (slotId) query.set('maintenanceSlot', slotId)
-  return `/admin/machines/${ticket.machineId}?${query}`
-}
 /** Who may change the task list: a manager, while the work order is not sent for review, done or cancelled. */
 export const mayPlanTasks = (ticket: Pick<WorkOrder, 'status'>, viewer: Pick<TicketViewer, 'canWrite'>) =>
   viewer.canWrite && (ticket.status === 'OPEN' || ticket.status === 'ASSIGNED' || ticket.status === 'IN_PROGRESS')
@@ -52,10 +47,14 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
   const planning = mayPlanTasks(ticket, viewer)
   const working = mayWorkTasks(ticket, viewer)
   const warning = operateWarning(ticket)
+  const refresh = () => { setTick(value => value + 1); changed() }
+  const gates = useTicketGates(ticket, tasks.data, working && !legacy, refresh)
   if (legacy) return null
   const list = tasks.data ?? []
   if (!planning && !list.length && !warning && tasks.data) return null
-  const refresh = () => { setTick(value => value + 1); changed() }
+  // A column whose gate is still open, with no OPEN task showing its buttons: its close stays reachable.
+  const taskSlots = new Set(list.filter(task => task.status === 'OPEN').map(task => task.slotId))
+  const strayOpen = working ? gates.openSlots.filter(slot => !taskSlots.has(slot.id)) : []
 
   async function run(task: WorkOrderTask, what: 'done' | 'reopen') {
     if (busy) return
@@ -77,12 +76,17 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
     </h2>
     {warning && <p role="alert" className={WARN_BOX}>{warning}</p>}
     <p className={HINT}>{working
-      ? 'Làm từng việc ở thẻ Bảo trì của máy: chỉ thao tác thuộc việc đang mở của ngăn mới gửi được, lý do rút hộp lấy theo việc. Phần lớn việc tự xong khi ngăn đã ổn; việc rút hộp hỏng và kiểm tra cổng nạp thì bấm “Đánh dấu xong”. Check-out cần mọi việc xong hoặc bỏ qua.'
+      ? 'Làm từng việc ngay tại đây bằng các nút cổng của ngăn: lấy tô ra thì Mở tất cả → lấy tô → Đóng tất cả; tô kẹt thì Mở ngăn dưới → lấy tô → Đóng ngăn dưới. Khi đóng, ghi lại đã làm gì. Phần lớn việc tự xong khi ngăn đã ổn; việc rút hộp hỏng và kiểm tra cổng thì bấm “Đánh dấu xong”. Check-out cần mọi việc xong hoặc bỏ qua và mọi cổng đã đóng.'
       : 'Mỗi việc nói rõ nhân viên được làm gì trên ngăn nào (rút hộp hết hạn / kẹt / hỏng, xả cả cột, kiểm tra cổng nạp). Ngoài các việc này nhân viên chỉ được đóng cột và đóng cổng nạp.'}</p>
     {planning && <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className={TOUCH} data-focus-key={`ticket-task-add-${ticket.id}`}
         disabled={list.length >= TASK_LIMIT} onClick={() => setDialog({ kind: 'add' })}>Thêm việc</Button>
       {list.length >= TASK_LIMIT && <span className="text-[13px] text-muted-foreground">Đã đủ {TASK_LIMIT} việc.</span>}
+    </div>}
+    {working && <TicketGatesState gates={gates} />}
+    {strayOpen.length > 0 && <div className="mb-3 grid gap-2 rounded-lg border border-destructive/30 px-3.5 py-3">
+      <p className="text-[13px] font-medium text-destructive">Cổng còn mở: ngăn {strayOpen.map(slot => slot.slotCode).join(', ')}. Đóng lại trước khi check-out.</p>
+      {strayOpen.map(slot => <div key={slot.id}>{gates.control(slot.id, [])}</div>)}
     </div>}
     {failure && <p role="alert" className="mb-3 rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive">{failure}</p>}
     {tasks.error && !tasks.data ? <ErrorState error={tasks.error} retry={tasks.reload} />
@@ -100,9 +104,9 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
           {task.status === 'OPEN' && working && task.blockedReason && <p className="text-[13px] text-muted-foreground">Chưa thao tác được: {blockedText(task.blockedReason)}</p>}
           {task.status === 'SKIPPED' && <p className="text-[13px]">Lý do bỏ qua: {task.skipReason || '—'}</p>}
           {task.status === 'DONE' && <p className="text-xs text-muted-foreground">{task.doneBy?.fullName ? `Xong bởi ${task.doneBy.fullName}` : 'Hệ thống tự đánh dấu xong khi ngăn đã ổn'} · {formatDateTime(task.doneAt)}</p>}
+          {working && task.status === 'OPEN' && gates.control(task.slotId, pairsOfTask(task.type))}
           <div className="flex flex-wrap gap-1.5 empty:hidden">
             {working && task.status === 'OPEN' && <>
-              <Button asChild size="sm" className={TOUCH}><Link to={taskConsolePath(ticket, task.slotId)} className="no-underline">Làm ở thẻ Bảo trì</Link></Button>
               <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Đánh dấu xong việc ${taskTypeLabel(task.type).toLowerCase()} ngăn ${task.slotCode}`}
                 disabled={!!busy} onClick={() => void run(task, 'done')}>{busy === `done|${task.id}` ? 'Đang lưu…' : 'Đánh dấu xong'}</Button>
               <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Bỏ qua việc ${taskTypeLabel(task.type).toLowerCase()} ngăn ${task.slotCode}`}

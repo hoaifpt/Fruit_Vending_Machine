@@ -1,8 +1,8 @@
 // I2/I3 Tồn kho: map of a machine (`?machineId=`, default view) where each slot is a column of stacked boxes, the bottom
 // one (the head) being the box sold next. A head that is expired or failed to dispense blocks the slot and says why.
 // `?view=list` keeps the list of boxes with its filters. Đợt 4 (ĐX-5): the page only shows stock; loading and taking
-// bowls out are done with the six gate buttons of the machine's maintenance tab (../slot-control-parts.tsx), under the
-// worker's work order: a column links there ("Nạp tô", "Lấy tô hết hạn", "Gỡ tô kẹt"). A box whose batch expires today
+// bowls out are done with the gate buttons inside the worker's IN_PROGRESS work order of the machine (restock steps, or
+// the column tasks of the ticket): a column links there ("Nạp tô", "Lấy tô hết hạn", "Gỡ tô kẹt"). A box whose batch expires today
 // carries "Giảm giá hôm nay" (discountEligibleToday, backend #61). Rules: ../inventory-map.ts. Each slot links to its
 // history and a blocking head to the history of that box (screen I4, ./InventoryHistoryPage.tsx).
 // Connectivity (FE 6.4): the machine picker and the map header show "Trực tuyến" / "Mất kết nối (OFFLINE)" (180 s rule of
@@ -11,7 +11,7 @@ import { useId, useState } from 'react'
 import { ArrowDownToLine, CircleAlert, Lock, PackageMinus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { inventoryApi, machinesApi, slotsApi } from '../../api/resources.ts'
-import type { InventoryItem } from '../../api/resources.ts'
+import type { InventoryItem, WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { Skeleton } from '../../components/ui/skeleton.tsx'
@@ -33,15 +33,17 @@ import { CONNECTION_POLL_MS } from '../connection.ts'
 import type { Connectivity } from '../connection.ts'
 import { useApi } from '../useApi.ts'
 import { useLiveLastSeen } from '../useConnection.ts'
-import { newRestockPath } from '../tickets.ts'
+import { isRestock, newRestockPath, ticketPath } from '../tickets.ts'
+import { restockPath } from '../restock.ts'
+import { useMachineWork } from '../machine-work.ts'
 import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
 import { LowStockSetting } from '../stock-settings-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
 import { columnOpenText } from '../maintenance-commands.ts'
 
-/** Đợt 4: the maintenance tab of the column's machine, with the column picked: where its gate buttons are. */
-const controlPath = (slot: { machineId?: string; id?: string }) => `/admin/machines/${encodeURIComponent(slot.machineId ?? '')}?tab=maintenance&maintenanceSlot=${encodeURIComponent(slot.id ?? '')}`
+/** Đợt 4: where the caller's gate buttons for this machine are: the restock steps, or the tasks of the work order. */
+const workPathOf = (order: WorkOrder | undefined) => (!order ? undefined : isRestock(order) ? restockPath(order.id ?? '') : `${ticketPath(order.id)}#ticket-tasks`)
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
 const VIEW_LABELS: Record<InventoryView, string> = { map: 'Sơ đồ ngăn', list: 'Danh sách hộp' }
@@ -67,7 +69,7 @@ function InventoryPage() {
 
   return <>
     <PageHead title="Tồn kho"
-      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được lấy ra. ${canMaintain ? 'Nạp và lấy tô ra bằng các nút cổng ở tab Bảo trì của máy, theo phiếu bạn đang làm.' : 'Bạn chỉ xem; nạp và lấy tô do nhân viên làm theo phiếu công việc.'}`} />
+      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được lấy ra. ${canMaintain ? 'Nạp và lấy tô ra bằng các nút cổng trong phiếu bạn đang làm của máy.' : 'Bạn chỉ xem; nạp và lấy tô do nhân viên làm theo phiếu công việc.'}`} />
     <InventoryTabs current="items" />
     <DiscountSetting />
     <LowStockSetting />
@@ -89,6 +91,8 @@ function MapView({ canMaintain }: { canMaintain: boolean }) {
   const { params, update } = useQueryParams()
   const { machineId, slotId } = readMapQuery(params)
   const machines = useMachineOptions()
+  const work = useMachineWork(machineId, canMaintain)
+  const workPath = workPathOf(work.selected)
   const state = useApi(signal => machineId ? loadMachineMap(machineId, signal) : Promise.resolve(undefined), machineId)
   // While another machine loads, the previous one's map (and its slots in the Ngăn filter) is not shown.
   const data = machineId && state.data?.machine.id === machineId ? state.data : undefined
@@ -101,7 +105,7 @@ function MapView({ canMaintain }: { canMaintain: boolean }) {
     </FilterBar>}
     {!machineId
       ? <MachinePicker choose={id => update({ machineId: id })} />
-      : <MapBody state={state} data={data} slotId={slotId} canMaintain={canMaintain} showAll={() => update({ slotId: undefined })} />}
+      : <MapBody state={state} data={data} slotId={slotId} canMaintain={canMaintain} workPath={workPath} showAll={() => update({ slotId: undefined })} />}
   </>
 }
 
@@ -136,9 +140,9 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
   </section>
 }
 
-function MapBody({ state, data, slotId, canMaintain, showAll }: {
+function MapBody({ state, data, slotId, canMaintain, workPath, showAll }: {
   state: { loading: boolean; refreshing: boolean; error?: unknown; updatedAt?: number; reload: () => void }
-  data?: MachineMap; slotId: string; canMaintain: boolean; showAll: () => void
+  data?: MachineMap; slotId: string; canMaintain: boolean; workPath?: string; showAll: () => void
 }) {
   if (state.error && !data) {
     const status = state.error instanceof ApiError ? state.error.status : undefined
@@ -182,7 +186,7 @@ function MapBody({ state, data, slotId, canMaintain, showAll }: {
         </div>
         // Columns of a row stretch to the same height and stack from the bottom, so the heads share one floor line.
         : <ul aria-label="Các ngăn của máy" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-stretch gap-3">
-          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canMaintain={canMaintain} /></li>)}
+          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canMaintain={canMaintain} workPath={workPath} /></li>)}
         </ul>}
   </section>
 }
@@ -227,11 +231,11 @@ const SALE_TONE: Record<SlotColumn['state']['kind'], string> = {
  * load Sheet for this slot when it can take boxes (slot ACTIVE, machine not INACTIVE, free places), with the batch of
  * the newest box suggested when it can still be loaded.
  */
-function Column({ column, canMaintain }: { column: SlotColumn; canMaintain: boolean }) {
+function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMaintain: boolean; workPath?: string }) {
   const titleId = useId()
   const { slot, summary } = column
   const inactive = slot.status !== 'ACTIVE'
-  const loadable = canMaintain && !inactive && column.machineStatus !== 'INACTIVE' && column.free > 0
+  const loadable = !!workPath && canMaintain && !inactive && column.machineStatus !== 'INACTIVE' && column.free > 0
   const canTicket = useSession().can('WORK_ORDER_MANAGE')
   const low = lowStockText(column)
   return <section aria-labelledby={titleId} tabIndex={-1} data-focus-key={`slot-${slot.id}`} data-slot-column={slot.slotCode}
@@ -243,7 +247,7 @@ function Column({ column, canMaintain }: { column: SlotColumn; canMaintain: bool
         <span className="flex items-center gap-2">
           <span className="text-[13px] tabular-nums text-muted-foreground">{column.occupied}/{slot.capacity} hộp</span>
           {loadable && <Button asChild size="sm" variant="outline" className="max-sm:h-11">
-            <a href={controlPath(slot)} onClick={linkHandler(controlPath(slot))} aria-label={`Nạp tô vào ngăn ${slot.slotCode} (Mở ngăn trên)`} className="no-underline">
+            <a href={workPath} onClick={linkHandler(workPath!)} aria-label={`Nạp tô vào ngăn ${slot.slotCode}: mở phiếu đang làm`} className="no-underline">
               <ArrowDownToLine aria-hidden="true" />Nạp tô</a>
           </Button>}
         </span>
@@ -264,7 +268,7 @@ function Column({ column, canMaintain }: { column: SlotColumn; canMaintain: bool
       {column.outOfSync && <p className="text-xs text-muted-foreground">Ngăn vừa thay đổi trong lúc tải. Bấm Tải lại để xem bản mới nhất.</p>}
     </header>
     <ol aria-label={`${columnLabel(column)} Các hộp, từ đáy lên`} className="mt-auto flex flex-col-reverse gap-1.5">
-      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canMaintain={canMaintain} />)}
+      {column.visibleBoxes.map((item, index) => <Box key={item.id} item={item} position={index + 1} column={column} canMaintain={canMaintain} workPath={workPath} />)}
       {column.hiddenBoxes > 0 && <li className="rounded-md border border-dashed px-2 py-1.5 text-center text-xs text-muted-foreground">+{column.hiddenBoxes} hộp phía trên</li>}
       {Array.from({ length: column.emptyCells }, (_, index) => <li key={`empty-${index}`} aria-hidden="true" className="h-7 rounded-md border border-dashed border-muted-foreground/40" />)}
       {column.free > 0 && <li className={cn('text-center text-xs text-muted-foreground', column.hiddenFree ? '' : 'sr-only')}>
@@ -282,7 +286,7 @@ function Column({ column, canMaintain }: { column: SlotColumn; canMaintain: bool
  * "Rút hộp" when the API allows it. A box whose batch expires today says "Giảm giá hôm nay" (discountEligibleToday of
  * backend #61: the server decides; the price itself is only known on the kiosk and the order).
  */
-function Box({ item, position, column, canMaintain }: { item: InventoryItem; position: number; column: SlotColumn; canMaintain: boolean }) {
+function Box({ item, position, column, canMaintain, workPath }: { item: InventoryItem; position: number; column: SlotColumn; canMaintain: boolean; workPath?: string }) {
   const head = position === 1
   const state = column.state
   const blocking = head && state.kind === 'blocked'
@@ -316,13 +320,15 @@ function Box({ item, position, column, canMaintain }: { item: InventoryItem; pos
       <p id={describedBy} className="text-xs text-foreground"><strong className="text-destructive">{state.reason === 'expired' ? 'Hết hạn' : 'Nhả hàng thất bại'}.</strong> {blockedText(state, column.occupied - 1)}</p>
       <a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))} aria-label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`}
         className="inline-flex min-h-6 items-center justify-self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử hộp</a>
-      {canMaintain
+      {canMaintain && workPath
         // Đợt 4 (ĐX-5): an expired head comes out with "Mở tất cả", a stuck one with "Mở ngăn dưới" (maintenance tab).
         ? <Button asChild size="sm" variant="destructive" className="justify-self-start max-sm:h-11">
-          <a href={controlPath(column.slot)} onClick={linkHandler(controlPath(column.slot))} aria-describedby={describedBy} className="no-underline">
+          <a href={workPath} onClick={linkHandler(workPath)} aria-describedby={describedBy} className="no-underline">
             <PackageMinus aria-hidden="true" />{state.reason === 'dispenseFailed' ? 'Gỡ tô kẹt (Mở ngăn dưới)' : 'Lấy tô hết hạn (Mở tất cả)'}</a>
         </Button>
-        : <p className="text-xs text-muted-foreground">{REMOVE_LOCKED} {lockedNextStep(isAdmin)}</p>}
+        : canMaintain
+          ? <p className="text-xs text-muted-foreground">Bạn chưa có phiếu đang làm của máy này. Bắt đầu phiếu ở <Link to="/admin/my-work" className="font-medium text-primary underline underline-offset-4">Việc của tôi</Link> rồi lấy tô ra trong phiếu.</p>
+          : <p className="text-xs text-muted-foreground">{REMOVE_LOCKED} {lockedNextStep(isAdmin)}</p>}
     </div>}
   </li>
 }

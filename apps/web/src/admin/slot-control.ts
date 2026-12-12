@@ -66,6 +66,12 @@ export function gateOpenTooLong(slot: Pick<Slot, 'gateOpenedAt'> & Parameters<ty
 
 // ---- the buttons
 
+/** The pair of buttons each task of a work order needs (Đợt 4: shown inside the task). */
+export const TASK_PAIRS: Readonly<Record<string, readonly Gate[]>> = {
+  REMOVE_EXPIRED: ['ALL'], REMOVE_DAMAGED: ['ALL'], EMPTY_COLUMN: ['ALL'], REMOVE_JAMMED: ['LOWER'], GATE_SERVICE: ['UPPER', 'ALL', 'LOWER'],
+}
+export const pairsOfTask = (type: string | undefined): readonly Gate[] => TASK_PAIRS[type ?? ''] ?? ['UPPER', 'ALL', 'LOWER']
+
 export interface ButtonState { blocked?: string; /** The close of an open gate: the next step. */ next?: boolean }
 type Summary = Pick<InventorySummary, 'occupiedCount' | 'reservedCount' | 'remainingCapacity'> | undefined
 /**

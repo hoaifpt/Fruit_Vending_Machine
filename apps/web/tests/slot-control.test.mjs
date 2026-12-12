@@ -10,7 +10,7 @@ import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { createAttempts } from '../src/admin/maintenance-commands.ts'
 import {
-  GATE_OPEN_LIMIT_MS, buttonState, closeKindOf, closeRecordText, gateCommandBody, gateOpenTooLong, gatesOf, sendGateCommand, validateJam, validateLoads,
+  GATE_OPEN_LIMIT_MS, buttonState, pairsOfTask, closeKindOf, closeRecordText, gateCommandBody, gateOpenTooLong, gatesOf, sendGateCommand, validateJam, validateLoads,
   validateRemove,
 } from '../src/admin/slot-control.ts'
 import { DELIVERED_MANUALLY_LABEL, manualHandoverText } from '../src/admin/order-detail.ts'
@@ -77,6 +77,8 @@ test('buttonState: an open is blocked with a reason, a close never is', () => {
   assert.deepEqual(buttonState('CLOSE_UPPER', { lower: false, upper: true }, summary), { next: true })
   assert.deepEqual(buttonState('CLOSE_ALL', { lower: true, upper: false }, summary), { next: false })
   assert.deepEqual(['CLOSE_LOWER', 'CLOSE_UPPER', 'CLOSE_ALL', 'OPEN_ALL'].map(closeKindOf), ['jam', 'load', 'remove', null])
+  // Đợt 4: each task of a work order shows only the pair it needs.
+  assert.deepEqual(['REMOVE_EXPIRED', 'REMOVE_JAMMED', 'GATE_SERVICE'].map(pairsOfTask), [['ALL'], ['LOWER'], ['UPPER', 'ALL', 'LOWER']])
 })
 
 test('validators of the close dialogs', () => {

@@ -3,7 +3,7 @@
 //   card says the next step and opens the work order (RESTOCK: "Thực hiện nạp hàng").
 // - Việc tại máy: for every machine of those work orders, its stock map (GET /inventory etc., ../inventory-map.ts) reduced
 //   to the slots that need someone: a jammed head (DISPENSE_FAILED) → "Gỡ tô kẹt" and expired bowls → "Lấy tô hết hạn",
-//   both on the machine's maintenance tab with the column picked (Đợt 4, ĐX-5: the six gate buttons, ../slot-control-parts.tsx).
+//   both open the work order of that machine, where the column's task has its gate buttons (Đợt 4, ĐX-5, ../task-gates-parts.tsx).
 // Everything reloads every 30 s. Rules: ../my-work.ts.
 import { useId, useState } from 'react'
 import { CircleCheck, ClipboardList, PackageX, RefreshCw, TriangleAlert } from 'lucide-react'
@@ -113,7 +113,7 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
   else if (!chores.length) body = <p className="flex items-start gap-2 text-[13px]"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-success-foreground" />Không có hộp kẹt hay hộp hết hạn ở máy này.</p>
   else body = <ul className="grid divide-y" aria-label={`Ngăn cần xử lý của máy ${machine.code}`}>
     {chores.map(chore => <li key={`${chore.kind}-${chore.column.slot.id}`} className="py-2.5 first:pt-0 last:pb-0">
-      <ChoreRow chore={chore} canMaintain={canMaintain} path={controlPath(machine.machineId, chore.column.slot.id, workOrderId)} />
+      <ChoreRow chore={chore} canMaintain={canMaintain} path={controlPath(machine.machineId, workOrderId)} />
     </li>)}
   </ul>
 
@@ -130,13 +130,8 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
   </article>
 }
 
-/** The machine's maintenance tab with the column and the work order picked: the six gate buttons are there. */
-const controlPath = (machineId: string, slotId: string | undefined, workOrderId: string | undefined) => {
-  const query = new URLSearchParams({ tab: 'maintenance' })
-  if (slotId) query.set('maintenanceSlot', slotId)
-  if (workOrderId) query.set('workOrder', workOrderId)
-  return `/admin/machines/${encodeURIComponent(machineId)}?${query}`
-}
+/** Đợt 4: the work order on that machine, where each column task has its gate buttons; the machine's page without one. */
+const controlPath = (machineId: string, workOrderId: string | undefined) => (workOrderId ? `${ticketPath(workOrderId)}#ticket-tasks` : `/admin/machines/${encodeURIComponent(machineId)}`)
 
 function ChoreRow({ chore, canMaintain, path }: { chore: Chore; canMaintain: boolean; path: string }) {
   const describedBy = useId()
