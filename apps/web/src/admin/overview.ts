@@ -53,7 +53,6 @@ export const CRITICAL_LIST_PATH = '/admin/alerts?status=OPEN&severity=CRITICAL'
 export const TICKETS_PATH = '/admin/tickets'
 export const OVERDUE_TICKETS_PATH = '/admin/tickets?overdue=true'
 export const IN_PROGRESS_TICKETS_PATH = '/admin/tickets?status=IN_PROGRESS'
-export const PENDING_REVIEW_TICKETS_PATH = '/admin/tickets?status=PENDING_REVIEW'
 export const REFUNDS_PATH = '/admin/refunds'
 
 // ---- machines (machinesDetail)
@@ -122,9 +121,8 @@ export function alertRows(alerts: DashboardOverview['alerts']): CountRow[] {
 export function workOrderRows(workOrders: DashboardOverview['workOrders']): CountRow[] {
   return [
     { key: 'overdue', label: 'Quá hạn', value: n(workOrders?.overdue), to: OVERDUE_TICKETS_PATH, tone: n(workOrders?.overdue) ? 'danger' : 'neutral' },
-    { key: 'open', label: 'Chờ làm (mới, đã giao)', value: n(workOrders?.open), to: TICKETS_PATH, tone: 'neutral' },
+    { key: 'open', label: 'Chờ làm (mới, đã giao, đã nhận)', value: n(workOrders?.open), to: TICKETS_PATH, tone: 'neutral' },
     { key: 'inProgress', label: 'Đang làm', value: n(workOrders?.inProgress), to: IN_PROGRESS_TICKETS_PATH, tone: 'neutral' },
-    { key: 'pendingReview', label: 'Chờ duyệt', value: n(workOrders?.pendingReview), to: PENDING_REVIEW_TICKETS_PATH, tone: n(workOrders?.pendingReview) ? 'warning' : 'neutral', hint: 'Phiếu nhân viên đã gửi kèm ảnh bằng chứng, chờ quản trị viên duyệt hoặc trả lại.' },
     { key: 'assignedToMe', label: 'Giao cho tôi, chưa xong', value: n(workOrders?.assignedToMe), to: TICKETS_PATH, tone: n(workOrders?.assignedToMe) ? 'warning' : 'neutral' },
   ]
 }

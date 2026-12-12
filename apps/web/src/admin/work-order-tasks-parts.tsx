@@ -77,7 +77,7 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
     </h2>
     {warning && <p role="alert" className={WARN_BOX}>{warning}</p>}
     <p className={HINT}>{working
-      ? 'Làm từng việc ở thẻ Bảo trì của máy: chỉ thao tác thuộc việc đang mở của ngăn mới gửi được, lý do rút hộp lấy theo việc. Phần lớn việc tự xong khi ngăn đã ổn; việc rút hộp hỏng và kiểm tra cổng nạp thì bấm “Đánh dấu xong”. Gửi duyệt cần mọi việc xong hoặc bỏ qua.'
+      ? 'Làm từng việc ở thẻ Bảo trì của máy: chỉ thao tác thuộc việc đang mở của ngăn mới gửi được, lý do rút hộp lấy theo việc. Phần lớn việc tự xong khi ngăn đã ổn; việc rút hộp hỏng và kiểm tra cổng nạp thì bấm “Đánh dấu xong”. Check-out cần mọi việc xong hoặc bỏ qua.'
       : 'Mỗi việc nói rõ nhân viên được làm gì trên ngăn nào (rút hộp hết hạn / kẹt / hỏng, xả cả cột, kiểm tra cổng nạp). Ngoài các việc này nhân viên chỉ được đóng cột và đóng cổng nạp.'}</p>
     {planning && <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className={TOUCH} data-focus-key={`ticket-task-add-${ticket.id}`}

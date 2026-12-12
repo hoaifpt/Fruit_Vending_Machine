@@ -1,11 +1,10 @@
 // Việc của tôi (STAFF home): what an admin assigned to me and what to do at my machines.
-// - Phiếu cần làm: GET /work-orders/me (ASSIGNED, IN_PROGRESS), under way first, then overdue, priority, due time; each
+// - Phiếu cần làm: GET /work-orders/me (ASSIGNED, ACCEPTED, IN_PROGRESS), under way first, then overdue, priority, due time; each
 //   card says the next step and opens the work order (RESTOCK: "Thực hiện nạp hàng").
 // - Việc tại máy: for every machine of those work orders, its stock map (GET /inventory etc., ../inventory-map.ts) reduced
 //   to the slots that need someone: a jammed head (DISPENSE_FAILED) → "Rút hộp kẹt" (maintenance command REMOVE_ITEM,
 //   ../head-remove-parts.tsx, locked with why while the machine is not in MAINTENANCE or offline) and expired boxes →
 //   "Dọn ngăn hết hạn" (every expired box of the slot recorded as taken out, ../inventory-remove-parts.tsx).
-// - Đã gửi, chờ duyệt: PENDING_REVIEW work orders, waiting on the admin.
 // Everything reloads every 30 s. Rules: ../my-work.ts.
 import { useId, useState } from 'react'
 import { CircleCheck, ClipboardList, PackageX, RefreshCw, TriangleAlert } from 'lucide-react'
@@ -20,7 +19,7 @@ import { useHeadCommandEnv } from '../head-remove.ts'
 import { loadMachineMap, mapColumns } from '../inventory-map.ts'
 import { ClearExpiredSheet } from '../inventory-remove-parts.tsx'
 import { ErrorState, Link, Loading, PageHead } from '../kit.tsx'
-import { MY_WORK_POLL_MS, loadMyWork, slotChores, splitTasks, taskFlags, taskMachines } from '../my-work.ts'
+import { MY_WORK_POLL_MS, loadMyWork, slotChores, sortTasks, taskFlags, taskMachines } from '../my-work.ts'
 import type { Chore, TaskMachine } from '../my-work.ts'
 import { inventoryPath } from '../overview.ts'
 import { LINK } from '../payment-parts.tsx'
@@ -46,7 +45,7 @@ function MyWorkPage() {
     {state.error && !state.loading ? <ErrorState error={state.error} retry={state.reload} /> : <Loading label="Đang tải việc của bạn…" rows={6} />}
   </>
 
-  const { todo, waiting } = splitTasks(state.data.content)
+  const todo = sortTasks(state.data.content)
   const machines = taskMachines(todo)
   return <>
     {head}
@@ -68,15 +67,6 @@ function MyWorkPage() {
         <ul className="grid gap-3 md:grid-cols-2" aria-label="Máy của các phiếu">{machines.map(machine => <li key={machine.machineId} className="flex min-w-0"><MachineChores machine={machine} refresh={tick} /></li>)}</ul>
       </section>}
 
-      {waiting.length > 0 && <section aria-labelledby="my-work-waiting" className="grid gap-2">
-        <h2 id="my-work-waiting" className="text-base font-semibold">Đã gửi, chờ duyệt <span className="font-normal text-muted-foreground tabular-nums">({waiting.length})</span></h2>
-        <ul className="grid divide-y rounded-xl border bg-card px-4" aria-label="Phiếu chờ duyệt">
-          {waiting.map(task => <li key={task.id} className="grid gap-0.5 py-2.5">
-            <Link to={ticketPath(task.id)} className={LINK}><span className="font-mono">{task.code}</span> · {task.title}</Link>
-            <span className="text-xs text-muted-foreground">{ticketTypeLabel(task.type)} · <span className="font-mono">{task.machineCode}</span>{task.submittedAt ? ` · Gửi lúc ${formatDateTime(task.submittedAt)}` : ''} · Chờ quản trị viên duyệt</span>
-          </li>)}
-        </ul>
-      </section>}
     </div>
   </>
 }
@@ -86,7 +76,7 @@ function TaskCard({ task }: { task: WorkOrder }) {
   const viewer = useTicketViewer()
   const flags = taskFlags(task)
   const restock = isRestock(task)
-  const action = restock ? { to: restockPath(task.id ?? ''), label: 'Thực hiện nạp hàng' } : { to: ticketPath(task.id), label: task.status === 'IN_PROGRESS' ? 'Tiếp tục phiếu' : 'Mở phiếu để bắt đầu' }
+  const action = restock ? { to: restockPath(task.id ?? ''), label: 'Thực hiện nạp hàng' } : { to: ticketPath(task.id), label: task.status === 'IN_PROGRESS' ? 'Tiếp tục phiếu' : task.status === 'ASSIGNED' ? 'Mở phiếu để nhận việc' : 'Mở phiếu để check-in' }
   const urgent = task.priority === 'URGENT' || task.priority === 'HIGH'
   return <article data-task={task.code} className={cn(CARD, 'w-full', task.overdue && 'border-destructive/50')}>
     <header className="flex items-start gap-3">
@@ -103,7 +93,7 @@ function TaskCard({ task }: { task: WorkOrder }) {
       {!!task.linkedAlerts?.length && <><dt className="text-muted-foreground">Cảnh báo</dt><dd>{task.linkedAlerts.map(alert => alertTypeLabel(alert.type)).join(', ')}</dd></>}
     </dl>
     {flags.length > 0 && <p className="flex items-start gap-1.5 text-xs font-medium text-destructive"><TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />{flags.join(' · ')}</p>}
-    {task.status === 'IN_PROGRESS' && task.reviewNote && (task.rejectionCount ?? 0) > 0 && <p className="rounded-md bg-muted px-2.5 py-1.5 text-xs">Lý do trả lại: {task.reviewNote}</p>}
+    {task.status === 'ASSIGNED' && <p className="rounded-md bg-muted px-2.5 py-1.5 text-xs">Mở phiếu và bấm “Nhận việc” (hoặc “Từ chối” kèm lý do) trước khi tới máy.</p>}
     <p className="text-xs text-muted-foreground">{nextStepText(task, viewer)}</p>
     <Link to={action.to} className={cn(buttonVariants({ size: 'sm' }), 'mt-auto w-fit no-underline max-sm:h-11')}>{action.label}</Link>
   </article>

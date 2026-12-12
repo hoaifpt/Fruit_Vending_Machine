@@ -1,20 +1,19 @@
 // O4 Thực hiện phiếu nạp hàng (FE 7.2), made for a phone at the machine (390 px): one step per block with a progress bar:
-// (1) start the work order (the machine goes MAINTENANCE), (2) take the old bowls out with maintenance commands linked to
+// (1) check in with a photo of the machine (the machine goes MAINTENANCE), (2) take the old bowls out with maintenance commands linked to
 // the work order (REMOVE_ITEM / EMPTY_COLUMN with a reason), (3) load each planned line from one batch (opening the refill
 // gate of the column when needed), (4) close every refill gate (CLOSE_REFILL), (5) compare plan and result, give a reason
-// for every line loaded ≠ planned, and complete. Route /admin/tickets/:id/restock.
+// for every line loaded ≠ planned, and check out with photos (V33; the machine is back on sale). Route /admin/tickets/:id/restock.
 // API (api-contract/api.yaml, backend #64/#66/#68): GET /work-orders/{id}/restock (lines, loads, linked commands, bowls
 // removed by reason), POST .../restock-lines/{lineId}/loads (RESTOCK_EXECUTE, IN_PROGRESS, the assignee or an Admin),
-// POST /machines/{machineId}/slots/{slotId}/maintenance-commands with workOrderId and an Idempotency-Key, POST /complete
-// with lineVariances. RESTOCK_PLAN (Admin) also plans the lines here (add, change, take out while nothing was loaded).
+// POST /machines/{machineId}/slots/{slotId}/maintenance-commands with workOrderId and an Idempotency-Key, POST /check-out
+// with photos and lineVariances. RESTOCK_PLAN (Admin) also plans the lines here (add, change, take out while nothing was loaded).
 // The step always follows server data (work order, lines, the machine's slots and running command: restock.ts), so a
 // reload lands on the right step. Nothing is deleted: bowls taken out stay in the history as REMOVED.
 // Backend #89/#91/#93: commands go under this work order by its assignee (STAFF); emptying a column takes two steps
 // (EMPTY_COLUMN opens it, CLOSE_COLUMN takes the bowls out) and nothing else runs while it is open; a work order with
 // tasks allows only the operations of its OPEN tasks, with the task's reason (a legacy one keeps the reason picker).
-// Backend #82: a RESTOCK needs a photo at the machine and one after; the "Bằng chứng" block (and the checklist, if any)
-// sits under the steps while IN_PROGRESS, the last step is "Gửi duyệt" (or "Hoàn tất" for an assignee who may review),
-// 409 EVIDENCE_INCOMPLETE lists what is missing, and a PENDING_REVIEW work order shows as sent for review.
+// V33 (ĐX-3): accepting happens on the detail page; check-in needs a photo of the machine and check-out at least one photo
+// of the result. No review step; the checklist (if any) sits under the steps while IN_PROGRESS.
 import { useEffect, useId, useRef, useState } from 'react'
 import type { Ref } from 'react'
 import { Check, Lock as LockIcon } from 'lucide-react'
@@ -42,9 +41,9 @@ import {
 import type { ColumnOperation, CommandInput, Lock } from '../maintenance-commands.ts'
 import { blockedText, commandScope, isLegacy, taskProgressText, taskTypeLabel, tasksOfSlot } from '../work-order-tasks.ts'
 import { ReconcileDialog } from '../maintenance-parts.tsx'
-import { ChecklistPanel, EvidencePanel, RejectionBanner } from '../work-order-evidence-parts.tsx'
+import { ChecklistPanel } from '../work-order-evidence-parts.tsx'
 import { useAttachments, useEvidenceViewer } from '../work-order-evidence-hooks.ts'
-import { EvidenceIncompleteError, completeLabel, evidenceIncompleteLines, isEvidenceIncomplete, submitsForReview } from '../work-order-evidence.ts'
+import { PhotoPicker } from '../check-photos.tsx'
 import { useProductOptions } from '../options.ts'
 import {
   NEW_LINE, RESTOCK_STEPS, STEP_LABELS, bowls, columnState, columnText, defaultQuantity, describeCompleteError, describeLineLoadError, describePlanError,
@@ -52,7 +51,7 @@ import {
   restockStep, shownStep, stepProgress, stepState, updateLineBody, validateLine, varianceField,
 } from '../restock.ts'
 import type { LineValues, RestockStep, RestockStepKey } from '../restock.ts'
-import { TICKET_LIMITS, assigneeText, isClosed, mayExecute, ticketActionError, ticketPath } from '../tickets.ts'
+import { CHECK_OUT_MAX_PHOTOS, TICKET_LIMITS, assigneeText, isClosed, mayExecute, ticketActionError, ticketPath } from '../tickets.ts'
 import type { TicketViewer } from '../tickets.ts'
 import { errorMessage, useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
@@ -110,7 +109,7 @@ function TicketRestockPage({ ticketId }: { ticketId: string }) {
     <PageHead title={ticket.title ?? 'Phiếu công việc'} back={back} subtitle={`Máy ${ticket.machineCode}`} />
     <div role="status" className={cn(PANEL, 'grid gap-3 text-[14px]')}>
       <p>Đây không phải phiếu nạp hàng nên không làm theo từng bước ở đây.</p>
-      <p className="text-muted-foreground">Làm việc tại máy, chụp ảnh bằng chứng rồi bấm “Gửi duyệt” ở trang chi tiết phiếu và ghi lại đã làm gì.</p>
+      <p className="text-muted-foreground">Làm việc tại máy theo trang chi tiết phiếu: check-in (chụp ảnh máy), làm việc, rồi check-out kèm ảnh kết quả và ghi lại đã làm gì.</p>
       <p><Button asChild variant="outline" className={BIG}><Link to={back.to}>Về chi tiết phiếu</Link></Button></p>
     </div>
   </>
@@ -122,7 +121,6 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   const { can } = useSession()
   const ticketId = ticket.id!, machineId = ticket.machineId!
   const attachments = useAttachments(ticket)
-  const pendingReview = ticket.status === 'PENDING_REVIEW'
   // Bumped after every change at the machine: everything below reads again.
   const [tick, setTick] = useState(0)
   const refresh = () => setTick(value => value + 1)
@@ -175,7 +173,7 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   const tasks = useApi(signal => (withTasks ? workOrderTasksApi.list(ticketId, signal) : Promise.resolve(undefined)), `restock-tasks|${ticketId}|${withTasks}|${tick}|${ticket.version}`)
   const gates = openGates(slots.data?.content)
   const columnsOpen = openColumns(slots.data?.content)
-  const derived = restockStep({ status: pendingReview ? 'DONE' : ticket.status, lines, gatesOpen: gates.length, running, columnsOpen: columnsOpen.length })
+  const derived = restockStep({ status: ticket.status, lines, gatesOpen: gates.length, running, columnsOpen: columnsOpen.length })
   const [chosen, setChosen] = useState<RestockStepKey | null>(null)
   const step = shownStep(derived, chosen, gates.length)
   const executes = mayExecute(ticket, viewer) && !!ticket.assignee?.id
@@ -204,15 +202,15 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   const failure = failureOf?.step === step ? failureOf.text : ''
   const setFailure = (text: string) => setFailureOf(text ? { step, text } : null)
 
-  async function start() {
+  async function start(photo: File) {
     if (busy) return
     setBusy('start'); setFailure('')
     try {
-      await workOrdersApi.start(ticketId)
-      toast.success('Đã bắt đầu phiếu', { description: `Máy ${ticket.machineCode} chuyển sang Bảo trì.` })
+      await workOrdersApi.checkIn(ticketId, { photo, version: ticket.version ?? 0 })
+      toast.success('Đã check-in', { description: `Máy ${ticket.machineCode} chuyển sang Bảo trì.` })
       reloadTicket(); refresh()
     } catch (error) {
-      setFailure(errorMessage(ticketActionError(error, 'start', 'detail')))
+      setFailure(errorMessage(ticketActionError(error, 'checkIn', 'detail')))
       if (error instanceof ApiError && (error.status === 409 || error.status === 404)) reloadTicket()
     } finally { setBusy(null) }
   }
@@ -242,7 +240,6 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   return <>
     <PageHead title={ticket.title ?? 'Phiếu nạp hàng'} back={back} subtitle={`Nạp hàng · ${ticket.code ?? ''} · máy ${ticket.machineCode}${ticket.machineName ? ` · ${ticket.machineName}` : ''}`} />
     <div className="mx-auto grid max-w-2xl gap-4">
-      <RejectionBanner ticket={ticket} />
       <StepBar step={step} progress={progress} />
       {readOnly && !isClosed(ticket) && <p role="status" className={NOTE_BOX}>
         {ticket.assignee?.id
@@ -257,7 +254,7 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
         : !view.data || (!slots.data && !slots.error) ? <Loading label="Đang đọc kế hoạch nạp và các ngăn của máy…" rows={3} />
         : <section className={PANEL} aria-labelledby="restock-step-title">
           <h2 id="restock-step-title" ref={headingRef} tabIndex={-1} className={cn('mb-1 text-base font-semibold', HEADING)}>
-            {step === 'done' ? (ticket.status === 'CANCELLED' ? 'Phiếu đã hủy' : pendingReview ? 'Đã gửi duyệt' : 'Phiếu đã hoàn tất') : `Bước ${progress.index}/${progress.total}: ${progress.label}`}
+            {step === 'done' ? (ticket.status === 'CANCELLED' ? 'Phiếu đã hủy' : 'Phiếu đã hoàn tất') : `Bước ${progress.index}/${progress.total}: ${progress.label}`}
           </h2>
           {failure && <p role="alert" className={cn(ERROR_BOX, 'my-3')}>{failure}</p>}
           {step === 'start' && <StartStep ticket={ticket} viewer={viewer} lines={lines} executes={executes} busy={busy} start={start} />}
@@ -272,10 +269,7 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
             completed={() => { reloadTicket(); refresh() }} stale={() => { setChosen(null); reloadTicket(); refresh() }} />}
           {step === 'done' && <DoneStep ticket={ticket} lines={lines} view={view.data} machine={machine.data} />}
         </section>}
-      {(ticket.status === 'IN_PROGRESS' || pendingReview) && <>
-        <div className="empty:hidden [&>section]:mb-0"><EvidencePanel ticket={ticket} viewer={viewer} attachments={attachments} changed={() => { reloadTicket(); attachments.reload() }} /></div>
-        <div className="empty:hidden [&>section]:mb-0"><ChecklistPanel ticket={ticket} viewer={viewer} attachments={attachments} changed={() => { reloadTicket(); attachments.reload() }} /></div>
-      </>}
+      {ticket.status === 'IN_PROGRESS' && <div className="empty:hidden [&>section]:mb-0"><ChecklistPanel ticket={ticket} viewer={viewer} attachments={attachments} changed={() => { reloadTicket(); attachments.reload() }} /></div>}
       <p className="text-[13px] text-muted-foreground">
         Mỗi bước được lưu trên máy chủ: tải lại trang hoặc mở lại phiếu trên máy khác sẽ tiếp tục đúng bước. <Link to={back.to} className={LINK}>Xem chi tiết phiếu</Link>
       </p>
@@ -355,17 +349,22 @@ function CommandButton({ label, busyLabel, pending, blocked, locked, onClick, va
   </span>
 }
 
-function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: WorkOrder; viewer: TicketViewer; lines: readonly RestockLine[]; executes: boolean; busy: string | null; start: () => void }) {
+function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: WorkOrder; viewer: TicketViewer; lines: readonly RestockLine[]; executes: boolean; busy: string | null; start: (photo: File) => void }) {
+  const [photos, setPhotos] = useState<File[]>([])
   return <div className="grid gap-3 text-[14px]">
-    <p className="text-muted-foreground">Tới máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong> rồi bắt đầu phiếu: máy chuyển sang Bảo trì để kiosk không bán trong lúc rút và nạp hộp.</p>
+    <p className="text-muted-foreground">Tới máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong>, chụp ảnh máy rồi check-in: máy chuyển sang Bảo trì để kiosk không bán trong lúc rút và nạp hộp.</p>
     {lines.length > 0 && <ul className="grid gap-1.5 text-[13px]" aria-label="Kế hoạch nạp">
       {lines.map(line => <li key={line.id} className="rounded-md bg-muted/40 px-3 py-2">Ngăn {line.slotCode} · {line.productName}: nạp {bowls(line.plannedQuantity ?? 0)}</li>)}
     </ul>}
-    {!lines.length && <p className={NOTE_BOX}>Phiếu chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa bắt đầu được. Quản trị viên lập kế hoạch ở khối “Kế hoạch nạp” phía trên.</p>}
+    {!lines.length && <p className={NOTE_BOX}>Phiếu chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa check-in được. Quản trị viên lập kế hoạch ở khối “Kế hoạch nạp” phía trên.</p>}
     {ticket.status === 'OPEN' && <p className={NOTE_BOX}>Phiếu chưa có người phụ trách. Quản trị viên phân công ở trang chi tiết phiếu.</p>}
-    {ticket.status === 'ASSIGNED' && (executes
-      ? <Button type="button" className={BIG} disabled={!!busy || !lines.length} onClick={start}>{busy === 'start' ? 'Đang bắt đầu…' : 'Bắt đầu phiếu'}</Button>
-      : <p className="text-[13px] text-muted-foreground">Chờ {assigneeText(ticket, viewer)} bắt đầu tại máy.</p>)}
+    {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở <Link to={ticketPath(ticket.id)} className={LINK}>trang chi tiết phiếu</Link> trước khi tới máy.</p>}
+    {ticket.status === 'ACCEPTED' && (executes
+      ? <>
+        <PhotoPicker files={photos} onChange={setPhotos} max={1} label="Ảnh tại máy" hint="Thấy nhãn mã máy hoặc màn hình. JPEG hoặc PNG, tối đa 10 MB." />
+        <Button type="button" className={BIG} disabled={!!busy || !lines.length || !photos.length} onClick={() => photos[0] && start(photos[0])}>{busy === 'start' ? 'Đang check-in…' : 'Check-in'}</Button>
+      </>
+      : <p className="text-[13px] text-muted-foreground">Chờ {assigneeText(ticket, viewer)} check-in tại máy.</p>)}
   </div>
 }
 
@@ -645,29 +644,20 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const formRef = useRef<HTMLDivElement>(null)
-  const viewer = useEvidenceViewer()
-  const review = submitsForReview(ticket, viewer)
-  const label = completeLabel(ticket, viewer)
-  const [missing, setMissing] = useState<string[]>([])
+  const [photos, setPhotos] = useState<File[]>([])
   const focusFirst = () => requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus())
   async function complete() {
     if (pending) return
     setFailure('')
     const { body, errors: problems } = restockCompleteBody(note, result.rows, reasons)
-    if (!body) { setErrors(problems ?? {}); focusFirst(); return }
-    setPending(true); setErrors({}); setMissing([])
+    const noPhoto = photos.length ? undefined : 'Chụp ít nhất 1 ảnh sau khi nạp (bắt buộc).'
+    if (!body || noPhoto) { setErrors({ ...(problems ?? {}), ...(noPhoto ? { photos: noPhoto } : {}) }); focusFirst(); return }
+    setPending(true); setErrors({})
     try {
-      await workOrdersApi.complete(ticket.id!, body)
-      toast.success(review ? 'Đã gửi duyệt phiếu nạp hàng' : 'Đã hoàn tất phiếu nạp hàng', { description: review
-        ? 'Quản trị viên sẽ xem ảnh và đối chiếu rồi duyệt; cảnh báo liên kết được đóng khi duyệt.'
-        : 'Cảnh báo liên kết đã được đóng; cảnh báo tồn kho của ngăn đã nạp tự đóng khi đủ hàng.' })
+      await workOrdersApi.checkOut(ticket.id!, { photos, version: ticket.version ?? 0, note: body.resultNote, lineVariances: body.lineVariances })
+      toast.success('Đã check-out, phiếu nạp hàng hoàn tất', { description: 'Máy tự bán lại. Cảnh báo liên kết đã được đóng; cảnh báo tồn kho của ngăn đã nạp tự đóng khi đủ hàng.' })
       completed()
     } catch (error) {
-      if (isEvidenceIncomplete(error)) {
-        const lines = evidenceIncompleteLines(error)
-        setMissing(lines); setFailure(new EvidenceIncompleteError(lines).message); setPending(false)
-        return
-      }
       const shown = describeCompleteError(error, result.rows, body.lineVariances)
       if (shown.error instanceof ValidationError) { setErrors(shown.error.fieldErrors); focusFirst() } else setFailure(errorMessage(shown.error))
       if (shown.stale) stale()
@@ -687,17 +677,11 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
       <FormField label="Kết quả nạp hàng" required error={errors.resultNote || undefined} hint={`Đã làm gì tại máy. ${note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
         <Textarea value={note} maxLength={TICKET_LIMITS.note} rows={3} className="text-base sm:text-sm" onChange={event => { setNote(event.target.value); setErrors(previous => ({ ...previous, resultNote: '' })) }} />
       </FormField>
-      {missing.length > 0 && <div role="status" className={cn(ERROR_BOX, 'grid gap-1')}>
-        <p className="font-medium">Chưa gửi được, còn thiếu:</p>
-        <ul className="list-disc pl-5">{missing.map(line => <li key={line}>{line}</li>)}</ul>
-        <p>Bổ sung ở khối “Bằng chứng” / “Danh sách kiểm tra” bên dưới rồi bấm “{label}” lại.</p>
-      </div>}
+      <PhotoPicker files={photos} onChange={next => { setPhotos(next); setErrors(previous => ({ ...previous, photos: '' })) }} max={CHECK_OUT_MAX_PHOTOS} label="Ảnh sau khi nạp" error={errors.photos || undefined} />
       {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
-      <p className="text-[13px] text-muted-foreground">{review
-        ? 'Cần ít nhất 1 ảnh tại máy (chụp sau khi bắt đầu) và 1 ảnh sau khi nạp ở khối “Bằng chứng” bên dưới. Gửi duyệt xong, quản trị viên xem ảnh và đối chiếu rồi duyệt (cảnh báo liên kết được đóng, tồn kho được kiểm tra lại) hoặc trả lại kèm lý do. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
-        : 'Hoàn tất xong, cảnh báo liên kết với phiếu được đóng và hệ thống kiểm tra lại tồn kho của máy. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại. Phiếu đã hoàn tất không mở lại được.'}</p>
+      <p className="text-[13px] text-muted-foreground">Check-out xong, phiếu hoàn tất, máy tự bán lại, cảnh báo liên kết được đóng và hệ thống kiểm tra lại tồn kho của máy. Quản trị viên xem lại ở “Hồ sơ làm việc”. Phiếu đã hoàn tất không mở lại được.</p>
       <div className="grid gap-2 sm:flex sm:flex-wrap">
-        <Button type="button" className={BIG} disabled={pending} onClick={complete}>{pending ? 'Đang gửi…' : review ? 'Gửi duyệt' : 'Hoàn tất phiếu'}</Button>
+        <Button type="button" className={BIG} disabled={pending || !photos.length} onClick={complete}>{pending ? 'Đang gửi…' : 'Check-out'}</Button>
         <Button type="button" variant="outline" className={BIG} disabled={pending} onClick={back}>Quay lại: Nạp thêm</Button>
       </div>
     </>}
@@ -716,9 +700,7 @@ function DoneStep({ ticket, lines, view, machine }: { ticket: WorkOrder; lines: 
   </div>
   const alerts = ticket.linkedAlerts ?? []
   return <div className="grid gap-4 text-[14px]">
-    {ticket.status === 'PENDING_REVIEW'
-      ? <p role="status">Đã gửi duyệt lúc {formatDateTime(ticket.submittedAt)}{ticket.submittedBy?.fullName ? ` bởi ${ticket.submittedBy.fullName}` : ''}. Chờ quản trị viên xem ảnh và đối chiếu rồi duyệt; nếu bị trả lại, phiếu quay về bước nạp kèm lý do.</p>
-      : <p>Hoàn tất lúc {formatDateTime(ticket.completedAt)}{ticket.completedBy?.fullName ? ` bởi ${ticket.completedBy.fullName}` : ''}.</p>}
+    <p>Check-out lúc {formatDateTime(ticket.checkedOutAt ?? ticket.completedAt)}{ticket.completedBy?.fullName ? ` bởi ${ticket.completedBy.fullName}` : ''}.</p>
     <ReconcileTable lines={lines} reasons />
     <p className={NOTE_BOX}>{removedText(view.removedByReason)}</p>
     {ticket.resultNote && <p className={cn(NOTE_BOX, 'whitespace-pre-wrap break-words')}><span className="text-muted-foreground">Kết quả: </span>{ticket.resultNote}</p>}
@@ -732,7 +714,7 @@ function DoneStep({ ticket, lines, view, machine }: { ticket: WorkOrder; lines: 
       </ul>
     </div>}
     {inMaintenance && <div className={cn(NOTE_BOX, 'grid gap-2')}>
-      <p><strong className="font-medium">Máy {ticket.machineCode} vẫn ở trạng thái Bảo trì</strong> nên kiosk chưa bán hàng. Xong việc tại máy thì chuyển máy về Hoạt động{overview ? ' ở thẻ Tổng quan của máy.' : ': nhờ Quản trị viên đổi trạng thái máy.'}</p>
+      <p><strong className="font-medium">Máy {ticket.machineCode} vẫn ở trạng thái Bảo trì</strong> (còn phiếu khác đang làm trên máy) nên kiosk chưa bán hàng. Khi không còn việc thì chuyển máy về Hoạt động{overview ? ' ở thẻ Tổng quan của máy.' : ': nhờ Quản trị viên đổi trạng thái máy.'}</p>
       {/* Wraps on a phone: the label with the machine code is wider than 390px minus the panel padding. */}
       {overview && <p><Button asChild variant="outline" className={cn(BIG, 'h-auto min-h-11 whitespace-normal py-2')}><Link to={overview}>Mở thẻ Tổng quan của máy {ticket.machineCode}</Link></Button></p>}
     </div>}

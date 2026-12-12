@@ -8,7 +8,7 @@
 // Quantities follow the load rules of FE 4.3 (inventory-load.ts). Nothing is ever deleted.
 import { ApiError } from '../api/client.ts'
 import type {
-  CompleteWorkOrderBody, InventorySummary, LineVariance, LinkedMaintenanceCommand, MaintenanceOperation, RestockLine, RestockLineInput, Slot, SlotSuggestion,
+  InventorySummary, LineVariance, LinkedMaintenanceCommand, MaintenanceOperation, RestockLine, RestockLineInput, Slot, SlotSuggestion,
   UpdateRestockLineBody, WorkOrder,
 } from '../api/resources.ts'
 import { ValidationError, errorCode, listFieldOf } from './form-error.ts'
@@ -32,7 +32,7 @@ export type RestockStepKey = typeof RESTOCK_STEPS[number]
 export type RestockStep = RestockStepKey | 'done'
 
 export const STEP_LABELS: Readonly<Record<RestockStepKey, string>> = {
-  start: 'Bắt đầu', remove: 'Rút hộp cũ', load: 'Nạp theo dòng', close: 'Đóng cổng nạp', reconcile: 'Đối chiếu',
+  start: 'Check-in', remove: 'Rút hộp cũ', load: 'Nạp theo dòng', close: 'Đóng cổng nạp', reconcile: 'Đối chiếu, check-out',
 }
 /** Steps the person may move between freely while the work order is IN_PROGRESS. */
 export const WORK_STEPS: readonly RestockStepKey[] = ['remove', 'load', 'close', 'reconcile']
@@ -213,11 +213,13 @@ export const RESULT_REQUIRED = 'Ghi kết quả nạp hàng (bắt buộc), ví 
 export const varianceField = (lineId: string) => `variance-${lineId}`
 
 /**
- * Body of POST /complete for a restock: resultNote (required) and lineVariances for every line loaded ≠ planned whose
+ * Body of the check-out (POST /check-out, V33) for a restock: resultNote (required) and lineVariances for every line loaded ≠ planned whose
  * reason was typed now; a differing line without a typed or stored reason is a field error. Typed reasons of matching
  * lines are not sent.
  */
-export function restockCompleteBody(note: string, rows: readonly ReconcileRow[], reasons: Readonly<Record<string, string>>): { body?: CompleteWorkOrderBody; errors?: Record<string, string> } {
+/** What the restock check-out sends besides its photos (POST /check-out, V33). */
+export interface RestockCheckOutBody { resultNote: string; lineVariances?: LineVariance[] }
+export function restockCompleteBody(note: string, rows: readonly ReconcileRow[], reasons: Readonly<Record<string, string>>): { body?: RestockCheckOutBody; errors?: Record<string, string> } {
   const errors: Record<string, string> = {}
   const text = note.trim()
   if (!text) errors.resultNote = RESULT_REQUIRED

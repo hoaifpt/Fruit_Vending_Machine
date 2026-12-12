@@ -22,17 +22,23 @@ export function pngBlob(width = 4, height = 3, seed = 0) {
   return new Blob([bytes], { type: 'image/png' })
 }
 /**
- * Backend #82: the photos a submission needs (AT_MACHINE by the caller — the assignee —, BEFORE for MAINTENANCE, AFTER) and
- * every required checklist item ticked with its photo, so POST /complete passes the evidence rules. Needs the mock.
+ * V33 (ĐX-3): accept the work order if it is still ASSIGNED, then check in with a photo (ACCEPTED → IN_PROGRESS). As the
+ * assignee. Needs the mock (or a fetcher that plays it). Returns the work order after the check-in.
  */
-export async function addEvidence(workOrderId) {
+export async function checkInWork(workOrderId, extra = {}) {
+  const { workOrdersApi } = await import('../src/api/resources.ts')
+  let order = await workOrdersApi.get(workOrderId)
+  if (order.status === 'ASSIGNED') order = await workOrdersApi.accept(workOrderId, order.version)
+  return workOrdersApi.checkIn(workOrderId, { photo: pngBlob(4, 3, 7), version: order.version, ...extra })
+}
+/** V33: required checklist items ticked (with their photos), then check-out with one photo and the note (IN_PROGRESS → DONE). */
+export async function checkOutWork(workOrderId, note = 'Đã xử lý xong', extra = {}) {
   const { workOrderEvidenceApi, workOrdersApi } = await import('../src/api/resources.ts')
-  const order = await workOrdersApi.get(workOrderId)
-  await workOrderEvidenceApi.uploadAttachment(workOrderId, { file: pngBlob(), phase: 'AT_MACHINE' })
-  if (order.type === 'MAINTENANCE') await workOrderEvidenceApi.uploadAttachment(workOrderId, { file: pngBlob(), phase: 'BEFORE' })
+  let order = await workOrdersApi.get(workOrderId)
   for (const item of order.checklist ?? []) {
     if (item.required && !item.checked) await workOrderEvidenceApi.checkItem(workOrderId, item.id, { checked: true })
-    if (item.photoRequired) await workOrderEvidenceApi.uploadAttachment(workOrderId, { file: pngBlob(), phase: 'CHECKLIST', checklistItemId: item.id })
+    if (item.photoRequired && !item.photoCount) await workOrderEvidenceApi.uploadAttachment(workOrderId, { file: pngBlob(), phase: 'CHECKLIST', checklistItemId: item.id })
   }
-  await workOrderEvidenceApi.uploadAttachment(workOrderId, { file: pngBlob(), phase: 'AFTER' })
+  order = await workOrdersApi.get(workOrderId)
+  return workOrdersApi.checkOut(workOrderId, { photos: [pngBlob(4, 3, 9)], version: order.version, note, ...extra })
 }

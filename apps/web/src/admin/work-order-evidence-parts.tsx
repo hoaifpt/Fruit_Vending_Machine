@@ -1,57 +1,34 @@
-// Screens of the work order evidence (backend #82, docs/work-order-evidence.md): the "Bằng chứng" block (photos at the
-// machine, before, after, from the phone camera), the checklist (tick, note, photo per item; managers edit it while
-// OPEN / ASSIGNED), the rejection banner and the reviewer's panel (photos by group with a large view, checklist with its
-// photos, what is still missing, what the machine reported, earlier rejections, "Duyệt" / "Trả lại" with the version).
-// Rules live in work-order-evidence.ts. Photos are signed links that expire after 5 minutes: the list is read again every
+// Screens of the work order evidence (backend #82, docs/work-order-evidence.md): photos with a large view (also used by
+// "Hồ sơ làm việc") and the checklist (tick, note, photo per item; managers edit it until the check-in). The check-in and
+// check-out photos are taken in their own dialogs (V33, check-photos.tsx); the review step is gone. Rules live in
+// work-order-evidence.ts. Photos are signed links that expire after 5 minutes: the list is read again every
 // 4 minutes and whenever a picture fails to load. Nothing here deletes a work order; a photo is only "gỡ" by its uploader.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, CircleCheck, ImageOff, ListChecks, Plus, TriangleAlert, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Camera, ChevronLeft, ChevronRight, ImageOff, ListChecks, Plus, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
-import { ApiError } from '../api/client.ts'
 import { workOrderEvidenceApi } from '../api/resources.ts'
-import type { WorkOrder, WorkOrderAttachment, WorkOrderAttachmentPhase, WorkOrderChecklistItem, WorkOrderEvent, WorkOrderReview } from '../api/resources.ts'
+import type { WorkOrder, WorkOrderAttachment, WorkOrderAttachmentPhase, WorkOrderChecklistItem } from '../api/resources.ts'
 import { Button } from '../components/ui/button.tsx'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../components/ui/dialog.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
-import { Input, Textarea } from '../components/ui/input.tsx'
+import { Input } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
 import { formatDateTime } from '../lib/format.ts'
-import { ErrorState, FormSheet, Loading, ValidationError, useForm } from './kit.tsx'
+import { FormSheet, useForm } from './kit.tsx'
 import { HEADING, HINT, PANEL } from './payment-parts.tsx'
 import type { TicketViewer } from './tickets.ts'
-import { useApi } from './useApi.ts'
-import { URL_REFRESH_MS, hasEvidence } from './work-order-evidence-hooks.ts'
 import type { AttachmentsState } from './work-order-evidence-hooks.ts'
 import {
-  CAPTION_MAX, CHECKLIST_LABEL_MAX, CHECKLIST_MAX_ITEMS, CHECK_NOTE_MAX, EVIDENCE_MAX, EVIDENCE_PHASES, PHASE_HINTS, PHASE_LABELS, PHOTO_ACCEPT, REVIEW_FORBIDDEN,
-  REVIEW_LIMITS, activityRows, approveBody, captionError, checkError, checklistBody, checklistFieldErrors, checklistRows, checklistSaveError, countedPhotos,
-  flagTexts, groupPhotos, mayAddEvidence, mayEditChecklist, mayRemovePhoto, minPhotos, missingEvidence, moveRow, newChecklistRow, phaseLabel, photoFileError,
-  photoSrc, photosOfItem, rejectBody, rejectionNotice, removeError, reviewActionError, reviewMissingLines, rowField, staleMachinePhotos, uploadError,
+  CAPTION_MAX, CHECKLIST_LABEL_MAX, CHECKLIST_MAX_ITEMS, CHECK_NOTE_MAX, PHOTO_ACCEPT, captionError, checkError, checklistBody, checklistFieldErrors, checklistRows, checklistSaveError, flagTexts, mayAddEvidence, mayEditChecklist, moveRow, newChecklistRow, photoFileError,
+  photoSrc, photosOfItem, rowField, uploadError,
 } from './work-order-evidence.ts'
-import type { ChecklistRow, EvidencePhase } from './work-order-evidence.ts'
+import type { ChecklistRow } from './work-order-evidence.ts'
 
 const ERROR_BOX = 'rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive'
-const WARN_BOX = 'rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground'
-const OK_BOX = 'rounded-lg border border-status-success-foreground/30 bg-status-success px-3.5 py-2.5 text-[13px] text-status-success-foreground'
 const CHECK = 'mt-0.5 size-5 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const TOUCH = 'max-sm:h-11'
 
-const unavailable = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)
-
-// ---- rejection banner
-
-/** The work came back from review: the reason, who and when, and that a new photo at the machine is needed. */
-export function RejectionBanner({ ticket, events }: { ticket: WorkOrder; events?: readonly WorkOrderEvent[] }) {
-  const notice = rejectionNotice(ticket, events)
-  if (!notice) return null
-  return <section role="status" aria-labelledby="ticket-rejected" className={cn(WARN_BOX, 'mb-5 grid gap-1.5 text-[14px]')}>
-    <h2 id="ticket-rejected" className="flex items-center gap-2 font-semibold"><TriangleAlert className="size-4" aria-hidden="true" />Phiếu bị trả lại{notice.count > 1 ? ` (lần ${notice.count})` : ''}</h2>
-    <p className="whitespace-pre-wrap break-words"><span className="font-medium">Lý do: </span>{notice.reason}</p>
-    <p className="text-[13px]">{notice.by} · {notice.at}</p>
-    <p className="text-[13px]">Làm lại theo lý do trên. Lần làm mới cần <strong>ảnh tại máy mới</strong> (ảnh tại máy cũ không còn được tính), rồi bấm “Gửi duyệt” lần nữa.</p>
-  </section>
-}
 
 // ---- photos
 
@@ -121,8 +98,8 @@ function PhotoViewer({ photos, index, setIndex, close, title }: {
   </Dialog>
 }
 
-/** A grid of photos with the large view. */
-function PhotoGrid({ photos, title, empty, refresh, removable }: {
+/** A grid of photos with the large view (also the check-in / check-out photos of "Hồ sơ làm việc"). */
+export function PhotoGrid({ photos, title, empty, refresh, removable }: {
   photos: readonly WorkOrderAttachment[]; title: string; empty: ReactNode; refresh: () => void
   removable?: (photo: WorkOrderAttachment) => (() => void) | undefined
 }) {
@@ -196,86 +173,6 @@ export function PhotoUploader({ ticketId, phase, checklistItemId, label, uploade
       </div>
     </div>}
     {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
-  </div>
-}
-
-// ---- "Bằng chứng" (Staff while IN_PROGRESS; read-only afterwards)
-
-/**
- * Photos at the machine, before and after, with what each type needs, the 15-photo limit and what is still missing
- * before "Gửi duyệt". Only the assignee (or a manager acting for them) adds photos, only the uploader takes one off.
- */
-export function EvidencePanel({ ticket, viewer, attachments, changed }: {
-  ticket: WorkOrder; viewer: TicketViewer; attachments: AttachmentsState; changed: () => void
-}) {
-  const [busy, setBusy] = useState(false)
-  const [failure, setFailure] = useState('')
-  if (!hasEvidence(ticket)) return null
-  const editable = mayAddEvidence(ticket, viewer)
-  const list = attachments.data
-  const groups = groupPhotos(list)
-  const total = list?.length ?? 0
-  const full = total >= EVIDENCE_MAX
-  const missing = list ? missingEvidence(ticket, list) : []
-  const photoMissing = missing.filter(item => item.phase)
-  const stale = list ? staleMachinePhotos(ticket, list) : 0
-  const refresh = () => attachments.reload()
-  async function remove(photo: WorkOrderAttachment) {
-    if (busy || !photo.id) return
-    setBusy(true); setFailure('')
-    try {
-      await workOrderEvidenceApi.removeAttachment(ticket.id!, photo.id)
-      toast.success('Đã gỡ ảnh', { description: `${phaseLabel(photo.phase)}. Ảnh vẫn được lưu để đối chiếu nhưng không còn tính vào phiếu.` })
-      refresh(); if (photo.phase === 'CHECKLIST') changed()
-    } catch (error) {
-      const shown = removeError(error)
-      setFailure(shown.message)
-      if (shown.reload) { refresh(); changed() }
-    } finally { setBusy(false) }
-  }
-  const removable = (photo: WorkOrderAttachment) => mayRemovePhoto(photo, ticket, viewer) ? () => { void remove(photo) } : undefined
-  return <section className={PANEL} aria-labelledby="ticket-evidence">
-    <h2 id="ticket-evidence" className={cn(HEADING, 'flex flex-wrap items-baseline justify-between gap-2')}>
-      <span>Bằng chứng</span>
-      {list && <span className="text-[13px] font-normal text-muted-foreground">{total}/{EVIDENCE_MAX} ảnh</span>}
-    </h2>
-    {editable && <p className={HINT}>Chụp ảnh bằng camera điện thoại tại máy. Mỗi phiếu tối đa {EVIDENCE_MAX} ảnh, JPEG hoặc PNG, tối đa 10 MB. Ảnh chỉ quản trị viên và người làm phiếu xem được.</p>}
-    {attachments.error && !list
-      ? unavailable(attachments.error)
-        ? <p role="status" className="text-[13px] text-muted-foreground">Máy chủ chưa hỗ trợ ảnh bằng chứng cho phiếu này.</p>
-        : <ErrorState error={attachments.error} retry={attachments.reload} />
-      : !list ? <Loading label="Đang tải ảnh bằng chứng…" rows={2} />
-      : <div className="grid gap-5">
-        {editable && (photoMissing.length
-          ? <div role="status" className={WARN_BOX}>
-            <p className="font-medium">Còn thiếu trước khi gửi duyệt:</p>
-            <ul className="mt-1 list-disc pl-5">{photoMissing.map(item => <li key={item.code}>{item.text}</li>)}</ul>
-          </div>
-          : <p role="status" className={cn(OK_BOX, 'flex items-center gap-2')}><CircleCheck className="size-4 shrink-0" aria-hidden="true" />Đã đủ ảnh theo loại phiếu.</p>)}
-        {full && editable && <p role="status" className={WARN_BOX}>Phiếu đã có đủ {EVIDENCE_MAX} ảnh. Gỡ bớt ảnh không cần (chỉ ảnh do bạn tải) nếu muốn thêm ảnh khác.</p>}
-        {EVIDENCE_PHASES.map(phase => <PhaseGroup key={phase} phase={phase} ticket={ticket} photos={groups[phase]} editable={editable && !full}
-          counted={countedPhotos(ticket, list, phase)} stale={phase === 'AT_MACHINE' ? stale : 0} refresh={refresh} removable={editable ? removable : undefined}
-          uploaded={reload => { refresh(); if (reload) changed() }} />)}
-        {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
-      </div>}
-  </section>
-}
-
-function PhaseGroup({ phase, ticket, photos, editable, counted, stale, refresh, removable, uploaded }: {
-  phase: EvidencePhase; ticket: WorkOrder; photos: readonly WorkOrderAttachment[]; editable: boolean; counted: number; stale: number
-  refresh: () => void; removable?: (photo: WorkOrderAttachment) => (() => void) | undefined; uploaded: (reload: boolean) => void
-}) {
-  const need = minPhotos(ticket.type, phase)
-  const id = `evidence-${phase}`
-  return <div role="group" aria-labelledby={id} className="grid gap-2 border-t pt-4 first:border-t-0 first:pt-0">
-    <h3 id={id} className="flex flex-wrap items-baseline gap-x-2 text-[14px] font-semibold">
-      {PHASE_LABELS[phase]}
-      <span className="text-[13px] font-normal text-muted-foreground">{need ? `cần ít nhất ${need} · đã có ${counted}` : `không bắt buộc · đã có ${photos.length}`}</span>
-    </h3>
-    <p className="text-[13px] text-muted-foreground">{PHASE_HINTS[phase]}</p>
-    {stale > 0 && <p className="text-[13px] text-status-warning-foreground">{stale} ảnh tại máy được tải trước lần làm này hoặc không phải của người được giao nên không được tính.</p>}
-    <PhotoGrid photos={photos} title={PHASE_LABELS[phase]} empty="Chưa có ảnh." refresh={refresh} removable={removable} />
-    {editable && <PhotoUploader ticketId={ticket.id!} phase={phase} label={PHASE_LABELS[phase]} uploaded={uploaded} />}
   </div>
 }
 
@@ -424,134 +321,5 @@ function ChecklistEditorSheet({ ticket, close, changed }: { ticket: WorkOrder; c
       </li>)}
     </ol>
     <Button type="button" variant="outline" className={TOUCH} disabled={rows.length >= CHECKLIST_MAX_ITEMS} onClick={add}><Plus aria-hidden="true" />Thêm mục</Button>
-  </FormSheet>
-}
-
-// ---- review (WORK_ORDER_REVIEW, PENDING_REVIEW)
-
-/**
- * What a reviewer needs (GET /review): result, what is still missing now, photos by group, checklist with its photos,
- * the machine's activity during the work, earlier rejections; then "Duyệt" (optional note) or "Trả lại" (reason).
- */
-export function ReviewPanel({ ticket, changed }: { ticket: WorkOrder; changed: () => void }) {
-  const state = useApi(signal => workOrderEvidenceApi.review(ticket.id!, signal), `${ticket.id}|review|${ticket.version ?? ''}`, { pollMs: URL_REFRESH_MS })
-  const [decision, setDecision] = useState<'approve' | 'reject' | null>(null)
-  const review = state.data
-  if (state.error && !review) {
-    const forbidden = state.error instanceof ApiError && state.error.status === 403
-    return <section className={PANEL} aria-labelledby="ticket-review">
-      <h2 id="ticket-review" className={HEADING}>Duyệt phiếu</h2>
-      {forbidden ? <p role="alert" className={WARN_BOX}>{REVIEW_FORBIDDEN}</p>
-        : unavailable(state.error) ? <p role="status" className="text-[13px] text-muted-foreground">Máy chủ chưa cung cấp màn duyệt cho phiếu này. Tải lại trang sau.</p>
-        : <ErrorState error={state.error} retry={state.reload} />}
-    </section>
-  }
-  if (!review) return <section className={PANEL} aria-labelledby="ticket-review"><h2 id="ticket-review" className={HEADING}>Duyệt phiếu</h2><Loading label="Đang tải nội dung cần duyệt…" rows={4} /></section>
-  const order = review.workOrder ?? ticket
-  const missing = reviewMissingLines(review.missingEvidence)
-  const groups = review.attachments ?? {}
-  const rows = activityRows(review.machineActivity)
-  const rejections = review.previousRejections ?? []
-  const version = order.version ?? ticket.version
-  return <section className={PANEL} aria-labelledby="ticket-review">
-    <h2 id="ticket-review" className={HEADING}>Duyệt phiếu</h2>
-    <p className={HINT}>Nộp bởi {order.submittedBy?.fullName ?? order.completedBy?.fullName ?? 'nhân viên'} lúc {formatDateTime(order.submittedAt)}. Xem ảnh (ảnh tại máy phải thấy nhãn mã máy hoặc màn hình), danh sách kiểm tra và hoạt động của máy rồi quyết định.</p>
-    <div className="grid gap-5">
-      <div className="grid gap-1 text-[14px]">
-        <h3 className="text-[14px] font-semibold">Kết quả nhân viên ghi</h3>
-        <p className="whitespace-pre-wrap break-words">{order.resultNote || '—'}</p>
-      </div>
-      {missing.length
-        ? <div role="status" className={WARN_BOX}><p className="font-medium">Bằng chứng chưa đạt theo quy tắc hiện tại:</p>
-          <ul className="mt-1 list-disc pl-5">{missing.map(line => <li key={line}>{line}</li>)}</ul></div>
-        : <p className={cn(OK_BOX, 'flex items-center gap-2')}><CircleCheck className="size-4 shrink-0" aria-hidden="true" />Đủ bằng chứng theo quy tắc.</p>}
-      {(['atMachine', 'before', 'after'] as const).map(key => {
-        const phase = key === 'atMachine' ? 'AT_MACHINE' : key === 'before' ? 'BEFORE' : 'AFTER'
-        return <div key={key} role="group" aria-labelledby={`review-${key}`} className="grid gap-2 border-t pt-4">
-          <h3 id={`review-${key}`} className="text-[14px] font-semibold">{PHASE_LABELS[phase]} <span className="font-normal text-muted-foreground">· {groups[key]?.length ?? 0} ảnh</span></h3>
-          <PhotoGrid photos={groups[key] ?? []} title={PHASE_LABELS[phase]} empty="Không có ảnh." refresh={state.reload} />
-        </div>
-      })}
-      <ReviewChecklist review={review} refresh={state.reload} />
-      <div role="group" aria-labelledby="review-activity" className="grid gap-2 border-t pt-4">
-        <h3 id="review-activity" className="text-[14px] font-semibold">Hoạt động của máy trong lúc làm</h3>
-        <p className="text-[13px] text-muted-foreground">Từ {formatDateTime(review.machineActivity?.from)} đến {review.machineActivity?.to ? formatDateTime(review.machineActivity.to) : 'nay'}.</p>
-        {rows.length
-          // Scrolls sideways on a phone: focusable so the keyboard can scroll it (axe scrollable-region-focusable).
-          ? <div className="overflow-x-auto rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring" tabIndex={0} role="region"
-            aria-label="Bảng hoạt động của máy, cuộn ngang"><table className="w-full min-w-[480px] text-left text-[13px]">
-            <caption className="sr-only">Lệnh bảo trì và sự kiện máy trong lúc làm phiếu</caption>
-            <thead className="text-muted-foreground"><tr><th scope="col" className="py-1.5 pr-3 font-medium">Thời điểm</th><th scope="col" className="py-1.5 pr-3 font-medium">Hoạt động</th><th scope="col" className="py-1.5 font-medium">Chi tiết</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.key} className="border-t"><td className="py-1.5 pr-3 whitespace-nowrap">{row.at}</td><td className="py-1.5 pr-3">{row.what}</td><td className="py-1.5 break-words font-mono text-xs">{row.detail}</td></tr>)}</tbody>
-          </table></div>
-          : <p className="text-[13px] text-muted-foreground">Máy không ghi nhận lệnh bảo trì hay sự kiện nào trong khoảng này.</p>}
-      </div>
-      {rejections.length > 0 && <div role="group" aria-labelledby="review-rejections" className="grid gap-2 border-t pt-4">
-        <h3 id="review-rejections" className="text-[14px] font-semibold">Các lần trả lại trước</h3>
-        <ol className="grid gap-2 text-[13px]">{rejections.map((rejection, index) => <li key={index} className="border-l-2 pl-3">
-          <span className="text-muted-foreground">{rejection.reviewer?.fullName ?? 'Quản trị viên'} · {formatDateTime(rejection.rejectedAt)}</span>
-          <p className="whitespace-pre-wrap break-words">{rejection.reason}</p>
-        </li>)}</ol>
-      </div>}
-      <div className="flex flex-wrap gap-2 border-t pt-4">
-        <Button type="button" className={TOUCH} data-focus-key={`ticket-approve-${ticket.id}`} onClick={() => setDecision('approve')}>Duyệt</Button>
-        <Button type="button" variant="outline" className={TOUCH} data-focus-key={`ticket-reject-${ticket.id}`} onClick={() => setDecision('reject')}>Trả lại</Button>
-      </div>
-    </div>
-    {decision && <DecisionSheet kind={decision} ticket={order} version={version} close={() => setDecision(null)} changed={() => { state.reload(); changed() }} />}
-  </section>
-}
-
-function ReviewChecklist({ review, refresh }: { review: WorkOrderReview; refresh: () => void }) {
-  const items = review.checklist ?? []
-  if (!items.length) return null
-  return <div role="group" aria-labelledby="review-checklist" className="grid gap-2 border-t pt-4">
-    <h3 id="review-checklist" className="text-[14px] font-semibold">Danh sách kiểm tra</h3>
-    <ol className="grid gap-3">{items.map((entry, index) => {
-      const item = entry.item ?? {}
-      return <li key={item.id ?? index} className="grid gap-1.5 rounded-lg border px-3.5 py-3 text-[14px]">
-        <p className="flex items-start gap-2">
-          <span aria-hidden="true" className={cn('mt-0.5 grid size-5 shrink-0 place-items-center rounded border text-xs', item.checked ? 'bg-primary text-primary-foreground' : 'bg-card')}>{item.checked ? '✓' : ''}</span>
-          <span className="break-words">{item.position ? `${item.position}. ` : ''}{item.label}<span className="sr-only">{item.checked ? ': đã đánh dấu' : ': chưa đánh dấu'}</span></span>
-        </p>
-        <p className="text-xs text-muted-foreground">{item.required !== false ? 'Bắt buộc' : 'Không bắt buộc'}{item.photoRequired ? ' · cần ảnh' : ''}{item.checked && item.checkedAt ? ` · ${item.checkedBy?.fullName ?? ''} lúc ${formatDateTime(item.checkedAt)}` : item.checked ? '' : ' · chưa đánh dấu'}</p>
-        {item.note && <p className="text-[13px] whitespace-pre-wrap break-words"><span className="text-muted-foreground">Ghi chú: </span>{item.note}</p>}
-        {((entry.photos?.length ?? 0) > 0 || item.photoRequired) && <PhotoGrid photos={entry.photos ?? []} title={`Ảnh mục “${item.label ?? ''}”`} empty="Không có ảnh." refresh={refresh} />}
-      </li>
-    })}</ol>
-  </div>
-}
-
-/** "Duyệt" (note optional) or "Trả lại" (reason required), with the version the reviewer looked at. */
-function DecisionSheet({ kind, ticket, version, close, changed }: { kind: 'approve' | 'reject'; ticket: WorkOrder; version: number | undefined; close: () => void; changed: () => void }) {
-  const form = useForm({ text: '' })
-  const text = form.values.text
-  const approve = kind === 'approve'
-  const limit = approve ? REVIEW_LIMITS.note : REVIEW_LIMITS.reason
-  return <FormSheet title={approve ? 'Duyệt phiếu' : 'Trả lại phiếu'} submitLabel={approve ? 'Duyệt' : 'Trả lại'} close={close} onFieldErrors={form.setErrors}
-    successMessage={approve ? 'Đã duyệt phiếu' : 'Đã trả lại phiếu'} successDescription={`${ticket.code ?? ''} · máy ${ticket.machineCode ?? ''}`}
-    description={approve
-      ? 'Phiếu chuyển sang Hoàn tất: cảnh báo liên kết được đóng, lịch bảo trì tính hạn kế tiếp, người làm nhận thông báo. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
-      : 'Phiếu quay về Đang thực hiện; người được giao nhận thông báo kèm lý do và phải chụp ảnh tại máy mới trước khi gửi duyệt lại.'}
-    onSubmit={async () => {
-      const result = approve ? approveBody(text, version) : rejectBody(text, version)
-      if (!result.body) form.fail({ text: result.error ?? '' })
-      try {
-        if (approve) await workOrderEvidenceApi.approve(ticket.id!, result.body as Parameters<typeof workOrderEvidenceApi.approve>[1])
-        else await workOrderEvidenceApi.reject(ticket.id!, result.body as Parameters<typeof workOrderEvidenceApi.reject>[1])
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 400 && Object.keys(error.fieldErrors).length) {
-          throw new ValidationError({ text: approve ? `Ghi chú tối đa ${limit} ký tự.` : 'Lý do trả lại không hợp lệ (bắt buộc, tối đa 1000 ký tự).' })
-        }
-        const shown = reviewActionError(error)
-        if (shown.reload) { close(); changed(); toast.error(shown.message, { description: ticket.code ?? undefined }) }
-        throw new Error(shown.message)
-      }
-      changed()
-    }}>
-    <FormField label={approve ? 'Ghi chú duyệt (không bắt buộc)' : 'Lý do trả lại'} required={!approve} error={form.errors.text}
-      hint={`${approve ? 'Ví dụ “Ảnh rõ, đúng máy”.' : 'Nói rõ cần làm lại gì, ví dụ “Ảnh tại máy không thấy mã máy, chụp lại”.'} ${text.trim().length}/${limit} ký tự.`}>
-      <Textarea value={text} maxLength={limit} className="max-sm:text-base" onChange={event => form.set('text')(event.target.value)} />
-    </FormField>
   </FormSheet>
 }

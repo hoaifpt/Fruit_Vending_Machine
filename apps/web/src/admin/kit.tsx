@@ -262,7 +262,7 @@ export function FormDialog({ title, submitLabel = 'Lưu', close, onSubmit, child
  * It closes with Hủy, × or Esc only (a click outside would lose what was typed), none of them while a request runs.
  * Focus goes back to the control that opened it.
  */
-export function FormSheet({ title, description, submitLabel = 'Lưu', successMessage, successDescription, close, onSubmit, children, onFieldErrors, danger = false }: {
+export function FormSheet({ title, description, submitLabel = 'Lưu', successMessage, successDescription, close, onSubmit, children, onFieldErrors, danger = false, submitDisabled = false }: {
   title: string; description?: ReactNode; submitLabel?: string
   /** Toast after success; defaults to "Đã <submitLabel>". */
   successMessage?: string
@@ -274,6 +274,8 @@ export function FormSheet({ title, description, submitLabel = 'Lưu', successMes
   onFieldErrors?: (fieldErrors: Record<string, string>) => void
   /** Submit styled as a destructive action (e.g. taking a box out). */
   danger?: boolean
+  /** Submit stays off until what is mandatory is there (e.g. the photo of a check-in). */
+  submitDisabled?: boolean
 }) {
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
@@ -323,7 +325,7 @@ export function FormSheet({ title, description, submitLabel = 'Lưu', successMes
         {/* Phones: 44px touch targets. */}
         <footer className="flex justify-end gap-2 border-t bg-muted/50 px-5 py-3.5">
           <Button type="button" variant="outline" className="max-sm:h-11" disabled={pending} onClick={close}>Hủy</Button>
-          <Button type="submit" variant={danger ? 'destructive' : 'default'} className="max-sm:h-11" disabled={pending}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
+          <Button type="submit" variant={danger ? 'destructive' : 'default'} className="max-sm:h-11" disabled={pending || submitDisabled}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
         </footer>
       </form>
     </SheetContent>

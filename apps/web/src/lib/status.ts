@@ -109,14 +109,16 @@ export const STATUS_CATALOG = {
     RETURN: { label: 'Trả lại ngăn', tone: 'info', icon: 'refund', description: 'Hộp đang giữ chỗ được trả lại ngăn để bán tiếp.' },
     ADJUSTMENT: { label: 'Điều chỉnh', tone: 'neutral', icon: 'wrench', description: 'Trạng thái hộp được điều chỉnh.' },
   },
-  // WorkOrderStatus (docs/work-orders.md, docs/work-order-evidence.md): PENDING_REVIEW waits for a reviewer; DONE and CANCELLED are final.
+  // WorkOrderStatus (V33, drafts/work-order-flow.d.ts): ASSIGNED → ACCEPTED → IN_PROGRESS → DONE; DONE and CANCELLED are final.
   ticket: {
     OPEN: { label: 'Chưa phân công', tone: 'warning', icon: 'dashed', description: 'Phiếu chưa có người phụ trách. Quản trị viên cần phân công.' },
-    ASSIGNED: { label: 'Đã phân công', tone: 'info', icon: 'received', description: 'Phiếu đã giao cho một nhân viên và chờ bắt đầu.' },
-    IN_PROGRESS: { label: 'Đang thực hiện', tone: 'info', icon: 'wrench', description: 'Nhân viên đang thực hiện công việc tại máy; máy được chuyển sang Bảo trì khi bắt đầu.' },
-    PENDING_REVIEW: { label: 'Chờ duyệt', tone: 'warning', icon: 'pending', description: 'Nhân viên đã nộp kết quả kèm ảnh bằng chứng; quản trị viên cần duyệt hoặc trả lại. Máy vẫn ở Bảo trì.' },
-    DONE: { label: 'Hoàn tất', tone: 'success', icon: 'active', description: 'Công việc của phiếu đã hoàn tất kèm kết quả.' },
+    ASSIGNED: { label: 'Chờ nhận việc', tone: 'info', icon: 'received', description: 'Phiếu đã giao cho một người và chờ người đó nhận việc hoặc từ chối.' },
+    ACCEPTED: { label: 'Đã nhận việc', tone: 'info', icon: 'pending', description: 'Người phụ trách đã nhận việc và sẽ check-in (chụp ảnh máy) khi tới máy.' },
+    IN_PROGRESS: { label: 'Đang thực hiện', tone: 'info', icon: 'wrench', description: 'Đã check-in tại máy và đang làm; máy chuyển sang Bảo trì khi check-in (trừ sự cố không cần dừng máy).' },
+    DONE: { label: 'Hoàn tất', tone: 'success', icon: 'active', description: 'Đã check-out kèm ảnh và kết quả; máy tự bán lại.' },
     CANCELLED: { label: 'Đã hủy', tone: 'neutral', icon: 'ban', description: 'Phiếu đã bị quản trị viên hủy kèm lý do.' },
+    // Rows written before V33 (no review step any more).
+    PENDING_REVIEW: { label: 'Chờ duyệt (cũ)', tone: 'warning', icon: 'pending', description: 'Phiếu nộp theo quy trình cũ có bước duyệt; bước này đã bỏ.' },
   },
   // MaintenanceCommandStatus (docs/maintenance-commands.md): stock only changes on COMPLETED or RECONCILED with DONE.
   maintenanceCommand: {

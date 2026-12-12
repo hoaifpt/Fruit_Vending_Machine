@@ -1,15 +1,13 @@
 // Mock of backend #82 (docs/work-order-evidence.md, api-contract/api.yaml): photos of a work order (attachments), its
-// checklist, the evidence rules of the submission, the review screen, approve / reject, and the checklist template of a
+// checklist, the checklist rule of the check-out (V33: no review step any more), and the checklist template of a
 // maintenance plan. Business 409s start with the backend's code, messages in English as the backend sends them.
 // Photos are never deleted, only soft-deleted (they stop counting and stop being listed).
 import { conflict, created, Form, MockHttpError, notFound, ok } from './http.ts'
-import type { Reply } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
-import { permissionsOfUser } from './handlers.ts'
 import { readImage } from './media.ts'
 import type { MockStore, MockUser } from './seed.ts'
 import type { MockPlan, MockWorkOrder, MockWorkOrderEvent } from './work-orders.ts'
-import { applyDone, checkVersion, findExecutable, findWorkOrder, planView, recordEvent, workOrderCode, workOrderView } from './work-orders.ts'
+import { checkVersion, findExecutable, findWorkOrder, planView, recordEvent, workOrderCode, workOrderView } from './work-orders.ts'
 import type { components } from '../schema'
 
 type S = components['schemas']
@@ -44,10 +42,6 @@ const person = (store: MockStore, userId: string | null | undefined) => {
   if (!userId) return null
   const user = store.users.find(candidate => candidate.id === userId)
   return { id: userId, fullName: user?.fullName ?? '' }
-}
-const holds = (store: MockStore, userId: string | null, code: string) => {
-  const user = store.users.find(candidate => candidate.id === userId)
-  return !!user && permissionsOfUser(store, user).includes(code)
 }
 function route(method: string, template: string, policy: Route['policy'], handle: Route['handle']): Route {
   return { method, pattern: new RegExp(`^${template.replace(/:(\w+)/g, '(?<$1>[^/]+)')}/?$`), policy, handle }
@@ -103,94 +97,18 @@ export function copyPlanChecklist(store: MockStore, planId: string, orderId: str
   }
 }
 
-// ---- rules of the submission
+// ---- rules of the check-out (V33: photos come with check-in / check-out; the checklist still has to be done)
 
-/** Start of the current attempt: the (re)start after the last rejection, else the first start. */
-const attemptStart = (order: MockWorkOrder) => order.attemptStartedAt ?? order.startedAt
-/** Evidence rules not met now (code → what is missing), as EvidenceRules lists them; empty when a submit would pass. */
-export function evidenceMissing(store: MockStore, order: MockWorkOrder): Record<string, string> {
+/** 409 CHECKLIST_INCOMPLETE when a required item is not ticked (or lacks its photo), thrown by POST /check-out. */
+export function requireChecklist(store: MockStore, order: MockWorkOrder) {
   const live = liveAttachments(store, order.id)
-  const count = (phase: EvidencePhase) => live.filter(attachment => attachment.phase === phase).length
-  const since = attemptStart(order)
-  const missing: Record<string, string> = {}
-  const atMachine = live.filter(attachment => attachment.phase === 'AT_MACHINE' && attachment.uploadedById === order.assigneeId && (!since || attachment.uploadedAt >= since)).length
-  if (atMachine < EVIDENCE_RULES.atMachineMin) missing.AT_MACHINE_PHOTO_REQUIRED = `at least ${EVIDENCE_RULES.atMachineMin} AT_MACHINE photo(s) of the machine taken by the assignee after the start; has ${atMachine}`
-  const before = count('BEFORE'), beforeMin = EVIDENCE_RULES.beforeMin[order.type]
-  if (before < beforeMin) missing.BEFORE_PHOTO_REQUIRED = `at least ${beforeMin} BEFORE photo(s) for ${order.type}; has ${before}`
-  const after = count('AFTER'), afterMin = EVIDENCE_RULES.afterMin[order.type]
-  if (after < afterMin) missing.AFTER_PHOTO_REQUIRED = `at least ${afterMin} AFTER photo(s) for ${order.type}; has ${after}`
   const items = checklistOf(store, order.id)
+  const missing: Record<string, string> = {}
   const unchecked = items.filter(item => item.required && !item.checked).map(item => item.label)
   if (unchecked.length) missing.CHECKLIST_INCOMPLETE = `required checklist items not checked: [${unchecked.join(', ')}]`
   const withoutPhoto = items.filter(item => item.photoRequired && !live.some(attachment => attachment.phase === 'CHECKLIST' && attachment.checklistItemId === item.id)).map(item => item.label)
   if (withoutPhoto.length) missing.CHECKLIST_PHOTO_REQUIRED = `checklist items without their CHECKLIST photo: [${withoutPhoto.join(', ')}]`
-  return missing
-}
-/** 409 EVIDENCE_INCOMPLETE listing every missing item (message and fieldErrors), thrown by POST /complete. */
-export function requireEvidence(store: MockStore, order: MockWorkOrder) {
-  const missing = evidenceMissing(store, order)
-  if (Object.keys(missing).length) throw new MockHttpError(409, `EVIDENCE_INCOMPLETE: ${Object.values(missing).join('; ')}`, missing)
-}
-/**
- * After the checks of POST /complete pass: PENDING_REVIEW and the reviewers are told; an assignee holding
- * WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (APPROVED with selfApproved). completedBy = submitter.
- */
-export function submitOrder(ctx: HandlerContext, order: MockWorkOrder, note: string, resolveLinkedAlerts: boolean): Reply {
-  const { store, now } = ctx
-  const before = order.status
-  Object.assign(order, { submittedAt: iso(now), submittedById: ctx.user!.id, completedById: ctx.user!.id, resultNote: note, resolveLinkedAlerts })
-  if (order.assigneeId && holds(store, order.assigneeId, 'WORK_ORDER_REVIEW')) {
-    Object.assign(order, { status: 'DONE', completedAt: iso(now), reviewedAt: iso(now), reviewedById: ctx.user!.id, reviewNote: null })
-    order.version += 1
-    order.updatedAt = iso(now)
-    recordEvent(store, order, 'APPROVED', ctx.user!.id, now, { before, note, details: { selfApproved: true } })
-    applyDone(ctx, order)
-  } else {
-    order.status = 'PENDING_REVIEW'
-    order.version += 1
-    order.updatedAt = iso(now)
-    recordEvent(store, order, 'SUBMITTED', ctx.user!.id, now, { before, note })
-  }
-  return ok(workOrderView(store, order, now))
-}
-
-// ---- review
-
-function reviewOf(store: MockStore, order: MockWorkOrder, now: number): S['WorkOrderReviewResponse'] {
-  const live = liveAttachments(store, order.id).map(attachment => ({ attachment, view: attachmentView(store, attachment) }))
-  const group = (phase: EvidencePhase) => live.filter(row => row.attachment.phase === phase).map(row => row.view)
-  const from = order.startedAt, to = order.status === 'IN_PROGRESS' ? null : order.submittedAt ?? null
-  const within = (at: string | null | undefined) => !!from && !!at && at >= from && (!to || at <= to)
-  const commands = store.maintenanceCommands.filter(command => command.machineId === order.machineId && within(command.createdAt)).slice(0, 200)
-  const events = store.machineEvents.filter(event => event.machineId === order.machineId && within(event.createdAt)).slice(0, 200)
-  return {
-    workOrder: workOrderView(store, order, now) as S['WorkOrderResponse'],
-    checklist: checklistOf(store, order.id).map(item => ({
-      item: checklistItemView(store, item),
-      photos: live.filter(row => row.attachment.phase === 'CHECKLIST' && row.attachment.checklistItemId === item.id).map(row => row.view),
-    })),
-    attachments: { atMachine: group('AT_MACHINE'), before: group('BEFORE'), after: group('AFTER'), checklist: group('CHECKLIST') },
-    missingEvidence: evidenceMissing(store, order),
-    machineActivity: {
-      from, to,
-      maintenanceCommands: commands.map(command => ({
-        id: command.id, commandCode: command.commandCode, operation: command.operation, status: command.status,
-        slotCode: store.slots.find(slot => slot.id === command.slotId)?.slotCode ?? null, reason: command.reason, removedCount: command.removedCount,
-        createdAt: command.createdAt, finishedAt: command.finishedAt,
-      })),
-      machineEvents: events.map(event => ({ eventType: event.eventType, createdAt: event.createdAt })),
-    },
-    previousRejections: store.workOrderEvents.filter(event => event.workOrderId === order.id && event.type === 'REJECTED')
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-      .map(event => ({ reviewer: event.actor, reason: event.note ?? '', rejectedAt: event.createdAt })),
-  }
-}
-
-function findPending(ctx: HandlerContext, version: number): MockWorkOrder {
-  const order = findWorkOrder(ctx)
-  if (order.status !== 'PENDING_REVIEW') throw conflict(`INVALID_WORK_ORDER_TRANSITION: work order ${order.code} is ${order.status}, not PENDING_REVIEW`)
-  checkVersion(order, version)
-  return order
+  if (Object.keys(missing).length) throw new MockHttpError(409, `CHECKLIST_INCOMPLETE: ${Object.values(missing).join('; ')}`, missing)
 }
 
 // ---- checklist bodies
@@ -309,37 +227,6 @@ export const workOrderEvidenceRoutes: Route[] = [
     recordEvent(store, order, checked ? 'CHECKLIST_CHECKED' : 'CHECKLIST_UNCHECKED', ctx.user!.id, now, { before: order.status, note, details: { itemId: item.id, label: item.label } })
     return ok(workOrderView(store, order, now))
   }),
-  route('GET', '/work-orders/:id/review', { permission: 'WORK_ORDER_REVIEW' }, ctx => ok(reviewOf(ctx.store, findWorkOrder(ctx), ctx.now))),
-  route('POST', '/work-orders/:id/approve', { permission: 'WORK_ORDER_REVIEW' }, ctx => {
-    const { store, now } = ctx
-    const form = new Form(ctx.body, ['version', 'note'])
-    const version = form.integer('version', 0, Number.MAX_SAFE_INTEGER)
-    const note = form.optionalText('note', 1000)
-    form.done()
-    const order = findPending(ctx, version)
-    Object.assign(order, { status: 'DONE', completedAt: iso(now), reviewedAt: iso(now), reviewedById: ctx.user!.id, reviewNote: note })
-    order.version += 1
-    order.updatedAt = iso(now)
-    recordEvent(store, order, 'APPROVED', ctx.user!.id, now, { before: 'PENDING_REVIEW', note, details: { selfApproved: false } })
-    applyDone(ctx, order)
-    return ok(workOrderView(store, order, now))
-  }),
-  route('POST', '/work-orders/:id/reject', { permission: 'WORK_ORDER_REVIEW' }, ctx => {
-    const { store, now } = ctx
-    const form = new Form(ctx.body, ['version', 'reason'])
-    const version = form.integer('version', 0, Number.MAX_SAFE_INTEGER)
-    const reason = form.text('reason', 1000)
-    form.done()
-    const order = findPending(ctx, version)
-    Object.assign(order, {
-      status: 'IN_PROGRESS', reviewedAt: iso(now), reviewedById: ctx.user!.id, reviewNote: reason,
-      rejectionCount: (order.rejectionCount ?? 0) + 1, attemptStartedAt: iso(now),
-    })
-    order.version += 1
-    order.updatedAt = iso(now)
-    recordEvent(store, order, 'REJECTED', ctx.user!.id, now, { before: 'PENDING_REVIEW', note: reason })
-    return ok(workOrderView(store, order, now))
-  }),
   route('PUT', '/maintenance-plans/:id/checklist', { permission: 'MAINTENANCE_PLAN_MANAGE' }, ctx => {
     const { store, now } = ctx
     const form = new Form(ctx.body, ['items'])
@@ -369,10 +256,9 @@ export function placeholderPhoto(label: string, color: string): string {
 
 /**
  * Evidence seed (FE #82), added after seedWorkOrders / seedPlans:
- * 8. MAINTENANCE of DEV-MACHINE-02 by staff@freshvend.test, PENDING_REVIEW, with an at-machine, before, after (no capture
- *    time) and checklist photo and a 3-item checklist all ticked.
- * 9. MAINTENANCE of DEV-MACHINE-01 by staff@freshvend.test, rejected once (IN_PROGRESS, rejectionCount 1): its old
- *    at-machine photo no longer counts, its BEFORE photo duplicates the one of work order 8.
+ * 8. MAINTENANCE of DEV-MACHINE-02 by staff@freshvend.test, DONE (V33): check-in photo, 3-item checklist all ticked,
+ *    two check-out photos.
+ * 9. MAINTENANCE of DEV-MACHINE-01 by staff@freshvend.test, IN_PROGRESS with its check-in photo.
  * Plan 1 gets a 3-item checklist template (copied into the work orders it generates).
  */
 export function seedEvidence(nowMs: number, store: Pick<MockStore, 'machines' | 'users' | 'workOrders' | 'workOrderEvents' | 'maintenancePlans'>) {
@@ -409,45 +295,36 @@ export function seedEvidence(nowMs: number, store: Pick<MockStore, 'machines' | 
       contentType: 'image/jpeg', width: 1600, height: 1200, flags: [], duplicateOf: null, hash: `seed-${photoNo}`, url, thumbnailUrl: url, deletedAt: null, ...extra,
     }
     attachments.push(attachment)
-    event(row, 'ATTACHMENT_ADDED', staff.id, when, 'IN_PROGRESS', 'IN_PROGRESS', null, { attachmentId: attachment.id, phase })
     return attachment
   }
 
-  // 8: submitted, waiting for review.
-  const wo8 = order(8, m2, { title: 'Vệ sinh dàn lạnh · máy DEV-MACHINE-02', description: 'Vệ sinh dàn lạnh, kiểm tra quạt và khay nước ngưng.', status: 'PENDING_REVIEW', priority: 'HIGH' }, -8 * HOUR)
-  const started8 = -5 * HOUR, submitted8 = -HOUR
-  event(wo8, 'STARTED', staff.id, started8, 'ASSIGNED', 'IN_PROGRESS')
+  // 8: done (V33): accepted, checked in with a photo, checklist ticked, checked out with two photos; machine back on sale.
+  const wo8 = order(8, m2, { title: 'Vệ sinh dàn lạnh · máy DEV-MACHINE-02', description: 'Vệ sinh dàn lạnh, kiểm tra quạt và khay nước ngưng.', status: 'DONE', priority: 'HIGH' }, -8 * HOUR)
+  const accepted8 = -6 * HOUR, started8 = -5 * HOUR, done8 = -HOUR
+  event(wo8, 'ACCEPTED', staff.id, accepted8, 'ASSIGNED', 'ACCEPTED')
+  const checkIn8 = photo(wo8, 'AT_MACHINE', started8, 'Ảnh tại máy DEV-MACHINE-02', '#1d4ed8', { caption: 'Mặt trước máy, thấy nhãn mã máy' })
+  event(wo8, 'CHECKED_IN', staff.id, started8, 'ACCEPTED', 'IN_PROGRESS', null, { stopMachine: true, attachmentId: checkIn8.id })
   const items8 = ['Tắt nguồn máy nén trước khi vệ sinh', 'Vệ sinh dàn lạnh', 'Kiểm tra quạt dàn lạnh'].map((label, index): MockChecklistItem => ({
-    id: id('65000000', index + 1), workOrderId: wo8.id, position: index + 1, label, required: true, photoRequired: index === 1,
+    id: id('65000000', index + 1), workOrderId: wo8.id, position: index + 1, label, required: true, photoRequired: false,
     checked: true, checkedAt: at(started8 + (index + 1) * 30 * 60_000), checkedById: staff.id, note: index === 2 ? 'Quạt chạy êm' : null,
   }))
   checklist.push(...items8)
-  const before8 = photo(wo8, 'AT_MACHINE', started8 + 5 * 60_000, 'Ảnh tại máy DEV-MACHINE-02', '#1d4ed8', { caption: 'Mặt trước máy, thấy nhãn mã máy' })
-  void before8
-  const before = photo(wo8, 'BEFORE', started8 + 10 * 60_000, 'Trước khi làm', '#92400e', { caption: 'Dàn lạnh bám bụi' })
   for (const item of items8) event(wo8, 'CHECKLIST_CHECKED', staff.id, Date.parse(item.checkedAt!) - nowMs, 'IN_PROGRESS', 'IN_PROGRESS', item.note, { itemId: item.id, label: item.label })
-  photo(wo8, 'CHECKLIST', started8 + 60 * 60_000, 'Dàn lạnh sau vệ sinh', '#065f46', { checklistItemId: items8[1].id })
-  photo(wo8, 'AFTER', submitted8 - 10 * 60_000, 'Sau khi làm', '#166534', { capturedAt: null, flags: ['CAPTURE_TIME_MISSING'], caption: 'Máy chạy lại bình thường' })
+  const after8 = [photo(wo8, 'AFTER', done8, 'Dàn lạnh sau vệ sinh', '#065f46'), photo(wo8, 'AFTER', done8, 'Máy chạy lại', '#166534', { caption: 'Máy chạy lại bình thường' })]
   Object.assign(wo8, {
-    startedAt: at(started8), submittedAt: at(submitted8), submittedById: staff.id, completedById: staff.id, rejectionCount: 0,
-    resultNote: 'Đã vệ sinh dàn lạnh và khay nước ngưng, quạt chạy êm, nhiệt độ về 4 °C sau 20 phút.', version: 3, updatedAt: at(submitted8),
+    acceptedAt: at(accepted8), startedAt: at(started8), checkedInAt: at(started8), checkInPhotoId: checkIn8.id, completedAt: at(done8), checkedOutAt: at(done8),
+    checkOutPhotoIds: after8.map(row => row.id), completedById: staff.id,
+    resultNote: 'Đã vệ sinh dàn lạnh và khay nước ngưng, quạt chạy êm, nhiệt độ về 4 °C sau 20 phút.', version: 4, updatedAt: at(done8),
   })
-  event(wo8, 'SUBMITTED', staff.id, submitted8, 'IN_PROGRESS', 'PENDING_REVIEW', wo8.resultNote)
+  event(wo8, 'CHECKED_OUT', staff.id, done8, 'IN_PROGRESS', 'DONE', wo8.resultNote, { attachmentIds: after8.map(row => row.id) })
 
-  // 9: rejected once, back to IN_PROGRESS; needs a new at-machine photo.
+  // 9: in progress (V33): accepted and checked in with a photo, check-out still to do.
   const wo9 = order(9, m1, { title: 'Thay gioăng cửa · máy DEV-MACHINE-01', status: 'IN_PROGRESS' }, -30 * HOUR)
-  const started9 = -26 * HOUR, submitted9 = -22 * HOUR, rejected9 = -20 * HOUR
-  event(wo9, 'STARTED', staff.id, started9, 'ASSIGNED', 'IN_PROGRESS')
-  photo(wo9, 'AT_MACHINE', started9 + 5 * 60_000, 'Ảnh tại máy (mờ)', '#475569', { caption: 'Ảnh chụp xa' })
-  photo(wo9, 'BEFORE', started9 + 10 * 60_000, 'Trước khi làm', '#92400e', { hash: before.hash, flags: ['DUPLICATE_PHOTO'], duplicateOf: { attachmentId: before.id, workOrderId: wo8.id, workOrderCode: wo8.code } })
-  photo(wo9, 'AFTER', submitted9 - 10 * 60_000, 'Gioăng mới', '#166534')
-  event(wo9, 'SUBMITTED', staff.id, submitted9, 'IN_PROGRESS', 'PENDING_REVIEW', 'Đã thay gioăng cửa mới.')
-  const reason = 'Ảnh tại máy không thấy mã máy, chụp lại'
-  event(wo9, 'REJECTED', admin.id, rejected9, 'PENDING_REVIEW', 'IN_PROGRESS', reason)
-  Object.assign(wo9, {
-    startedAt: at(started9), attemptStartedAt: at(rejected9), submittedAt: at(submitted9), submittedById: staff.id, completedById: staff.id,
-    resultNote: 'Đã thay gioăng cửa mới.', reviewedAt: at(rejected9), reviewedById: admin.id, reviewNote: reason, rejectionCount: 1, version: 4, updatedAt: at(rejected9),
-  })
+  const accepted9 = -27 * HOUR, started9 = -26 * HOUR
+  event(wo9, 'ACCEPTED', staff.id, accepted9, 'ASSIGNED', 'ACCEPTED')
+  const checkIn9 = photo(wo9, 'AT_MACHINE', started9, 'Ảnh tại máy DEV-MACHINE-01', '#475569', { caption: 'Cửa máy, gioăng bị rách' })
+  event(wo9, 'CHECKED_IN', staff.id, started9, 'ACCEPTED', 'IN_PROGRESS', null, { stopMachine: true, attachmentId: checkIn9.id })
+  Object.assign(wo9, { acceptedAt: at(accepted9), startedAt: at(started9), checkedInAt: at(started9), checkInPhotoId: checkIn9.id, version: 3, updatedAt: at(started9) })
 
   const plan1 = store.maintenancePlans.find(plan => plan.id === id('62000000', 1)) as MockPlan | undefined
   if (plan1) {

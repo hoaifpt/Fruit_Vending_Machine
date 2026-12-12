@@ -6,12 +6,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { needsMonorepo, readMonorepoFile } from './monorepo.mjs'
 import { ApiError, configureClient } from '../src/api/client.ts'
-import { alertsApi, authApi, batchesApi, inventoryApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrderEvidenceApi, workOrdersApi } from '../src/api/resources.ts'
+import { alertsApi, authApi, batchesApi, inventoryApi, machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { MOCK_LOW_STOCK_THRESHOLD } from '../src/api/mock/work-orders.ts'
 import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
-import { addEvidence } from './helpers.mjs'
+import { checkInWork, pngBlob } from './helpers.mjs'
 import { ValidationError } from '../src/admin/form-error.ts'
 import { createTicketBody } from '../src/admin/tickets.ts'
 import { createAttempts, sendMaintenanceCommand } from '../src/admin/maintenance-commands.ts'
@@ -172,7 +172,7 @@ test('Tiêu chí xong (mock): staff carry out the RESTOCK work order end to end;
   const plan = await restockApi.view(WO_RESTOCK)
   assert.deepEqual(plan.lines.map(row => [row.slotCode, row.productId, row.plannedQuantity, row.loadedQuantity]), [['A2', WATERMELON, 4, 0], ['B1', MIXED, 6, 0]])
   await rejects(restockApi.load(WO_RESTOCK, LINE_A2, { batchId: BATCH_WATERMELON, quantity: 4 }), 409, error => error.message.startsWith('WORK_ORDER_NOT_IN_PROGRESS'))
-  const started = await workOrdersApi.start(WO_RESTOCK)
+  const started = await checkInWork(WO_RESTOCK)
   assert.equal(started.status, 'IN_PROGRESS')
   assert.equal((await machinesApi.get(MACHINE_1)).status, 'MAINTENANCE')
 
@@ -193,35 +193,29 @@ test('Tiêu chí xong (mock): staff carry out the RESTOCK work order end to end;
   assert.ok(history.length === 6 && history.every(row => row.type === 'LOAD'))
   await restockApi.load(WO_RESTOCK, LINE_A2, { batchId: BATCH_WATERMELON, quantity: 3 })
 
-  // Completion: the open gate, then the missing reason, are refused; with the gate closed and the reason it is DONE.
-  await rejects(workOrdersApi.complete(WO_RESTOCK, { resultNote: 'Đã nạp' }), 409, error => error.message.startsWith('RESTOCK_VARIANCE_REASON_REQUIRED'))
-  await rejects(workOrdersApi.complete(WO_RESTOCK, { resultNote: 'Đã nạp', lineVariances: [{ lineId: LINE_A2, reason: 'Thiếu hộp' }] }), 409, error => error.message.startsWith('REFILL_GATE_OPEN'))
+  // Check-out (V33): the missing reason, then the open gate, are refused; with the gate closed and the reason it is DONE.
+  const checkOut = async body => workOrdersApi.checkOut(WO_RESTOCK, { photos: [pngBlob(4, 3, 5)], version: (await workOrdersApi.get(WO_RESTOCK)).version, note: body.resultNote, lineVariances: body.lineVariances })
+  await rejects(checkOut({ resultNote: 'Đã nạp' }), 409, error => error.message.startsWith('RESTOCK_VARIANCE_REASON_REQUIRED'))
+  await rejects(checkOut({ resultNote: 'Đã nạp', lineVariances: [{ lineId: LINE_A2, reason: 'Thiếu hộp' }] }), 409, error => error.message.startsWith('REFILL_GATE_OPEN'))
   assert.equal((await run(state, 'CLOSE_REFILL', B1)).status, 'COMPLETED')
   const body = restockCompleteBody('Đã xả B1 và nạp đủ, A2 thiếu 1', reconcile((await restockApi.view(WO_RESTOCK)).lines).rows, { [LINE_A2]: 'Lô dưa hấu chỉ mang theo 3 hộp' }).body
-  // Backend #82: the photos first (no BEFORE needed for RESTOCK), then the submission waits for an Admin's approval.
-  await rejects(workOrdersApi.complete(WO_RESTOCK, body), 409, error => error.message.startsWith('EVIDENCE_INCOMPLETE') && !error.fieldErrors.BEFORE_PHOTO_REQUIRED)
-  await addEvidence(WO_RESTOCK)
-  const submitted = await workOrdersApi.complete(WO_RESTOCK, body)
-  assert.equal(submitted.status, 'PENDING_REVIEW')
-  assert.equal((await alertsApi.get(ALERT_LOW_A2)).status !== 'RESOLVED', true, 'alerts wait for the approval')
+  const done = await checkOut(body)
   await signIn(state, 'admin')
-  const done = await workOrderEvidenceApi.approve(WO_RESTOCK, { version: submitted.version })
   assert.deepEqual([done.status, done.restockSummary.loadedTotal, done.restockSummary.varianceLines], ['DONE', 9, 1])
   const view = await restockApi.view(WO_RESTOCK)
   assert.equal(view.lines.find(row => row.id === LINE_A2).varianceReason, 'Lô dưa hấu chỉ mang theo 3 hộp')
   assert.equal(view.maintenanceCommands.length, 4)
   assert.equal((await alertsApi.get(ALERT_LOW_A2)).status, 'RESOLVED', 'linked alert resolved by the completion')
   assert.deepEqual([(await alertsApi.get(ALERT_EXPIRED_B1)).status, (await alertsApi.get(ALERT_EXPIRED_B1)).resolvedBy], ['RESOLVED', 'system'], 'health check after the restock')
-  assert.equal((await machinesApi.get(MACHINE_1)).status, 'MAINTENANCE', 'the admin turns the machine back on')
+  assert.equal(done.machineStatus, 'MAINTENANCE', 'other work orders are still in progress on the machine, so it stays in maintenance')
 })
 
 test('mock: loads need RESTOCK_EXECUTE and the assignee (or an Admin); capacity, expiry inversion confirmed, batch expired', async () => {
   const { state } = setup()
   await signIn(state, 'admin')
-  await workOrdersApi.start(WO_RESTOCK).catch(() => {})
-  // The admin is not the assignee but may act for them.
+  // The admin is not the assignee but may act for them once it is under way.
   await signIn(state, 'staff')
-  await workOrdersApi.start(WO_RESTOCK)
+  await checkInWork(WO_RESTOCK)
   await rejects(restockApi.load(WO_RESTOCK, LINE_A2, { batchId: BATCH_WATERMELON, quantity: 5 }), 409, error => error.message.startsWith('SLOT_CAPACITY_EXCEEDED'))
   // A batch expiring before the watermelon bowls already in A2 needs the confirmation.
   await signIn(state, 'admin')
@@ -250,7 +244,7 @@ test('mock: planning (RESTOCK_PLAN): add, change and take out a line while nothi
   await restockApi.removeLine(WO_RESTOCK, added.id)
   assert.equal((await restockApi.view(WO_RESTOCK)).lines.length, 2)
   await signIn(state, 'staff')
-  await workOrdersApi.start(WO_RESTOCK)
+  await checkInWork(WO_RESTOCK)
   await restockApi.load(WO_RESTOCK, LINE_A2, { batchId: BATCH_WATERMELON, quantity: 1 })
   await signIn(state, 'admin')
   await rejects(restockApi.updateLine(WO_RESTOCK, LINE_A2, { plannedQuantity: 1 }), 409, error => error.message.startsWith('LINE_ALREADY_LOADED'))

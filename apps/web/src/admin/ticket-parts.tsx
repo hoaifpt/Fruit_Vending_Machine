@@ -1,6 +1,7 @@
-// Pieces shared by the work order screens (FE 7.1): the next-step buttons, the create / edit / assign / unassign / start /
-// note / complete / cancel dialogs, the history and the due time. No delete anywhere: a work order only moves forward
-// (OPEN → ASSIGNED → IN_PROGRESS → DONE) or is cancelled with a reason. Edit, assign, unassign and cancel send the
+// Pieces shared by the work order screens (FE 7.1): the next-step buttons, the create / edit / assign / unassign / accept /
+// decline / check-in / note / check-out / cancel dialogs, the history and the due time. No delete anywhere: a work order
+// only moves forward (OPEN → ASSIGNED → ACCEPTED → IN_PROGRESS → DONE, V33) or is cancelled with a reason; check-in and
+// check-out cannot be sent without their photos. Edit, assign, unassign and cancel send the
 // version last read; a stale one closes the dialog, reloads and says "Phiếu vừa bị người khác thay đổi, đã tải lại".
 import { useState } from 'react'
 import { toast } from 'sonner'
@@ -19,13 +20,12 @@ import type { LineValues } from './restock.ts'
 import { errorMessage, useApi } from './useApi.ts'
 import { useSession } from './useSession.ts'
 import {
-  CREATABLE_TICKET_TYPE_OPTIONS, NEW_TICKET, PRIORITY_OPTIONS, STALE_TEXT, TICKETS_MISSING, TICKET_LIMITS, actionLabel, assigneeText, cancelBody, completeBody,
+  CREATABLE_TICKET_TYPE_OPTIONS, NEW_TICKET, PRIORITY_OPTIONS, CHECK_OUT_MAX_PHOTOS, STALE_TEXT, TICKETS_MISSING, TICKET_LIMITS, actionLabel, assigneeText, cancelBody, checkOutErrors, declineError,
   createTicketBody, editValues, errorCode, isStale, nextActions, noteText, priorityLabel, restockFromSuggestionsBody, ticketActionError, ticketSteps, ticketTypeLabel,
   ticketsAvailability, updateTicketBody, validateEdit, validateTicket,
 } from './tickets.ts'
 import type { EditValues, TicketAction, TicketScreen, TicketValues, TicketViewer } from './tickets.ts'
-import { EvidenceIncompleteError, completeLabel, evidenceIncompleteLines, isEvidenceIncomplete, submitsForReview } from './work-order-evidence.ts'
-import { useEvidenceViewer } from './work-order-evidence-hooks.ts'
+import { PhotoPicker } from './check-photos.tsx'
 import { TASK_LIMIT, TASK_TYPES, TASK_TYPE_HELP, TASK_TYPE_LABELS, cancelColumnWarning, operateWarning, taskErrorText } from './work-order-tasks.ts'
 import type { WorkOrderTaskInput } from '../api/resources.ts'
 
@@ -43,20 +43,18 @@ export function TicketActionButtons({ ticket, viewer, open, where }: {
   ticket: WorkOrder; viewer: TicketViewer; open: (state: TicketActionState) => void; where: TicketScreen
 }) {
   const actions = nextActions(ticket, viewer)
-  const canReview = useSession().can('WORK_ORDER_REVIEW')
   if (!actions.length) return null
   return <span className="flex flex-wrap gap-1.5">
     {actions.map((action, index) => {
-      // backend #82: completing is "Gửi duyệt", except an assignee holding WORK_ORDER_REVIEW (goes straight to DONE).
-      const label = action === 'complete' ? completeLabel(ticket, { userId: viewer.userId, canReview }) : actionLabel(action, ticket)
-      const primary = index === 0 && action !== 'cancel' && where === 'detail'
-      // FE 7.2: a RESTOCK work order is started and completed on the restock screen (old bowls, loads, gates, variances).
+      const label = actionLabel(action, ticket)
+      const primary = index === 0 && action !== 'cancel' && action !== 'decline' && where === 'detail'
+      // FE 7.2: a RESTOCK work order is checked in and out on the restock screen (old bowls, loads, gates, variances).
       if (action === 'restock') return <Button key={index === 0 ? 'next' : action} asChild size={where === 'list' ? 'sm' : 'default'} className={TOUCH} variant={primary ? 'default' : 'outline'}>
         <Link to={restockPath(ticket.id!)} label={where === 'list' ? `${label}: ${ticket.title}` : undefined}>{label}</Link>
       </Button>
       // The first button keeps its React key across steps, so the same element (and its focus) becomes the new next step.
       return <Button key={index === 0 ? 'next' : action} type="button" size={where === 'list' ? 'sm' : 'default'} className={TOUCH}
-        variant={action === 'cancel' ? (where === 'list' ? 'ghost' : 'outline') : primary ? 'default' : 'outline'}
+        variant={action === 'cancel' || action === 'decline' ? (where === 'list' ? 'ghost' : 'outline') : primary ? 'default' : 'outline'}
         data-focus-key={index === 0 ? `ticket-next-${ticket.id}` : `ticket-${action}-${ticket.id}`}
         aria-label={where === 'list' ? `${label}: ${ticket.title}` : undefined}
         onClick={() => open({ action, ticket })}>{label}</Button>
@@ -137,74 +135,93 @@ export function UnassignDialog(props: ActionProps) {
     onConfirm={() => act(props, 'unassign', () => workOrdersApi.unassign(ticket.id!, ticket.version ?? 0))} />
 }
 
-/** ASSIGNED → IN_PROGRESS by the assignee (or a manager). RESTOCK/MAINTENANCE stop the machine; INCIDENT only when asked. */
-export function StartDialog(props: ActionProps) {
+/** ASSIGNED → ACCEPTED, the assignee only: "I will do it". */
+export function AcceptDialog(props: ActionProps) {
   const { ticket, close } = props
-  const label = completeLabel(ticket, useEvidenceViewer())
-  const incident = ticket.type === 'INCIDENT'
-  const [stop, setStop] = useState(false)
-  return <ConfirmDialog title="Bắt đầu làm phiếu này?" confirmLabel="Bắt đầu" close={close}
-    successMessage="Đã bắt đầu phiếu" successDescription={summary(ticket)}
+  return <ConfirmDialog title="Nhận làm phiếu này?" confirmLabel="Nhận việc" close={close}
+    successMessage="Đã nhận việc" successDescription={summary(ticket)}
     message={<>
       <p><strong className="font-medium text-foreground">{summary(ticket)}</strong>: {ticket.title}</p>
-      {incident
-        ? <label className="mt-3 flex items-start gap-2 text-foreground">
-          <input type="checkbox" className={CHECK} checked={stop} onChange={event => setStop(event.target.checked)} />
-          <span>Chuyển máy sang Bảo trì (kiosk ngừng bán) trong lúc xử lý. Bỏ chọn nếu sự cố chỉ cần hoàn tiền.</span>
-        </label>
-        : <p className="mt-2!">Máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong> chuyển sang Bảo trì, kiosk ngừng bán cho tới khi quản trị viên bật lại. Nếu máy còn đơn đang thanh toán, hãy chờ vài phút rồi thử lại.</p>}
-      <p className="mt-2!">Hệ thống ghi tên bạn và thời điểm bắt đầu. Sau khi bắt đầu, chụp ảnh tại máy (thấy nhãn mã máy hoặc màn hình) ở khối “Bằng chứng”. Làm xong thì bấm “{label}” và ghi kết quả.</p>
+      <p className="mt-2!">Quản trị viên thấy bạn đã nhận. Khi tới máy, bấm “Check-in” và chụp ảnh máy để bắt đầu.</p>
     </>}
-    onConfirm={() => act(props, 'start', () => workOrdersApi.start(ticket.id!, incident && stop ? { stopMachine: true } : undefined))} />
+    onConfirm={() => act(props, 'accept', () => workOrdersApi.accept(ticket.id!, ticket.version ?? 0))} />
+}
+
+/** ASSIGNED → OPEN, the assignee only, with a reason so the admin can give it to someone else. */
+export function DeclineSheet(props: ActionProps) {
+  const { ticket, close } = props
+  const form = useForm({ reason: '' })
+  const reason = form.values.reason
+  return <FormSheet title="Từ chối phiếu này?" submitLabel="Từ chối" danger close={close} onFieldErrors={form.setErrors}
+    successMessage="Đã từ chối phiếu" successDescription={summary(ticket)}
+    description="Phiếu trở về Chưa phân công và quản trị viên nhận thông báo cùng lý do để giao cho người khác."
+    onSubmit={async () => {
+      const error = declineError(reason)
+      if (error) form.fail({ reason: error })
+      await act(props, 'decline', () => workOrdersApi.decline(ticket.id!, ticket.version ?? 0, reason.trim()))
+    }}>
+    <TicketFacts ticket={ticket} />
+    <FormField label="Lý do từ chối" required error={form.errors.reason} className="mb-2"
+      hint={`Ví dụ “Đang ở máy khác, tối nay mới rảnh”. ${reason.trim().length}/${TICKET_LIMITS.reason} ký tự.`}>
+      <Textarea value={reason} maxLength={TICKET_LIMITS.reason} className="max-sm:text-base" onChange={event => form.set('reason')(event.target.value)} />
+    </FormField>
+  </FormSheet>
+}
+
+/** ACCEPTED → IN_PROGRESS at the machine with a mandatory photo. RESTOCK/MAINTENANCE stop the machine; INCIDENT only when asked. */
+export function CheckInSheet(props: ActionProps) {
+  const { ticket, close } = props
+  const incident = ticket.type === 'INCIDENT'
+  const [stop, setStop] = useState(false)
+  const [photos, setPhotos] = useState<File[]>([])
+  const [photoError, setPhotoError] = useState('')
+  return <FormSheet title="Check-in tại máy" submitLabel="Check-in" close={close} submitDisabled={!photos.length}
+    successMessage="Đã check-in" successDescription={summary(ticket)}
+    description="Chụp ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình). Không có ảnh thì không check-in được. Hệ thống ghi tên bạn và thời điểm."
+    onFieldErrors={errors => setPhotoError(errors.photo ?? '')}
+    onSubmit={async () => {
+      if (!photos.length) { setPhotoError('Chụp 1 ảnh máy tại chỗ (bắt buộc).'); throw new Error('Chưa có ảnh check-in.') }
+      await act(props, 'checkIn', () => workOrdersApi.checkIn(ticket.id!, { photo: photos[0], version: ticket.version ?? 0, stopMachine: incident && stop }))
+    }}>
+    <TicketFacts ticket={ticket} />
+    <PhotoPicker files={photos} onChange={next => { setPhotos(next); setPhotoError('') }} max={1} label="Ảnh tại máy" error={photoError} />
+    {incident
+      ? <label className="flex items-start gap-2 text-[14px]">
+        <input type="checkbox" className={CHECK} checked={stop} onChange={event => setStop(event.target.checked)} />
+        <span>Chuyển máy sang Bảo trì (kiosk ngừng bán) trong lúc xử lý. Bỏ chọn nếu sự cố chỉ cần hoàn tiền.</span>
+      </label>
+      : <p className="text-[13px] text-muted-foreground">Máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong> chuyển sang Bảo trì, kiosk ngừng bán cho tới khi bạn check-out. Nếu máy còn đơn đang thanh toán, hãy chờ vài phút rồi thử lại.</p>}
+  </FormSheet>
 }
 
 /**
- * IN_PROGRESS → PENDING_REVIEW ("Gửi duyệt", backend #82) with a mandatory result note, or straight to DONE for an
- * assignee holding WORK_ORDER_REVIEW. Linked alerts are resolved on approval unless unticked. A 409 EVIDENCE_INCOMPLETE
- * keeps the sheet open and lists every missing item in Vietnamese.
+ * IN_PROGRESS → DONE (V33, no review): at least one photo of the result and a mandatory result note. The machine is
+ * back on sale by itself. Linked alerts are closed unless unticked.
  */
-export function CompleteSheet(props: ActionProps) {
+export function CheckOutSheet(props: ActionProps) {
   const { ticket, close } = props
-  const viewer = useEvidenceViewer()
-  const review = submitsForReview(ticket, viewer)
-  const label = completeLabel(ticket, viewer)
-  const [missing, setMissing] = useState<string[]>([])
   const form = useForm({ note: '' })
+  const [photos, setPhotos] = useState<File[]>([])
   const openAlerts = (ticket.linkedAlerts ?? []).filter(alert => alert.status !== 'RESOLVED')
   const [resolve, setResolve] = useState(true)
   const note = form.values.note
-  return <FormSheet title={review ? 'Gửi duyệt phiếu' : 'Hoàn tất phiếu'} submitLabel={label} close={close} onFieldErrors={form.setErrors}
-    successMessage={review ? 'Đã gửi duyệt phiếu' : 'Đã hoàn tất phiếu'} successDescription={summary(ticket)}
-    description={review
-      ? 'Chỉ gửi khi việc tại máy đã xong và đã có đủ ảnh (tại máy, trước / sau khi làm) và danh sách kiểm tra. Quản trị viên xem rồi duyệt (Hoàn tất) hoặc trả lại kèm lý do. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
-      : 'Chỉ hoàn tất khi việc tại máy đã xong và đã có đủ ảnh. Bạn có quyền duyệt nên phiếu hoàn tất ngay; hệ thống ghi tên bạn, thời điểm và kết quả, phiếu đã hoàn tất không mở lại được. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'}
+  return <FormSheet title="Check-out, hoàn tất phiếu" submitLabel="Check-out" close={close} onFieldErrors={form.setErrors} submitDisabled={!photos.length}
+    successMessage="Đã check-out, phiếu hoàn tất" successDescription={summary(ticket)}
+    description="Chỉ check-out khi việc tại máy đã xong. Cần ít nhất 1 ảnh kết quả và ghi đã làm gì. Sau check-out máy tự bán lại và quản trị viên xem lại được ở “Hồ sơ làm việc”."
     onSubmit={async () => {
-      const { body, error } = completeBody(note)
-      if (!body) form.fail({ resultNote: error ?? '' })
-      setMissing([])
-      await act(props, 'complete', async () => {
-        try { await workOrdersApi.complete(ticket.id!, resolve ? body! : { ...body!, resolveLinkedAlerts: false }) } catch (failure) {
-          // Not a stale screen: something is missing. Keep the sheet open and say what.
-          if (!isEvidenceIncomplete(failure)) throw failure
-          const lines = evidenceIncompleteLines(failure)
-          setMissing(lines)
-          throw new EvidenceIncompleteError(lines)
-        }
-      })
+      const errors = checkOutErrors(note, photos.length)
+      if (errors.note || errors.photos) form.fail({ ...(errors.note ? { resultNote: errors.note } : {}), ...(errors.photos ? { photos: errors.photos } : {}) })
+      await act(props, 'checkOut', () => workOrdersApi.checkOut(ticket.id!, { photos, version: ticket.version ?? 0, note: note.trim(), resolveLinkedAlerts: resolve }))
     }}>
     <TicketFacts ticket={ticket} />
-    {missing.length > 0 && <div role="status" className="mb-4 rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive">
-      <p className="font-medium">Chưa gửi được, còn thiếu:</p>
-      <ul className="mt-1 list-disc pl-5">{missing.map(line => <li key={line}>{line}</li>)}</ul>
-      <p className="mt-1.5">Đóng bảng này, bổ sung ở khối “Bằng chứng” / “Danh sách kiểm tra” của phiếu rồi bấm “{label}” lại.</p>
-    </div>}
-    <FormField label="Kết quả" required error={form.errors.resultNote} className="mb-3"
+    <PhotoPicker files={photos} onChange={next => { setPhotos(next); form.setErrors({ ...form.errors, photos: '' }) }} max={CHECK_OUT_MAX_PHOTOS} label="Ảnh kết quả" error={form.errors.photos} />
+    <FormField label="Kết quả" required error={form.errors.resultNote ?? form.errors.note} className="mb-3"
       hint={`Đã làm gì, ví dụ “Thay servo cột A, thử nhả 2 hộp”. ${note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
       <Textarea value={note} maxLength={TICKET_LIMITS.note} className="max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
     </FormField>
     {openAlerts.length > 0 && <label className="flex items-start gap-2 text-[14px]">
       <input type="checkbox" className={CHECK} checked={resolve} onChange={event => setResolve(event.target.checked)} />
-      <span>{review ? 'Khi được duyệt, đóng' : 'Đóng'} {openAlerts.length} cảnh báo gắn với phiếu ({openAlerts.map(alert => alert.title).filter(Boolean).join('; ')}). Cảnh báo mà điều kiện vẫn còn sẽ tự mở lại ở lần kiểm tra sau.</span>
+      <span>Đóng {openAlerts.length} cảnh báo gắn với phiếu ({openAlerts.map(alert => alert.title).filter(Boolean).join('; ')}). Cảnh báo mà điều kiện vẫn còn sẽ tự mở lại ở lần kiểm tra sau.</span>
     </label>}
   </FormSheet>
 }
@@ -297,8 +314,10 @@ export function TicketActionDialog({ state, close, changed, screen }: { state: T
   switch (state.action) {
     case 'assign': return <AssignSheet {...props} />
     case 'unassign': return <UnassignDialog {...props} />
-    case 'start': return <StartDialog {...props} />
-    case 'complete': return <CompleteSheet {...props} />
+    case 'accept': return <AcceptDialog {...props} />
+    case 'decline': return <DeclineSheet {...props} />
+    case 'checkIn': return <CheckInSheet {...props} />
+    case 'checkOut': return <CheckOutSheet {...props} />
     case 'cancel': return <CancelSheet {...props} />
     case 'edit': return <EditSheet {...props} />
     case 'note': return <NoteSheet {...props} />

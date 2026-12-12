@@ -1,14 +1,16 @@
 // Rules of screen O3 "Phiếu công việc" (FE 7.1) that do not need React, unit-tested in tests/tickets.test.mjs.
 // API: /work-orders of api-contract/api.yaml (backend #66, #82, docs/work-orders.md, docs/work-order-evidence.md). Lifecycle
-// OPEN → ASSIGNED → IN_PROGRESS → PENDING_REVIEW → DONE (a rejection goes back to IN_PROGRESS), CANCELLED from any unfinished status; statuses are the `ticket` domain of src/lib/status.ts. A work order is
-// never deleted. WORK_ORDER_MANAGE creates, edits, assigns, unassigns and cancels; WORK_ORDER_EXECUTE starts, adds notes
-// and completes: the assignee, or a manager (Admin) acting for them (BR-29). WORK_ORDER_READ_ALL lists everyone's work
+// (V33, ĐX-3) OPEN → ASSIGNED → ACCEPTED (Nhận việc) → IN_PROGRESS (Check-in with a photo) → DONE (Check-out with photos);
+// Từ chối sends an ASSIGNED work order back to OPEN; CANCELLED from any unfinished status. No review step. Statuses are
+// the `ticket` domain of src/lib/status.ts. A work order is never deleted. WORK_ORDER_MANAGE creates, edits, assigns,
+// unassigns and cancels; WORK_ORDER_EXECUTE accepts / declines (the assignee only), checks in, adds notes and checks out
+// (the assignee, or a manager acting for them, BR-29). WORK_ORDER_READ_ALL lists everyone's work
 // orders (GET /work-orders), everyone else lists their own (GET /work-orders/me). The server decides what is visible
 // (someone else's work order is 404); the web only uses the viewer's id and permissions to decide which buttons to show.
 // Edit, assign, unassign and cancel send the `version` last read: a stale one is 409 STALE_VERSION and the screen reloads.
 import { ApiError } from '../api/client.ts'
 import type {
-  Alert, CancelWorkOrderBody, CompleteWorkOrderBody, CreateWorkOrderBody, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
+  Alert, CancelWorkOrderBody, CreateWorkOrderBody, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
   WorkOrderListQuery, WorkOrderPriority, WorkOrderTaskInput, RestockLineInput, WorkOrderSource, WorkOrderStatus, WorkOrderType,
 } from '../api/resources.ts'
 import { formatDateTime, localDateTimeToInstant } from '../lib/format.ts'
@@ -20,7 +22,7 @@ import { reportTypeLabel } from '../features/incident/incident.ts'
 import { taskTypeLabel } from './work-order-tasks.ts'
 
 /** Same order as the `ticket` domain of STATUS_CATALOG (and the lifecycle). */
-export const TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED'] as const satisfies readonly WorkOrderStatus[]
+export const TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'DONE', 'CANCELLED'] as const satisfies readonly WorkOrderStatus[]
 export type TicketStatus = WorkOrderStatus
 export const TICKET_TYPES = ['RESTOCK', 'MAINTENANCE', 'INCIDENT'] as const satisfies readonly WorkOrderType[]
 export type TicketType = WorkOrderType
@@ -58,13 +60,13 @@ export const MY_TICKET_FILTER_KEYS = ['status', 'overdue'] as const
 export type TicketFilterKey = typeof TICKET_FILTER_KEYS[number]
 
 /**
- * The status filter in the URL. Absent ('') is the default "Chưa xong": GET sends status=OPEN&status=ASSIGNED&status=IN_PROGRESS
- * &status=PENDING_REVIEW (submitted, waiting for a reviewer: still unfinished),
+ * The status filter in the URL. Absent ('') is the default "Chưa xong": GET sends status=OPEN&status=ASSIGNED&status=ACCEPTED
+ * &status=IN_PROGRESS,
  * because the server sorts by priority, due time, then oldest first without looking at the status, so old finished work
  * orders would otherwise push a work order just assigned to a later page. `status=ALL` sends no status (every status).
  */
 export const TICKET_STATUS_ALL = 'ALL'
-export const UNFINISHED_TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW'] as const satisfies readonly WorkOrderStatus[]
+export const UNFINISHED_TICKET_STATUSES = ['OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'] as const satisfies readonly WorkOrderStatus[]
 export const TICKET_STATUS_DEFAULT_LABEL = 'Chưa xong'
 /** Options of the status select besides the default "Chưa xong" (value ''): "Tất cả", then each status in lifecycle order. */
 export const TICKET_STATUS_FILTER_OPTIONS: readonly { value: string; label: string }[] = [
@@ -93,9 +95,10 @@ export function readTicketFilters(params: URLSearchParams): TicketFilters {
 }
 
 /** `status` of the GET query: the unfinished statuses by default, none for "Tất cả", else the one chosen. */
-export function ticketStatusQuery(status: TicketFilters['status']): WorkOrderStatus[] | undefined {
+export function ticketStatusQuery(status: TicketFilters['status']): WorkOrderListQuery['status'] {
   if (status === TICKET_STATUS_ALL) return undefined
-  return status ? [status] : [...UNFINISHED_TICKET_STATUSES]
+  // ACCEPTED is V33 (drafts/work-order-flow.d.ts): api.yaml does not list it yet.
+  return (status ? [status] : [...UNFINISHED_TICKET_STATUSES]) as WorkOrderListQuery['status']
 }
 
 /** Query of GET /work-orders (WORK_ORDER_READ_ALL): only parameters of the contract, absent when not in effect. No sort: the order is fixed. */
@@ -146,16 +149,16 @@ export interface TicketViewer {
   canReadAll: boolean
   /** WORK_ORDER_MANAGE: creates, edits, assigns, unassigns, cancels; may also execute for the assignee (Admin). */
   canWrite: boolean
-  /** WORK_ORDER_EXECUTE: starts, adds notes, completes. */
+  /** WORK_ORDER_EXECUTE: accepts, checks in, adds notes, checks out. */
   canExecute: boolean
 }
-export type TicketAction = 'assign' | 'unassign' | 'start' | 'complete' | 'cancel' | 'edit' | 'note'
+export type TicketAction = 'assign' | 'unassign' | 'accept' | 'decline' | 'checkIn' | 'checkOut' | 'cancel' | 'edit' | 'note'
 /**
  * A next step offered for a work order: one of the actions run through a dialog, or `restock`, the link to the
- * step-by-step restock screen (FE 7.2) that replaces Bắt đầu / Hoàn tất for a RESTOCK work order (it starts it, takes the
- * old bowls out, loads per line, closes the refill gates and completes with the variance reasons).
+ * step-by-step restock screen (FE 7.2) that replaces Check-in / Check-out for a RESTOCK work order once accepted (it
+ * checks in, takes the old bowls out, loads per line, closes the refill gates and checks out with the variance reasons).
  */
-export type TicketNextAction = 'assign' | 'unassign' | 'start' | 'complete' | 'cancel' | 'restock'
+export type TicketNextAction = 'assign' | 'unassign' | 'accept' | 'decline' | 'checkIn' | 'checkOut' | 'cancel' | 'restock'
 
 type Who = Pick<WorkOrder, 'assignee'>
 export function isMine(ticket: Who, viewer: Pick<TicketViewer, 'userId'>): boolean {
@@ -164,11 +167,15 @@ export function isMine(ticket: Who, viewer: Pick<TicketViewer, 'userId'>): boole
 export function isClosed(ticket: Pick<WorkOrder, 'status'>): boolean {
   return ticket.status === 'DONE' || ticket.status === 'CANCELLED'
 }
-/** The viewer may start / note / complete: holds WORK_ORDER_EXECUTE and is the assignee, or a manager acting for them. */
+/** The viewer may check in / note / check out: holds WORK_ORDER_EXECUTE and is the assignee, or a manager acting for them. */
 export function mayExecute(ticket: Who, viewer: TicketViewer): boolean {
   return viewer.canExecute && (isMine(ticket, viewer) || viewer.canWrite)
 }
 /** RESTOCK work order: carried out on the restock screen (lines, loads, refill gates, variances). */
+/** Accept / decline: only the assignee themselves. */
+export function mayAccept(ticket: Who & Pick<WorkOrder, 'status'>, viewer: TicketViewer): boolean {
+  return viewer.canExecute && isMine(ticket, viewer) && ticket.status === 'ASSIGNED'
+}
 export function isRestock(ticket: Partial<Pick<WorkOrder, 'type'>>): boolean {
   return ticket.type === 'RESTOCK'
 }
@@ -178,20 +185,22 @@ export function hasRestockLines(ticket: Partial<Pick<WorkOrder, 'type' | 'restoc
 }
 
 /**
- * The buttons a viewer gets: only the valid next step(s) of the lifecycle for these permissions, assignment first, then
- * progress, cancel last. OPEN/ASSIGNED/IN_PROGRESS → assign (manager; reassignment keeps IN_PROGRESS); ASSIGNED →
- * unassign (manager); ASSIGNED → start and IN_PROGRESS → complete (assignee, or a manager acting for them); anything
- * unfinished → cancel (manager). For RESTOCK the start / complete become one `restock` link. Never a delete.
+ * The buttons a viewer gets: only the valid next step(s) of the lifecycle for these permissions, progress first, then
+ * assignment, cancel last. ASSIGNED → accept / decline (the assignee); ACCEPTED → check-in and IN_PROGRESS → check-out
+ * (assignee, or a manager acting for them; a RESTOCK work order goes through the `restock` screen instead);
+ * OPEN/ASSIGNED/ACCEPTED/IN_PROGRESS → assign (manager; reassignment keeps IN_PROGRESS); ASSIGNED/ACCEPTED → unassign;
+ * anything unfinished → cancel (manager). Never a delete.
  */
 export function nextActions(ticket: Pick<WorkOrder, 'status' | 'assignee'> & Partial<Pick<WorkOrder, 'type'>>, viewer: TicketViewer): TicketNextAction[] {
   const actions: TicketNextAction[] = []
   const status = ticket.status
   const executes = mayExecute(ticket, viewer) && !!ticket.assignee
-  if (executes && (status === 'ASSIGNED' || status === 'IN_PROGRESS')) {
-    actions.push(isRestock(ticket) ? 'restock' : status === 'ASSIGNED' ? 'start' : 'complete')
+  if (mayAccept(ticket, viewer)) actions.push('accept', 'decline')
+  if (executes && (status === 'ACCEPTED' || status === 'IN_PROGRESS')) {
+    actions.push(isRestock(ticket) ? 'restock' : status === 'ACCEPTED' ? 'checkIn' : 'checkOut')
   }
-  if (viewer.canWrite && (status === 'OPEN' || status === 'ASSIGNED' || status === 'IN_PROGRESS')) actions.push('assign')
-  if (viewer.canWrite && status === 'ASSIGNED') actions.push('unassign')
+  if (viewer.canWrite && (status === 'OPEN' || status === 'ASSIGNED' || status === 'ACCEPTED' || status === 'IN_PROGRESS')) actions.push('assign')
+  if (viewer.canWrite && (status === 'ASSIGNED' || status === 'ACCEPTED')) actions.push('unassign')
   if (viewer.canWrite && !isClosed({ status })) actions.push('cancel')
   return actions
 }
@@ -199,8 +208,8 @@ export function nextActions(ticket: Pick<WorkOrder, 'status' | 'assignee'> & Par
 export function actionLabel(action: TicketNextAction | TicketAction, ticket: Pick<WorkOrder, 'status'>): string {
   if (action === 'assign') return ticket.status === 'OPEN' ? 'Phân công' : 'Đổi người phụ trách'
   return {
-    unassign: 'Bỏ phân công', start: 'Bắt đầu', complete: 'Hoàn tất', cancel: 'Hủy phiếu', restock: 'Thực hiện nạp hàng',
-    edit: 'Sửa phiếu', note: 'Thêm ghi chú',
+    unassign: 'Bỏ phân công', accept: 'Nhận việc', decline: 'Từ chối', checkIn: 'Check-in', checkOut: 'Check-out', cancel: 'Hủy phiếu',
+    restock: 'Thực hiện nạp hàng', edit: 'Sửa phiếu', note: 'Thêm ghi chú',
   }[action]
 }
 
@@ -221,20 +230,23 @@ export function nextStepText(ticket: WorkOrder, viewer: TicketViewer): string {
   const mine = isMine(ticket, viewer)
   const executes = mayExecute(ticket, viewer)
   const who = person(ticket.assignee)
+  const instead = mine ? '' : ` Bạn đang làm thay ${who}.`
   if (isRestock(ticket) && executes && !isClosed(ticket) && ticket.assignee) {
-    if (ticket.status === 'ASSIGNED') return `Khi tới máy, mở “Thực hiện nạp hàng” và làm theo từng bước: bắt đầu phiếu, rút hộp cũ, nạp theo dòng, đóng cổng nạp, đối chiếu.${mine ? '' : ` Bạn đang làm thay ${who}.`}`
-    if (ticket.status === 'IN_PROGRESS') return 'Tiếp tục ở “Thực hiện nạp hàng”: phiếu chỉ hoàn tất được khi mọi cổng nạp đã đóng và dòng lệch kế hoạch có lý do.'
-  }
-  if (ticket.type === 'INCIDENT' && ticket.status === 'IN_PROGRESS' && executes) {
-    return 'Kiểm tra máy theo phản ánh của khách, xong thì bấm “Hoàn tất” và ghi kết quả. Hoàn tất phiếu không hoàn tiền cho khách.'
+    if (ticket.status === 'ACCEPTED') return `Khi tới máy, mở “Thực hiện nạp hàng” và làm theo từng bước: check-in (chụp ảnh máy), rút hộp cũ, nạp theo dòng, đóng cổng nạp, check-out (chụp ảnh).${instead}`
+    if (ticket.status === 'IN_PROGRESS') return 'Tiếp tục ở “Thực hiện nạp hàng”: chỉ check-out được khi mọi cổng nạp đã đóng và dòng lệch kế hoạch có lý do.'
   }
   switch (ticket.status) {
-    case 'OPEN': return viewer.canWrite ? 'Chọn nhân viên phụ trách để giao phiếu.' : 'Phiếu chưa có người phụ trách; quản trị viên sẽ phân công.'
-    case 'ASSIGNED': return executes ? `Khi tới máy, bấm “Bắt đầu”${ticket.type === 'INCIDENT' ? '' : ': máy chuyển sang Bảo trì và ngừng bán'}.${mine ? '' : ` Bạn đang làm thay ${who}.`}` : `Chờ ${who} bắt đầu tại máy.`
-    case 'IN_PROGRESS': return executes ? 'Làm xong việc tại máy thì bấm “Hoàn tất” và ghi kết quả (bắt buộc).' : `${who} đang thực hiện tại máy.`
-    case 'PENDING_REVIEW': return 'Phiếu đã nộp kèm ảnh bằng chứng và đang chờ quản trị viên duyệt. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
-    case 'DONE': return 'Phiếu đã hoàn tất, không còn bước nào. Máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.'
+    case 'OPEN': return viewer.canWrite ? 'Chọn người phụ trách để giao phiếu, hoặc bấm “Tự làm” ở cảnh báo để tự nhận.' : 'Phiếu chưa có người phụ trách; quản trị viên sẽ phân công.'
+    case 'ASSIGNED': return mine && viewer.canExecute ? 'Bấm “Nhận việc” nếu bạn làm được, hoặc “Từ chối” kèm lý do để quản trị viên giao người khác.' : `Chờ ${who} nhận việc.`
+    case 'ACCEPTED': return executes
+      ? `Khi tới máy, bấm “Check-in” và chụp ảnh máy (bắt buộc)${ticket.type === 'INCIDENT' ? '' : ': máy chuyển sang Bảo trì và ngừng bán'}.${instead}`
+      : `${who} đã nhận việc, chờ check-in tại máy.`
+    case 'IN_PROGRESS': return executes
+      ? `Làm xong việc tại máy thì bấm “Check-out”: chụp ảnh kết quả và ghi đã làm gì (bắt buộc). Máy tự bán lại sau check-out.${ticket.type === 'INCIDENT' ? ' Check-out không hoàn tiền cho khách.' : ''}`
+      : `${who} đang thực hiện tại máy.`
+    case 'DONE': return 'Phiếu đã hoàn tất. Xem “Hồ sơ làm việc” để kiểm tra lại những gì đã làm.'
     case 'CANCELLED': return 'Phiếu đã hủy, không còn bước nào.'
+    case 'PENDING_REVIEW': return 'Phiếu cũ đang chờ duyệt theo quy trình trước; bước duyệt đã bỏ, hãy báo quản trị viên đóng phiếu.'
     default: return 'Trạng thái phiếu chưa có mô tả. Hãy báo quản trị viên kiểm tra.'
   }
 }
@@ -248,6 +260,8 @@ export function isOverdue(ticket: Pick<WorkOrder, 'overdue' | 'status'>): boolea
 
 const EVENT_LABELS: Readonly<Record<NonNullable<WorkOrderEvent['type']>, string>> = {
   CREATED: 'Tạo phiếu', ASSIGNED: 'Phân công', UNASSIGNED: 'Bỏ phân công', STARTED: 'Bắt đầu', COMPLETED: 'Hoàn tất',
+  // V33 (ĐX-3)
+  ACCEPTED: 'Nhận việc', DECLINED: 'Từ chối nhận việc', CHECKED_IN: 'Check-in tại máy', CHECKED_OUT: 'Check-out, hoàn tất',
   CANCELLED: 'Hủy phiếu', UPDATED: 'Sửa phiếu', NOTE: 'Ghi chú', OVERDUE: 'Quá hạn',
   // backend #82 (docs/work-order-evidence.md)
   ATTACHMENT_ADDED: 'Thêm ảnh bằng chứng', ATTACHMENT_REMOVED: 'Gỡ ảnh bằng chứng', CHECKLIST_CHECKED: 'Đánh dấu mục kiểm tra',
@@ -402,12 +416,23 @@ export function validateEdit(values: EditValues, now = Date.now(), current?: str
   return errors
 }
 
-/** Body of POST /complete: the result note is mandatory. */
-export function completeBody(note: string): { body?: CompleteWorkOrderBody; error?: string } {
+/** Check-out (POST /check-out): the result note is mandatory and at least one photo; at most 10 photos. */
+export const CHECK_OUT_MAX_PHOTOS = 10
+export function checkOutErrors(note: string, photos: number): { note?: string; photos?: string } {
   const text = note.trim()
-  if (!text) return { error: 'Ghi kết quả: đã làm gì tại máy (bắt buộc).' }
-  if (text.length > TICKET_LIMITS.note) return { error: `Tối đa ${TICKET_LIMITS.note} ký tự.` }
-  return { body: { resultNote: text } }
+  const errors: { note?: string; photos?: string } = {}
+  if (!text) errors.note = 'Ghi kết quả: đã làm gì tại máy (bắt buộc).'
+  else if (text.length > TICKET_LIMITS.note) errors.note = `Tối đa ${TICKET_LIMITS.note} ký tự.`
+  if (!photos) errors.photos = 'Chụp ít nhất 1 ảnh kết quả sau khi làm (bắt buộc).'
+  else if (photos > CHECK_OUT_MAX_PHOTOS) errors.photos = `Tối đa ${CHECK_OUT_MAX_PHOTOS} ảnh.`
+  return errors
+}
+/** Decline (POST /decline): a reason is mandatory, so the admin knows whom to give it to instead. */
+export function declineError(reason: string): string | undefined {
+  const text = reason.trim()
+  if (!text) return 'Nhập lý do từ chối để quản trị viên giao cho người khác.'
+  if (text.length > TICKET_LIMITS.reason) return `Tối đa ${TICKET_LIMITS.reason} ký tự.`
+  return undefined
 }
 /** Body of POST /cancel (reason and version), or the field error when the reason is missing or too long. */
 export function cancelBody(reason: string, version: number | undefined): { body?: CancelWorkOrderBody; error?: string } {
@@ -444,9 +469,11 @@ export const STALE_TEXT = 'Phiếu vừa bị người khác thay đổi, đã t
 const RELOADED: Record<TicketScreen, string> = { list: 'Danh sách đã được tải lại', detail: 'Trang đã được tải lại' }
 const CONFLICT_TEXT: Record<TicketAction, string> = {
   assign: 'Phiếu này đã hoàn tất hoặc đã hủy nên không phân công lại được nữa.',
-  unassign: 'Phiếu này không còn ở trạng thái Đã phân công (có thể đã được bắt đầu hoặc hủy).',
-  start: 'Phiếu này không còn ở trạng thái chờ bắt đầu (có thể đã được đổi người, bắt đầu hoặc hủy).',
-  complete: 'Phiếu này không còn ở trạng thái đang thực hiện (có thể đã hoàn tất hoặc bị hủy).',
+  unassign: 'Phiếu này không còn ở trạng thái chờ làm (có thể đã check-in hoặc bị hủy).',
+  accept: 'Phiếu này không còn chờ bạn nhận (có thể đã được giao người khác hoặc bị hủy).',
+  decline: 'Phiếu này không còn chờ bạn nhận (có thể đã được giao người khác hoặc bị hủy).',
+  checkIn: 'Phiếu này không còn chờ check-in (có thể đã được đổi người, check-in hoặc hủy).',
+  checkOut: 'Phiếu này không còn ở trạng thái đang thực hiện (có thể đã hoàn tất hoặc bị hủy).',
   cancel: 'Phiếu này đã hoàn tất hoặc đã hủy trước đó nên không hủy được nữa.',
   edit: 'Phiếu này đã hoàn tất hoặc đã hủy nên không sửa được nữa.',
   note: 'Phiếu này đã hoàn tất hoặc đã hủy nên không ghi chú thêm được.',
@@ -454,56 +481,40 @@ const CONFLICT_TEXT: Record<TicketAction, string> = {
 /** 409 codes that explain why the step cannot run now; retrying later can help, so the dialog stays open. */
 const BLOCKERS: Readonly<Record<string, string>> = {
   MACHINE_INACTIVE: 'Máy đang Ngừng hoạt động nên không bắt đầu được. Nhờ quản trị viên bật máy (Hoạt động hoặc Bảo trì) rồi thử lại.',
-  MACHINE_HAS_ACTIVE_ORDERS: 'Máy còn đơn của khách đang chờ thanh toán hoặc đang nhả hàng. Chờ tối đa 5 phút rồi bấm lại “Bắt đầu”.',
+  MACHINE_HAS_ACTIVE_ORDERS: 'Máy còn đơn của khách đang chờ thanh toán hoặc đang nhả hàng. Chờ tối đa 5 phút rồi bấm lại “Check-in”.',
   MACHINE_COMMAND_IN_PROGRESS: 'Máy đang chạy một lệnh (nhả hàng hoặc bảo trì). Chờ lệnh đó xong rồi thử lại.',
-  RESTOCK_WITHOUT_LINES: 'Phiếu nạp hàng chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa bắt đầu được. Nhờ quản trị viên lập kế hoạch nạp.',
-  REFILL_GATE_OPEN: 'Còn ngăn đang mở cổng nạp. Đóng hết cổng nạp ở màn Thực hiện nạp hàng rồi hoàn tất.',
-  EVIDENCE_LIMIT_REACHED: 'Phiếu đã đủ 15 ảnh. Gỡ bớt ảnh không cần rồi tải lại.',
+  RESTOCK_WITHOUT_LINES: 'Phiếu nạp hàng chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa check-in được. Nhờ quản trị viên lập kế hoạch nạp.',
+  REFILL_GATE_OPEN: 'Còn ngăn đang mở cổng nạp. Đóng hết cổng nạp ở màn Thực hiện nạp hàng rồi check-out.',
+  CHECKLIST_INCOMPLETE: 'Còn mục kiểm tra bắt buộc chưa đánh dấu (hoặc thiếu ảnh). Hoàn thành danh sách kiểm tra rồi check-out lại.',
   RESTOCK_VARIANCE_REASON_REQUIRED: 'Có dòng nạp khác kế hoạch mà chưa có lý do. Ghi lý do cho từng dòng lệch ở màn Thực hiện nạp hàng.',
   // backend #91 / #93
-  COLUMN_OPEN: 'Một cột của máy đang mở để xả. Đóng cột (bước 2 “Đóng cột, hoàn tất xả”) ở thẻ Bảo trì của máy rồi gửi lại.',
-  TASKS_INCOMPLETE: 'Phiếu còn việc theo cột chưa xong. Làm xong hoặc bỏ qua (kèm lý do) từng việc ở mục “Việc theo cột” rồi gửi lại.',
+  COLUMN_OPEN: 'Một cột của máy đang mở để xả. Đóng cột (bước 2 “Đóng cột, hoàn tất xả”) ở thẻ Bảo trì của máy rồi check-out lại.',
+  TASKS_INCOMPLETE: 'Phiếu còn việc theo cột chưa xong. Làm xong hoặc bỏ qua (kèm lý do) từng việc ở mục “Việc theo cột” rồi check-out lại.',
 }
-/**
- * Codes of 409 EVIDENCE_INCOMPLETE (fieldErrors: code → what is missing, docs/work-order-evidence.md), in the order a
- * person fixes them, with what to do. Also the keys of `missingEvidence` of GET /review.
- */
-export const EVIDENCE_REQUIREMENT_LABELS: Readonly<Record<string, string>> = {
-  AT_MACHINE_PHOTO_REQUIRED: 'Chụp ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình) sau khi bắt đầu lần làm này.',
-  BEFORE_PHOTO_REQUIRED: 'Chụp ảnh “Trước khi làm”.',
-  AFTER_PHOTO_REQUIRED: 'Chụp ảnh “Sau khi làm”.',
-  CHECKLIST_INCOMPLETE: 'Đánh dấu đủ các mục kiểm tra bắt buộc.',
-  CHECKLIST_PHOTO_REQUIRED: 'Chụp ảnh cho các mục kiểm tra cần ảnh.',
+/** 400 codes of check-in / check-out without the mandatory photo (V33). */
+const PHOTO_REQUIRED: Readonly<Record<string, string>> = {
+  CHECK_IN_PHOTO_REQUIRED: 'Chưa check-in được: cần chụp 1 ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình).',
+  CHECK_OUT_PHOTO_REQUIRED: 'Chưa check-out được: cần ít nhất 1 ảnh kết quả sau khi làm.',
 }
-/** Vietnamese lines of the missing evidence (known codes first, in rule order; an unknown code keeps the server text). */
-export function evidenceMissingLines(missing: Readonly<Record<string, string>> | undefined | null): string[] {
-  if (!missing) return []
-  const known = Object.keys(EVIDENCE_REQUIREMENT_LABELS).filter(code => Object.hasOwn(missing, code)).map(code => EVIDENCE_REQUIREMENT_LABELS[code])
-  const other = Object.entries(missing).filter(([code]) => !Object.hasOwn(EVIDENCE_REQUIREMENT_LABELS, code)).map(([, text]) => text)
-  return [...known, ...other]
-}
-const EVIDENCE_INCOMPLETE_TEXT = 'Chưa gửi duyệt được vì còn thiếu bằng chứng:'
 
+const EXECUTE_ACTIONS: readonly TicketAction[] = ['accept', 'decline', 'checkIn', 'checkOut', 'note']
 const NOT_YOURS = 'Phiếu này không còn giao cho bạn nên bạn không thực hiện bước này được. Hãy hỏi quản trị viên.'
 
 /**
  * The error a dialog shows for a failed action. STALE_VERSION and other state changes (409) are explained with "đã tải
- * lại"; known blockers (machine busy, gates open…) say what to do; a 404 on start/complete/note means the work order is
- * no longer the caller's. Other errors keep their message.
+ * lại"; known blockers (machine busy, gates open…) say what to do; a 404/403 on accept/decline/check-in/check-out/note
+ * means the work order is no longer the caller's. Other errors keep their message.
  */
 export function ticketActionError(error: unknown, action: TicketAction, screen: TicketScreen = 'list'): unknown {
   if (!(error instanceof ApiError)) return error
   const code = errorCode(error)
-  if (error.status === 409 && code === 'EVIDENCE_INCOMPLETE') {
-    const lines = evidenceMissingLines(error.fieldErrors)
-    return new ApiError(409, lines.length ? `${EVIDENCE_INCOMPLETE_TEXT} ${lines.join(' ')}` : `${EVIDENCE_INCOMPLETE_TEXT} xem lại ảnh và danh sách kiểm tra.`, error.fieldErrors)
-  }
+  if (error.status === 400 && code && PHOTO_REQUIRED[code]) return new ApiError(400, PHOTO_REQUIRED[code], error.fieldErrors)
   if (error.status === 409 && code && BLOCKERS[code]) return new ApiError(409, BLOCKERS[code], error.fieldErrors)
   if (error.status === 409 && code === 'STALE_VERSION') return new ApiError(409, `${STALE_TEXT}. Xem nội dung mới nhất rồi thao tác lại.`, error.fieldErrors)
   if (error.status === 409) return new ApiError(409, `${CONFLICT_TEXT[action]} ${RELOADED[screen]}; xem trạng thái mới nhất.`, error.fieldErrors)
-  if ((error.status === 404 || error.status === 403) && (action === 'start' || action === 'complete' || action === 'note')) return new ApiError(error.status, NOT_YOURS, error.fieldErrors)
+  if ((error.status === 404 || error.status === 403) && EXECUTE_ACTIONS.includes(action)) return new ApiError(error.status, NOT_YOURS, error.fieldErrors)
   if (error.status === 400 && action === 'assign' && code === 'ASSIGNEE_CANNOT_OPERATE') {
-    return new ApiError(400, 'Phiếu có việc theo cột chỉ giao được cho nhân viên thao tác máy (Quản trị viên không thao tác cột). Chọn một nhân viên.', error.fieldErrors)
+    return new ApiError(400, 'Phiếu có việc theo cột chỉ giao được cho người có quyền thao tác máy. Chọn người khác.', error.fieldErrors)
   }
   if (error.status === 400 && action === 'assign' && Object.keys(error.fieldErrors).length === 0) {
     return new ApiError(400, 'Người được chọn không nhận phiếu được (tài khoản không hoạt động hoặc thiếu quyền thực hiện phiếu). Chọn người khác.', error.fieldErrors)
@@ -514,6 +525,6 @@ export function ticketActionError(error: unknown, action: TicketAction, screen: 
 export function isStale(error: unknown, action: TicketAction): boolean {
   if (!(error instanceof ApiError)) return false
   const code = errorCode(error)
-  if (error.status === 409) return !(code && (BLOCKERS[code] || code === 'EVIDENCE_INCOMPLETE'))
-  return (error.status === 404 || error.status === 403) && (action === 'start' || action === 'complete' || action === 'note')
+  if (error.status === 409) return !(code && BLOCKERS[code])
+  return (error.status === 404 || error.status === 403) && EXECUTE_ACTIONS.includes(action)
 }

@@ -1,6 +1,7 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
 import type { components, operations } from './schema'
+import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
 
 type S = components['schemas']
 export type Product = S['ProductResponse']
@@ -146,8 +147,10 @@ export const webhookLogsApi = {
 export type Alert = S['AlertResponse']
 export type AlertListQuery = Query<'listAlerts'>
 export type ResolveAlertBody = S['ResolveAlertRequest']
-export type CreateWorkOrderFromAlertBody = S['CreateWorkOrderFromAlertRequest']
-export type WorkOrder = S['WorkOrderResponse']
+/** selfAssign (ĐX-1 "Tự làm"): the work order is created ACCEPTED for the caller (needs WORK_ORDER_EXECUTE too). */
+export type CreateWorkOrderFromAlertBody = S['CreateWorkOrderFromAlertRequest'] & { selfAssign?: boolean }
+/** V33 flow (drafts/work-order-flow.d.ts): status ACCEPTED, no PENDING_REVIEW, accept / check-in / check-out times. */
+export type WorkOrder = WorkOrderFlow
 
 export const alertsApi = {
   list: (query: AlertListQuery, signal?: AbortSignal) => list<Alert>('/alerts', query, signal),
@@ -210,20 +213,21 @@ export const refundsApi = {
 // Work orders (screens O3/O4, FE 7.1/7.2): /work-orders of api-contract/api.yaml (backend #66, #68, #70, #74).
 // WORK_ORDER_READ_ALL lists everyone's (GET /work-orders), WORK_ORDER_READ_ASSIGNED the caller's own (GET /me), the detail
 // and its history; someone else's work order is 404 without READ_ALL. WORK_ORDER_MANAGE creates, edits, assigns,
-// unassigns, cancels and links alerts; WORK_ORDER_EXECUTE starts, adds notes and completes (STAFF only their own,
+// unassigns, cancels and links alerts; WORK_ORDER_EXECUTE accepts, checks in, adds notes and checks out (STAFF only their own,
 // ADMIN any). Edit, assign, unassign and cancel send the `version` last read (stale → 409 STALE_VERSION).
-export type WorkOrderStatus = NonNullable<WorkOrder['status']>
+export type WorkOrderStatus = WorkOrderStatusRead
 export type WorkOrderType = NonNullable<WorkOrder['type']>
 export type WorkOrderPriority = NonNullable<WorkOrder['priority']>
 export type WorkOrderSource = NonNullable<WorkOrder['source']>
-export type WorkOrderListQuery = Query<'listWorkOrders'>
-export type MyWorkOrderQuery = Query<'listMyWorkOrders'>
-export type WorkOrderEvent = S['WorkOrderEventResponse']
-export type CreateWorkOrderBody = S['CreateWorkOrderRequest']
+// V33 (drafts/work-order-flow.d.ts): status filters take ACCEPTED too.
+export type WorkOrderListQuery = Omit<Query<'listWorkOrders'>, 'status'> & { status?: WorkOrderStatus[] }
+export type MyWorkOrderQuery = Omit<Query<'listMyWorkOrders'>, 'status'> & { status?: WorkOrderStatus[] }
+export type WorkOrderEvent = WorkOrderFlowEvent
 export type UpdateWorkOrderBody = S['UpdateWorkOrderRequest']
 export type AssignWorkOrderBody = S['AssignWorkOrderRequest']
-export type StartWorkOrderBody = S['StartWorkOrderRequest']
-export type CompleteWorkOrderBody = S['CompleteWorkOrderRequest']
+export type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog }
+/** selfAssign (ĐX-1 "Tự làm"): created ACCEPTED and assigned to the caller. */
+export type CreateWorkOrderBody = S['CreateWorkOrderRequest'] & { selfAssign?: boolean }
 export type CancelWorkOrderBody = S['CancelWorkOrderRequest']
 export type LineVariance = S['LineVariance']
 
@@ -235,19 +239,42 @@ export const workOrdersApi = {
   get: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrder>(`/work-orders/${id(workOrderId)}`, undefined, signal),
   /** Append-only history, oldest first. */
   events: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderEvent[]>(`/work-orders/${id(workOrderId)}/events`, undefined, signal),
-  /** Source MANUAL; OPEN, or ASSIGNED with an assignee. RESTOCK lines need RESTOCK_PLAN too. */
+  /** Source MANUAL; OPEN, ASSIGNED with an assignee, or ACCEPTED for the caller with selfAssign. RESTOCK lines need RESTOCK_PLAN too. */
   create: (body: CreateWorkOrderBody) => api.post<WorkOrder>('/work-orders', body),
   /** Partial edit of an unfinished work order (title, description, priority, dueAt) with its version. */
   update: (workOrderId: string, body: UpdateWorkOrderBody) => api.patch<WorkOrder>(`/work-orders/${id(workOrderId)}`, body),
-  /** OPEN/ASSIGNED → ASSIGNED, IN_PROGRESS stays (reassignment). */
+  /** OPEN/ASSIGNED/ACCEPTED → ASSIGNED (the new assignee accepts again), IN_PROGRESS stays (reassignment). */
   assign: (workOrderId: string, body: AssignWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/assign`, body),
-  /** ASSIGNED → OPEN. */
+  /** ASSIGNED/ACCEPTED → OPEN. */
   unassign: (workOrderId: string, version: number) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/unassign`, { version }),
-  /** ASSIGNED → IN_PROGRESS (the machine goes MAINTENANCE for RESTOCK/MAINTENANCE, INCIDENT only with stopMachine). */
-  start: (workOrderId: string, body?: StartWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/start`, body),
+  /** V33: ASSIGNED → ACCEPTED, the assignee only. */
+  accept: (workOrderId: string, version: number) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/accept`, { version }),
+  /** V33: ASSIGNED → OPEN (unassigned) with a reason, the assignee only. */
+  decline: (workOrderId: string, version: number, reason: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/decline`, { version, reason }),
+  /** V33: ACCEPTED → IN_PROGRESS with a photo taken at the machine (400 CHECK_IN_PHOTO_REQUIRED without one). */
+  checkIn: (workOrderId: string, input: CheckInInput) => {
+    const form = new FormData()
+    form.append('photo', input.photo)
+    form.append('version', String(input.version))
+    if (input.stopMachine) form.append('stopMachine', 'true')
+    return request<WorkOrder>('POST', `/work-orders/${id(workOrderId)}/check-in`, { body: form, timeoutMs: UPLOAD_TIMEOUT_MS })
+  },
   note: (workOrderId: string, note: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/notes`, { note }),
-  /** IN_PROGRESS → DONE with a mandatory resultNote (RESTOCK: lineVariances for lines loaded ≠ planned). */
-  complete: (workOrderId: string, body: CompleteWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/complete`, body),
+  /**
+   * V33: IN_PROGRESS → DONE with at least one photo and a result note; the machine goes back ACTIVE (machineStatus).
+   * RESTOCK: lineVariances for lines loaded ≠ planned.
+   */
+  checkOut: (workOrderId: string, input: CheckOutInput) => {
+    const form = new FormData()
+    for (const photo of input.photos) form.append('photos', photo)
+    form.append('version', String(input.version))
+    form.append('note', input.note)
+    if (input.resolveLinkedAlerts === false) form.append('resolveLinkedAlerts', 'false')
+    if (input.lineVariances?.length) form.append('lineVariances', JSON.stringify(input.lineVariances))
+    return request<CheckOutResponse>('POST', `/work-orders/${id(workOrderId)}/check-out`, { body: form, timeoutMs: UPLOAD_TIMEOUT_MS })
+  },
+  /** V33: what the assignee did (times, photos, commands, columns, notes, alerts closed), for the admin to check later. */
+  workLog: (workOrderId: string, signal?: AbortSignal) => api.get<WorkLog>(`/work-orders/${id(workOrderId)}/work-log`, undefined, signal),
   /** Any unfinished state → CANCELLED, with a reason and the version. */
   cancel: (workOrderId: string, body: CancelWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/cancel`, body),
   linkAlert: (workOrderId: string, alertId: string) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/alerts`, { alertId }),
@@ -281,20 +308,15 @@ export const workOrderTasksApi = {
 
 // Work order evidence (backend #82, docs/work-order-evidence.md). WORK_ORDER_EXECUTE (assignee or Admin) uploads photos
 // and ticks the checklist while IN_PROGRESS; WORK_ORDER_MANAGE replaces the checklist while OPEN/ASSIGNED (with version);
-// WORK_ORDER_REVIEW (ADMIN) reads the review and approves (→ DONE) or rejects (→ IN_PROGRESS) a PENDING_REVIEW work order.
+// The review step is gone (V33): check-out ends the work order (workOrdersApi.checkOut).
 export type WorkOrderAttachment = S['WorkOrderAttachmentResponse']
 export type WorkOrderAttachmentPhase = NonNullable<WorkOrderAttachment['phase']>
 export type WorkOrderAttachmentFlag = NonNullable<WorkOrderAttachment['flags']>[number]
 export type WorkOrderChecklistItem = S['WorkOrderChecklistItemResponse']
-export type WorkOrderReview = S['WorkOrderReviewResponse']
-export type ReviewChecklistItem = S['ReviewChecklistItem']
-export type WorkOrderRejection = S['Rejection']
 export type ChecklistItemInput = S['ChecklistItemInput']
 export type PlanChecklistItem = S['PlanChecklistItemResponse']
 export type ReplaceChecklistBody = S['ReplaceChecklistRequest']
 export type CheckChecklistItemBody = S['CheckChecklistItemRequest']
-export type ApproveWorkOrderBody = S['ApproveWorkOrderRequest']
-export type RejectWorkOrderBody = S['RejectWorkOrderRequest']
 export interface UploadAttachmentInput {
   file: File | Blob
   phase: WorkOrderAttachmentPhase
@@ -318,12 +340,6 @@ export const workOrderEvidenceApi = {
   replaceChecklist: (workOrderId: string, body: ReplaceChecklistBody) => api.put<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist`, body),
   /** Tick/untick an item while IN_PROGRESS. */
   checkItem: (workOrderId: string, itemId: string, body: CheckChecklistItemBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/checklist/${id(itemId)}/check`, body),
-  /** WORK_ORDER_REVIEW: everything a reviewer needs (any status). */
-  review: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderReview>(`/work-orders/${id(workOrderId)}/review`, undefined, signal),
-  /** PENDING_REVIEW → DONE with the version looked at. */
-  approve: (workOrderId: string, body: ApproveWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/approve`, body),
-  /** PENDING_REVIEW → IN_PROGRESS with a reason; a new AT_MACHINE photo is needed before the next submission. */
-  reject: (workOrderId: string, body: RejectWorkOrderBody) => api.post<WorkOrder>(`/work-orders/${id(workOrderId)}/reject`, body),
 }
 
 // Restock of a RESTOCK work order (FE 7.2, backend #68). RESTOCK_PLAN (ADMIN): suggestions, work order from suggestions,

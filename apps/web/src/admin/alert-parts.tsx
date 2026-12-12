@@ -1,6 +1,8 @@
 // Pieces shared by the alert list and detail screens (FE 6.3): acknowledge / close dialogs, who handled the alert, and
 // "Mở phiếu", which opens a work order for the alert with POST /alerts/{alertId}/work-orders (WORK_ORDER_MANAGE). No
 // delete anywhere: an alert only moves OPEN → ACKNOWLEDGED → RESOLVED (or straight to RESOLVED).
+// "Tự làm" (ĐX-1): an account that also works on site (WORK_ORDER_EXECUTE, e.g. ADMIN) opens the work order for itself
+// with selfAssign: true; it starts ACCEPTED, so the next step is the check-in at the machine.
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { alertsApi } from '../api/resources.ts'
@@ -167,6 +169,28 @@ function AlertWorkOrderSheet({ alert, close, created, changed }: { alert: Alert;
   </FormSheet>
 }
 
+/** "Tự làm": POST /alerts/{id}/work-orders with selfAssign: true; type, title and priority come from the alert. */
+function SelfAssignDialog({ alert, close, created, changed }: { alert: Alert; close: () => void; created: (workOrder: WorkOrder) => void; changed?: () => void }) {
+  return <ConfirmDialog title="Tự nhận xử lý cảnh báo này?" confirmLabel="Tự làm" close={close}
+    successMessage="Đã mở phiếu và nhận việc" successDescription={`${summary(alert)}. Tới máy thì check-in kèm ảnh.`}
+    message={<>
+      <p><strong className="font-medium text-foreground">{summary(alert)}</strong>: {alert.title}</p>
+      <p className="mt-2!">Hệ thống mở phiếu theo cảnh báo (loại, tiêu đề, mức ưu tiên) và giao cho chính bạn ở trạng thái Đã nhận việc. Tới máy thì check-in kèm ảnh, xong thì check-out kèm ảnh và ghi chú.</p>
+    </>}
+    onConfirm={async () => {
+      let workOrder: WorkOrder
+      try { workOrder = await alertsApi.createWorkOrder(alert.id, { selfAssign: true }) } catch (error) {
+        const shown = workOrderError(error)
+        if (isConflict(error)) {
+          close(); changed?.(); notifyAlertsChanged()
+          toast.error(shown instanceof Error ? shown.message : 'Cảnh báo đã thay đổi.', { description: summary(alert) })
+        }
+        throw shown
+      }
+      created(workOrder)
+    }} />
+}
+
 /**
  * "Mở phiếu": opens the work-order form of the alert for accounts with WORK_ORDER_MANAGE; others read who opens
  * tickets. An alert already handled by an unfinished work order shows the link to it instead. After creating, a link to
@@ -177,6 +201,7 @@ export function OpenTicketButton({ alert, changed }: { alert: Alert; changed?: (
   const hintId = useId()
   const { can } = useSession()
   const sheet = useDialog()
+  const self = useDialog()
   const [opened, setOpened] = useState<WorkOrder | null>(null)
   if (opened) {
     const openedPath = workOrderPath(opened.id)
@@ -186,10 +211,14 @@ export function OpenTicketButton({ alert, changed }: { alert: Alert; changed?: (
   if (alert.workOrderId) return <p className="text-[13px]">Cảnh báo đang được xử lý bằng <AlertWorkOrderLink alert={alert} />.</p>
   if (TICKETS_AVAILABLE) {
     if (!can('WORK_ORDER_MANAGE')) return <p className="max-w-[60ch] text-xs text-muted-foreground">{TICKET_ADMIN_ONLY_TEXT}</p>
+    const done = (workOrder: WorkOrder) => { setOpened(workOrder); notifyAlertsChanged(); changed?.() }
     return <div className="grid gap-2">
-      <Button type="button" variant="outline" size="sm" className="w-fit max-sm:h-11" data-focus-key={`alert-ticket-${alert.id}`} onClick={() => sheet.open()}>Mở phiếu</Button>
-      {sheet.value && <AlertWorkOrderSheet alert={alert} close={sheet.close} changed={changed}
-        created={workOrder => { setOpened(workOrder); notifyAlertsChanged(); changed?.() }} />}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" className="w-fit max-sm:h-11" data-focus-key={`alert-ticket-${alert.id}`} onClick={() => sheet.open()}>Mở phiếu</Button>
+        {can('WORK_ORDER_EXECUTE') && <Button type="button" variant="outline" size="sm" className="w-fit max-sm:h-11" onClick={() => self.open()}>Tự làm</Button>}
+      </div>
+      {sheet.value && <AlertWorkOrderSheet alert={alert} close={sheet.close} changed={changed} created={done} />}
+      {self.value && <SelfAssignDialog alert={alert} close={self.close} changed={changed} created={done} />}
     </div>
   }
   return <div className="grid gap-1">
