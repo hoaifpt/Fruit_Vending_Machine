@@ -1,3 +1,28 @@
+# Chat handoff - Issue #107, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-107 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/107, paginated lists, stock map and option lookups.
+Branch feature/107-paginated-lists from origin/dev 074ccd5, with the #106 branch merged in. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 971 tests, 0 failures, BUILD SUCCESS. All 7 checkboxes of #107 ticked.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
+# Chat handoff - Issue #106, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-106 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/106, notifications with type, target and action path.
+Branch feature/106-notification-targets from origin/dev 074ccd5. Git delivery: committed and pushed on request; no PR opened.
+../backend-102 holds the abandoned work of #102 (closed); the useful parts were carried over here.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 976 tests, 1 failure
+(AzuriteMediaStorageTest signed URL expiry: the Docker clock of this PC runs 2-4 s behind; also fails on unmodified dev, passes in CI).
+Checkboxes of #106 ticked except the one that requires a fully green verify.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #104, 2026-12-12
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-104 (git worktree of the backend repository), Spring module backend/.
@@ -19,7 +44,7 @@ Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper)
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-101 (git worktree of the backend repository), Spring module backend/.
 Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/101, maintenance plans generate at once and reach a Staff member.
-Branch feature/101-maintenance-plan-generation from origin/dev 1328f20. Git delivery: nothing committed yet.
+Branch feature/101-maintenance-plan-generation from origin/dev 1328f20. Git delivery: committed and pushed on request; no PR opened.
 The main checkout (../backend) is on fix/99-machine-presence with uncommitted #99 work: leave it alone.
 
 Delivered: see CURRENT_TASK.md. Verification: see the final report of the chat (mvn clean verify in backend-101/backend).

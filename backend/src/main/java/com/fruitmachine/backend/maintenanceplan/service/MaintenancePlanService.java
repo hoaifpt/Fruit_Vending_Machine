@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.maintenanceplan.service;
 
+import java.util.Set;
+import org.springframework.data.domain.Sort;
+import com.fruitmachine.backend.common.request.PageQuery;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.audit.entity.AuditLog;
@@ -249,11 +252,14 @@ public class MaintenancePlanService {
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_READ)
-    public List<PlanWorkOrderResponse> workOrders(UUID id) {
+    public PlanWorkOrderPageResponse workOrders(UUID id, int page, int size, String sort) {
+        var pageable = PageQuery.of(page, size, sort, "scheduledFor,desc", Set.of("scheduledFor", "dueAt", "createdAt", "status"),
+                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         plans.findById(id).orElseThrow(MaintenancePlanService::missing);
-        return workOrders.findByPlan(id).stream().map(w -> new PlanWorkOrderResponse(w.getId(), w.getCode(), w.getStatus().name(), w.getScheduledFor(),
+        var result = workOrders.findByPlan(id, pageable);
+        return new PlanWorkOrderPageResponse(result.getContent().stream().map(w -> new PlanWorkOrderResponse(w.getId(), w.getCode(), w.getStatus().name(), w.getScheduledFor(),
                 w.getDueAt(), w.getAssignee() == null ? null : new MaintenancePlanResponse.PlanUser(w.getAssignee().getId(), w.getAssignee().getFullName()),
-                w.getCompletedAt(), w.getCancelledAt())).toList();
+                w.getCompletedAt(), w.getCancelledAt())).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /** Active plans due within {@code days} (1..90; overdue ones included), with their unfinished work orders, by date. */

@@ -381,7 +381,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // The APPROVED event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
         JsonNode completed = null;
-        for (JsonNode event : fixtures.api("GET", wo(order, "events"), null, admin.token(), 200)) if (event.path("type").asText().equals("APPROVED")) completed = event;
+        for (JsonNode event : fixtures.api("GET", wo(order, "events") + "?size=100", null, admin.token(), 200).path("content")) if (event.path("type").asText().equals("APPROVED")) completed = event;
         assertThat(completed.at("/details/restock/lines")).hasSize(2);
         assertThat(completed.at("/details/restock/removedByReason/RESTOCK").asInt()).isEqualTo(2);
         var alert = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowB);

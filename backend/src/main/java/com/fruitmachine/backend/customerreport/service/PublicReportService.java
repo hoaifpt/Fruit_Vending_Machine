@@ -1,5 +1,13 @@
 package com.fruitmachine.backend.customerreport.service;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent;
+import com.fruitmachine.backend.security.permission.Permissions;
+import com.fruitmachine.backend.alert.enums.AlertSeverity;
+import com.fruitmachine.backend.notification.service.NotificationPublisher;
+import com.fruitmachine.backend.notification.service.NotificationRequest;
+import com.fruitmachine.backend.notification.enums.NotificationTargetType;
+import com.fruitmachine.backend.notification.enums.NotificationType;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -71,6 +79,8 @@ public class PublicReportService {
     private final WorkOrderService workOrderService;
     private final WorkOrderRepository workOrders;
     private final Clock clock;
+    private final NotificationPublisher notifications;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     public ReportFormResponse form(String token) {
@@ -120,11 +130,12 @@ public class PublicReportService {
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
                 machine.getCode(), report.getWorkOrderId());
+        announce(report, machine.getCode());
         return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
     }
 
     /**
-     * Same order already reported and still open -> its work order (status IN_REVIEW, no new notification). MACHINE_FAULT / OTHER
+     * Same order already reported and still open -> its work order (status IN_REVIEW, no new work order). MACHINE_FAULT / OTHER
      * while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
      * order, announced by the work order notifier to every WORK_ORDER_MANAGE holder.
      */
@@ -156,6 +167,31 @@ public class PublicReportService {
                 "[" + report.getCode() + "] " + report.getType().label(), summary(report), priority(report.getType()),
                 clock.instant().plus(DUE_AFTER), List.of());
         report.setWorkOrderId(created.getId());
+    }
+
+    /**
+     * Issue #106: every new report is told to the CUSTOMER_REPORT_MANAGE holders, also when it joined an existing work order, and may make
+     * its order's payment a refund candidate. No contact data and no customer text in the notification.
+     */
+    private void announce(CustomerReport report, String machineCode) {
+        notifications.publish(NotificationRequest.of(NotificationType.CUSTOMER_REPORT, title(report, machineCode),
+                        "Báo cáo " + report.getCode() + ", máy " + machineCode + ".")
+                .toHoldersOf(Permissions.CUSTOMER_REPORT_MANAGE)
+                .severity(report.getType() == ReportType.PAID_NOT_RECEIVED ? AlertSeverity.WARNING : AlertSeverity.INFO)
+                .target(NotificationTargetType.CUSTOMER_REPORT, report.getId()).workOrder(report.getWorkOrderId())
+                .dedupe("CUSTOMER_REPORT:" + report.getId()));
+        if (report.getOrderId() != null) events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
+    }
+
+    private static String title(CustomerReport report, String machineCode) {
+        String what = switch (report.getType()) {
+            case PAID_NOT_RECEIVED -> "Khách báo không nhận hàng";
+            case PRODUCT_QUALITY -> "Khách báo chất lượng sản phẩm";
+            case MACHINE_FAULT -> "Khách báo máy lỗi";
+            case OTHER -> "Khách gửi phản ánh";
+        };
+        // The order code only when it matched an order: otherwise it is free text typed by the customer.
+        return what + " " + (report.getOrderId() != null ? report.getOrderCodeInput() : "máy " + machineCode);
     }
 
     private void join(CustomerReport report, WorkOrder workOrder, String note) {

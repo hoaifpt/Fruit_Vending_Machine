@@ -1,0 +1,31 @@
+package com.fruitmachine.backend.notification.enums;
+
+/** Issue #106: what a notification is about. Stored as a code (VARCHAR, no CHECK), so a new type needs no migration. */
+public enum NotificationType {
+    /** A new alert: ALERT_NOTIFY holders; a CRITICAL one also the people working on that machine. */
+    ALERT,
+    CUSTOMER_REPORT,
+    REFUND_CANDIDATE,
+    LATE_SUCCESS_AFTER_REFUND,
+    WORK_ORDER_ASSIGNED,
+    WORK_ORDER_UNASSIGNED,
+    WORK_ORDER_UPDATED,
+    WORK_ORDER_CANCELLED,
+    WORK_ORDER_DUE_SOON,
+    WORK_ORDER_OVERDUE,
+    WORK_ORDER_SYSTEM_CREATED,
+    WORK_ORDER_TASK_ADDED,
+    WORK_ORDER_SUBMITTED,
+    WORK_ORDER_REVIEW_REMINDER,
+    WORK_ORDER_APPROVED,
+    WORK_ORDER_REJECTED,
+    WORK_ORDER_COMPLETED,
+    /** Defined now, sent once the accept / decline actions exist. */
+    WORK_ORDER_ACCEPTED,
+    WORK_ORDER_DECLINED,
+    COLUMN_OPEN_TOO_LONG,
+    COMMAND_ATTENTION,
+    PLAN_SKIPPED,
+    /** Rows from before #106 about neither an alert nor a work order. */
+    SYSTEM
+}

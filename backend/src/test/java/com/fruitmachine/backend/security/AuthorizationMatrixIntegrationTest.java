@@ -38,7 +38,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order review and
      * checklists (#82, WORK_ORDER_REVIEW / WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
-    static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
+    static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/users/options", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
             "POST /api/v1/machines/{machineId}/reset", "POST /api/v1/work-orders", "GET /api/v1/work-orders", "PATCH /api/v1/work-orders/{id}",
             "POST /api/v1/work-orders/{id}/assign", "POST /api/v1/work-orders/{id}/unassign", "POST /api/v1/work-orders/{id}/cancel",
             "POST /api/v1/work-orders/{id}/alerts", "DELETE /api/v1/work-orders/{id}/alerts/{alertId}", "POST /api/v1/alerts/{alertId}/work-orders",
@@ -62,7 +62,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications and GET /auth/me, #104); anonymous and kiosk keys are unauthenticated here.
      */
-    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
+    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
+            "GET /api/v1/products/options", "GET /api/v1/product-batches/options", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
             "GET /api/v1/machines/{machineId}/events", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge",
             "POST /api/v1/alerts/{id}/resolve", "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
             "POST /api/v1/notifications/{id}/read", "POST /api/v1/notifications/me/read-all", "GET /api/v1/pricing/near-expiry-discount",

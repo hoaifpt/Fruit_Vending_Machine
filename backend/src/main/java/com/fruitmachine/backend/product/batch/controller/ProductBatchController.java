@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.product.batch.controller;
 
+import java.util.List;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.product.batch.dto.*;
@@ -64,6 +65,19 @@ public class ProductBatchController {
         return ResponseEntity.ok().header("Cache-Control", "no-store")
                 .body(ApiResponse.success("Product batches retrieved", batches.listBatches(page, size, productId, sort)));
     }
+    @GetMapping("/options")
+    @PreAuthorize(Permissions.HAS_BATCH_READ)
+    @Operation(operationId = "listProductBatchOptions", summary = "Search batches for a select box",
+            description = "BATCH_READ. Issue #107: at most 20 batches whose code contains q, the first to expire first. Expired batches only with includeExpired=true, batches of INACTIVE products only with includeInactive=true.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "At most 20 choices")
+    public ResponseEntity<ApiResponse<List<ProductBatchOptionResponse>>> options(
+            @RequestParam(required = false) @Parameter(description = "Only batches of this product.") UUID productId,
+            @RequestParam(required = false) @Parameter(description = "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters.") String q,
+            @RequestParam(defaultValue = "false") @Parameter(description = "true: also expired batches.") boolean includeExpired,
+            @RequestParam(defaultValue = "false") @Parameter(description = "true: also batches of INACTIVE products (edit forms).") boolean includeInactive) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Options retrieved", batches.options(productId, q, includeExpired, includeInactive)));
+    }
+
     @PreAuthorize(Permissions.HAS_BATCH_READ)
     @GetMapping("/{id}")
     @Operation(operationId = "getProductBatch", summary = "Get product batch details",

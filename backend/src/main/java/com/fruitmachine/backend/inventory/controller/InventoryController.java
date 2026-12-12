@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.inventory.controller;
 
+import com.fruitmachine.backend.inventory.service.StockMapService;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.inventory.dto.*;
@@ -32,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
 })
 public class InventoryController {
     private final InventoryService inventory;
+    private final StockMapService stockMaps;
     @PreAuthorize(Permissions.HAS_INVENTORY_LOAD_DIRECT)
     @PostMapping(value = "/api/v1/inventory/load", consumes = "application/json")
     @Operation(operationId = "loadInventory", summary = "Record physically confirmed stock loading",
@@ -112,6 +114,18 @@ public class InventoryController {
     @Operation(operationId = "getSlotInventorySummary", summary = "Get physical/available/sellable slot counts", description = "ADMIN or STAFF. Scoped machine/slot validation. DB aggregates at asOf, no stock counters: occupied includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED; available requires AVAILABLE+unexpired; sellable additionally ACTIVE product/machine/slot. ExpiredCount includes physically present boxes with past batch expiry or EXPIRED status. Remaining capacity=max(0,capacity-occupied). headStatus/headExpired describe the slot head (bottom bowl, dispensed next: earliest loadedAt, tie-break id); a head that is not AVAILABLE and unexpired blocks the whole column for ordering. Counts and head share one REPEATABLE READ snapshot.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Derived slot stock summary")
     public ResponseEntity<ApiResponse<InventorySummaryResponse>> summary(@PathVariable UUID machineId, @PathVariable UUID slotId) { return ok("Inventory summary retrieved", inventory.getInventorySummary(machineId, slotId)); }
+    @PreAuthorize(Permissions.HAS_INVENTORY_READ)
+    @GetMapping("/api/v1/machines/{machineId}/stock-map")
+    @Operation(operationId = "getMachineStockMap", summary = "Get the stock of every column of a machine",
+            description = "INVENTORY_READ. Issue #107: one call for the inventory map. Every column (also INACTIVE and empty ones) by slot code, with the "
+                    + "state of its gates, the bowls present by status, the sellable count, the head bowl and the products present.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Stock map of the machine"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<StockMapResponse>> stockMap(@PathVariable @Parameter(description = "Machine UUID.") UUID machineId) {
+        return ok("Stock map retrieved", stockMaps.stockMap(machineId));
+    }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory/transactions")
     @Operation(operationId = "listInventoryTransactions", summary = "List append-only per-item inventory history", description = "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters. N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.")

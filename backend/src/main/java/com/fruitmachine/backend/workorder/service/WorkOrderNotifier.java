@@ -2,15 +2,15 @@ package com.fruitmachine.backend.workorder.service;
 
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.common.time.BusinessCalendar;
-import com.fruitmachine.backend.notification.entity.Notification;
-import com.fruitmachine.backend.notification.repository.NotificationRepository;
-import com.fruitmachine.backend.user.repository.UserRepository;
+import com.fruitmachine.backend.notification.enums.NotificationTargetType;
+import com.fruitmachine.backend.notification.enums.NotificationType;
+import com.fruitmachine.backend.notification.service.NotificationPublisher;
+import com.fruitmachine.backend.notification.service.NotificationRequest;
+import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.event.WorkOrderNotice;
 import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
 import java.time.format.DateTimeFormatter;
-import java.util.LinkedHashSet;
-import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,116 +22,73 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Portal notifications about work orders (issue #66), written after the work order committed in a transaction of their own: a
- * failure is logged and never undoes the work order. Texts are Vietnamese UI text; times are business-zone local times.
+ * failure is logged and never undoes the work order. Texts are Vietnamese UI text; times are business-zone local times. Issue #106: each
+ * kind has its notification type and targets the work order.
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class WorkOrderNotifier {
     private final WorkOrderRepository workOrders;
-    private final NotificationRepository notifications;
-    private final UserRepository users;
+    private final NotificationPublisher publisher;
     private final BusinessCalendar calendar;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void on(WorkOrderNotice notice) {
         try {
-            send(notice);
+            var order = workOrders.findDetailsById(notice.workOrderId()).orElse(null);
+            if (order != null) publisher.write(request(notice, order).target(NotificationTargetType.WORK_ORDER, order.getId()).workOrder(order.getId())
+                    .actor(notice.actorId()));
         } catch (RuntimeException ex) {
             log.error("Notification {} for work order {} could not be created", notice.kind(), notice.workOrderId(), ex);
         }
     }
 
-    void send(WorkOrderNotice notice) {
-        WorkOrder order = workOrders.findDetailsById(notice.workOrderId()).orElse(null);
-        if (order == null) return;
-        Set<UUID> recipients = new LinkedHashSet<>();
-        String title;
-        String message;
-        AlertSeverity severity = order.getPriority().severity();
+    private NotificationRequest request(WorkOrderNotice notice, WorkOrder order) {
+        String code = order.getCode();
         String machine = order.getMachine().getCode();
-        switch (notice.kind()) {
-            case ASSIGNED -> {
-                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
-                title = "Bạn được giao " + order.getCode();
-                message = order.getType() + ", máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
-            }
+        String work = order.getType() + ", máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
+        UUID assignee = order.getAssignee() == null ? null : order.getAssignee().getId();
+        UUID creator = order.getCreatedBy() == null ? null : order.getCreatedBy().getId();
+        AlertSeverity priority = order.getPriority().severity();
+        AlertSeverity atLeastWarning = priority == AlertSeverity.INFO ? AlertSeverity.WARNING : priority;
+        return switch (notice.kind()) {
+            case ASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_ASSIGNED, "Bạn được giao " + code, work).to(assignee).severity(priority);
+            case UNASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_UNASSIGNED, code + " không còn giao cho bạn",
+                    "Máy " + machine + ": " + order.getTitle() + ". Bạn không cần làm tiếp.").to(notice.previousAssigneeId());
+            case UPDATED -> NotificationRequest.of(NotificationType.WORK_ORDER_UPDATED, code + " đã thay đổi", work).to(assignee).severity(priority);
+            case DUE_SOON -> NotificationRequest.of(NotificationType.WORK_ORDER_DUE_SOON, code + " sắp đến hạn", work).to(assignee).severity(atLeastWarning)
+                    // A new due time announces again.
+                    .dedupe("WORK_ORDER_DUE_SOON:" + order.getId() + ":" + order.getDueAt());
             case SYSTEM_CREATED -> {
-                recipients.addAll(workOrders.findManagerIds());
-                title = "Công việc mới " + order.getCode() + " chưa được giao";
-                message = order.getType() + " (" + order.getSource() + "), máy " + machine + ": " + order.getTitle();
+                String message = order.getType() + " (" + order.getSource() + "), máy " + machine + ": " + order.getTitle();
                 // Issue #101: a scheduled work order is unassigned only when the plan's default assignee is missing or no longer valid.
                 if (order.getSource() == com.fruitmachine.backend.workorder.enums.WorkOrderSource.SCHEDULE)
                     message += ". Lịch bảo trì chưa có người làm mặc định hoặc người làm mặc định không còn hợp lệ: hãy phân công.";
+                yield NotificationRequest.of(NotificationType.WORK_ORDER_SYSTEM_CREATED, "Công việc mới " + code + " chưa được giao", message)
+                        .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(priority);
             }
-            case COMPLETED -> {
-                addParticipants(order, recipients);
-                title = order.getCode() + " đã hoàn thành";
-                message = "Máy " + machine + ": " + order.getResultNote();
-                severity = AlertSeverity.INFO;
-            }
-            case CANCELLED -> {
-                addParticipants(order, recipients);
-                title = order.getCode() + " đã bị hủy";
-                message = "Máy " + machine + ": " + order.getCancelReason();
-                severity = AlertSeverity.INFO;
-            }
-            case OVERDUE -> {
-                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
-                else recipients.addAll(workOrders.findManagerIds());
-                title = order.getCode() + " đã quá hạn";
-                message = order.getType() + ", máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
-                if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
-            }
-            case SUBMITTED -> {
-                recipients.addAll(workOrders.findReviewerIds());
-                title = order.getCode() + " chờ duyệt";
-                message = order.getType() + ", máy " + machine + ": " + order.getResultNote();
-                severity = AlertSeverity.INFO;
-            }
-            case APPROVED -> {
-                addParticipants(order, recipients);
-                title = order.getCode() + " đã được duyệt";
-                message = "Máy " + machine + ": " + order.getResultNote();
-                severity = AlertSeverity.INFO;
-            }
-            case REJECTED -> {
-                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
-                title = order.getCode() + " bị trả lại, cần làm lại";
-                message = "Máy " + machine + ": " + order.getReviewNote();
-                if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
-            }
-            case REVIEW_REMINDER -> {
-                recipients.addAll(workOrders.findReviewerIds());
-                title = order.getCode() + " chờ duyệt đã lâu";
-                message = order.getType() + ", máy " + machine + ", gửi duyệt lúc " + time(order.getSubmittedAt()) + ": " + order.getResultNote();
-                if (severity == AlertSeverity.INFO) severity = AlertSeverity.WARNING;
-            }
-            case TASK_ADDED -> {
-                if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
-                title = order.getCode() + " có công việc mới";
-                message = "Máy " + machine + ": đã thêm việc cần làm ở cột, xem danh sách việc của phiếu.";
-            }
-            default -> throw new IllegalStateException("Unknown notice " + notice.kind());
-        }
-        // The person who acted does not need to be told what they just did.
-        if (notice.actorId() != null) recipients.remove(notice.actorId());
-        for (UUID userId : recipients) {
-            var row = new Notification();
-            row.setUser(users.getReferenceById(userId));
-            row.setWorkOrderId(order.getId());
-            row.setTitle(truncate(title, 255));
-            row.setMessage(truncate(message, 1000));
-            row.setSeverity(severity);
-            notifications.save(row);
-        }
-        notifications.flush();
-    }
-
-    private static void addParticipants(WorkOrder order, Set<UUID> recipients) {
-        if (order.getCreatedBy() != null) recipients.add(order.getCreatedBy().getId());
-        if (order.getAssignee() != null) recipients.add(order.getAssignee().getId());
+            case COMPLETED -> NotificationRequest.of(NotificationType.WORK_ORDER_COMPLETED, code + " đã hoàn thành",
+                    "Máy " + machine + ": " + order.getResultNote()).to(creator).to(assignee);
+            case CANCELLED -> NotificationRequest.of(NotificationType.WORK_ORDER_CANCELLED, code + " đã bị hủy",
+                    "Máy " + machine + ": " + order.getCancelReason()).to(creator).to(assignee);
+            // Issue #106: the managers too, also when someone is assigned.
+            case OVERDUE -> NotificationRequest.of(NotificationType.WORK_ORDER_OVERDUE, code + " đã quá hạn", work
+                            + (order.getAssignee() == null ? " (chưa giao)" : " (người làm: " + order.getAssignee().getFullName() + ")"))
+                    .to(assignee).toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(atLeastWarning);
+            case SUBMITTED -> NotificationRequest.of(NotificationType.WORK_ORDER_SUBMITTED, code + " chờ duyệt",
+                    order.getType() + ", máy " + machine + ": " + order.getResultNote()).toHoldersOf(Permissions.WORK_ORDER_REVIEW);
+            case APPROVED -> NotificationRequest.of(NotificationType.WORK_ORDER_APPROVED, code + " đã được duyệt",
+                    "Máy " + machine + ": " + order.getResultNote()).to(creator).to(assignee);
+            case REJECTED -> NotificationRequest.of(NotificationType.WORK_ORDER_REJECTED, code + " bị trả lại, cần làm lại",
+                    "Máy " + machine + ": " + order.getReviewNote()).to(assignee).severity(atLeastWarning);
+            case REVIEW_REMINDER -> NotificationRequest.of(NotificationType.WORK_ORDER_REVIEW_REMINDER, code + " chờ duyệt đã lâu",
+                            order.getType() + ", máy " + machine + ", gửi duyệt lúc " + time(order.getSubmittedAt()) + ": " + order.getResultNote())
+                    .toHoldersOf(Permissions.WORK_ORDER_REVIEW).severity(atLeastWarning);
+            case TASK_ADDED -> NotificationRequest.of(NotificationType.WORK_ORDER_TASK_ADDED, code + " có công việc mới",
+                    "Máy " + machine + ": đã thêm việc cần làm ở cột, xem danh sách việc của phiếu.").to(assignee).severity(priority);
+        };
     }
 
     private String time(java.time.Instant instant) {
@@ -140,9 +97,5 @@ public class WorkOrderNotifier {
 
     private String due(WorkOrder order) {
         return order.getDueAt() == null ? "không có" : DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(order.getDueAt());
-    }
-
-    private static String truncate(String text, int max) {
-        return text == null ? null : text.length() > max ? text.substring(0, max) : text;
     }
 }

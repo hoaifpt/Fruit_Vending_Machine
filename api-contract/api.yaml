@@ -7024,7 +7024,7 @@ paths:
       "tags":
         - "Notifications"
       "summary": "List my notifications"
-      "description": "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20)."
+      "description": "Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20). Issue #106: type (repeatable) keeps those types; an unknown type is 400. actionPath is the page to open for the caller's role: mark the notification read, then navigate to it."
       "operationId": "listMyNotifications"
       "parameters":
         -
@@ -7035,6 +7035,39 @@ paths:
           "schema":
             "type": "boolean"
             "default": false
+        -
+          "name": "type"
+          "in": "query"
+          "description": "Issue #106: only these types (repeatable)."
+          "required": false
+          "schema":
+            "type": "array"
+            "items":
+              "type": "string"
+              "enum":
+                - "ALERT"
+                - "CUSTOMER_REPORT"
+                - "REFUND_CANDIDATE"
+                - "LATE_SUCCESS_AFTER_REFUND"
+                - "WORK_ORDER_ASSIGNED"
+                - "WORK_ORDER_UNASSIGNED"
+                - "WORK_ORDER_UPDATED"
+                - "WORK_ORDER_CANCELLED"
+                - "WORK_ORDER_DUE_SOON"
+                - "WORK_ORDER_OVERDUE"
+                - "WORK_ORDER_SYSTEM_CREATED"
+                - "WORK_ORDER_TASK_ADDED"
+                - "WORK_ORDER_SUBMITTED"
+                - "WORK_ORDER_REVIEW_REMINDER"
+                - "WORK_ORDER_APPROVED"
+                - "WORK_ORDER_REJECTED"
+                - "WORK_ORDER_COMPLETED"
+                - "WORK_ORDER_ACCEPTED"
+                - "WORK_ORDER_DECLINED"
+                - "COLUMN_OPEN_TOO_LONG"
+                - "COMMAND_ATTENTION"
+                - "PLAN_SKIPPED"
+                - "SYSTEM"
         -
           "name": "page"
           "in": "query"
@@ -8145,7 +8178,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Work order history"
-      "description": "Same visibility as the detail. Oldest first; append-only."
+      "description": "Same visibility as the detail. Append-only. Issue #107: paginated, default page 0, size 20 (maximum 100), createdAt,asc."
       "operationId": "listWorkOrderEvents"
       "parameters":
         -
@@ -8156,13 +8189,39 @@ paths:
           "schema":
             "type": "string"
             "format": "uuid"
+        -
+          "name": "page"
+          "in": "query"
+          "description": "Zero-based page index."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 0
+        -
+          "name": "size"
+          "in": "query"
+          "description": "Page size, 1 to 100."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 20
+        -
+          "name": "sort"
+          "in": "query"
+          "description": "One approved field: createdAt, type; optional asc/desc, asc when omitted."
+          "required": false
+          "schema":
+            "type": "string"
+            "default": "createdAt,asc"
       "responses":
         "200":
-          "description": "History"
+          "description": "History page"
           "content":
             "application/json":
               "schema":
-                "$ref": "#/components/schemas/ApiResponseListWorkOrderEventResponse"
+                "$ref": "#/components/schemas/ApiResponseWorkOrderEventPageResponse"
         "404":
           "description": "Work order not found"
           "content":
@@ -9619,7 +9678,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Work orders of a plan"
-      "description": "MAINTENANCE_PLAN_READ. Newest occurrence first."
+      "description": "MAINTENANCE_PLAN_READ. Issue #107: paginated, default page 0, size 20 (maximum 100), scheduledFor,desc (newest occurrence first)."
       "operationId": "listMaintenancePlanWorkOrders"
       "parameters":
         -
@@ -9630,13 +9689,39 @@ paths:
           "schema":
             "type": "string"
             "format": "uuid"
+        -
+          "name": "page"
+          "in": "query"
+          "description": "Zero-based page index."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 0
+        -
+          "name": "size"
+          "in": "query"
+          "description": "Page size, 1 to 100."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 20
+        -
+          "name": "sort"
+          "in": "query"
+          "description": "One approved field: scheduledFor, dueAt, createdAt, status; optional asc/desc, asc when omitted."
+          "required": false
+          "schema":
+            "type": "string"
+            "default": "scheduledFor,desc"
       "responses":
         "200":
           "description": "Found"
           "content":
             "application/json":
               "schema":
-                "$ref": "#/components/schemas/ApiResponseListPlanWorkOrderResponse"
+                "$ref": "#/components/schemas/ApiResponsePlanWorkOrderPageResponse"
         "404":
           "description": "Plan not found"
           "content":
@@ -12960,7 +13045,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "List the photos of a work order"
-      "description": "WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed, oldest first. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order)."
+      "description": "WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed. Issue #107: paginated, default page 0, size 20 (maximum 100), uploadedAt,asc. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order)."
       "operationId": "listWorkOrderAttachments"
       "parameters":
         -
@@ -12971,13 +13056,39 @@ paths:
           "schema":
             "type": "string"
             "format": "uuid"
+        -
+          "name": "page"
+          "in": "query"
+          "description": "Zero-based page index."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 0
+        -
+          "name": "size"
+          "in": "query"
+          "description": "Page size, 1 to 100."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 20
+        -
+          "name": "sort"
+          "in": "query"
+          "description": "One approved field: uploadedAt, phase; optional asc/desc, asc when omitted."
+          "required": false
+          "schema":
+            "type": "string"
+            "default": "uploadedAt,asc"
       "responses":
         "200":
-          "description": "Attachments"
+          "description": "Attachment page"
           "content":
             "application/json":
               "schema":
-                "$ref": "#/components/schemas/ApiResponseListWorkOrderAttachmentResponse"
+                "$ref": "#/components/schemas/ApiResponseWorkOrderAttachmentPageResponse"
         "400":
           "description": "Malformed UUID, invalid body, image or form field"
           "content":
@@ -13903,6 +14014,418 @@ paths:
       "security":
         -
           "bearerAuth": []
+  "/api/v1/users/options":
+    "get":
+      "tags":
+        - "Users"
+      "summary": "Search users for a select box"
+      "description": "WORK_ORDER_MANAGE or USER_READ. Issue #107: at most 20 users whose name or email contains q, by name. Only ACTIVE ones unless includeInactive=true; role=STAFF keeps Staff who can be assigned work orders."
+      "operationId": "listUserOptions"
+      "parameters":
+        -
+          "name": "role"
+          "in": "query"
+          "description": "Only users with this role."
+          "required": false
+          "schema":
+            "type": "string"
+            "enum":
+              - "ADMIN"
+              - "STAFF"
+        -
+          "name": "q"
+          "in": "query"
+          "description": "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "includeInactive"
+          "in": "query"
+          "description": "true: also INACTIVE and LOCKED accounts (edit forms)."
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Bad Request"
+                "path": "/api/v1/users/options"
+                "status": 400
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Unauthorized"
+                "path": "/api/v1/users/options"
+                "status": 401
+        "403":
+          "description": "Authenticated account lacks ADMIN access"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Access denied"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Forbidden"
+                "path": "/api/v1/users/options"
+                "status": 403
+        "500":
+          "description": "Unexpected server/configuration error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Internal Server Error"
+                "path": "/api/v1/users/options"
+                "status": 500
+        "200":
+          "description": "At most 20 choices"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListUserOptionResponse"
+              "example":
+                "data":
+                  "fullName": "Nguyen Van A"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                  "email": "staff@example.com"
+                  "roles":
+                    - "STAFF"
+                  "phone": "0901234567"
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "status": "ACTIVE"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "User retrieved"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-any-permission":
+        - "WORK_ORDER_MANAGE"
+        - "USER_READ"
+  "/api/v1/products/options":
+    "get":
+      "tags":
+        - "Products"
+      "summary": "Search products for a select box"
+      "description": "PRODUCT_READ. Issue #107: at most 20 products whose SKU or name contains q, by name. INACTIVE products only with includeInactive=true."
+      "operationId": "listProductOptions"
+      "parameters":
+        -
+          "name": "q"
+          "in": "query"
+          "description": "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "includeInactive"
+          "in": "query"
+          "description": "true: also INACTIVE ones (edit forms)."
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Bad Request"
+                "path": "/api/v1/products/options"
+                "status": 400
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Unauthorized"
+                "path": "/api/v1/products/options"
+                "status": 401
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "Access denied"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Forbidden"
+                "path": "/api/v1/products/options"
+                "status": 403
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "message": "An unexpected error occurred"
+                "timestamp": "2026-10-06T00:00:00Z"
+                "error": "Internal Server Error"
+                "path": "/api/v1/products/options"
+                "status": 500
+        "200":
+          "description": "At most 20 choices"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListProductOptionResponse"
+              "example":
+                "data":
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "price": 35000.0
+                  "imageUrl": "https://example.com/products/mango.jpg"
+                  "name": "Mango Fruit Box"
+                  "description": "Fresh prepared mango"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "sku": "MANGO-BOX-001"
+                  "status": "ACTIVE"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "thumbnailUrl": null
+                "timestamp": "2026-10-06T00:00:00Z"
+                "message": "Product retrieved"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_READ"
+  "/api/v1/product-batches/options":
+    "get":
+      "tags":
+        - "Product Batches"
+      "summary": "Search batches for a select box"
+      "description": "BATCH_READ. Issue #107: at most 20 batches whose code contains q, the first to expire first. Expired batches only with includeExpired=true, batches of INACTIVE products only with includeInactive=true."
+      "operationId": "listProductBatchOptions"
+      "parameters":
+        -
+          "name": "productId"
+          "in": "query"
+          "description": "Only batches of this product."
+          "required": false
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "q"
+          "in": "query"
+          "description": "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "includeExpired"
+          "in": "query"
+          "description": "true: also expired batches."
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+        -
+          "name": "includeInactive"
+          "in": "query"
+          "description": "true: also batches of INACTIVE products (edit forms)."
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "400":
+          "description": "Invalid parameters, request validation or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "At most 20 choices"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListProductBatchOptionResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "BATCH_READ"
+  "/api/v1/machines/{machineId}/stock-map":
+    "get":
+      "tags":
+        - "Inventory"
+      "summary": "Get the stock of every column of a machine"
+      "description": "INVENTORY_READ. Issue #107: one call for the inventory map. Every column (also INACTIVE and empty ones) by slot code, with the state of its gates, the bowls present by status, the sellable count, the head bowl and the products present."
+      "operationId": "getMachineStockMap"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "200":
+          "description": "Stock map of the machine"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseStockMapResponse"
+        "404":
+          "description": "Requested item, batch, machine or scoped slot not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters, malformed/unknown JSON or validation failure"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "INVENTORY_READ"
+  "/api/v1/machines/options":
+    "get":
+      "tags":
+        - "Machines"
+      "summary": "Search machines for a select box"
+      "description": "MACHINE_READ. Issue #107: at most 20 machines whose code or name contains q, by name. INACTIVE machines only with includeInactive=true; machines in MAINTENANCE are included."
+      "operationId": "listMachineOptions"
+      "parameters":
+        -
+          "name": "q"
+          "in": "query"
+          "description": "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "includeInactive"
+          "in": "query"
+          "description": "true: also INACTIVE ones (edit forms)."
+          "required": false
+          "schema":
+            "type": "boolean"
+            "default": false
+      "responses":
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the required role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "At most 20 choices"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseListMachineOptionResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_READ"
 
 components:
   securitySchemes:
@@ -16535,12 +17058,66 @@ components:
           "type": "string"
           "format": "date-time"
           "description": "Creation instant, UTC."
+        "type":
+          "type": "string"
+          "description": "Issue #106: what happened. SYSTEM: a row from before types existed."
+          "enum":
+            - "ALERT"
+            - "CUSTOMER_REPORT"
+            - "REFUND_CANDIDATE"
+            - "LATE_SUCCESS_AFTER_REFUND"
+            - "WORK_ORDER_ASSIGNED"
+            - "WORK_ORDER_UNASSIGNED"
+            - "WORK_ORDER_UPDATED"
+            - "WORK_ORDER_CANCELLED"
+            - "WORK_ORDER_DUE_SOON"
+            - "WORK_ORDER_OVERDUE"
+            - "WORK_ORDER_SYSTEM_CREATED"
+            - "WORK_ORDER_TASK_ADDED"
+            - "WORK_ORDER_SUBMITTED"
+            - "WORK_ORDER_REVIEW_REMINDER"
+            - "WORK_ORDER_APPROVED"
+            - "WORK_ORDER_REJECTED"
+            - "WORK_ORDER_COMPLETED"
+            - "WORK_ORDER_ACCEPTED"
+            - "WORK_ORDER_DECLINED"
+            - "COLUMN_OPEN_TOO_LONG"
+            - "COMMAND_ATTENTION"
+            - "PLAN_SKIPPED"
+            - "SYSTEM"
+        "targetType":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #106: what targetId identifies."
+          "enum":
+            - "ALERT"
+            - "WORK_ORDER"
+            - "CUSTOMER_REPORT"
+            - "PAYMENT"
+            - "ORDER"
+            - "MACHINE"
+            - "MAINTENANCE_PLAN"
+            - "MAINTENANCE_COMMAND"
+        "targetId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #106: id of the target."
+        "actionPath":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #106: web page to open, for the reader's role: holders of WORK_ORDER_MANAGE get the Admin page, others the Staff page. null when that role has no page for it (then only mark it read)."
+          "example": "/admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11"
       "required":
         - "createdAt"
         - "id"
         - "read"
         - "severity"
         - "title"
+        - "type"
     "ApiResponseUnreadCountResponse":
       "type": "object"
       "properties":
@@ -17315,18 +17892,6 @@ components:
           "description": "Not in the past; changing it re-arms the overdue notification."
       "required":
         - "version"
-    "ApiResponseListWorkOrderEventResponse":
-      "type": "object"
-      "properties":
-        "timestamp":
-          "type": "string"
-          "format": "date-time"
-        "message":
-          "type": "string"
-        "data":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderEventResponse"
     "WorkOrderEventResponse":
       "type": "object"
       "description": "One history row of a work order (append-only)."
@@ -18236,18 +18801,6 @@ components:
           "description": "Today or later."
       "required":
         - "version"
-    "ApiResponseListPlanWorkOrderResponse":
-      "type": "object"
-      "properties":
-        "timestamp":
-          "type": "string"
-          "format": "date-time"
-        "message":
-          "type": "string"
-        "data":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/PlanWorkOrderResponse"
     "PlanWorkOrderResponse":
       "type": "object"
       "description": "A work order generated by the plan (history of the plan)."
@@ -19781,18 +20334,6 @@ components:
           "minLength": 0
       "required":
         - "checked"
-    "ApiResponseListWorkOrderAttachmentResponse":
-      "type": "object"
-      "properties":
-        "timestamp":
-          "type": "string"
-          "format": "date-time"
-        "message":
-          "type": "string"
-        "data":
-          "type": "array"
-          "items":
-            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
     "WorkOrderAttachmentResponse":
       "type": "object"
       "description": "Issue #82: a photo of a work order. url and thumbnailUrl are signed read-only links that expire after a few minutes: list again for fresh ones."
@@ -20372,3 +20913,323 @@ components:
         - "id"
         - "permissions"
         - "roles"
+    "ApiResponseWorkOrderEventPageResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderEventPageResponse"
+    "WorkOrderEventPageResponse":
+      "type": "object"
+      "properties":
+        "content":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderEventResponse"
+        "page":
+          "type": "integer"
+          "format": "int32"
+        "size":
+          "type": "integer"
+          "format": "int32"
+        "totalElements":
+          "type": "integer"
+          "format": "int64"
+        "totalPages":
+          "type": "integer"
+          "format": "int32"
+    "ApiResponseWorkOrderAttachmentPageResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/WorkOrderAttachmentPageResponse"
+    "WorkOrderAttachmentPageResponse":
+      "type": "object"
+      "properties":
+        "content":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "page":
+          "type": "integer"
+          "format": "int32"
+        "size":
+          "type": "integer"
+          "format": "int32"
+        "totalElements":
+          "type": "integer"
+          "format": "int64"
+        "totalPages":
+          "type": "integer"
+          "format": "int32"
+    "ApiResponseListUserOptionResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/UserOptionResponse"
+    "UserOptionResponse":
+      "type": "object"
+      "description": "Issue #107: one choice of a select box."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "fullName":
+          "type": "string"
+        "email":
+          "type": "string"
+        "roles":
+          "type": "array"
+          "description": "Role names, sorted."
+          "items":
+            "type": "string"
+    "ApiResponseListProductOptionResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/ProductOptionResponse"
+    "ProductOptionResponse":
+      "type": "object"
+      "description": "Issue #107: one choice of a select box."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "sku":
+          "type": "string"
+        "name":
+          "type": "string"
+        "status":
+          "type": "string"
+          "enum":
+            - "ACTIVE"
+            - "INACTIVE"
+    "ApiResponseListProductBatchOptionResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/ProductBatchOptionResponse"
+    "ProductBatchOptionResponse":
+      "type": "object"
+      "description": "Issue #107: one choice of a select box."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "batchCode":
+          "type": "string"
+        "productId":
+          "type": "string"
+          "format": "uuid"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+        "remaining":
+          "type": "integer"
+          "format": "int64"
+          "description": "Bowls of the batch that can still be loaded: declared quantity minus bowls already loaded."
+    "ApiResponsePlanWorkOrderPageResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/PlanWorkOrderPageResponse"
+    "PlanWorkOrderPageResponse":
+      "type": "object"
+      "properties":
+        "content":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/PlanWorkOrderResponse"
+        "page":
+          "type": "integer"
+          "format": "int32"
+        "size":
+          "type": "integer"
+          "format": "int32"
+        "totalElements":
+          "type": "integer"
+          "format": "int64"
+        "totalPages":
+          "type": "integer"
+          "format": "int32"
+    "ApiResponseStockMapResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/StockMapResponse"
+    "StockMapCounts":
+      "type": "object"
+      "description": "Bowls present in the column by their status, as GET /inventory counts them. An AVAILABLE bowl past its expiry is still available here until the expiry job marks it, but not sellable."
+      "properties":
+        "available":
+          "type": "integer"
+          "format": "int64"
+        "reserved":
+          "type": "integer"
+          "format": "int64"
+        "expired":
+          "type": "integer"
+          "format": "int64"
+        "dispenseFailed":
+          "type": "integer"
+          "format": "int64"
+        "sellable":
+          "type": "integer"
+          "format": "int64"
+          "description": "AVAILABLE, unexpired bowls of an ACTIVE product while machine and column are ACTIVE (as sellableCount of the slot summary)."
+    "StockMapHead":
+      "type": "object"
+      "properties":
+        "itemId":
+          "type": "string"
+          "format": "uuid"
+        "status":
+          "type": "string"
+          "enum":
+            - "AVAILABLE"
+            - "RESERVED"
+            - "SOLD"
+            - "EXPIRED"
+            - "REMOVED"
+            - "DISPENSE_FAILED"
+        "productId":
+          "type": "string"
+          "format": "uuid"
+        "productName":
+          "type": "string"
+        "batchCode":
+          "type": "string"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Expiry of its batch, UTC."
+    "StockMapProduct":
+      "type": "object"
+      "properties":
+        "productId":
+          "type": "string"
+          "format": "uuid"
+        "name":
+          "type": "string"
+        "count":
+          "type": "integer"
+          "format": "int64"
+    "StockMapResponse":
+      "type": "object"
+      "description": "Issue #107: the stock of every column of a machine, from one database statement."
+      "properties":
+        "machineId":
+          "type": "string"
+          "format": "uuid"
+        "machineCode":
+          "type": "string"
+        "generatedAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Instant the sellable counts refer to, UTC."
+        "slots":
+          "type": "array"
+          "description": "Every column of the machine, by slot code."
+          "items":
+            "$ref": "#/components/schemas/StockMapSlot"
+    "StockMapSlot":
+      "type": "object"
+      "properties":
+        "slotId":
+          "type": "string"
+          "format": "uuid"
+        "slotCode":
+          "type": "string"
+        "status":
+          "type": "string"
+          "enum":
+            - "ACTIVE"
+            - "INACTIVE"
+            - "ERROR"
+        "capacity":
+          "type": "integer"
+          "format": "int32"
+        "refillGateOpen":
+          "type": "boolean"
+        "columnOpen":
+          "type": "boolean"
+        "counts":
+          "$ref": "#/components/schemas/StockMapCounts"
+        "head":
+          "type": "null"
+          "$ref": "#/components/schemas/StockMapHead"
+          "description": "The bowl above the lower gate, the next one out (earliest loaded); null for an empty column."
+        "products":
+          "type": "array"
+          "description": "Bowls present per product, by name; more than one only while a column is being changed over."
+          "items":
+            "$ref": "#/components/schemas/StockMapProduct"
+    "ApiResponseListMachineOptionResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/MachineOptionResponse"
+    "MachineOptionResponse":
+      "type": "object"
+      "description": "Issue #107: one choice of a select box."
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "name":
+          "type": "string"
+        "status":
+          "type": "string"
+          "enum":
+            - "ACTIVE"
+            - "INACTIVE"
+            - "MAINTENANCE"

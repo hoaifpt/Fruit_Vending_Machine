@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.machine.controller;
 
+import java.util.List;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.machine.dto.*;
@@ -53,6 +54,17 @@ public class MachineController {
             @RequestParam(defaultValue = "createdAt,desc") @Parameter(description = "One approved field: id, code, name, location, status, createdAt, updatedAt; optional asc/desc (asc when omitted). Example name,asc.") String sort) {
         return ResponseEntity.ok().header("Cache-Control", "no-store")
                 .body(ApiResponse.success("Machines retrieved", machines.listMachines(page, size, status, connectivity, search, sort)));
+    }
+
+    @GetMapping("/options")
+    @PreAuthorize(Permissions.HAS_MACHINE_READ)
+    @Operation(operationId = "listMachineOptions", summary = "Search machines for a select box",
+            description = "MACHINE_READ. Issue #107: at most 20 machines whose code or name contains q, by name. INACTIVE machines only with includeInactive=true; machines in MAINTENANCE are included.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "At most 20 choices")
+    public ResponseEntity<ApiResponse<List<MachineOptionResponse>>> options(
+            @RequestParam(required = false) @Parameter(description = "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters.") String q,
+            @RequestParam(defaultValue = "false") @Parameter(description = "true: also INACTIVE ones (edit forms).") boolean includeInactive) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Options retrieved", machines.options(q, includeInactive)));
     }
 
     @GetMapping("/{id}")

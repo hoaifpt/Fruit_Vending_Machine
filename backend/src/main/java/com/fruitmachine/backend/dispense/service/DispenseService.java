@@ -1,5 +1,12 @@
 package com.fruitmachine.backend.dispense.service;
 
+import com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent;
+import com.fruitmachine.backend.security.permission.Permissions;
+import com.fruitmachine.backend.alert.enums.AlertSeverity;
+import com.fruitmachine.backend.notification.service.NotificationPublisher;
+import com.fruitmachine.backend.notification.service.NotificationRequest;
+import com.fruitmachine.backend.notification.enums.NotificationTargetType;
+import com.fruitmachine.backend.notification.enums.NotificationType;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus;
 import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandRepository;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -104,6 +111,7 @@ public class DispenseService {
     private final MaintenanceCommandRepository maintenanceCommands;
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository machineSlots;
     private final ApplicationEventPublisher events;
+    private final NotificationPublisher notifications;
     private final DispenseProperties properties;
     private final Clock clock;
     /** Last delivery attempt per open command, so the sweep re-sends only after resend-after (single backend instance). */
@@ -280,7 +288,15 @@ public class DispenseService {
         }
         boolean refunded = order.getStatus() == OrderStatus.REFUNDED;
         // Before the bowl changes, so the audit row shows what the success was applied to.
-        if (refunded) audit(AUDIT_SUCCESS_AFTER_REFUND, command, order, bowl);
+        if (refunded) {
+            audit(AUDIT_SUCCESS_AFTER_REFUND, command, order, bowl);
+            // Issue #106: the money went back and the bowl came out; the PAYMENT_REFUND holders check, once per order.
+            notifications.publish(NotificationRequest.of(NotificationType.LATE_SUCCESS_AFTER_REFUND,
+                            "Đơn " + order.getOrderCode() + " đã hoàn tiền nhưng máy báo đã giao hàng",
+                            "Lệnh " + command.getCommandCode() + ": máy báo nhả hàng thành công sau khi đơn đã được hoàn tiền, cần kiểm tra.")
+                    .toHoldersOf(Permissions.PAYMENT_REFUND).severity(AlertSeverity.WARNING)
+                    .target(NotificationTargetType.ORDER, order.getId()).dedupe("LATE_SUCCESS_AFTER_REFUND:" + order.getId()));
+        }
 
         if (command.getSentAt() == null) command.setSentAt(notBefore(now, command.getCreatedAt()));
         command.setStatus(DispenseStatus.SUCCESS);
@@ -298,6 +314,8 @@ public class DispenseService {
         if (!refunded) {
             order.setStatus(OrderStatus.COMPLETED);
             order.setCompletedAt(notBefore(now, order.getPaidAt()));
+            // Issue #106: a duplicate payment that arrived while the order was being served becomes a refund candidate only now.
+            events.publishEvent(new RefundCandidateCheckEvent(order.getId()));
         }
         if (late && !refunded) events.publishEvent(new DispenseLateSuccessEvent(command.getId(), command.getCommandCode(),
                 command.getMachineId(), command.getSlotId(), order.getId()));

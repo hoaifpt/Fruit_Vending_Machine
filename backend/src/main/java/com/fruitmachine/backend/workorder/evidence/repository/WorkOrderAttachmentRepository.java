@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.workorder.evidence.repository;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Page;
 import com.fruitmachine.backend.workorder.evidence.entity.WorkOrderAttachment;
 import java.util.Collection;
 import java.util.List;
@@ -16,6 +18,13 @@ public interface WorkOrderAttachmentRepository extends JpaRepository<WorkOrderAt
             select a from WorkOrderAttachment a join fetch a.media join fetch a.uploadedBy
             where a.workOrderId = :workOrderId and a.deletedAt is null order by a.uploadedAt, a.id""")
     List<WorkOrderAttachment> findActive(@Param("workOrderId") UUID workOrderId);
+
+    /** Issue #107: the same, one page in the requested order. */
+    @Query(value = """
+            select a from WorkOrderAttachment a join fetch a.media join fetch a.uploadedBy
+            where a.workOrderId = :workOrderId and a.deletedAt is null""",
+            countQuery = "select count(a) from WorkOrderAttachment a where a.workOrderId = :workOrderId and a.deletedAt is null")
+    Page<WorkOrderAttachment> findActivePage(@Param("workOrderId") UUID workOrderId, Pageable pageable);
 
     @Query("select count(a) from WorkOrderAttachment a where a.workOrderId = :workOrderId and a.deletedAt is null")
     long countActive(@Param("workOrderId") UUID workOrderId);

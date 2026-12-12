@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.machine.service;
 
+import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.entity.AuditLog;
 import com.fruitmachine.backend.audit.repository.AuditLogRepository;
@@ -78,6 +79,13 @@ public class MachineService {
         }, PageRequest.of(page, size, approvedSort(sort)));
         return new MachinePageResponse(result.getContent().stream().map(mapper::toResponse).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    /** Issue #107: at most 20 machines for a select box. A machine in MAINTENANCE is a valid choice (work orders, restocking); INACTIVE is not. */
+    @Transactional(readOnly = true)
+    @PreAuthorize(Permissions.HAS_MACHINE_READ)
+    public java.util.List<MachineOptionResponse> options(String q, boolean includeInactive) {
+        return machines.findOptions(OptionQuery.needle(q), includeInactive, OptionQuery.LIMIT);
     }
 
     private Sort approvedSort(String input) {

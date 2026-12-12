@@ -31,7 +31,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PermissionDocumentationTest {
     @Container static final PostgreSQLContainer<?> POSTGRES = com.fruitmachine.backend.support.TestPostgres.create();
     static final String KEY = "dGVzdC1vbmx5LXBlcm1pc3Npb24tZG9jcy1qd3Qtc2VjcmV0LWtleS0zMmIhIQ==";
-    static final List<String> PATHS = List.of("/api/v1/auth/login", "/api/v1/auth/me");
+    static final List<String> PATHS = List.of("/api/v1/auth/login", "/api/v1/auth/me", "/api/v1/users/options", "/api/v1/machines/options", "/api/v1/products/options",
+            "/api/v1/product-batches/options", "/api/v1/machines/{machineId}/stock-map");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -80,7 +81,7 @@ class PermissionDocumentationTest {
         // Every bearer operation states its permission, from the endpoint's own @PreAuthorize, identically in Swagger and the contract.
         Map<String, String> served = requiredPermissions(actual);
         assertThat(served).isEqualTo(requiredPermissions(expected));
-        assertThat(served).hasSize(129);
+        assertThat(served).hasSize(133);
         assertThat(served.values()).allMatch(Permissions.ALL::contains);
         assertThat(served).containsEntry("POST /api/v1/products", "PRODUCT_WRITE").containsEntry("GET /api/v1/products", "PRODUCT_READ")
                 .containsEntry("POST /api/v1/inventory/load", "INVENTORY_LOAD_DIRECT").containsEntry("GET /api/v1/machines/{machineId}/inventory", "INVENTORY_READ")
@@ -89,6 +90,11 @@ class PermissionDocumentationTest {
             // Own notifications (#58) and the own profile (#104) need a signed-in user only, so they carry no permission.
             boolean bearer = op.getValue().path("security").toString().contains("bearerAuth") && !path.getKey().startsWith("/api/v1/notifications")
                     && !path.getKey().equals("/api/v1/auth/me");
+            if (op.getValue().has("x-required-any-permission")) {
+                assertThat(path.getKey()).isEqualTo("/api/v1/users/options");
+                assertThat(op.getValue().path("x-required-any-permission").toString()).isEqualTo("[\"WORK_ORDER_MANAGE\",\"USER_READ\"]");
+                return;
+            }
             assertThat(op.getValue().has("x-required-permission")).as("%s %s", op.getKey(), path.getKey()).isEqualTo(bearer);
         }));
 

@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.user.repository;
 
+import org.springframework.data.domain.Limit;
 import com.fruitmachine.backend.user.entity.User;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,4 +56,17 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     Optional<User> findForUpdateById(@Param("id") UUID id);
 
     long countByStatusAndRoleMemberships_Role_Name(UserStatus status, String roleName);
+
+    /**
+     * Issue #107: choices by name or email, ids first (a collection fetch cannot be limited in the database). {@code executorsOnly}: holders
+     * of WORK_ORDER_EXECUTE, who can be assigned work orders.
+     */
+    @Query("""
+            select u.id from User u
+            where (:includeInactive = true or u.status = com.fruitmachine.backend.user.enums.UserStatus.ACTIVE)
+              and (:role is null or exists (select 1 from UserRole m where m.user = u and m.role.name = :role))
+              and (:executorsOnly = false or exists (select 1 from UserRole m join m.role.permissionGrants g where m.user = u and g.permission.code = 'WORK_ORDER_EXECUTE'))
+              and (locate(:needle, lower(u.fullName)) > 0 or locate(:needle, lower(u.email)) > 0) order by u.fullName, u.email""")
+    List<UUID> findOptionIds(@Param("needle") String needle, @Param("role") String role, @Param("executorsOnly") boolean executorsOnly,
+            @Param("includeInactive") boolean includeInactive, Limit limit);
 }

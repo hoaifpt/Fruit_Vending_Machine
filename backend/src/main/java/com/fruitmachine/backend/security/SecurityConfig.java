@@ -69,6 +69,8 @@ public class SecurityConfig {
                     // Permission-based (issue #48). Each rule names the same permission as the @PreAuthorize of its endpoint, so an
                     // unauthorized caller gets 403 before request validation (400). Non-GET methods without an endpoint keep 405 for
                     // callers that hold the write permission of the path.
+                    // Issue #107: before the account rules.
+                    authorize.requestMatchers(HttpMethod.GET, "/api/v1/users/options").hasAnyAuthority(Permissions.WORK_ORDER_MANAGE, Permissions.USER_READ);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/users", "/api/v1/users/**").hasAuthority(Permissions.USER_READ);
                     authorize.requestMatchers("/api/v1/users", "/api/v1/users/**").hasAuthority(Permissions.USER_WRITE);
                     // Kiosks are machine credentials, not users; kiosk and credential rules precede the broader machine rules.
@@ -124,7 +126,7 @@ public class SecurityConfig {
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/products", "/api/v1/products/**").hasAuthority(Permissions.PRODUCT_READ);
                     authorize.requestMatchers("/api/v1/products", "/api/v1/products/**").hasAuthority(Permissions.PRODUCT_WRITE);
                     // Inventory views nested under a machine are inventory reads, not machine reads (same permission as their @PreAuthorize).
-                    authorize.requestMatchers(HttpMethod.GET, "/api/v1/machines/*/inventory", "/api/v1/machines/*/slots/*/inventory",
+                    authorize.requestMatchers(HttpMethod.GET, "/api/v1/machines/*/inventory", "/api/v1/machines/*/stock-map", "/api/v1/machines/*/slots/*/inventory",
                             "/api/v1/machines/*/slots/*/inventory/**").hasAuthority(Permissions.INVENTORY_READ);
                     // Issue #64: before the generic machine rules (maintenance commands do not need MACHINE_WRITE).
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/machines/*/slots/*/maintenance-commands").hasAuthority(Permissions.MAINTENANCE_COMMAND_EXECUTE);

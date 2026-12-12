@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.product.batch.repository;
 
+import java.util.List;
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Limit;
 import com.fruitmachine.backend.product.entity.ProductBatch;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,4 +24,16 @@ public interface ProductBatchRepository extends JpaRepository<ProductBatch, UUID
     Page<ProductBatch> findByProductId(UUID productId, Pageable pageable);
     @Override @EntityGraph(attributePaths = "product")
     Optional<ProductBatch> findById(UUID id);
+
+    /** Issue #107: choices by batch code, the first to expire first. Expired batches and those of INACTIVE products only on request. */
+    @Query("""
+            select new com.fruitmachine.backend.product.batch.dto.ProductBatchOptionResponse(b.id, b.batchCode, p.id, b.expiresAt,
+                b.quantity - (select count(i) from InventoryItem i where i.batch = b))
+            from ProductBatch b join b.product p
+            where (:anyProduct = true or p.id = :productId) and (:includeExpired = true or b.expiresAt > :now)
+              and (:includeInactive = true or p.status = com.fruitmachine.backend.product.enums.ProductStatus.ACTIVE)
+              and locate(:needle, lower(b.batchCode)) > 0 order by b.expiresAt, b.batchCode""")
+    List<com.fruitmachine.backend.product.batch.dto.ProductBatchOptionResponse> findOptions(@Param("anyProduct") boolean anyProduct,
+            @Param("productId") UUID productId, @Param("needle") String needle, @Param("includeExpired") boolean includeExpired,
+            @Param("includeInactive") boolean includeInactive, @Param("now") java.time.Instant now, Limit limit);
 }

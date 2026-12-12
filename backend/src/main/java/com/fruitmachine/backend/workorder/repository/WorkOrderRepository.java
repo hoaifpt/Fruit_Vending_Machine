@@ -93,11 +93,21 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMaintenancePlanIdAndScheduledFor(UUID maintenancePlanId, java.time.LocalDate scheduledFor);
 
+    /** Issue #106: assigned work orders due in [from, until], for the due-soon notification. */
+    @Query("select w from WorkOrder w where w.status in :statuses and w.assignee is not null and w.dueAt >= :from and w.dueAt <= :until")
+    List<WorkOrder> findDueSoon(@Param("from") java.time.Instant from, @Param("until") java.time.Instant until,
+            @Param("statuses") Collection<WorkOrderStatus> statuses);
+
+    /** Issue #106: work orders being done on a machine (their assignees are told about its CRITICAL alerts). */
+    @Query("select w from WorkOrder w join fetch w.assignee where w.machineId = :machineId and w.status = :status")
+    List<WorkOrder> findByMachineIdAndStatusAndAssigneeNotNull(@Param("machineId") UUID machineId, @Param("status") WorkOrderStatus status);
+
     /** Issue #101: the occurrence's own work order is still unfinished (generated, being worked on). */
     boolean existsByMaintenancePlanIdAndScheduledForAndStatusIn(UUID maintenancePlanId, java.time.LocalDate scheduledFor, Collection<WorkOrderStatus> statuses);
 
-    @Query("select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId order by w.scheduledFor desc, w.createdAt desc")
-    List<WorkOrder> findByPlan(@Param("planId") UUID planId);
+    @Query(value = "select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId",
+            countQuery = "select count(w) from WorkOrder w where w.maintenancePlanId = :planId")
+    Page<WorkOrder> findByPlan(@Param("planId") UUID planId, Pageable pageable);
 
     /** Open alert work orders of a machine (oldest first): where a new machine-stopping alert is linked instead of a second work order. */
     @Query("select w from WorkOrder w where w.machineId = :machineId and w.type = :type and w.source = :source and w.status in :statuses"
@@ -120,16 +130,4 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
             SELECT DISTINCT ur.user_id FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id
             JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id IN (:userIds) AND p.code = :code""", nativeQuery = true)
     List<UUID> findUsersHolding(@Param("userIds") Collection<UUID> userIds, @Param("code") String code);
-
-    /** ACTIVE users holding WORK_ORDER_MANAGE (notified about system-created or unassigned overdue work orders). */
-    @Query(value = """
-            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
-            JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_MANAGE'""", nativeQuery = true)
-    List<UUID> findManagerIds();
-
-    /** Issue #82: ACTIVE users holding WORK_ORDER_REVIEW (told about submissions and long reviews). */
-    @Query(value = """
-            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
-            JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_REVIEW'""", nativeQuery = true)
-    List<UUID> findReviewerIds();
 }

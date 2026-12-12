@@ -93,7 +93,7 @@ class WorkOrderEvidenceAzuriteIntegrationTest extends AbstractOrderIntegrationTe
         assertThat(get(url.substring(0, url.indexOf('?'))).statusCode()).isIn(401, 403, 404);
 
         // Listing again gives working links too.
-        var listed = fixtures.api("GET", base + "/attachments", null, staff.token(), 200);
+        var listed = fixtures.api("GET", base + "/attachments", null, staff.token(), 200).path("content");
         assertThat(get(listed.get(0).path("url").asText()).statusCode()).isEqualTo(200);
     }
 }

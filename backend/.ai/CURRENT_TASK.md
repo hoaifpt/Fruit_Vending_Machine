@@ -1,25 +1,25 @@
-# Issue #104 — [BE] Admin Holds Every Staff Permission, Fixed Role Permissions
+# Issue #107 — [BE] Paginated Lists, Stock Map and Option Lookups
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/104
-Branch: feature/104-admin-all-permissions (from origin/dev c5e0883), git worktree ../backend-104.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/107
+Branch: feature/107-paginated-lists (from origin/dev 074ccd5), git worktree ../backend-107.
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge; no issue comments. Ticking verified
 GitHub checkboxes allowed.
 
 ## Scope delivered
-- V34__admin_all_permissions.sql: ADMIN = every permission; STAFF never holds WORK_ORDER_REVIEW / PERMISSION_MANAGE; descriptions.
-- Removed: RoleController, PermissionController, RolePermissionService, their DTOs, PermissionRepository, RolePermissionRepository, unused
-  RoleRepository queries, Permissions.ADMIN_FORBIDDEN / ADMIN_REQUIRED / HAS_PERMISSION_MANAGE, the /roles and /permissions URL rule.
-- GET /api/v1/auth/me (CurrentUserResponse), any signed-in user, read from the database, no-store.
-- ColumnOperationGuard.mayOperate: assignee or WORK_ORDER_MANAGE; used by commands, manual removal and reconcile. Task scope unchanged.
-- Swagger descriptions, api-contract/api.yaml, .ai/PROJECT.md, .ai/DATABASE.md §37, .ai/ARCHITECTURE.md §23.
+- Paginated (breaking: list -> page): GET /work-orders/{id}/events, /work-orders/{id}/attachments, /maintenance-plans/{id}/work-orders.
+- GET /machines/{machineId}/stock-map (StockMapService, InventoryItemRepository.findStockMap): one SQL statement.
+- GET /machines/options, /products/options, /product-batches/options, /users/options.
+- common.request.PageQuery and OptionQuery. Swagger, api-contract/api.yaml, .ai/CODING_RULES.md. No migration.
 
 ## Decisions / deviations
-- Marking a task done / skipped / reopened stays assignee only (the issue changes the column operations, not this rule of #93).
-- docs/permission-authorization.md, admin-staff-authorization.md, maintenance-commands.md and work-orders.md named by the issue were deleted
-  from dev (741f820, 8c347f0), so the rules are documented in .ai/ and Swagger only.
+- Batches: /api/v1/product-batches/options (consistent with the existing resource), not /api/v1/batches/options.
+- Machine options hide INACTIVE machines only: MAINTENANCE is a valid choice for work orders and restocking.
+- Batch options are ordered by expiry (no name to order by) and hide batches of INACTIVE products unless includeInactive=true.
+- Stock map counts are by stored status (as GET /inventory?status=); sellable follows the slot summary. The head is the earliest loaded bowl.
+- users/options accepts either of two permissions, documented as x-required-any-permission.
 
 ## Non-goals
-Self-assign in one click, frontend changes (permissions.ts, routes.ts, roles page, useSession).
+lowStockThreshold, refillTarget, belowThreshold; frontend changes. The web reads the three lists as arrays today and must switch to .content.
 
 ## Status and verification
 See HANDOFF.md.

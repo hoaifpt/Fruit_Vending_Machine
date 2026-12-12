@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.workorder.evidence.service;
 
+import org.springframework.data.domain.Sort;
+import com.fruitmachine.backend.workorder.evidence.dto.WorkOrderAttachmentPageResponse;
+import com.fruitmachine.backend.common.request.PageQuery;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.common.exception.BadRequestException;
@@ -120,12 +123,14 @@ public class EvidenceService {
                 .put("attachmentId", attachment.getId().toString()).put("phase", attachment.getPhase().name()));
     }
 
-    /** Attachments not removed, oldest first, with fresh signed URLs. */
+    /** Attachments not removed, one page, with fresh signed URLs. */
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
-    public List<WorkOrderAttachmentResponse> list(UUID workOrderId) {
+    public WorkOrderAttachmentPageResponse list(UUID workOrderId, int page, int size, String sort) {
+        var pageable = PageQuery.of(page, size, sort, "uploadedAt,asc", Set.of("uploadedAt", "phase"), Sort.by("id"));
         WorkOrder order = workOrders.findVisible(workOrderId);
-        return responses(attachments.findActive(order.getId()));
+        var result = attachments.findActivePage(order.getId(), pageable);
+        return new WorkOrderAttachmentPageResponse(responses(result.getContent()), page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     /** For readers that already checked access (the review view). */

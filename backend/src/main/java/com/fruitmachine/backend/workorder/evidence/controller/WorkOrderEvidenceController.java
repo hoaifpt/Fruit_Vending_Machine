@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.evidence.controller;
 
+import com.fruitmachine.backend.workorder.evidence.dto.WorkOrderAttachmentPageResponse;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.security.permission.Permissions;
@@ -76,14 +77,17 @@ public class WorkOrderEvidenceController {
     @GetMapping("/attachments")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
     @Operation(operationId = "listWorkOrderAttachments", summary = "List the photos of a work order",
-            description = "WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed, oldest first. url / thumbnailUrl are signed "
+            description = "WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed. Issue #107: paginated, default page 0, size 20 (maximum 100), uploadedAt,asc. url / thumbnailUrl are signed "
                     + "read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, "
                     + "CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order).")
     @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Attachments")
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Attachment page")
     })
-    public ResponseEntity<ApiResponse<List<WorkOrderAttachmentResponse>>> list(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
-        return ok("Attachments retrieved", evidence.list(id));
+    public ResponseEntity<ApiResponse<WorkOrderAttachmentPageResponse>> list(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestParam(defaultValue = "0") @Parameter(description = "Zero-based page index.") int page,
+            @RequestParam(defaultValue = "20") @Parameter(description = "Page size, 1 to 100.") int size,
+            @RequestParam(defaultValue = "uploadedAt,asc") @Parameter(description = "One approved field: uploadedAt, phase; optional asc/desc, asc when omitted.") String sort) {
+        return ok("Attachments retrieved", evidence.list(id, page, size, sort));
     }
 
     @DeleteMapping("/attachments/{attachmentId}")

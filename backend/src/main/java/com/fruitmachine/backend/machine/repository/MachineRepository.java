@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.machine.repository;
 
+import java.util.List;
+import org.springframework.data.domain.Limit;
 import com.fruitmachine.backend.machine.entity.Machine;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
@@ -25,4 +27,12 @@ public interface MachineRepository extends JpaRepository<Machine, UUID>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select m from Machine m where m.id = :id")
     Optional<Machine> findForShareById(@Param("id") UUID id);
+
+    /** Issue #107: choices by code or name; INACTIVE machines only on request. */
+    @Query("""
+            select new com.fruitmachine.backend.machine.dto.MachineOptionResponse(m.id, m.code, m.name, m.status) from Machine m
+            where (:includeInactive = true or m.status <> com.fruitmachine.backend.machine.enums.MachineStatus.INACTIVE)
+              and (locate(:needle, lower(m.code)) > 0 or locate(:needle, lower(m.name)) > 0) order by m.name, m.code""")
+    List<com.fruitmachine.backend.machine.dto.MachineOptionResponse> findOptions(@Param("needle") String needle,
+            @Param("includeInactive") boolean includeInactive, Limit limit);
 }

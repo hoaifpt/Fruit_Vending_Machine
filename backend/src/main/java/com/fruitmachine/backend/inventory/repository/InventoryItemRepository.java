@@ -154,4 +154,42 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
     Counts counts(@Param("slotId") UUID slotId, @Param("now") Instant now, @Param("physical") Collection<InventoryStatus> physical,
             @Param("available") InventoryStatus available, @Param("expired") InventoryStatus expired,
             @Param("reserved") InventoryStatus reserved, @Param("active") ProductStatus active);
+
+    interface StockMapRow {
+        String getMachineCode(); UUID getSlotId(); String getSlotCode(); String getSlotStatus(); Integer getCapacity(); Boolean getRefillGateOpen(); Boolean getColumnOpen();
+        UUID getProductId(); String getProductName(); long getPresent(); long getAvailable(); long getReserved(); long getExpired(); long getDispenseFailed(); long getSellable();
+        UUID getHeadId(); String getHeadStatus(); UUID getHeadProductId(); String getHeadProductName(); String getHeadBatchCode(); Instant getHeadExpiresAt();
+    }
+    /**
+     * Issue #107: every column of a machine with its present bowls per product and its head (the rule of {@link #findHeadCandidates}),
+     * one row per column and product. Sellable follows {@link #counts}. No row: no such machine; one row without slot: no columns.
+     */
+    @Query(value = """
+        with present as (
+            select i.id, i.slot_id, i.status, i.loaded_at, b.batch_code, b.expires_at, p.id as product_id, p.name as product_name, p.status as product_status
+            from machine_slots s join inventory_items i on i.slot_id = s.id
+            join product_batches b on b.id = i.batch_id join products p on p.id = b.product_id
+            where s.machine_id = :machineId and i.status in ('AVAILABLE', 'RESERVED', 'EXPIRED', 'DISPENSE_FAILED')
+        ), heads as (
+            select distinct on (slot_id) * from present order by slot_id, loaded_at, id
+        ), stock as (
+            select slot_id, product_id, product_name, count(*) as present,
+                   count(*) filter (where status = 'AVAILABLE') as available, count(*) filter (where status = 'RESERVED') as reserved,
+                   count(*) filter (where status = 'EXPIRED') as expired, count(*) filter (where status = 'DISPENSE_FAILED') as dispense_failed,
+                   count(*) filter (where status = 'AVAILABLE' and expires_at > :now and product_status = 'ACTIVE') as sellable
+            from present group by slot_id, product_id, product_name
+        )
+        select m.code as "machineCode", s.id as "slotId", s.slot_code as "slotCode", s.status as "slotStatus", s.capacity as "capacity",
+               s.refill_gate_open as "refillGateOpen", s.column_open as "columnOpen",
+               k.product_id as "productId", k.product_name as "productName", coalesce(k.present, 0) as "present", coalesce(k.available, 0) as "available",
+               coalesce(k.reserved, 0) as "reserved", coalesce(k.expired, 0) as "expired", coalesce(k.dispense_failed, 0) as "dispenseFailed",
+               case when m.status = 'ACTIVE' and s.status = 'ACTIVE' then coalesce(k.sellable, 0) else 0 end as "sellable",
+               h.id as "headId", h.status as "headStatus", h.product_id as "headProductId", h.product_name as "headProductName",
+               h.batch_code as "headBatchCode", h.expires_at as "headExpiresAt"
+        from machines m left join machine_slots s on s.machine_id = m.id
+        left join stock k on k.slot_id = s.id left join heads h on h.slot_id = s.id
+        where m.id = :machineId
+        order by s.slot_code, s.id, k.product_name, k.product_id
+        """, nativeQuery = true)
+    List<StockMapRow> findStockMap(@Param("machineId") UUID machineId, @Param("now") Instant now);
 }
