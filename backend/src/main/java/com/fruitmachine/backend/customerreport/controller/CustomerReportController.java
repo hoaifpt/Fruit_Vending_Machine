@@ -49,6 +49,7 @@ import org.springframework.web.bind.annotation.*;
 public class CustomerReportController {
     private final CustomerReportAdminService reports;
     private final MachineReportLinkService links;
+    private final com.fruitmachine.backend.customerreport.service.ReportActionService actions;
 
     @GetMapping(path = "/api/v1/customer-reports", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
@@ -73,7 +74,7 @@ public class CustomerReportController {
     @GetMapping(path = "/api/v1/customer-reports/{id}", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
     @Operation(operationId = "getCustomerReport", summary = "Get a customer report",
-            description = "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE; reports the caller may not see are 404. followUps: later submissions for the same order (issue #113).")
+            description = "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE, the full bank account only for PAYMENT_REFUND (issue #114); reports the caller may not see are 404. followUps: later submissions for the same order (issue #113).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found or not visible", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -123,6 +124,37 @@ public class CustomerReportController {
         return ok("Customer report in review", reports.review(id));
     }
 
+    @PostMapping(path = "/api/v1/customer-reports/{id}/confirm-refund", consumes = "application/json", produces = "application/json")
+    @PreAuthorize(Permissions.HAS_PAYMENT_REFUND)
+    @Operation(operationId = "confirmCustomerReportRefund", summary = "Refund the order of a report",
+            description = "PAYMENT_REFUND (ADMIN). Issue #114: records the transfer already made to the customer's account, like POST /payments/{id}/refund, with the reason "
+                    + "that fits the order: DISPENSE_FAILED, LATE_PAYMENT, or for a COMPLETED order WRONG_ITEM, SPOILED_FRUIT or OTHER (PAID_NOT_RECEIVED). Every open report of the "
+                    + "order becomes RESOLVED / REFUNDED.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_ALREADY_CLOSED, REPORT_IS_FOLLOW_UP, REPORT_HAS_NO_ORDER, or a 409 of POST /payments/{id}/refund", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> confirmRefund(@PathVariable @Parameter(description = "Report UUID.") UUID id,
+            @Valid @RequestBody com.fruitmachine.backend.customerreport.dto.ConfirmRefundRequest request) {
+        return ok("Refund recorded", actions.confirmRefund(id, request));
+    }
+
+    @PostMapping(path = "/api/v1/customer-reports/{id}/check-batch", consumes = "application/json", produces = "application/json")
+    @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
+    @Operation(operationId = "checkCustomerReportBatch", summary = "Take the batch of a report off sale",
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it "
+                    + "gets a MAINTENANCE work order (HIGH) with an EMPTY_COLUMN task per column. Audited. POST /product-batches/{id}/unblock-sale ends it.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The batch and the work orders created"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_HAS_NO_BATCH or BATCH_ALREADY_BLOCKED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.customerreport.dto.BatchCheckResponse>> checkBatch(@PathVariable @Parameter(description = "Report UUID.") UUID id,
+            @Valid @RequestBody com.fruitmachine.backend.customerreport.dto.CheckBatchRequest request) {
+        return ok("Batch off sale", actions.checkBatch(id, request));
+    }
+
     @PostMapping(path = "/api/v1/customer-reports/{id}/resolve", consumes = "application/json", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "resolveCustomerReport", summary = "Resolve a report",
@@ -141,7 +173,7 @@ public class CustomerReportController {
     @PostMapping(path = "/api/v1/customer-reports/{id}/reject", consumes = "application/json", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "rejectCustomerReport", summary = "Reject a report",
-            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.")
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

@@ -243,7 +243,7 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         String base = "product-batches/options?productId=" + product;
         var list = options(base, staff.token());
         assertThat(list).hasSize(1);
-        assertThat(list.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("id", "batchCode", "productId", "expiresAt", "remaining");
+        assertThat(list.get(0).fieldNames()).toIterable().containsExactlyInAnyOrder("id", "batchCode", "productId", "expiresAt", "remaining", "saleBlocked");
         assertThat(list.get(0).path("id").asText()).isEqualTo(fresh.toString());
         assertThat(list.get(0).path("remaining").asLong()).isEqualTo(4);
         assertThat(texts(options(base + "&includeExpired=true", staff.token()), "id")).as("first to expire first").containsExactly(expired.toString(), fresh.toString());

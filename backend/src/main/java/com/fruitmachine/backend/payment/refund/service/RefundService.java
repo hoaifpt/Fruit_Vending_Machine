@@ -154,7 +154,7 @@ public class RefundService {
             case DISPENSE_FAILED -> order == OrderStatus.DISPENSE_FAILED && paying;
             case LATE_PAYMENT -> order == OrderStatus.CANCELLED;
             case DUPLICATE_PAYMENT -> !paying;
-            case PRODUCT_QUALITY -> order == OrderStatus.COMPLETED && paying;
+            case PRODUCT_QUALITY, WRONG_ITEM, SPOILED_FRUIT -> order == OrderStatus.COMPLETED && paying;
             case OTHER -> (order == OrderStatus.COMPLETED || order == OrderStatus.DISPENSE_FAILED) && paying;
         };
         if (consistent) return;
@@ -162,7 +162,7 @@ public class RefundService {
             case DISPENSE_FAILED -> "DISPENSE_FAILED needs a DISPENSE_FAILED order and its paying payment";
             case LATE_PAYMENT -> "LATE_PAYMENT needs a CANCELLED order";
             case DUPLICATE_PAYMENT -> "DUPLICATE_PAYMENT needs an earlier successful payment of the same order; this one paid the order";
-            case PRODUCT_QUALITY -> "PRODUCT_QUALITY needs a COMPLETED order and its paying payment";
+            case PRODUCT_QUALITY, WRONG_ITEM, SPOILED_FRUIT -> reason + " needs a COMPLETED order and its paying payment";
             case OTHER -> "OTHER needs a COMPLETED or DISPENSE_FAILED order and its paying payment";
         };
         throw conflict(REASON_MISMATCH, why + " (order is " + order + ")");

@@ -54,7 +54,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest {
     static final String WORK_ORDERS = "/api/v1/work-orders";
     /** Well formed, matches no order. */
-    static final String UNKNOWN_ORDER = "ORD-20260101-ZZZZZZZZ";
 
     @Autowired DispenseService dispense;
     @Autowired AlertService alertService;
@@ -170,18 +169,12 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         return paymentId(second);
     }
 
-    String submitReport(UUID machine, String type, String orderCode, String description) throws Exception {
-        var body = new HashMap<String, Object>();
-        body.put("type", type);
-        body.put("orderCode", orderCode);
-        body.put("description", description);
-        body.put("contactName", "An Nguyen");
-        body.put("contactPhone", "0901234567");
-        body.put("contactEmail", "an.nguyen@example.com");
-        body.put("consent", true);
-        body.put("website", "");
-        String token = jdbc.queryForObject("SELECT report_token FROM machines WHERE id = ?", String.class, machine);
-        var response = mvc.perform(multipart("/api/v1/public/report-forms/" + token + "/reports")
+    /** Through the link of the order (issue #113), with everything the form needs (issue #114). */
+    String submitReport(PlacedOrder order, String description) throws Exception {
+        String token = jdbc.queryForObject("SELECT report_token FROM orders WHERE id = ?", String.class, order.orderId());
+        var body = Map.of("type", "PAID_NOT_RECEIVED", "description", description, "contactName", "An Nguyen", "contactPhone", "0901234567",
+                "contactEmail", "an.nguyen@example.com", "bankName", "Vietcombank", "bankAccountNumber", "0123456789", "bankAccountHolder", "Nguyen Van An", "consent", true);
+        var response = mvc.perform(multipart("/api/v1/public/order-reports/" + token + "/reports")
                 .file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(body)))).andReturn().getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(201);
         return json.readTree(response.getContentAsString()).path("data").path("reportCode").asText();
@@ -227,7 +220,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         // CUSTOMER_REPORT: the customer of a completed order says nothing came out.
         jdbc.update("DELETE FROM notifications");
         PlacedOrder reported = completedOrder();
-        submitReport(reported.shop().machineId(), "PAID_NOT_RECEIVED", reported.orderCode(), null);
+        submitReport(reported, "Không nhận được hàng");
         assertThat(only(admin, NotificationType.REFUND_CANDIDATE).path("targetId").asText()).isEqualTo(paymentId(referenceOf(reported.orderId())).toString());
     }
 
@@ -235,22 +228,18 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     void aCustomerReportIsToldOncePerOrderAndCarriesNoContactData() throws Exception {
         PlacedOrder order = failedOrder();
         jdbc.update("DELETE FROM notifications");
-        UUID machine = order.shop().machineId();
-        String first = submitReport(machine, "PAID_NOT_RECEIVED", order.orderCode(), "Gọi tôi số 0901234567");
+        String first = submitReport(order, "Gọi tôi số 0901234567");
         UUID report = jdbc.queryForObject("SELECT id FROM customer_reports WHERE code = ?", UUID.class, first);
         var n = only(admin, NotificationType.CUSTOMER_REPORT);
         assertNotification(n, NotificationTargetType.CUSTOMER_REPORT, report, "/admin/customer-reports/" + report);
         assertThat(n.path("title").asText()).isEqualTo("Khách báo không nhận hàng " + order.orderCode());
         assertThat(mine(staff, NotificationType.CUSTOMER_REPORT)).isEmpty();
-        String second = submitReport(machine, "PAID_NOT_RECEIVED", order.orderCode(), null);
+        String second = submitReport(order, "Vẫn chưa nhận được");
         assertThat(count("SELECT count(DISTINCT work_order_id) FROM customer_reports WHERE code IN (?, ?)", first, second)).isEqualTo(1);
         // Issue #113: added to the open report of the order, which the managers know already.
         assertThat(mine(admin, NotificationType.CUSTOMER_REPORT)).hasSize(1);
-        // An order code that matches no order is the customer's free text: not repeated.
-        submitReport(machine, "PAID_NOT_RECEIVED", UNKNOWN_ORDER, null);
-        assertThat(mine(admin, NotificationType.CUSTOMER_REPORT).getFirst().path("title").asText()).isEqualTo("Khách báo không nhận hàng máy " + machineCode(machine));
         assertThat(jdbc.queryForList("SELECT title, message FROM notifications WHERE type = 'CUSTOMER_REPORT'").toString())
-                .doesNotContain("0901234567", "An Nguyen", UNKNOWN_ORDER);
+                .doesNotContain("0901234567", "An Nguyen", "Vietcombank", "0123456789");
     }
 
     @Test
@@ -495,7 +484,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         try {
             machineReports(order, DispenseService.EVENT_ABORTED);
             assertThat(orderStatus(order.orderId())).isEqualTo("DISPENSE_FAILED");
-            String report = submitReport(order.shop().machineId(), "PAID_NOT_RECEIVED", order.orderCode(), null);
+            String report = submitReport(order, "Không nhận được hàng");
             assertThat(count("SELECT count(*) FROM customer_reports WHERE code = ? AND work_order_id IS NOT NULL", report)).isEqualTo(1);
             assertThat(workOrder(machine, staff.id()).path("status").asText()).isEqualTo("ASSIGNED");
             raise(machine, null, AlertType.HIGH_TEMPERATURE, AlertSeverity.CRITICAL);

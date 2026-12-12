@@ -94,6 +94,7 @@ public class SecurityConfig {
                     authorize.requestMatchers("/api/v1/reports", "/api/v1/reports/**").hasAuthority(Permissions.REPORT_SALES_READ);
                     authorize.requestMatchers("/api/v1/dashboard", "/api/v1/dashboard/**").hasAuthority(Permissions.DASHBOARD_READ);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/customer-reports", "/api/v1/customer-reports/**").hasAuthority(Permissions.CUSTOMER_REPORT_READ);
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/customer-reports/*/confirm-refund").hasAuthority(Permissions.PAYMENT_REFUND);
                     authorize.requestMatchers("/api/v1/customer-reports", "/api/v1/customer-reports/**").hasAuthority(Permissions.CUSTOMER_REPORT_MANAGE);
                     // Issue #66: before the alert rules (creating a work order from an alert is work order management).
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/alerts/*/work-orders").hasAuthority(Permissions.WORK_ORDER_MANAGE);
@@ -139,6 +140,7 @@ public class SecurityConfig {
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/machines", "/api/v1/machines/**").hasAuthority(Permissions.MACHINE_READ);
                     authorize.requestMatchers("/api/v1/machines", "/api/v1/machines/**").hasAuthority(Permissions.MACHINE_WRITE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/product-batches", "/api/v1/product-batches/**").hasAuthority(Permissions.BATCH_READ);
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/product-batches/*/unblock-sale").hasAuthority(Permissions.PRODUCT_WRITE);
                     authorize.requestMatchers("/api/v1/product-batches", "/api/v1/product-batches/**").hasAuthority(Permissions.BATCH_CREATE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_READ);
                     // Issue #68: direct loading is ADMIN only; Staff loads through restock work orders.

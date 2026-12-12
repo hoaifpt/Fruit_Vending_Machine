@@ -54,7 +54,7 @@ public class RefundController {
             description = "PAYMENT_REFUND (ADMIN). The money was already transferred; the amount is always the payment amount. SUCCESS -> REFUNDED with the "
                     + "transfer reference, reason and note; the order becomes REFUNDED only when this is its paying payment (the first money that arrived) "
                     + "and the order is DISPENSE_FAILED or COMPLETED. Reasons: DISPENSE_FAILED (order DISPENSE_FAILED, paying payment), LATE_PAYMENT "
-                    + "(order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY "
+                    + "(order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY, WRONG_ITEM, SPOILED_FRUIT "
                     + "(order COMPLETED, paying payment), OTHER (COMPLETED or DISPENSE_FAILED, paying payment, note required). One audit_logs row "
                     + "PAYMENT_REFUNDED with actor and IP. workOrderId optionally adds a NOTE to an INCIDENT work order. Inventory is never changed.")
     @ApiResponses({
@@ -71,18 +71,20 @@ public class RefundController {
     @PreAuthorize(Permissions.HAS_REFUND_READ)
     @Operation(operationId = "listRefundCandidates", summary = "Payments waiting for a refund",
             description = "REFUND_READ (ADMIN). SUCCESS payments of finished orders: LATE_PAYMENT (order CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order "
-                    + "exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT is reserved and returns nothing yet. Refunded payments disappear. "
+                    + "exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT: an open customer report of the order; customerReport.bank is the account the customer "
+                    + "declared, masked; in full only with paymentId and PAYMENT_REFUND (issue #114). Refunded payments disappear. "
                     + "payer comes from the verified webhook of the payment only (null when the provider did not send it). Oldest waiting first; from/to are "
                     + "business-zone dates of paidAt (inclusive).")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Page of refund candidates")
     public ResponseEntity<ApiResponse<RefundCandidatePageResponse>> candidates(
             @RequestParam(required = false) @Parameter(description = "Candidate type filter.") RefundCandidateType type,
+            @RequestParam(required = false) @Parameter(description = "Issue #114: only this payment, with the full bank account for PAYMENT_REFUND holders.") UUID paymentId,
             @RequestParam(required = false) @Parameter(description = "Machine UUID filter.") UUID machineId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Parameter(description = "First business-zone day (inclusive).") LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Parameter(description = "Last business-zone day (inclusive).") LocalDate to,
             @RequestParam(defaultValue = "0") @Min(0) @Parameter(description = "Zero-based page.") int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) @Parameter(description = "Page size 1..100.") int size) {
-        return ok("Refund candidates retrieved", queries.candidates(type, machineId, from, to, page, size));
+        return ok("Refund candidates retrieved", queries.candidates(type, paymentId, machineId, from, to, page, size));
     }
 
     @GetMapping("/api/v1/refunds")

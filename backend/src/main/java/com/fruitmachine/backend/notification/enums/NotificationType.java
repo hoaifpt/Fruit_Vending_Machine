@@ -5,6 +5,8 @@ public enum NotificationType {
     /** A new alert: ALERT_NOTIFY holders; a CRITICAL one also the people working on that machine. */
     ALERT,
     CUSTOMER_REPORT,
+    /** Issue #114: several spoiled-fruit reports about one batch; blocking it stays the Admin's decision. */
+    BATCH_SPOILAGE_SUSPECTED,
     REFUND_CANDIDATE,
     LATE_SUCCESS_AFTER_REFUND,
     WORK_ORDER_ASSIGNED,

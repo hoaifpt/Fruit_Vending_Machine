@@ -28,7 +28,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CustomerReportDocumentationTest {
     @Container static final PostgreSQLContainer<?> POSTGRES = com.fruitmachine.backend.support.TestPostgres.create();
     static final String KEY = "dGVzdC1vbmx5LWN1c3RvbWVyLXJlcG9ydC1kb2NzLWp3dC1zZWNyZXQta2V5LTc0IQ==";
-    static final List<String> PATHS = List.of("/api/v1/public/order-reports/{orderToken}", "/api/v1/public/order-reports/{orderToken}/reports",
+    static final List<String> PATHS = List.of("/api/v1/customer-reports/{id}/confirm-refund", "/api/v1/customer-reports/{id}/check-batch",
+            "/api/v1/product-batches/{id}/unblock-sale", "/api/v1/public/order-reports/{orderToken}", "/api/v1/public/order-reports/{orderToken}/reports",
             "/api/v1/public/report-forms/{reportToken}", "/api/v1/public/report-forms/{reportToken}/reports",
             "/api/v1/kiosk/incident-report-link", "/api/v1/customer-reports", "/api/v1/customer-reports/{id}",
             "/api/v1/customer-reports/{id}/photos/{photoId}", "/api/v1/customer-reports/{id}/review", "/api/v1/customer-reports/{id}/resolve",

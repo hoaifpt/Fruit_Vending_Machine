@@ -32,6 +32,9 @@ public class ProductBatchService {
     private final UserRepository users;
     private final ProductBatchMapper mapper;
     private final Clock clock;
+    private final com.fruitmachine.backend.media.service.MediaAudit audit;
+    public static final String AUDIT_BLOCKED = "BATCH_SALE_BLOCKED", AUDIT_UNBLOCKED = "BATCH_SALE_UNBLOCKED";
+    public static final String ALREADY_BLOCKED = "BATCH_ALREADY_BLOCKED", NOT_BLOCKED = "BATCH_NOT_BLOCKED";
 
     @Transactional @PreAuthorize(Permissions.HAS_BATCH_CREATE)
     public ProductBatchResponse createBatch(@Valid CreateProductBatchRequest request) {
@@ -61,6 +64,38 @@ public class ProductBatchService {
     @Transactional(readOnly = true) @PreAuthorize(Permissions.HAS_BATCH_READ)
     public java.util.List<ProductBatchOptionResponse> options(UUID productId, String q, boolean includeExpired, boolean includeInactive) {
         return batches.findOptions(productId == null, productId, OptionQuery.needle(q), includeExpired, includeInactive, clock.instant(), OptionQuery.LIMIT);
+    }
+    /** Issue #114: takes the batch off sale, for the current user; the caller has checked the permission. An order that already reserved a bowl keeps it. */
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public ProductBatch blockSale(UUID id, String reason) {
+        var batch = batches.findForUpdateById(id).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+        if (batch.isSaleBlocked()) throw new ConflictException(ALREADY_BLOCKED + ": the batch is already off sale");
+        batch.setSaleBlocked(true);
+        batch.setSaleBlockedAt(clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        batch.setSaleBlockedBy(users.getReferenceById(com.fruitmachine.backend.media.service.MediaAudit.actorId()));
+        batch.setSaleBlockReason(reason);
+        batches.flush();
+        audit.write(AUDIT_BLOCKED, "ProductBatch", id, null, node(batch, reason));
+        return batch;
+    }
+
+    /** Issue #114: sold again. Work orders already created to take its bowls out are not touched. */
+    @Transactional @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    public ProductBatchResponse unblockSale(UUID id, @Valid com.fruitmachine.backend.product.batch.dto.UnblockBatchSaleRequest request) {
+        var batch = batches.findForUpdateById(id).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+        if (!batch.isSaleBlocked()) throw new ConflictException(NOT_BLOCKED + ": the batch is on sale");
+        var before = node(batch, batch.getSaleBlockReason());
+        batch.setSaleBlocked(false);
+        batch.setSaleBlockedAt(null);
+        batch.setSaleBlockedBy(null);
+        batch.setSaleBlockReason(null);
+        batches.flush();
+        audit.write(AUDIT_UNBLOCKED, "ProductBatch", id, before, node(batch, request.note()));
+        return mapper.toResponse(batch);
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode node(ProductBatch batch, String reason) {
+        return com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("batchCode", batch.getBatchCode()).put("saleBlocked", batch.isSaleBlocked()).put("reason", reason);
     }
     private Sort approvedSort(String input) {
         String[] parts = (input == null ? "createdAt,desc" : input).split(",", -1);

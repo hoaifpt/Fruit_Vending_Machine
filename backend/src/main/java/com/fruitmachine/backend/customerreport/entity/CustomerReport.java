@@ -60,6 +60,32 @@ public class CustomerReport extends BaseEntity {
     @Column(name = "batch_id")
     private UUID batchId;
 
+    /** Issue #114: the column the sold bowl came from (with batchId). */
+    @Column(name = "slot_id")
+    private UUID slotId;
+
+    /** Issue #114: null for reports from before the two forms. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "form", length = 8, updatable = false)
+    private com.fruitmachine.backend.customerreport.enums.ReportForm form;
+
+    /** Issue #114: bank details (ReportBankCipher), written once, deleted by ReportBankPurgeJob. */
+    @Column(name = "bank_name", length = 100, updatable = false)
+    private String bankName;
+
+    @Column(name = "bank_account_number_enc", updatable = false)
+    private String bankAccountNumberEnc;
+
+    @Column(name = "bank_account_last4", length = 4, updatable = false)
+    private String bankAccountLast4;
+
+    @Column(name = "bank_account_holder_enc", length = 512, updatable = false)
+    private String bankAccountHolderEnc;
+
+    @Column(name = "bank_purged_at", columnDefinition = "timestamptz", insertable = false, updatable = false)
+    private Instant bankPurgedAt;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "verdict", length = 32, nullable = false)

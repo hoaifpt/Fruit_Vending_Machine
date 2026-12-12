@@ -345,6 +345,7 @@ class AuthorizationIntegrationTest {
                 "/api/v1/maintenance-plans/{id}/work-orders", "/api/v1/maintenance-plans/{id}/activate", "/api/v1/maintenance-plans/{id}/deactivate",
                 "/api/v1/maintenance-plans/{id}/generate-now", "/api/v1/payments/{paymentId}/refund", "/api/v1/refunds",
                 "/api/v1/refunds/candidates", "/api/v1/refunds/summary", "/api/v1/kiosk/incident-report-link",
+                "/api/v1/customer-reports/{id}/confirm-refund", "/api/v1/customer-reports/{id}/check-batch", "/api/v1/product-batches/{id}/unblock-sale",
                 "/api/v1/public/order-reports/{orderToken}", "/api/v1/public/order-reports/{orderToken}/reports",
                 "/api/v1/public/report-forms/{reportToken}", "/api/v1/public/report-forms/{reportToken}/reports", "/api/v1/customer-reports",
                 "/api/v1/customer-reports/{id}", "/api/v1/customer-reports/{id}/photos/{photoId}", "/api/v1/customer-reports/{id}/review",

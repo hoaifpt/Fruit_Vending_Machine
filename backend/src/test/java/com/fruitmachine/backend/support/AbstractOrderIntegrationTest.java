@@ -31,6 +31,19 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
         clock.reset();
     }
 
+    /**
+     * At least 30 minutes of the current business day left, so that something can still expire today: within the last 30 minutes before midnight
+     * the clock moves into the next day. That outlives the access tokens, so the accounts sign in again.
+     */
+    protected Instant awayFromMidnight(com.fruitmachine.backend.common.time.BusinessCalendar calendar) {
+        Instant now = clock.instant(), midnight = calendar.dayEnd(calendar.today(now));
+        if (java.time.Duration.between(now, midnight).compareTo(java.time.Duration.ofMinutes(30)) < 0) {
+            clock.advance(java.time.Duration.between(now, midnight).plusHours(1));
+            signInAgain();
+        }
+        return clock.instant();
+    }
+
     /** Issues a kiosk credential through the real ADMIN endpoint and returns the plaintext key. */
     protected String issueKey(UUID machineId) throws Exception {
         return fixtures.api("POST", "/api/v1/machines/" + machineId + "/kiosk-credentials", null, admin.token(), 201).path("apiKey").asText();

@@ -17,6 +17,9 @@ public interface WorkOrderTaskHooks {
      */
     void alertDefaults(WorkOrder order, Alert alert, User actor, boolean strict);
 
+    /** Issue #114: one EMPTY_COLUMN task per slot on a work order the system just created. */
+    void emptyColumns(WorkOrder order, Collection<UUID> slotIds, String instructions);
+
     Map<UUID, WorkOrderTaskSummary> summaries(Collection<UUID> workOrderIds);
 
     boolean hasTasks(UUID workOrderId);

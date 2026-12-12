@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  */
 @ConfigurationProperties("app.public-report")
 public record PublicReportProperties(String baseUrl, String allowedOrigins, Integer rateLimitPerMinute, Integer rateLimitPerMachinePerHour,
-        Integer formRateLimitPerMinute, List<String> trustedProxies, String ipHashSecret, Duration orderLookback) {
+        Integer formRateLimitPerMinute, List<String> trustedProxies, String ipHashSecret, String bankEncryptionKey, Duration bankRetention) {
     public PublicReportProperties {
         baseUrl = baseUrl == null ? "" : baseUrl.strip();
         allowedOrigins = allowedOrigins == null ? "" : allowedOrigins.strip();
@@ -20,7 +20,15 @@ public record PublicReportProperties(String baseUrl, String allowedOrigins, Inte
         formRateLimitPerMinute = formRateLimitPerMinute == null ? 30 : formRateLimitPerMinute;
         trustedProxies = trustedProxies == null ? List.of() : trustedProxies.stream().map(String::strip).filter(s -> !s.isEmpty()).toList();
         ipHashSecret = ipHashSecret == null ? "" : ipHashSecret;
-        orderLookback = orderLookback == null ? Duration.ofDays(7) : orderLookback;
+        bankEncryptionKey = bankEncryptionKey == null ? "" : bankEncryptionKey.strip();
+        bankRetention = bankRetention == null ? Duration.ofDays(30) : bankRetention;
+        if (bankRetention.isNegative()) throw new IllegalArgumentException("app.public-report.bank-retention must not be negative");
+    }
+
+    /** Holds two secrets. */
+    @Override
+    public String toString() {
+        return "PublicReportProperties[baseUrl=" + baseUrl + ", secrets hidden]";
     }
 
     /** Comma-separated web origins allowed to call /api/v1/public/** from a browser; empty = no cross-origin access. */

@@ -34,5 +34,6 @@ public record RestockSuggestionResponse(UUID machineId, String machineCode,
                     + "nothing is to be loaded or no batch is left.") UUID suggestedBatchId,
             @Schema(nullable = true) String suggestedBatchCode,
             @Schema(nullable = true) SuggestedBatch suggestedBatch,
-            @Schema(description = "No batch has enough bowls left for suggestedLoadQuantity.") boolean batchShort) { }
+            @Schema(description = "No batch has enough bowls left for suggestedLoadQuantity.") boolean batchShort,
+            @Schema(description = "Issue #114: bowls of a batch taken off sale; they have to come out first.") long saleBlockedCount) { }
 }

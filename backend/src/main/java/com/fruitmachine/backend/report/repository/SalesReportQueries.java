@@ -16,13 +16,13 @@ import org.springframework.stereotype.Repository;
 /**
  * Aggregate SQL of the sales reports (issue #76): every figure is summed in PostgreSQL; Java only fills empty buckets.
  * Definitions (docs/reports.md): a sale is an order with completed_at in range; delivered refunds are REFUNDED payments of completed
- * orders with reason PRODUCT_QUALITY / OTHER by refunded_at in range; buckets and hours use the business zone.
+ * orders with reason PRODUCT_QUALITY / WRONG_ITEM / SPOILED_FRUIT / OTHER by refunded_at in range; buckets and hours use the business zone.
  */
 @Repository
 @RequiredArgsConstructor
 public class SalesReportQueries {
     /** Delivered-order refunds (the paying payment of a completed order; RefundService allows these reasons only on it). */
-    private static final String DELIVERED_REFUND = "p.status = 'REFUNDED' AND o.completed_at IS NOT NULL AND p.refund_reason IN ('PRODUCT_QUALITY', 'OTHER')";
+    private static final String DELIVERED_REFUND = "p.status = 'REFUNDED' AND o.completed_at IS NOT NULL AND p.refund_reason IN ('PRODUCT_QUALITY', 'WRONG_ITEM', 'SPOILED_FRUIT', 'OTHER')";
     private final NamedParameterJdbcTemplate jdbc;
 
     public record Totals(long ordersSold, long grossSales, long discounts, long netSales, long deliveredRefunds, long moneyCollected, long failedDispenses) {

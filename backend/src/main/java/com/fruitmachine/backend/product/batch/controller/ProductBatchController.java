@@ -89,4 +89,19 @@ public class ProductBatchController {
     public ResponseEntity<ApiResponse<ProductBatchResponse>> get(@PathVariable @Parameter(description = "Product batch UUID.") UUID id) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Product batch retrieved", batches.getBatch(id)));
     }
+
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    @PostMapping(value = "/{id}/unblock-sale", consumes = "application/json")
+    @Operation(operationId = "unblockProductBatchSale", summary = "Sell a batch again",
+            description = "PRODUCT_WRITE (ADMIN). Issue #114: ends the sale block set by POST /customer-reports/{id}/check-batch. Audited with the note. "
+                    + "Work orders already created to take its bowls out stay as they are.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The batch, on sale"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Product batch not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "BATCH_NOT_BLOCKED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<ProductBatchResponse>> unblockSale(@PathVariable @Parameter(description = "Product batch UUID.") UUID id,
+            @Valid @RequestBody com.fruitmachine.backend.product.batch.dto.UnblockBatchSaleRequest request) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Product batch on sale again", batches.unblockSale(id, request)));
+    }
 }

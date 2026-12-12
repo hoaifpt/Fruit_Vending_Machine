@@ -39,6 +39,20 @@ public class ProductBatch extends CreatedEntity {
     @JoinColumn(name = "created_by")
     private User createdBy;
 
+    /** Issue #114: taken off sale by an Admin: not sold, not suggested, not loadable until unblocked. */
+    @Column(name = "sale_blocked", nullable = false)
+    private boolean saleBlocked;
+
+    @Column(name = "sale_blocked_at", columnDefinition = "timestamptz")
+    private Instant saleBlockedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "sale_blocked_by")
+    private User saleBlockedBy;
+
+    @Column(name = "sale_block_reason", length = 500)
+    private String saleBlockReason;
+
     @OneToMany(mappedBy = "batch", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<InventoryItem> inventoryItems = new HashSet<>();

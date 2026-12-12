@@ -29,7 +29,8 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
      * Products that can be dispensed now, as one aggregate statement (nothing is counted in Java). A slot's head is its
      * physically present bowl (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED) with the earliest loaded_at, tie-break id;
      * a slot sells a product only when that head is an AVAILABLE bowl of the product outliving the hold deadline in an
-     * ACTIVE slot. availableQuantity counts AVAILABLE, unexpired bowls of the product in exactly those slots.
+     * ACTIVE slot. Issue #114: a bowl of a batch taken off sale is never sold; at the head it blocks its column like an expired one.
+     * availableQuantity counts AVAILABLE, unexpired bowls of the product in exactly those slots.
      *
      * <p>Issue #61: price is the price of the bowl that would be reserved now, the FEFO head among the sellable heads in the
      * same order as {@code findSellableHeadId} (head expiry, head loaded_at, slot code, slot id). The discount applies when that
@@ -45,7 +46,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         ), sellable as (
             select h.slot_id, hb.product_id, hb.expires_at as head_expires_at, h.loaded_at, s.slot_code
             from heads h join product_batches hb on hb.id = h.batch_id join machine_slots s on s.id = h.slot_id
-            where h.status = 'AVAILABLE' and hb.expires_at > :holdDeadline and s.status = 'ACTIVE' and not s.refill_gate_open and not s.column_open
+            where h.status = 'AVAILABLE' and not hb.sale_blocked and hb.expires_at > :holdDeadline and s.status = 'ACTIVE' and not s.refill_gate_open and not s.column_open
         ), next_bowl as (
             select distinct on (x.product_id) x.product_id,
                    (cast(:enabled as boolean) and x.head_expires_at >= :dayStart and x.head_expires_at < :dayEnd) as eligible
@@ -55,7 +56,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
             select x.product_id, count(i.id) as available
             from sellable x
             join inventory_items i on i.slot_id = x.slot_id and i.status = 'AVAILABLE'
-            join product_batches b on b.id = i.batch_id and b.product_id = x.product_id and b.expires_at > :holdDeadline
+            join product_batches b on b.id = i.batch_id and b.product_id = x.product_id and b.expires_at > :holdDeadline and not b.sale_blocked
             group by x.product_id
         )
         select p.id as "productId", p.sku as "sku", p.name as "name", p.description as "description",
@@ -102,7 +103,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         ) h
         join product_batches b on b.id = h.batch_id
         join machine_slots s on s.id = h.slot_id
-        where h.status = 'AVAILABLE' and b.product_id = :productId and b.expires_at > :holdDeadline
+        where h.status = 'AVAILABLE' and b.product_id = :productId and b.expires_at > :holdDeadline and not b.sale_blocked
           and s.status = 'ACTIVE' and not s.refill_gate_open and not s.column_open and s.machine_id = :machineId
         order by b.expires_at, h.loaded_at, s.slot_code, s.id
         limit 1
@@ -145,7 +146,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                coalesce(sum(case when i.status = :available and b.expiresAt > :now then 1 else 0 end),0) as available,
                coalesce(sum(case when i.status in :physical and (b.expiresAt <= :now or i.status = :expired) then 1 else 0 end),0) as expired,
                coalesce(sum(case when i.status = :reserved then 1 else 0 end),0) as reserved,
-               coalesce(sum(case when i.status = :available and b.expiresAt > :now and p.status = :active then 1 else 0 end),0) as activeProductAvailable,
+               coalesce(sum(case when i.status = :available and b.expiresAt > :now and p.status = :active and b.saleBlocked = false then 1 else 0 end),0) as activeProductAvailable,
                s.capacity as capacity, s.status as slotStatus, m.status as machineStatus
         from MachineSlot s join s.machine m left join InventoryItem i on i.slotId = s.id
         left join i.batch b left join b.product p where s.id = :slotId
@@ -168,7 +169,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
      */
     @Query(value = """
         with present as (
-            select i.id, i.slot_id, i.status, i.loaded_at, b.batch_code, b.expires_at, p.id as product_id, p.name as product_name, p.status as product_status
+            select i.id, i.slot_id, i.status, i.loaded_at, b.batch_code, b.expires_at, b.sale_blocked, p.id as product_id, p.name as product_name, p.status as product_status
             from machine_slots s join inventory_items i on i.slot_id = s.id
             join product_batches b on b.id = i.batch_id join products p on p.id = b.product_id
             where s.machine_id = :machineId and i.status in ('AVAILABLE', 'RESERVED', 'EXPIRED', 'DISPENSE_FAILED')
@@ -178,7 +179,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
             select slot_id, product_id, product_name, count(*) as present,
                    count(*) filter (where status = 'AVAILABLE') as available, count(*) filter (where status = 'RESERVED') as reserved,
                    count(*) filter (where status = 'EXPIRED') as expired, count(*) filter (where status = 'DISPENSE_FAILED') as dispense_failed,
-                   count(*) filter (where status = 'AVAILABLE' and expires_at > :now and product_status = 'ACTIVE') as sellable
+                   count(*) filter (where status = 'AVAILABLE' and expires_at > :now and product_status = 'ACTIVE' and not sale_blocked) as sellable
             from present group by slot_id, product_id, product_name
         )
         select m.code as "machineCode", s.id as "slotId", s.slot_code as "slotCode", s.status as "slotStatus", s.capacity as "capacity",
@@ -191,7 +192,8 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                s.low_stock_threshold as "slotThreshold", m.low_stock_threshold as "machineThreshold", s.refill_target as "refillTarget",
                (select default_low_stock_threshold from inventory_settings) as "systemThreshold",
                (select count(*) from present x where x.slot_id = s.id and s.status = 'ACTIVE' and h.status = 'AVAILABLE' and h.expires_at > :holdDeadline
-                   and h.product_status = 'ACTIVE' and x.status = 'AVAILABLE' and x.product_id = h.product_id and x.expires_at > :holdDeadline) as "lowStockSellable"
+                   and h.product_status = 'ACTIVE' and not h.sale_blocked and x.status = 'AVAILABLE' and x.product_id = h.product_id and x.expires_at > :holdDeadline
+                   and not x.sale_blocked) as "lowStockSellable"
         from machines m left join machine_slots s on s.machine_id = m.id
         left join stock k on k.slot_id = s.id left join heads h on h.slot_id = s.id
         where m.id = :machineId

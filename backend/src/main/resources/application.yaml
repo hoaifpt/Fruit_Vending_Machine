@@ -129,6 +129,11 @@ app:
     trusted-proxies: ${REPORT_TRUSTED_PROXIES:}
     # HMAC secret for customer_reports.source_ip_hash; never logged. Unset = a random secret per start (warning).
     ip-hash-secret: ${REPORT_IP_HASH_SECRET:}
+    # Issue #114: AES-256 key of the customers' bank details (base64 of 32 random bytes), never logged. The backend does not start without it;
+    # changing it makes the stored accounts unreadable.
+    bank-encryption-key: ${REPORT_BANK_ENCRYPTION_KEY:}
+    # Bank details are deleted this long after the report was closed or its order refunded.
+    bank-retention: ${REPORT_BANK_RETENTION:P30D}
   # Issue #80: images in Azure Blob Storage (catalog = public, private = signed URLs). The connection string is a secret (ignored .env /
   # staging env only, never logged); without it the backend does not start, except in the test profile. Locally: Azurite + dev profile.
   media:

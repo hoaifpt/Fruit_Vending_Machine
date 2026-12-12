@@ -632,3 +632,16 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `customer_reports.parent_report_id`: a later submission for an order whose report is open (CHECK: not itself, needs order_id). It shares the
   status, decision and work order of its parent. V38 turned the later open reports of one order into follow-ups of the oldest.
 - `uq_customer_reports_open_order (order_id)` WHERE parent_report_id IS NULL AND status IN (NEW, IN_REVIEW): one open report per order.
+
+## 42. Issue #114 — V39 report forms, bank details, batch sale block
+
+- `customer_reports.type`: PAID_NOT_RECEIVED, WRONG_ITEM, SPOILED_FRUIT (form ORDER); MACHINE_FAULT, SCREEN_FAULT, OTHER (form MACHINE).
+  PRODUCT_QUALITY rows became SPOILED_FRUIT.
+- `form` (ORDER / MACHINE, NULL = from before V39). CHECK: an ORDER report has an order, name, phone and bank details (until purged). Old rows
+  have none and stay changeable; a NOT VALID check on the type would have refused every later UPDATE of them.
+- `bank_account_number_enc`, `bank_account_holder_enc`: `v1:<iv>:<ciphertext>` (AES-256-GCM, ReportBankCipher, key REPORT_BANK_ENCRYPTION_KEY);
+  `bank_account_last4` for masked views; `bank_purged_at` set by ReportBankPurgeJob, which empties the bank columns.
+- `slot_id`, `batch_id`: the sold bowl, for WRONG_ITEM and SPOILED_FRUIT.
+- `product_batches.sale_blocked` with `_at`, `_by`, `sale_block_reason` (CHECK: set together). **Every query that decides what is sellable or
+  loadable must exclude sale_blocked batches**; at the head of a column such a bowl blocks it like an expired one.
+- `payments.refund_reason` gains WRONG_ITEM and SPOILED_FRUIT (both count as refunds of delivered orders in the reports).

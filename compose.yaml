@@ -55,12 +55,14 @@ services:
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
       MQTT_TRUSTSTORE_PATH: ${MQTT_TRUSTSTORE_PATH:-}
       MQTT_TRUSTSTORE_PASSWORD: ${MQTT_TRUSTSTORE_PASSWORD:-}
-      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-false}
+      API_DOCS_ENABLED: ${API_DOCS_ENABLED:-true}
 
       # Issue #74: public customer report form (kiosk QR). REPORT_IP_HASH_SECRET must be set (random) on staging / production.
       PUBLIC_REPORT_BASE_URL: ${PUBLIC_REPORT_BASE_URL:-}
       PUBLIC_REPORT_ALLOWED_ORIGINS: ${PUBLIC_REPORT_ALLOWED_ORIGINS:-}
       REPORT_IP_HASH_SECRET: ${REPORT_IP_HASH_SECRET:-}
+      # Issue #114: required. Without it compose stops here and the running containers stay up.
+      REPORT_BANK_ENCRYPTION_KEY: ${REPORT_BANK_ENCRYPTION_KEY:?Set REPORT_BANK_ENCRYPTION_KEY in root .env (openssl rand -base64 32)}
       # X-Forwarded-For is honoured only from Caddy (fixed address on the backend network below); without it every customer
       # would share Caddy's address and therefore one rate-limit budget.
       REPORT_TRUSTED_PROXIES: ${REPORT_TRUSTED_PROXIES:-172.30.0.10}

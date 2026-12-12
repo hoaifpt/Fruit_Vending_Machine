@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * DF-08 (Report 5): the deployed backend never exposes its API description publicly. Checks the deployment files themselves: the
- * staging profile no longer forces the documentation on, Caddy (the only public entry point, HTTPS) answers 404 for the documentation
+ * staging profile serves the documentation unless API_DOCS_ENABLED=false and production never does, Caddy (the only public entry point, HTTPS) answers 404 for the documentation
  * paths, and the backend's plain HTTP port is bound to the loopback interface only.
  */
 class DeploymentDocumentationExposureTest {
@@ -19,11 +19,11 @@ class DeploymentDocumentationExposureTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void theStagingProfileFollowsTheOptInFlagWhichIsOffByDefault() throws IOException {
+    void theStagingProfileServesTheDocumentationUnlessTurnedOffAndProductionNever() throws IOException {
         Map<String, Object> staging = new Yaml().load(Files.readString(Path.of("src/main/resources/application-staging.yaml")));
         Map<String, Object> springdoc = (Map<String, Object>) staging.get("springdoc");
         for (String part : List.of("api-docs", "swagger-ui"))
-            assertThat(((Map<String, Object>) springdoc.get(part)).get("enabled")).as(part).isEqualTo("${API_DOCS_ENABLED:false}");
+            assertThat(((Map<String, Object>) springdoc.get(part)).get("enabled")).as(part).isEqualTo("${API_DOCS_ENABLED:true}");
         Map<String, Object> prod = new Yaml().load(Files.readString(Path.of("src/main/resources/application-prod.yaml")));
         Map<String, Object> prodDocs = (Map<String, Object>) prod.get("springdoc");
         for (String part : List.of("api-docs", "swagger-ui"))

@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.payment.refund.service;
 
+import org.springframework.security.core.context.SecurityContextHolder;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.order.entity.Order;
@@ -51,14 +52,22 @@ public class RefundQueryService {
     private final EntityManager entityManager;
     private final PayerAccountResolver payers;
     private final BusinessCalendar calendar;
+    private final com.fruitmachine.backend.customerreport.service.ReportBankCipher bank;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_REFUND_READ)
-    public RefundCandidatePageResponse candidates(RefundCandidateType type, UUID machineId, LocalDate from, LocalDate to, int page, int size) {
+    public RefundCandidatePageResponse candidates(RefundCandidateType type, UUID paymentId, UUID machineId, LocalDate from, LocalDate to, int page, int size) {
         requireRange(from, to);
         StringBuilder where = new StringBuilder();
         Map<String, Object> params = new LinkedHashMap<>();
         candidateWhere(type, machineId, from, to, where, params);
+        if (paymentId != null) {
+            where.append(" and p.id = :paymentId");
+            params.put("paymentId", paymentId);
+        }
+        // Issue #114: the full bank account is for the refund at hand, never for a list.
+        boolean fullBank = paymentId != null && SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
+                .anyMatch(a -> Permissions.PAYMENT_REFUND.equals(a.getAuthority()));
 
         long total = count("select count(p) from Payment p join p.order o" + where, params);
         TypedQuery<Payment> query = entityManager.createQuery("select p from Payment p join fetch p.order o join fetch o.machine m" + where
@@ -79,7 +88,7 @@ public class RefundQueryService {
                     : order.getStatus() == OrderStatus.DISPENSE_FAILED ? RefundCandidateType.DISPENSE_FAILED : RefundCandidateType.CUSTOMER_REPORT;
             content.add(new RefundCandidateResponse(payment.getId(), kind, payment.getAmount(), payment.getPaidAt(), order(order),
                     payerByPayment.get(payment.getId()), payment.getPaidAt(), report == null || report[7] == null ? null
-                            : new RefundWorkOrderResponse((UUID) report[7], (String) report[8]), report == null ? null : reportResponse(report)));
+                            : new RefundWorkOrderResponse((UUID) report[7], (String) report[8]), report == null ? null : reportResponse(report, fullBank)));
         }
         return new RefundCandidatePageResponse(content, page, size, total, pages(total, size));
     }
@@ -258,19 +267,21 @@ public class RefundQueryService {
     private Map<UUID, Object[]> openReports(List<UUID> orderIds) {
         Map<UUID, Object[]> result = new java.util.HashMap<>();
         if (orderIds.isEmpty()) return result;
-        entityManager.createQuery("select r.orderId, r.id, r.code, r.verdict, r.contactName, r.contactPhone, r.contactEmail, w.id, w.code"
-                + " from CustomerReport r left join r.workOrder w where r.orderId in (:orders) and r.status in (:open) order by r.createdAt, r.id", Object[].class)
+        entityManager.createQuery("select r.orderId, r.id, r.code, r.verdict, r.contactName, r.contactPhone, r.contactEmail, w.id, w.code,"
+                + " r.bankName, r.bankAccountNumberEnc, r.bankAccountLast4, r.bankAccountHolderEnc"
+                + " from CustomerReport r left join r.workOrder w where r.orderId in (:orders) and r.status in (:open) and r.parentReportId is null order by r.createdAt, r.id", Object[].class)
                 .setParameter("orders", orderIds).setParameter("open", com.fruitmachine.backend.customerreport.enums.ReportStatus.OPEN)
                 .getResultList().forEach(row -> result.putIfAbsent((UUID) row[0], row));
         return result;
     }
 
-    private static RefundCandidateReportResponse reportResponse(Object[] row) {
+    private RefundCandidateReportResponse reportResponse(Object[] row, boolean fullBank) {
         String name = (String) row[4];
         return new RefundCandidateReportResponse((UUID) row[1], (String) row[2], row[3].toString(),
                 name == null || name.isEmpty() ? name : name.charAt(0) + "***",
                 com.fruitmachine.backend.customerreport.service.ReportSupport.maskPhone((String) row[5]),
-                com.fruitmachine.backend.customerreport.service.ReportSupport.maskEmail((String) row[6]));
+                com.fruitmachine.backend.customerreport.service.ReportSupport.maskEmail((String) row[6]),
+                bank.view((String) row[9], (String) row[10], (String) row[11], (String) row[12], fullBank));
     }
 
     private long count(String jpql, Map<String, Object> params) {

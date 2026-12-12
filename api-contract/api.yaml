@@ -1255,7 +1255,6 @@ paths:
       "x-required-permission": "INVENTORY_REMOVE_EXECUTE"
   "/api/v1/product-batches/{id}":
     "get":
-      "x-required-permission": "BATCH_READ"
       "tags":
         - "Product Batches"
       "summary": "Get product batch details"
@@ -1285,16 +1284,19 @@ paths:
               "example":
                 "message": "Product batch retrieved"
                 "data":
-                  "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                  "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  "manufacturedAt": "2026-10-10T01:00:00Z"
-                  "createdAt": "2026-10-10T02:00:00Z"
-                  "batchCode": "MANGO-20261010-01"
+                  "saleBlockedAt": null
                   "quantity": 20
-                  "productSku": "MANGO-BOX-001"
-                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                  "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "saleBlockReason": null
+                  "batchCode": "MANGO-20261010-01"
                   "productName": "Mango Fruit Box"
                   "expiresAt": "2026-10-12T01:00:00Z"
+                  "createdAt": "2026-10-10T02:00:00Z"
+                  "manufacturedAt": "2026-10-10T01:00:00Z"
+                  "productSku": "MANGO-BOX-001"
+                  "saleBlocked": false
+                  "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                 "timestamp": "2026-10-10T02:00:00Z"
         "404":
           "description": "Product batch not found"
@@ -1364,9 +1366,9 @@ paths:
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "BATCH_READ"
   "/api/v1/product-batches":
     "get":
-      "x-required-permission": "BATCH_READ"
       "tags":
         - "Product Batches"
       "summary": "List product batches"
@@ -1484,22 +1486,25 @@ paths:
                   "size": 20
                   "content":
                     -
-                      "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                      "manufacturedAt": "2026-10-10T01:00:00Z"
-                      "createdAt": "2026-10-10T02:00:00Z"
-                      "batchCode": "MANGO-20261010-01"
+                      "saleBlockedAt": null
                       "quantity": 20
-                      "productSku": "MANGO-BOX-001"
-                      "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                      "saleBlockReason": null
+                      "batchCode": "MANGO-20261010-01"
                       "productName": "Mango Fruit Box"
                       "expiresAt": "2026-10-12T01:00:00Z"
+                      "createdAt": "2026-10-10T02:00:00Z"
+                      "manufacturedAt": "2026-10-10T01:00:00Z"
+                      "productSku": "MANGO-BOX-001"
+                      "saleBlocked": false
+                      "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                      "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                 "timestamp": "2026-10-10T02:00:00Z"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "BATCH_READ"
     "post":
-      "x-required-permission": "BATCH_CREATE"
       "tags":
         - "Product Batches"
       "summary": "Register immutable product batch"
@@ -1536,16 +1541,19 @@ paths:
               "example":
                 "message": "Product batch created"
                 "data":
-                  "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                  "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
-                  "manufacturedAt": "2026-10-10T01:00:00Z"
-                  "createdAt": "2026-10-10T02:00:00Z"
-                  "batchCode": "MANGO-20261010-01"
+                  "saleBlockedAt": null
                   "quantity": 20
-                  "productSku": "MANGO-BOX-001"
-                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                  "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                  "saleBlockReason": null
+                  "batchCode": "MANGO-20261010-01"
                   "productName": "Mango Fruit Box"
                   "expiresAt": "2026-10-12T01:00:00Z"
+                  "createdAt": "2026-10-10T02:00:00Z"
+                  "manufacturedAt": "2026-10-10T01:00:00Z"
+                  "productSku": "MANGO-BOX-001"
+                  "saleBlocked": false
+                  "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                 "timestamp": "2026-10-10T02:00:00Z"
         "404":
           "description": "Referenced product not found"
@@ -1627,6 +1635,7 @@ paths:
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "BATCH_CREATE"
   "/api/v1/machines/{machineId}/slots/{slotId}":
     "get":
       "tags":
@@ -7066,6 +7075,7 @@ paths:
               "enum":
                 - "ALERT"
                 - "CUSTOMER_REPORT"
+                - "BATCH_SPOILAGE_SUSPECTED"
                 - "REFUND_CANDIDATE"
                 - "LATE_SUCCESS_AFTER_REFUND"
                 - "WORK_ORDER_ASSIGNED"
@@ -9834,7 +9844,7 @@ paths:
       "tags":
         - "Refunds"
       "summary": "Record a manual refund of a payment"
-      "description": "PAYMENT_REFUND (ADMIN). The money was already transferred; the amount is always the payment amount. SUCCESS -> REFUNDED with the transfer reference, reason and note; the order becomes REFUNDED only when this is its paying payment (the first money that arrived) and the order is DISPENSE_FAILED or COMPLETED. Reasons: DISPENSE_FAILED (order DISPENSE_FAILED, paying payment), LATE_PAYMENT (order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY (order COMPLETED, paying payment), OTHER (COMPLETED or DISPENSE_FAILED, paying payment, note required). One audit_logs row PAYMENT_REFUNDED with actor and IP. workOrderId optionally adds a NOTE to an INCIDENT work order. Inventory is never changed."
+      "description": "PAYMENT_REFUND (ADMIN). The money was already transferred; the amount is always the payment amount. SUCCESS -> REFUNDED with the transfer reference, reason and note; the order becomes REFUNDED only when this is its paying payment (the first money that arrived) and the order is DISPENSE_FAILED or COMPLETED. Reasons: DISPENSE_FAILED (order DISPENSE_FAILED, paying payment), LATE_PAYMENT (order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY, WRONG_ITEM, SPOILED_FRUIT (order COMPLETED, paying payment), OTHER (COMPLETED or DISPENSE_FAILED, paying payment, note required). One audit_logs row PAYMENT_REFUNDED with actor and IP. workOrderId optionally adds a NOTE to an INCIDENT work order. Inventory is never changed."
       "operationId": "refundPayment"
       "parameters":
         -
@@ -10005,6 +10015,8 @@ paths:
               - "LATE_PAYMENT"
               - "DUPLICATE_PAYMENT"
               - "PRODUCT_QUALITY"
+              - "WRONG_ITEM"
+              - "SPOILED_FRUIT"
               - "OTHER"
         -
           "name": "machineId"
@@ -10111,6 +10123,10 @@ paths:
               "example":
                 "message": "Success"
                 "data":
+                  "totalElements": 1
+                  "totalPages": 1
+                  "page": 0
+                  "size": 20
                   "content":
                     -
                       "paymentId": "5d6e0000-0000-4000-8000-000000000001"
@@ -10128,10 +10144,6 @@ paths:
                         "orderCode": "ORD-20261015-7K3QF9XA"
                         "status": "REFUNDED"
                         "machineCode": "FV-HCM-001"
-                  "totalElements": 1
-                  "totalPages": 1
-                  "page": 0
-                  "size": 20
                 "timestamp": "2026-10-15T07:00:00Z"
       "security":
         -
@@ -10142,7 +10154,7 @@ paths:
       "tags":
         - "Refunds"
       "summary": "Payments waiting for a refund"
-      "description": "REFUND_READ (ADMIN). SUCCESS payments of finished orders: LATE_PAYMENT (order CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT is reserved and returns nothing yet. Refunded payments disappear. payer comes from the verified webhook of the payment only (null when the provider did not send it). Oldest waiting first; from/to are business-zone dates of paidAt (inclusive)."
+      "description": "REFUND_READ (ADMIN). SUCCESS payments of finished orders: LATE_PAYMENT (order CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT: an open customer report of the order; customerReport.bank is the account the customer declared, masked; in full only with paymentId and PAYMENT_REFUND (issue #114). Refunded payments disappear. payer comes from the verified webhook of the payment only (null when the provider did not send it). Oldest waiting first; from/to are business-zone dates of paidAt (inclusive)."
       "operationId": "listRefundCandidates"
       "parameters":
         -
@@ -10157,6 +10169,14 @@ paths:
               - "LATE_PAYMENT"
               - "DUPLICATE_PAYMENT"
               - "CUSTOMER_REPORT"
+        -
+          "name": "paymentId"
+          "in": "query"
+          "description": "Issue #114: only this payment, with the full bank account for PAYMENT_REFUND holders."
+          "required": false
+          "schema":
+            "type": "string"
+            "format": "uuid"
         -
           "name": "machineId"
           "in": "query"
@@ -10210,11 +10230,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
                 "path": "/api/v1/refunds/candidates"
-                "error": "Bad Request"
-                "timestamp": "2026-10-15T07:00:00Z"
+                "status": 400
                 "message": "Request validation failed"
+                "timestamp": "2026-10-15T07:00:00Z"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token (a kiosk key is not accepted here)"
           "headers":
@@ -10227,11 +10247,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
                 "path": "/api/v1/refunds/candidates"
-                "error": "Unauthorized"
-                "timestamp": "2026-10-15T07:00:00Z"
+                "status": 401
                 "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-15T07:00:00Z"
+                "error": "Unauthorized"
         "403":
           "description": "Missing the refund permission"
           "content":
@@ -10239,11 +10259,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
                 "path": "/api/v1/refunds/candidates"
-                "error": "Forbidden"
-                "timestamp": "2026-10-15T07:00:00Z"
+                "status": 403
                 "message": "Access denied"
+                "timestamp": "2026-10-15T07:00:00Z"
+                "error": "Forbidden"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -10251,11 +10271,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
                 "path": "/api/v1/refunds/candidates"
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-15T07:00:00Z"
+                "status": 500
                 "message": "An unexpected error occurred"
+                "timestamp": "2026-10-15T07:00:00Z"
+                "error": "Internal Server Error"
         "200":
           "description": "Page of refund candidates"
           "headers":
@@ -10268,9 +10288,12 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseRefundCandidatePageResponse"
               "example":
-                "timestamp": "2026-10-15T07:00:00Z"
+                "message": "Success"
                 "data":
                   "totalElements": 1
+                  "totalPages": 1
+                  "page": 0
+                  "size": 20
                   "content":
                     -
                       "paymentId": "5d6e0000-0000-4000-8000-000000000001"
@@ -10290,10 +10313,7 @@ paths:
                       "waitingSince": "2026-10-15T04:01:00Z"
                       "relatedWorkOrder": null
                       "customerReport": null
-                  "size": 20
-                  "page": 0
-                  "totalPages": 1
-                "message": "Success"
+                "timestamp": "2026-10-15T07:00:00Z"
       "security":
         -
           "bearerAuth": []
@@ -10422,6 +10442,14 @@ paths:
                       "totalAmount": 0.0
                     -
                       "count": 0
+                      "reason": "WRONG_ITEM"
+                      "totalAmount": 0.0
+                    -
+                      "count": 0
+                      "reason": "SPOILED_FRUIT"
+                      "totalAmount": 0.0
+                    -
+                      "count": 0
                       "reason": "OTHER"
                       "totalAmount": 0.0
                 "timestamp": "2026-10-15T07:00:00Z"
@@ -10434,7 +10462,7 @@ paths:
       "tags":
         - "Public Reports"
       "summary": "Form information for a machine's report QR"
-      "description": "Public. Machine name and code, report types and photo limits. 30 requests / minute / source."
+      "description": "Public, kind MACHINE. Machine name and code, its report types with their required fields, the consent text and the photo limits. 30 requests / minute / source."
       "operationId": "getReportForm"
       "parameters":
         -
@@ -10475,7 +10503,7 @@ paths:
       "tags":
         - "Public Reports"
       "summary": "Submit a customer incident report"
-      "description": "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). PAID_NOT_RECEIVED needs orderCode; other types need a description; PAID_NOT_RECEIVED and PRODUCT_QUALITY need a phone or e-mail; consent must be true; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation."
+      "description": "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation."
       "operationId": "submitCustomerReport"
       "parameters":
         -
@@ -10733,8 +10761,10 @@ paths:
             "type": "string"
             "enum":
               - "PAID_NOT_RECEIVED"
-              - "PRODUCT_QUALITY"
+              - "WRONG_ITEM"
+              - "SPOILED_FRUIT"
               - "MACHINE_FAULT"
+              - "SCREEN_FAULT"
               - "OTHER"
         -
           "name": "verdict"
@@ -10843,7 +10873,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Get a customer report"
-      "description": "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE; reports the caller may not see are 404. followUps: later submissions for the same order (issue #113)."
+      "description": "CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE, the full bank account only for PAYMENT_REFUND (issue #114); reports the caller may not see are 404. followUps: later submissions for the same order (issue #113)."
       "operationId": "getCustomerReport"
       "parameters":
         -
@@ -11147,7 +11177,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Reject a report"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited."
       "operationId": "rejectCustomerReport"
       "parameters":
         -
@@ -14598,7 +14628,7 @@ paths:
       "tags":
         - "Public Reports"
       "summary": "Submit a report about the order of the link"
-      "description": "Public (issue #113), multipart/form-data like the machine form but without orderCode (sending it is 400): order and machine come from the link. While the order has an open report, the submission is added to it as a follow-up (no new work order or report notification); the 201 body is the same either way. 5 submissions / minute / source and 60 / hour / machine (shared with the machine form), counted before validation."
+      "description": "Public (issue #113), multipart/form-data like the machine form but without orderCode (sending it is 400): order and machine come from the link. Types PAID_NOT_RECEIVED, WRONG_ITEM and SPOILED_FRUIT (issue #114): name, phone, description and the bank account for the refund are required, WRONG_ITEM and SPOILED_FRUIT also need a photo; every missing field is named in fieldErrors. The account is stored encrypted and deleted after 30 days. While the order has an open report, the submission is added to it as a follow-up (no new work order or report notification); the 201 body is the same either way. 5 submissions / minute / source and 60 / hour / machine (shared with the machine form), counted before validation."
       "operationId": "submitOrderReport"
       "parameters":
         -
@@ -14715,6 +14745,213 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
       "security": []
+  "/api/v1/product-batches/{id}/unblock-sale":
+    "post":
+      "tags":
+        - "Product Batches"
+      "summary": "Sell a batch again"
+      "description": "PRODUCT_WRITE (ADMIN). Issue #114: ends the sale block set by POST /customer-reports/{id}/check-batch. Audited with the note. Work orders already created to take its bowls out stay as they are."
+      "operationId": "unblockProductBatchSale"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Product batch UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/UnblockBatchSaleRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "The batch, on sale"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseProductBatchResponse"
+        "404":
+          "description": "Product batch not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "BATCH_NOT_BLOCKED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters, request validation or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "PRODUCT_WRITE"
+  "/api/v1/customer-reports/{id}/confirm-refund":
+    "post":
+      "tags":
+        - "Customer Reports"
+      "summary": "Refund the order of a report"
+      "description": "PAYMENT_REFUND (ADMIN). Issue #114: records the transfer already made to the customer's account, like POST /payments/{id}/refund, with the reason that fits the order: DISPENSE_FAILED, LATE_PAYMENT, or for a COMPLETED order WRONG_ITEM, SPOILED_FRUIT or OTHER (PAID_NOT_RECEIVED). Every open report of the order becomes RESOLVED / REFUNDED."
+      "operationId": "confirmCustomerReportRefund"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Report UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ConfirmRefundRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Report detail"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseCustomerReportDetailResponse"
+        "404":
+          "description": "Report not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "REPORT_ALREADY_CLOSED, REPORT_IS_FOLLOW_UP, REPORT_HAS_NO_ORDER, or a 409 of POST /payments/{id}/refund"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing the permission"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "PAYMENT_REFUND"
+  "/api/v1/customer-reports/{id}/check-batch":
+    "post":
+      "tags":
+        - "Customer Reports"
+      "summary": "Take the batch of a report off sale"
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with an EMPTY_COLUMN task per column. Audited. POST /product-batches/{id}/unblock-sale ends it."
+      "operationId": "checkCustomerReportBatch"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Report UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/CheckBatchRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "The batch and the work orders created"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseBatchCheckResponse"
+        "404":
+          "description": "Report not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "409":
+          "description": "REPORT_HAS_NO_BATCH or BATCH_ALREADY_BLOCKED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid parameters or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing the permission"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "CUSTOMER_REPORT_MANAGE"
 
 components:
   securitySchemes:
@@ -15122,6 +15359,18 @@ components:
         "createdAt":
           "type": "string"
           "format": "date-time"
+        "saleBlocked":
+          "type": "boolean"
+          "description": "Issue #114: taken off sale by an Admin: its bowls are not sold and it cannot be loaded."
+        "saleBlockedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "saleBlockReason":
+          "type":
+            - "string"
+            - "null"
     "CreateProductBatchRequest":
       "type": "object"
       "additionalProperties": false
@@ -17415,6 +17664,7 @@ components:
           "enum":
             - "ALERT"
             - "CUSTOMER_REPORT"
+            - "BATCH_SPOILAGE_SUSPECTED"
             - "REFUND_CANDIDATE"
             - "LATE_SUCCESS_AFTER_REFUND"
             - "WORK_ORDER_ASSIGNED"
@@ -18562,6 +18812,10 @@ components:
         "batchShort":
           "type": "boolean"
           "description": "No batch has enough bowls left for suggestedLoadQuantity."
+        "saleBlockedCount":
+          "type": "integer"
+          "format": "int64"
+          "description": "Issue #114: bowls of a batch taken off sale; they have to come out first."
     "CurrentProduct":
       "type": "object"
       "properties":
@@ -19237,6 +19491,8 @@ components:
             - "LATE_PAYMENT"
             - "DUPLICATE_PAYMENT"
             - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "OTHER"
         "transferReference":
           "type": "string"
@@ -19273,6 +19529,8 @@ components:
             - "LATE_PAYMENT"
             - "DUPLICATE_PAYMENT"
             - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "OTHER"
         "transferReference":
           "type": "string"
@@ -19339,6 +19597,8 @@ components:
             - "LATE_PAYMENT"
             - "DUPLICATE_PAYMENT"
             - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "OTHER"
         "transferReference":
           "type": "string"
@@ -19491,6 +19751,8 @@ components:
             - "LATE_PAYMENT"
             - "DUPLICATE_PAYMENT"
             - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "OTHER"
         "count":
           "type": "integer"
@@ -19518,6 +19780,8 @@ components:
             - "LATE_PAYMENT"
             - "DUPLICATE_PAYMENT"
             - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "OTHER"
         "transferReference":
           "type": "string"
@@ -19536,6 +19800,11 @@ components:
     "ReportFormResponse":
       "type": "object"
       "properties":
+        "kind":
+          "type": "string"
+          "description": "Always MACHINE (issue #114)."
+          "enum":
+            - "MACHINE"
         "machineName":
           "type": "string"
         "machineCode":
@@ -19546,9 +19815,21 @@ components:
             "type": "string"
             "enum":
               - "PAID_NOT_RECEIVED"
-              - "PRODUCT_QUALITY"
+              - "WRONG_ITEM"
+              - "SPOILED_FRUIT"
               - "MACHINE_FAULT"
+              - "SCREEN_FAULT"
               - "OTHER"
+        "requiredFields":
+          "type": "object"
+          "additionalProperties":
+            "type": "array"
+            "items":
+              "type": "string"
+          "description": "Per type the fields that must be filled in."
+        "consentText":
+          "type": "string"
+          "description": "Text the customer accepts with consent = true."
         "maxPhotos":
           "type": "integer"
           "format": "int32"
@@ -19561,22 +19842,20 @@ components:
       "properties":
         "type":
           "type": "string"
+          "description": "A type of the order form is 400 REPORT_TYPE_NOT_ALLOWED."
           "enum":
-            - "PAID_NOT_RECEIVED"
-            - "PRODUCT_QUALITY"
             - "MACHINE_FAULT"
+            - "SCREEN_FAULT"
             - "OTHER"
         "orderCode":
           "type":
             - "string"
             - "null"
-          "description": "ORD-yyyyMMdd-XXXXXXXX (case-insensitive); required for PAID_NOT_RECEIVED."
-          "example": "ORD-20261114-K7QF2M9A"
+          "deprecated": true
+          "description": "Ignored since issue #114: reports about an order use the link of the order."
         "description":
-          "type":
-            - "string"
-            - "null"
-          "description": "Required except for PAID_NOT_RECEIVED; control characters are removed."
+          "type": "string"
+          "description": "Control characters are removed."
           "maxLength": 1000
         "contactName":
           "type":
@@ -19587,7 +19866,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "^(0|\\+84)[0-9]{9,10}$; phone or email is required for PAID_NOT_RECEIVED and PRODUCT_QUALITY."
+          "description": "Optional; ^(0|\\+84)[0-9]{9,10}$."
           "example": "0901234567"
         "contactEmail":
           "type":
@@ -19596,7 +19875,7 @@ components:
           "maxLength": 254
         "consent":
           "type": "boolean"
-          "description": "Must be true: the customer accepted the privacy notice."
+          "description": "Must be true: the customer accepted consentText of the form."
         "website":
           "type":
             - "string"
@@ -19604,6 +19883,7 @@ components:
           "description": "Honeypot: leave empty. A filled value is accepted silently and nothing is stored."
       "required":
         - "consent"
+        - "description"
         - "type"
     "ApiResponseReportSubmittedResponse":
       "type": "object"
@@ -19689,8 +19969,10 @@ components:
           "type": "string"
           "enum":
             - "PAID_NOT_RECEIVED"
-            - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "MACHINE_FAULT"
+            - "SCREEN_FAULT"
             - "OTHER"
         "status":
           "type": "string"
@@ -19741,6 +20023,10 @@ components:
           "type": "integer"
           "format": "int64"
           "description": "Issue #113: later submissions for the same order; they are not listed on their own."
+        "bank":
+          "type": "null"
+          "$ref": "#/components/schemas/ReportBankResponse"
+          "description": "Issue #114: always masked in a list."
     "ReportContactResponse":
       "type": "object"
       "description": "Customer contact. Masked (090****567, a***@example.com) in lists and for callers without CUSTOMER_REPORT_MANAGE."
@@ -19793,8 +20079,10 @@ components:
           "type": "string"
           "enum":
             - "PAID_NOT_RECEIVED"
-            - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "MACHINE_FAULT"
+            - "SCREEN_FAULT"
             - "OTHER"
         "status":
           "type": "string"
@@ -19830,7 +20118,7 @@ components:
           "description": "The verified order; null when not found or not checked."
         "batch":
           "$ref": "#/components/schemas/ReportBatchResponse"
-          "description": "PRODUCT_QUALITY with a COMPLETED order: the batch of the sold bowl."
+          "description": "WRONG_ITEM and SPOILED_FRUIT: the batch of the sold bowl."
         "contact":
           "$ref": "#/components/schemas/ReportContactResponse"
         "photos":
@@ -19871,6 +20159,32 @@ components:
           "description": "Issue #113: later submissions for the same order, oldest first."
           "items":
             "$ref": "#/components/schemas/ReportFollowUpResponse"
+        "form":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #114: null for a report from before the two forms."
+          "enum":
+            - "ORDER"
+            - "MACHINE"
+        "slot":
+          "type": "null"
+          "$ref": "#/components/schemas/ReportSlotResponse"
+          "description": "Issue #114: the column the sold bowl came from."
+        "bank":
+          "type": "null"
+          "$ref": "#/components/schemas/ReportBankResponse"
+          "description": "Issue #114: in full for PAYMENT_REFUND holders; null without one or once deleted."
+        "bankPurgedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #114: when the bank details were deleted (30 days after the report was closed or the order refunded)."
+        "sameBatchReports":
+          "type": "null"
+          "$ref": "#/components/schemas/SameBatchReportsResponse"
+          "description": "Issue #114: null when the report has no batch."
     "ReportOrderResponse":
       "type": "object"
       "properties":
@@ -19903,6 +20217,11 @@ components:
         "expiresAt":
           "type": "string"
           "format": "date-time"
+        "productId":
+          "type": "string"
+          "format": "uuid"
+        "saleBlocked":
+          "type": "boolean"
     "ReportPhotoResponse":
       "type": "object"
       "properties":
@@ -19948,6 +20267,7 @@ components:
           "type":
             - "string"
             - "null"
+          "description": "Required to reject (issue #114)."
           "maxLength": 1000
           "minLength": 0
       "required":
@@ -19969,6 +20289,10 @@ components:
           "type": "string"
         "contactEmail":
           "type": "string"
+        "bank":
+          "type": "null"
+          "$ref": "#/components/schemas/ReportBankResponse"
+          "description": "Issue #114: the account the customer wants the money on; null without one."
     "WorkOrderLinkedReport":
       "type": "object"
       "properties":
@@ -20192,7 +20516,7 @@ components:
         "deliveredRefunds":
           "type": "integer"
           "format": "int64"
-          "description": "Refunds of delivered orders (PRODUCT_QUALITY / OTHER on completed orders) by refunded_at in range."
+          "description": "Refunds of delivered orders (PRODUCT_QUALITY / WRONG_ITEM / SPOILED_FRUIT / OTHER on completed orders) by refunded_at in range."
         "netRevenue":
           "type": "integer"
           "format": "int64"
@@ -21288,6 +21612,9 @@ components:
           "type": "integer"
           "format": "int64"
           "description": "Bowls of the batch that can still be loaded: declared quantity minus bowls already loaded."
+        "saleBlocked":
+          "type": "boolean"
+          "description": "Issue #114: off sale; loading it is 409 BATCH_SALE_BLOCKED."
     "ApiResponsePlanWorkOrderPageResponse":
       "type": "object"
       "properties":
@@ -21824,43 +22151,56 @@ components:
       "properties":
         "type":
           "type": "string"
+          "description": "WRONG_ITEM and SPOILED_FRUIT need at least one photo."
           "enum":
             - "PAID_NOT_RECEIVED"
-            - "PRODUCT_QUALITY"
-            - "MACHINE_FAULT"
-            - "OTHER"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
         "description":
-          "type":
-            - "string"
-            - "null"
-          "description": "Required except for PAID_NOT_RECEIVED; control characters are removed."
+          "type": "string"
+          "description": "Control characters are removed."
           "maxLength": 1000
         "contactName":
-          "type":
-            - "string"
-            - "null"
+          "type": "string"
           "maxLength": 100
         "contactPhone":
-          "type":
-            - "string"
-            - "null"
-          "description": "^(0|\\+84)[0-9]{9,10}$; phone or email is required for PAID_NOT_RECEIVED and PRODUCT_QUALITY."
+          "type": "string"
+          "description": "^(0|\\+84)[0-9]{9,10}$"
           "example": "0901234567"
         "contactEmail":
           "type":
             - "string"
             - "null"
           "maxLength": 254
+        "bankName":
+          "type": "string"
+          "example": "Vietcombank"
+          "maxLength": 100
+        "bankAccountNumber":
+          "type": "string"
+          "description": "6 to 20 digits; spaces are removed. Stored encrypted."
+          "example": "0123456789"
+        "bankAccountHolder":
+          "type": "string"
+          "description": "Stored encrypted, in upper case."
+          "example": "NGUYEN VAN A"
+          "maxLength": 100
         "consent":
           "type": "boolean"
-          "description": "Must be true: the customer accepted the privacy notice."
+          "description": "Must be true: the customer accepted consentText of the form."
         "website":
           "type":
             - "string"
             - "null"
           "description": "Honeypot: leave empty. A filled value is accepted silently and nothing is stored."
       "required":
+        - "bankAccountHolder"
+        - "bankAccountNumber"
+        - "bankName"
         - "consent"
+        - "contactName"
+        - "contactPhone"
+        - "description"
         - "type"
     "ReportFollowUpResponse":
       "type": "object"
@@ -21875,8 +22215,10 @@ components:
           "type": "string"
           "enum":
             - "PAID_NOT_RECEIVED"
-            - "PRODUCT_QUALITY"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
             - "MACHINE_FAULT"
+            - "SCREEN_FAULT"
             - "OTHER"
         "verdict":
           "type": "string"
@@ -21900,6 +22242,10 @@ components:
         "createdAt":
           "type": "string"
           "format": "date-time"
+        "bank":
+          "type": "null"
+          "$ref": "#/components/schemas/ReportBankResponse"
+          "description": "Issue #114: the account given with this submission."
     "ApiResponseOrderReportFormResponse":
       "type": "object"
       "properties":
@@ -21947,8 +22293,10 @@ components:
             "type": "string"
             "enum":
               - "PAID_NOT_RECEIVED"
-              - "PRODUCT_QUALITY"
+              - "WRONG_ITEM"
+              - "SPOILED_FRUIT"
               - "MACHINE_FAULT"
+              - "SCREEN_FAULT"
               - "OTHER"
         "requiredFields":
           "type": "object"
@@ -21956,10 +22304,158 @@ components:
             "type": "array"
             "items":
               "type": "string"
-          "description": "Per type the fields that must be filled in; contact = contactPhone or contactEmail."
+          "description": "Per type the fields that must be filled in; photos = at least one photo."
+        "consentText":
+          "type": "string"
+          "description": "Text the customer accepts with consent = true; it names the bank details (issue #114)."
         "maxPhotos":
           "type": "integer"
           "format": "int32"
         "maxPhotoBytes":
           "type": "integer"
           "format": "int32"
+    "UnblockBatchSaleRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #114: why the batch is sold again."
+      "properties":
+        "note":
+          "type": "string"
+          "example": "Đã kiểm tra, lô bình thường"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "note"
+    "ReportBankResponse":
+      "type": "object"
+      "description": "Issue #114: the bank account the customer declared for the refund. Masked: the last 4 digits and the initials of the holder."
+      "properties":
+        "bankName":
+          "type": "string"
+        "accountNumber":
+          "type": "string"
+          "example": "****6789"
+        "accountHolder":
+          "type": "string"
+          "example": "N.V.A"
+        "masked":
+          "type": "boolean"
+          "description": "false only for PAYMENT_REFUND holders in the detail of a report or of one refund candidate."
+    "ReportSlotResponse":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "slotCode":
+          "type": "string"
+    "SameBatchReport":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "type":
+          "type": "string"
+          "enum":
+            - "PAID_NOT_RECEIVED"
+            - "WRONG_ITEM"
+            - "SPOILED_FRUIT"
+            - "MACHINE_FAULT"
+            - "SCREEN_FAULT"
+            - "OTHER"
+        "status":
+          "type": "string"
+          "enum":
+            - "NEW"
+            - "IN_REVIEW"
+            - "RESOLVED"
+            - "REJECTED"
+        "orderCode":
+          "type": "string"
+        "createdAt":
+          "type": "string"
+          "format": "date-time"
+    "SameBatchReportsResponse":
+      "type": "object"
+      "description": "Issue #114: reports of other orders about the same batch in the last 7 days, newest first."
+      "properties":
+        "count":
+          "type": "integer"
+          "format": "int64"
+          "description": "All of them; the list holds at most 20."
+        "reports":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/SameBatchReport"
+    "ConfirmRefundRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #114: the transfer the administrator already made in the banking app."
+      "properties":
+        "transferReference":
+          "type": "string"
+          "example": "FT26317123456789"
+          "maxLength": 64
+          "minLength": 4
+          "pattern": "^[A-Za-z0-9._/-]{4,64}$"
+        "note":
+          "type":
+            - "string"
+            - "null"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "transferReference"
+    "CheckBatchRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #114: why the batch is taken off sale."
+      "properties":
+        "reason":
+          "type": "string"
+          "example": "Hai khách báo trái cây hư"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "reason"
+    "ApiResponseBatchCheckResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/BatchCheckResponse"
+    "BatchCheckResponse":
+      "type": "object"
+      "description": "Issue #114: the batch, off sale, and one work order per machine that holds bowls of it."
+      "properties":
+        "batch":
+          "$ref": "#/components/schemas/ProductBatchResponse"
+        "workOrders":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/RecallWorkOrder"
+    "RecallWorkOrder":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "code":
+          "type": "string"
+        "machineId":
+          "type": "string"
+          "format": "uuid"
+        "machineCode":
+          "type": "string"
+        "slotCodes":
+          "type": "array"
+          "description": "Columns to empty."
+          "items":
+            "type": "string"

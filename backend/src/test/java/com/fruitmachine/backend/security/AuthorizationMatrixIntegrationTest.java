@@ -38,7 +38,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order
      * checklists (#82, WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
-    static final Set<String> NEW_OPERATIONS = Set.of("GET /api/v1/users/options", "PUT /api/v1/inventory-settings", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
+    static final Set<String> NEW_OPERATIONS = Set.of("POST /api/v1/customer-reports/{id}/confirm-refund", "POST /api/v1/customer-reports/{id}/check-batch",
+            "POST /api/v1/product-batches/{id}/unblock-sale", "GET /api/v1/users/options", "PUT /api/v1/inventory-settings", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
             "POST /api/v1/machines/{machineId}/reset", "POST /api/v1/work-orders", "GET /api/v1/work-orders", "PATCH /api/v1/work-orders/{id}",
             "POST /api/v1/work-orders/{id}/assign", "POST /api/v1/work-orders/{id}/unassign", "POST /api/v1/work-orders/{id}/cancel",
             "POST /api/v1/work-orders/{id}/alerts", "DELETE /api/v1/work-orders/{id}/alerts/{alertId}", "POST /api/v1/alerts/{alertId}/work-orders",

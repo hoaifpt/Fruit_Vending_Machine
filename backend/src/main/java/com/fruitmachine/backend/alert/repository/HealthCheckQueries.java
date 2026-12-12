@@ -50,16 +50,16 @@ public class HealthCheckQueries {
     private static String slotSql(String machines) {
         return """
                 WITH phys AS (
-                    SELECT i.id, i.slot_id, i.status, i.loaded_at, b.expires_at, b.product_id
+                    SELECT i.id, i.slot_id, i.status, i.loaded_at, b.expires_at, b.product_id, b.sale_blocked
                     FROM inventory_items i JOIN product_batches b ON b.id = i.batch_id JOIN machine_slots s ON s.id = i.slot_id
                     WHERE %s AND i.status IN ('AVAILABLE', 'RESERVED', 'EXPIRED', 'DISPENSE_FAILED')
                 ), heads AS (
-                    SELECT DISTINCT ON (slot_id) slot_id, status, expires_at, product_id FROM phys ORDER BY slot_id, loaded_at, id
+                    SELECT DISTINCT ON (slot_id) slot_id, status, expires_at, product_id, sale_blocked FROM phys ORDER BY slot_id, loaded_at, id
                 )
                 SELECT s.id, s.slot_code, s.status,
                        (SELECT count(*) FROM phys x JOIN heads h ON h.slot_id = x.slot_id JOIN products p ON p.id = h.product_id
                         WHERE x.slot_id = s.id AND s.status = 'ACTIVE' AND h.status = 'AVAILABLE' AND h.expires_at > ? AND p.status = 'ACTIVE'
-                          AND x.status = 'AVAILABLE' AND x.product_id = h.product_id AND x.expires_at > ?) AS sellable,
+                          AND x.status = 'AVAILABLE' AND x.product_id = h.product_id AND x.expires_at > ? AND NOT h.sale_blocked AND NOT x.sale_blocked) AS sellable,
                        (SELECT count(*) FROM phys x WHERE x.slot_id = s.id AND x.status <> 'EXPIRED' AND x.expires_at > ? AND x.expires_at <= ?) AS expiring,
                        (SELECT count(*) FROM phys x WHERE x.slot_id = s.id AND (x.status = 'EXPIRED' OR x.expires_at <= ?)) AS expired,
                        s.low_stock_threshold, (SELECT m.low_stock_threshold FROM machines m WHERE m.id = s.machine_id) AS machine_threshold,

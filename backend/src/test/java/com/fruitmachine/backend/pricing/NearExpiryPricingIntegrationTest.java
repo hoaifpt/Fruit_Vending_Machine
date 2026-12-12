@@ -41,10 +41,7 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
 
     /** Leaves at least 30 minutes before midnight (Vietnam) so "today" bowls outlive the 5-minute reservation hold. */
     Instant now() {
-        Instant now = clock.instant();
-        Instant midnight = calendar.dayEnd(calendar.today(now));
-        if (Duration.between(now, midnight).compareTo(Duration.ofMinutes(30)) < 0) clock.advance(Duration.between(now, midnight).plusHours(1));
-        return clock.instant();
+        return awayFromMidnight(calendar);
     }
 
     /** Expires today in the business zone, after the reservation hold. */

@@ -67,7 +67,8 @@ class ProductBatchManagementDocumentationTest {
         assertThat(create.at("/properties/manufacturedAt/format").asText()).isEqualTo("date-time");
         assertThat(create.at("/properties/expiresAt/format").asText()).isEqualTo("date-time");
         assertThat(actual.at("/components/schemas/ProductBatchResponse/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("id", "batchCode", "productId", "productSku", "productName", "manufacturedAt", "expiresAt", "quantity", "createdBy", "createdAt");
+                .containsExactlyInAnyOrder("id", "batchCode", "productId", "productSku", "productName", "manufacturedAt", "expiresAt", "quantity", "createdBy", "createdAt",
+                    "saleBlocked", "saleBlockedAt", "saleBlockReason");
         assertThat(actual.at("/paths/~1api~1v1~1product-batches~1{id}").fieldNames()).toIterable().containsExactly("get");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");

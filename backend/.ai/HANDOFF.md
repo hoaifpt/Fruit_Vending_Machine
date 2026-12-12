@@ -1,3 +1,18 @@
+# Chat handoff - Issue #114, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-114 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/114, two report forms, bank details, batch sale block.
+Branch feature/114-report-forms from origin/dev cb3d448 (#113). Git delivery: see git log.
+REPORT_BANK_ENCRYPTION_KEY must be set on the VM before merging into dev (see CURRENT_TASK.md).
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-13: 1013 tests, 1 failure
+(AzuriteMediaStorageTest signed URL expiry: the Docker clock of this PC runs behind; passes in CI).
+Tests that need something to expire "today" no longer fail between 23:30 and 24:00 (awayFromMidnight signs in again).
+Checkboxes of #114 ticked except the one that requires a fully green verify.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #113, 2026-12-12
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-113 (git worktree of the backend repository), Spring module backend/.

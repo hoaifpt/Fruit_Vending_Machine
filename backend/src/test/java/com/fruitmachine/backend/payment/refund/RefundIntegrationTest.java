@@ -404,7 +404,7 @@ class RefundIntegrationTest extends AbstractWebhookIntegrationTest {
         JsonNode tomorrow = fixtures.api("GET", "/api/v1/refunds/summary?from=" + today.plusDays(1), null, admin.token(), 200);
         assertThat(tomorrow.path("count").asLong()).isZero();
         assertThat(new BigDecimal(tomorrow.path("totalAmount").asText())).isEqualByComparingTo("0");
-        assertThat(tomorrow.path("byReason")).hasSize(5);
+        assertThat(tomorrow.path("byReason")).hasSize(7);
         JsonNode machineSummary = fixtures.api("GET", "/api/v1/refunds/summary?machineId=" + quality.shop().machineId(), null, admin.token(), 200);
         assertThat(machineSummary.path("count").asLong()).isEqualTo(1);
         assertThat(new BigDecimal(machineSummary.path("totalAmount").asText())).isEqualByComparingTo("35000");
@@ -447,10 +447,10 @@ class RefundIntegrationTest extends AbstractWebhookIntegrationTest {
                 List.of(new SimpleGrantedAuthority("REFUND_READ"))));
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         statistics.clear();
-        assertThat(queries.candidates(null, null, null, null, 0, 1).content()).hasSize(1);
+        assertThat(queries.candidates(null, null, null, null, null, 0, 1).content()).hasSize(1);
         long one = statistics.getPrepareStatementCount();
         statistics.clear();
-        assertThat(queries.candidates(null, null, null, null, 0, 10).content()).hasSizeGreaterThanOrEqualTo(3);
+        assertThat(queries.candidates(null, null, null, null, null, 0, 10).content()).hasSizeGreaterThanOrEqualTo(3);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(one);
         statistics.clear();
         assertThat(queries.list(null, null, null, null, null, 0, 1).content()).hasSize(1);
@@ -459,7 +459,7 @@ class RefundIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(queries.list(null, null, null, null, null, 0, 10).content()).hasSizeGreaterThanOrEqualTo(3);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(listOne).isLessThanOrEqualTo(2);
         statistics.clear();
-        queries.candidates(RefundCandidateType.DISPENSE_FAILED, null, null, null, 0, 10);
+        queries.candidates(RefundCandidateType.DISPENSE_FAILED, null, null, null, null, 0, 10);
         // count + page + duplicates + webhook payers + open customer reports (issue #74), whatever the page size
         assertThat(statistics.getPrepareStatementCount()).isLessThanOrEqualTo(5);
     }

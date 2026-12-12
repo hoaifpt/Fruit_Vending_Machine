@@ -28,6 +28,9 @@ app:
     allowed-origins: https://report.test.invalid
     ip-hash-secret: test-only-report-ip-hash-secret
     trusted-proxies: 10.9.9.9
+    bank-purge:
+      # Tests call ReportBankPurgeJob.purge directly.
+      enabled: false
   order:
     expiry-sweep:
       # The sweep is invoked directly by tests with a controlled clock.

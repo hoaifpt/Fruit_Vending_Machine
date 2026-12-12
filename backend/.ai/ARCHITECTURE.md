@@ -738,3 +738,15 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - Admin actions work on the parent only (409 REPORT_IS_FOLLOW_UP) and apply to its follow-ups. Lists, counts and work orders show parents.
 - Rate limits: the order link counts against the machine of the order (same key as the machine link).
 - The audit row CUSTOMER_REPORT_FOLLOW_UP has no user and no address: the raw IP of a customer is never stored.
+
+## 28. Refund forms, bank details and batch recall — Issue #114
+
+- `ReportType` knows its `ReportForm`; `PublicReportService` validates both forms in one place and names every wrong field at once.
+- Bank details: encrypted before the entity is saved; `ReportBankCipher.view` is the only way out (masked unless the caller holds PAYMENT_REFUND in the
+  detail of a report or of one refund candidate). The request and response records hide them in `toString`.
+- `ReportActionService.confirmRefund` goes through `RefundService` (order locked before reports), which closes the open reports of the order.
+  It does not lock the report first; a decision made meanwhile rolls the refund back.
+- `checkBatch` blocks the batch (`ProductBatchService.blockSale`) and creates one MAINTENANCE work order per machine with EMPTY_COLUMN tasks.
+  Loading and blocking both lock the batch row. A bowl reserved before the block is still delivered.
+- BATCH_SPOILAGE_SUSPECTED: at least 2 orders with SPOILED_FRUIT reports (not rejected) about a batch within 24 hours, once per batch and 24
+  hours, written in the submission's transaction under an advisory lock. Nothing is blocked automatically.

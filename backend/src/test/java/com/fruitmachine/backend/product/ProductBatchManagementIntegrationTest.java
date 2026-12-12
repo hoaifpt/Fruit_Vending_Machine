@@ -126,7 +126,8 @@ class ProductBatchManagementIntegrationTest {
                     .andExpect(jsonPath("$.data.expiresAt").value("2030-10-12T01:00:00Z"))
                     .andReturn().getResponse();
             var data = mapper.readTree(response.getContentAsString()).path("data");
-            assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "batchCode", "productId", "productSku", "productName", "manufacturedAt", "expiresAt", "quantity", "createdBy", "createdAt");
+            assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "batchCode", "productId", "productSku", "productName", "manufacturedAt", "expiresAt", "quantity", "createdBy", "createdAt",
+                    "saleBlocked", "saleBlockedAt", "saleBlockReason");
             UUID id = UUID.fromString(data.path("id").asText()); assertThat(response.getHeader("Location")).isEqualTo(PATH + "/" + id);
             assertThat(data.path("batchCode").asText()).isEqualTo(code.strip().toUpperCase(Locale.ROOT));
             assertThat(Instant.parse(data.path("createdAt").asText())).isNotNull();
