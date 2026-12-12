@@ -29,11 +29,13 @@ export function refundPathFor(orderId: string | undefined, workOrderId?: string)
 
 // ---- reasons and candidate types
 
-export const REFUND_REASONS: readonly RefundReason[] = ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'PRODUCT_QUALITY', 'OTHER']
+export const REFUND_REASONS: readonly RefundReason[] = ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'SPOILED_FRUIT', 'WRONG_ITEM', 'PRODUCT_QUALITY', 'OTHER']
 export const REFUND_REASON_LABELS: Readonly<Record<RefundReason, string>> = {
   DISPENSE_FAILED: 'Nhả hàng thất bại',
   LATE_PAYMENT: 'Thanh toán muộn (đơn đã hủy)',
   DUPLICATE_PAYMENT: 'Thanh toán trùng',
+  SPOILED_FRUIT: 'Trái cây hư',
+  WRONG_ITEM: 'Nhận sai món',
   PRODUCT_QUALITY: 'Chất lượng sản phẩm',
   OTHER: 'Lý do khác',
 }
@@ -42,7 +44,9 @@ export const REFUND_REASON_HELP: Readonly<Record<RefundReason, string>> = {
   DISPENSE_FAILED: 'Khách đã trả tiền nhưng máy không nhả được hộp. Đơn chuyển sang “Đã hoàn tiền”.',
   LATE_PAYMENT: 'Tiền về sau khi đơn đã hủy, khách không nhận hộp. Trạng thái đơn giữ nguyên.',
   DUPLICATE_PAYMENT: 'Đơn đã có khoản thanh toán đến trước; hoàn khoản đến sau. Trạng thái đơn giữ nguyên.',
-  PRODUCT_QUALITY: 'Khách đã nhận hộp nhưng phản ánh chất lượng. Đơn chuyển sang “Đã hoàn tiền”.',
+  SPOILED_FRUIT: 'Khách đã nhận hộp nhưng trái cây bị hư (có ảnh). Đơn chuyển sang “Đã hoàn tiền”.',
+  WRONG_ITEM: 'Khách nhận hộp khác với món đã chọn (có ảnh). Đơn chuyển sang “Đã hoàn tiền”.',
+  PRODUCT_QUALITY: 'Lý do cũ, trước khi tách “Trái cây hư” và “Nhận sai món”. Đơn chuyển sang “Đã hoàn tiền”.',
   OTHER: 'Trường hợp khác: bắt buộc ghi chú lý do. Đơn chuyển sang “Đã hoàn tiền”.',
 }
 export function refundReasonLabel(reason: string | undefined): string {
@@ -126,7 +130,7 @@ export function candidateQuery(filters: RefundFilters, size: number): RefundCand
 /** GET /refunds (no sort: newest refund first). */
 export function refundListQuery(filters: RefundFilters, size: number): RefundListQuery {
   return {
-    page: filters.page, size, reason: filters.reason || undefined, machineId: filters.machineId || undefined, refundedBy: filters.refundedBy || undefined,
+    page: filters.page, size, reason: (filters.reason || undefined) as RefundListQuery['reason'], machineId: filters.machineId || undefined, refundedBy: filters.refundedBy || undefined,
     from: filters.from || undefined, to: filters.to || undefined,
   }
 }
@@ -175,7 +179,7 @@ function caseOf(order: OrderLike, payment: PaymentLike): RefundCase {
   if (order.status === 'CANCELLED') return ready(['LATE_PAYMENT'], true)
   if (payingPayment(order)?.id !== payment.id) return ready(['DUPLICATE_PAYMENT'], true)
   if (order.status === 'DISPENSE_FAILED') return ready(['DISPENSE_FAILED', 'OTHER'], true)
-  if (order.status === 'COMPLETED') return ready(['PRODUCT_QUALITY', 'OTHER'], false)
+  if (order.status === 'COMPLETED') return ready(['SPOILED_FRUIT', 'WRONG_ITEM', 'OTHER'], false)
   return { kind: 'blocked', why: 'not-case', paymentId, payment }
 }
 
@@ -248,6 +252,18 @@ export function refundEntry(order: OrderLike | undefined, paymentId?: string): '
 export function payerLines(payer: RefundCandidate['payer'] | null): { name: string; account: string; bank: string } | null {
   if (!payer || (!payer.accountNumber && !payer.accountName)) return null
   return { name: payer.accountName?.trim() || '—', account: payer.accountNumber?.trim() || '—', bank: payer.bankName?.trim() || payer.bankId?.trim() || '—' }
+}
+/**
+ * Đợt 3 (ĐX-7): where to transfer. The account the customer gave in an order report wins (they asked for the refund
+ * there); otherwise the payer account of the verified webhook.
+ */
+export function refundAccountLines(row: Pick<RefundCandidate, 'payer' | 'customerReport'>): { name: string; account: string; bank: string; fromReport: boolean } | null {
+  const declared = row.customerReport?.bankAccount
+  if (declared && (declared.accountNumber || declared.accountHolder)) {
+    return { name: declared.accountHolder?.trim() || '—', account: declared.accountNumber?.trim() || '—', bank: declared.bankName?.trim() || '—', fromReport: true }
+  }
+  const lines = payerLines(row.payer ?? null)
+  return lines ? { ...lines, fromReport: false } : null
 }
 export const NO_PAYER = 'Ngân hàng không gửi tài khoản người trả. Liên hệ khách (qua phản ánh hoặc nhân viên tại máy) để lấy số tài khoản.'
 

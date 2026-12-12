@@ -3,14 +3,19 @@
 // work orders assigned to them, the server answers 404 for the others) reads; CUSTOMER_REPORT_MANAGE (ADMIN) sees the
 // full contact and reviews (NEW → IN_REVIEW), resolves (FIXED, NO_ACTION_NEEDED, REFUNDED) or rejects (SPAM,
 // DUPLICATE). RESOLVED and REJECTED are final. A report never refunds by itself: the refund is recorded on W-12.
+// Đợt 3 (ĐX-7): an order report (Form 1) carries the bank account the customer gave; PAYMENT_REFUND confirms the
+// refund from the report itself (transfer reference), rejecting needs a reason (NOT_VALID with a note), and "Kiểm tra lô"
+// stops selling the batch of a spoiled bowl and sends staff to take its bowls out.
 import { ApiError } from '../api/client.ts'
-import type { CustomerReport, CustomerReportDetail, CustomerReportListQuery, ReportDecisionBody, ReportResolution, ReportStatus, ReportVerdict } from '../api/resources.ts'
+import type { CustomerReport, CustomerReportDetail, CustomerReportListQuery, ReportBankAccount, ReportDecisionBody, ReportResolution as ApiResolution, ReportStatus, ReportVerdict } from '../api/resources.ts'
 import { REPORT_TYPES, reportTypeLabel } from '../features/incident/incident.ts'
 import { oneOf, uuidParam } from '../lib/table-query.ts'
 import { errorCode } from './form-error.ts'
 import { refundPathFor } from './refunds.ts'
 
 export { reportTypeLabel }
+/** The backend's resolutions plus V33's NOT_VALID ("Từ chối" with a reason). */
+export type ReportResolution = ApiResolution | 'NOT_VALID'
 export const CUSTOMER_REPORTS_PATH = '/admin/customer-reports'
 export function customerReportPath(reportId: string | undefined): string {
   const id = uuidParam(reportId ?? '')
@@ -39,9 +44,9 @@ export function verdictHelp(verdict: string | undefined | null): string {
 }
 
 export const RESOLVE_OPTIONS: readonly ReportResolution[] = ['FIXED', 'NO_ACTION_NEEDED', 'REFUNDED']
-export const REJECT_OPTIONS: readonly ReportResolution[] = ['SPAM', 'DUPLICATE']
+export const REJECT_OPTIONS: readonly ReportResolution[] = ['NOT_VALID', 'SPAM', 'DUPLICATE']
 export const RESOLUTION_LABELS: Readonly<Record<ReportResolution, string>> = {
-  FIXED: 'Đã khắc phục', NO_ACTION_NEEDED: 'Không cần xử lý', REFUNDED: 'Đã hoàn tiền', SPAM: 'Tin rác', DUPLICATE: 'Trùng phản ánh khác',
+  FIXED: 'Đã khắc phục', NO_ACTION_NEEDED: 'Không cần xử lý', REFUNDED: 'Đã hoàn tiền', SPAM: 'Tin rác', DUPLICATE: 'Trùng phản ánh khác', NOT_VALID: 'Không đúng sự thật / không đủ căn cứ',
 }
 export function resolutionLabel(value: string | undefined | null): string {
   return value && Object.hasOwn(RESOLUTION_LABELS, value) ? RESOLUTION_LABELS[value as ReportResolution] : (value || '—')
@@ -86,11 +91,48 @@ export function reportListQuery(filters: ReportFilters, size: number): CustomerR
 // ---- detail: what can be done next
 
 export const isOpenReport = (status: string | undefined) => status === 'NEW' || status === 'IN_REVIEW'
-export type ReportAction = 'review' | 'resolve' | 'reject'
-/** Actions of the detail header for this account and status (CUSTOMER_REPORT_MANAGE only; none once closed). */
-export function reportActions(report: Pick<CustomerReport, 'status'>, canManage: boolean): ReportAction[] {
+export type ReportAction = 'review' | 'resolve' | 'reject' | 'confirm-refund' | 'check-batch'
+/** Types of Form 1 (by order) that a refund answers. */
+const REFUND_TYPES: readonly string[] = ['PAID_NOT_RECEIVED', 'WRONG_ITEM', 'SPOILED_FRUIT', 'PRODUCT_QUALITY']
+const SPOILED: readonly string[] = ['SPOILED_FRUIT', 'PRODUCT_QUALITY']
+/**
+ * Actions of the detail header for this account and status (none once closed). CUSTOMER_REPORT_MANAGE reviews,
+ * resolves and rejects; "Xác nhận hoàn tiền" needs PAYMENT_REFUND and a payment to refund; "Kiểm tra lô" a spoiled-fruit
+ * report with a known batch still on sale.
+ */
+export function reportActions(report: Pick<CustomerReportDetail, 'status' | 'type' | 'refundablePaymentId' | 'batch'>, canManage: boolean, canRefund = false): ReportAction[] {
   if (!canManage || !isOpenReport(report.status)) return []
-  return report.status === 'NEW' ? ['review', 'resolve', 'reject'] : ['resolve', 'reject']
+  const actions: ReportAction[] = report.status === 'NEW' ? ['review'] : []
+  if (canRefund && report.refundablePaymentId && REFUND_TYPES.includes(report.type ?? '')) actions.push('confirm-refund')
+  actions.push('resolve', 'reject')
+  if (SPOILED.includes(report.type ?? '') && report.batch?.id && !report.batch.saleBlocked) actions.push('check-batch')
+  return actions
+}
+
+/** "Vietcombank · 0123 4567 89 · NGUYEN VAN A", masked number as the server sends it. */
+export function bankAccountText(account: ReportBankAccount | null | undefined): string {
+  if (!account) return '—'
+  const number = account.masked ? account.accountNumber : account.accountNumber.replace(/(\d{4})(?=\d)/g, '$1 ')
+  return [account.bankName, number, account.accountHolder].map(value => value?.trim()).filter(Boolean).join(' · ') || '—'
+}
+/** "2 phản ánh khác cùng lô trong 24 giờ" for the batch block of the detail. */
+export function sameBatchText(count: number): string {
+  return count ? `${count} phản ánh khác về cùng lô.` : 'Chưa có phản ánh nào khác về lô này.'
+}
+
+export const TRANSFER_REF_MAX = 64
+export interface ConfirmRefundValues { transferReference: string; note: string; [key: string]: string }
+export function validateConfirmRefund(values: ConfirmRefundValues): Record<string, string> {
+  const errors: Record<string, string> = {}
+  const ref = values.transferReference.trim()
+  if (!ref) errors.transferReference = 'Nhập mã giao dịch chuyển khoản trên sao kê hoặc ứng dụng ngân hàng.'
+  else if (ref.length > TRANSFER_REF_MAX) errors.transferReference = `Mã giao dịch tối đa ${TRANSFER_REF_MAX} ký tự.`
+  if (values.note.trim().length > DECISION_NOTE_MAX) errors.note = `Tối đa ${DECISION_NOTE_MAX} ký tự.`
+  return errors
+}
+export function confirmRefundBody(values: ConfirmRefundValues) {
+  const note = values.note.trim()
+  return { transferReference: values.transferReference.trim(), ...(note ? { note } : {}) }
 }
 
 /** One sentence: where the report stands and the next step for this account. */
@@ -130,11 +172,12 @@ export interface DecisionValues { resolution: string; note: string; [key: string
 export function validateDecision(values: DecisionValues, allowed: readonly ReportResolution[]): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!allowed.includes(values.resolution as ReportResolution)) errors.resolution = 'Chọn kết quả xử lý.'
-  if (values.note.trim().length > DECISION_NOTE_MAX) errors.note = `Tối đa ${DECISION_NOTE_MAX} ký tự.`
+  if (values.resolution === 'NOT_VALID' && !values.note.trim()) errors.note = 'Ghi lý do từ chối (khách có thể hỏi lại).'
+  else if (values.note.trim().length > DECISION_NOTE_MAX) errors.note = `Tối đa ${DECISION_NOTE_MAX} ký tự.`
   return errors
 }
 /** ReportDecisionRequest: the note only when there is one. */
-export function decisionBody(values: DecisionValues): ReportDecisionBody {
+export function decisionBody(values: DecisionValues): Omit<ReportDecisionBody, 'resolution'> & { resolution: ReportResolution } {
   const note = values.note.trim()
   return { resolution: values.resolution as ReportResolution, ...(note ? { note } : {}) }
 }
@@ -147,5 +190,8 @@ export function reportActionError(error: unknown): unknown {
   const code = errorCode(error)
   if (code === 'REPORT_ALREADY_CLOSED') return new ApiError(409, REPORT_CLOSED)
   if (code === 'REPORT_NOT_NEW') return new ApiError(409, REPORT_NOT_NEW)
+  if (code === 'REFUND_TRANSFER_REF_USED') return new ApiError(409, 'Mã giao dịch này đã được dùng cho một lần hoàn tiền khác. Kiểm tra lại mã trên sao kê.')
+  if (code === 'PAYMENT_ALREADY_REFUNDED') return new ApiError(409, 'Khoản thanh toán của đơn đã được hoàn tiền trước đó; không chuyển khoản thêm. Thông tin đã được tải lại.')
+  if (code === 'BATCH_ALREADY_BLOCKED') return new ApiError(409, 'Lô này đã tạm ngừng bán trước đó. Thông tin đã được tải lại.')
   return new ApiError(409, 'Trạng thái phản ánh vừa thay đổi. Thông tin đã được tải lại; kiểm tra rồi thử lại.')
 }

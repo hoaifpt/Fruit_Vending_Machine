@@ -26,7 +26,7 @@ import { RefundDialog } from '../refund-parts.tsx'
 import type { RefundTarget } from '../refund-parts.tsx'
 import {
   CANDIDATE_TYPES, CANDIDATE_TYPE_LABELS, NO_PAYER, PENDING_FILTER_KEYS, REFUNDED_FILTER_KEYS, REFUND_REASONS, REFUND_REASON_LABELS, blockedText, candidateQuery,
-  candidateTypeLabel, focusCandidate, pageValue, payerLines, readRefundFilters, refundCase, refundListQuery, refundOf, refundReasonLabel, summaryQuery, summaryRows,
+  candidateTypeLabel, focusCandidate, pageValue, payerLines, refundAccountLines, readRefundFilters, refundCase, refundListQuery, refundOf, refundReasonLabel, summaryQuery, summaryRows,
 } from '../refunds.ts'
 import type { RefundFilters } from '../refunds.ts'
 import { ticketPath } from '../tickets.ts'
@@ -106,6 +106,14 @@ function RefundsPage() {
 
 // ---- "Cần hoàn tiền"
 
+/** The account the customer gave in the report (Đợt 3), else the payer of the webhook. */
+function AccountCell({ row }: { row: RefundCandidate }) {
+  const lines = refundAccountLines(row)
+  if (!lines?.fromReport) return <PayerCell payer={row.payer ?? null} />
+  return <span className="grid gap-0.5"><span className="font-medium">{lines.name}</span><span className="font-mono text-[13px] break-all">{lines.account}</span>
+    <span className="text-xs text-muted-foreground">{lines.bank} · khách khai trong phản ánh</span></span>
+}
+
 function PayerCell({ payer }: { payer: RefundCandidate['payer'] | null }) {
   const lines = payerLines(payer)
   if (!lines) return <span className="block max-w-[28ch] text-xs text-muted-foreground">{NO_PAYER}</span>
@@ -137,7 +145,7 @@ function Candidates({ state, filters, canRecord, open, onPage, clearFocus }: {
     </span> },
     { head: 'Máy', nowrap: true, secondary: true, cell: row => row.order?.machineCode ?? '—' },
     { head: 'Số tiền', nowrap: true, cell: row => <span className="font-semibold">{formatMoney(row.amount)}</span> },
-    { head: 'Chuyển khoản tới', cell: row => <PayerCell payer={row.payer} /> },
+    { head: 'Chuyển khoản tới', cell: row => <AccountCell row={row} /> },
     { head: 'Chờ từ', cell: row => <span className="grid gap-0.5">{formatDateTime(row.waitingSince ?? row.paidAt)}
       {row.paymentId && <Link to={paymentPath(row.paymentId)} className={`${BASE_LINK} text-xs`}>Mở thanh toán</Link>}</span> },
     { head: 'Thao tác', cell: row => canRecord && row.paymentId && row.order?.id

@@ -106,7 +106,7 @@ test('figures: the server values, money as VND, counts plain; netRevenue first; 
   assert.match(figureText({ money: true }, -17500), /^-17\.500\s₫$/)
   assert.equal(figureText({ money: false }, 1234), '1.234')
   assert.deepEqual(refundsByReason(summary).map(row => [row.reason, row.amount]),
-    [['DISPENSE_FAILED', 35000], ['LATE_PAYMENT', 0], ['DUPLICATE_PAYMENT', 0], ['PRODUCT_QUALITY', 35000], ['OTHER', 0]])
+    [['DISPENSE_FAILED', 35000], ['LATE_PAYMENT', 0], ['DUPLICATE_PAYMENT', 0], ['SPOILED_FRUIT', 0], ['WRONG_ITEM', 0], ['PRODUCT_QUALITY', 35000], ['OTHER', 0]])
   assert.equal(refundsByReason(summary)[0].label, 'Nhả hàng thất bại')
   assert.equal(hasActivity(summary), true)
   assert.equal(hasActivity({ ordersSold: 0, deliveredRefunds: 0, moneyCollected: 0, moneyRefunded: { total: 0 }, failedDispenses: 0 }), false)
@@ -214,7 +214,7 @@ test('mock definitions: sale at completed_at (not paid_at); delivered refunds ap
   assert.equal(today.moneyCollected, 52500, 'payments of today by paid_at (the one paid yesterday is not)')
   assert.equal(today.moneyRefunded.total, 70000)
   assert.equal(today.moneyRefunded.byReason.DISPENSE_FAILED, 35000)
-  assert.deepEqual(Object.keys(today.moneyRefunded.byReason), ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'PRODUCT_QUALITY', 'OTHER'])
+  assert.deepEqual(Object.keys(today.moneyRefunded.byReason), ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'SPOILED_FRUIT', 'WRONG_ITEM', 'PRODUCT_QUALITY', 'OTHER'])
   assert.equal(today.failedDispenses, 2)
   assert.deepEqual(today.filters, { from: TODAY, to: TODAY, machineIds: [], productIds: [], zone: 'Asia/Ho_Chi_Minh' })
   // The day of the sale keeps the sale; the refund is not there.

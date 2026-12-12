@@ -2,6 +2,8 @@
 // from it against the declared quantity; create a batch in a Sheet where the expiry is checked against the
 // manufacture time as it is typed. Batches are immutable: no edit and no delete anywhere.
 // ADMIN and STAFF: view (BATCH_READ, route guard) and create (BATCH_CREATE). The loaded figure needs INVENTORY_READ.
+// Đợt 3 (ĐX-7): a batch stopped by "Kiểm tra lô" or by 2 spoiled-fruit reports in 24 h shows "Tạm ngừng bán" (the kiosk
+// skips its bowls); ADMIN sells it again with "Mở bán lại".
 import { useState } from 'react'
 import { PackagePlus } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
@@ -20,16 +22,18 @@ import {
   expiryHint, expiryMin, expiryProblem, loadedView, parseQuantity, readBatchFilters, validateBatch,
 } from '../batches.ts'
 import type { BatchValues, LoadedCount } from '../batches.ts'
-import { Badge, DataTable, FormSheet, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog, useForm } from '../kit.tsx'
+import { Badge, ConfirmDialog, DataTable, FormSheet, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useProductOptions } from '../options.ts'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 
 function BatchesPage() {
-  const { can } = useSession()
+  const { can, roles } = useSession()
   const canCreate = can('BATCH_CREATE')
   const canSeeStock = can('INVENTORY_READ')
+  const canResume = roles.includes('ADMIN')
+  const resume = useDialog<Batch>()
   const { params, update } = useQueryParams()
   const filters = readBatchFilters(params)
   const query = batchListQuery(filters, PAGE_SIZE)
@@ -48,7 +52,14 @@ function BatchesPage() {
   const clearFilters = () => update(clearFiltersPatch(BATCH_FILTER_KEYS))
 
   const columns: Column<Batch>[] = [
-    { head: 'Mã lô', sortKey: 'batchCode', nowrap: true, cell: batch => <span className="font-mono text-[13px] font-medium">{batch.batchCode}</span> },
+    { head: 'Mã lô', sortKey: 'batchCode', nowrap: true, cell: batch => <span className="grid justify-items-start gap-1">
+      <span className="font-mono text-[13px] font-medium">{batch.batchCode}</span>
+      {batch.saleBlocked && <span className="grid justify-items-start gap-1" data-figure="batch-blocked">
+        <span className="rounded-md bg-status-danger px-1.5 py-0.5 text-xs font-medium text-status-danger-foreground">Tạm ngừng bán</span>
+        {batch.saleBlockedReason && <span className="max-w-[28ch] text-xs whitespace-normal text-muted-foreground">{batch.saleBlockedReason}</span>}
+        {canResume && batch.id && <Button type="button" size="sm" variant="outline" className="h-7 max-sm:h-11" aria-label={`Mở bán lại lô ${batch.batchCode ?? ''}`} onClick={() => resume.open(batch)}>Mở bán lại</Button>}
+      </span>}
+    </span> },
     { head: 'Sản phẩm', cell: batch => <span className="grid gap-0.5">
       <span className="font-medium">{batch.productName}</span>
       <span className="font-mono text-xs text-muted-foreground">{batch.productSku}</span>
@@ -82,6 +93,9 @@ function BatchesPage() {
     {canSeeStock && !forbidden && <p className="sr-only" role="status">{loaded.loading && ids.length ? 'Đang đếm số hộp đã nạp của các lô…' : ''}</p>}
     {data && <Pagination page={data.page} totalPages={data.totalPages} totalElements={data.totalElements} onPage={next => update({ page: next ? String(next) : undefined })} />}
     {dialog.value && <BatchSheet close={dialog.close} done={state.reload} />}
+    {resume.value && <ConfirmDialog title={`Mở bán lại lô ${resume.value.batchCode ?? ''}?`} confirmLabel="Mở bán lại" close={resume.close} successDescription={null}
+      message="Kiosk bán lại các tô còn trong máy của lô này. Chỉ mở khi đã kiểm tra lô và lấy hết tô hư ra khỏi máy."
+      onConfirm={async () => { await batchesApi.resumeSale(resume.value!.id!); state.reload() }} />}
   </>
 }
 

@@ -6,21 +6,27 @@
 // "Từ chối" (SPAM / DUPLICATE); RESOLVED and REJECTED are final. A refund is recorded on W-12 (link with the order and
 // the work order), which closes the open reports of the order by itself. STAFF only reaches reports of their own work
 // orders (404 otherwise).
+// Đợt 3 (ĐX-7, KM-05): an order report shows the bank account the customer gave (full with PAYMENT_REFUND), the batch
+// of the sold bowl with its other reports; "Xác nhận hoàn tiền" records the transfer from here (order REFUNDED with the
+// reason of the report type), "Từ chối" takes a reason, "Kiểm tra lô" stops selling the batch and opens the work orders
+// that take its bowls out.
 import { useEffect, useState } from 'react'
 import { ImageOff } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { customerReportsApi } from '../../api/resources.ts'
 import { safeMediaUrl } from '../../lib/media-url.ts'
-import type { CustomerReportDetail, ReportResolution } from '../../api/resources.ts'
+import type { CheckBatchResult, CustomerReportDetail, ReportDecisionBody } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
-import { Textarea } from '../../components/ui/input.tsx'
-import { formatDate, formatDateTime } from '../../lib/format.ts'
+import { Input, Textarea } from '../../components/ui/input.tsx'
+import { formatDate, formatDateTime, formatMoney } from '../../lib/format.ts'
 import { Badge, ConfirmDialog, ErrorState, FormDialog, Link, Loading, PageHead, ValidationError, useDialog, useForm } from '../kit.tsx'
 import {
-  CUSTOMER_REPORTS_PATH, DECISION_NOTE_MAX, REJECT_OPTIONS, RESOLUTION_LABELS, RESOLVE_OPTIONS, contactText, decisionBody, refundLinkOf, reportActionError, reportActions,
-  reportNextStep, reportTypeLabel, resolutionLabel, sizeText, validateDecision, verdictHelp, verdictLabel,
+  CUSTOMER_REPORTS_PATH, DECISION_NOTE_MAX, REJECT_OPTIONS, RESOLUTION_LABELS, RESOLVE_OPTIONS, TRANSFER_REF_MAX, bankAccountText, confirmRefundBody, contactText, customerReportPath,
+  decisionBody, refundLinkOf, reportActionError, reportActions, reportNextStep, reportTypeLabel, resolutionLabel, sameBatchText, sizeText, validateConfirmRefund, validateDecision,
+  verdictHelp, verdictLabel,
 } from '../customer-reports.ts'
+import type { ReportResolution } from '../customer-reports.ts'
 import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
 import { shortId } from '../order-detail.ts'
 import { ticketPath } from '../tickets.ts'
@@ -29,13 +35,14 @@ import { useSession } from '../useSession.ts'
 
 const BACK = { to: CUSTOMER_REPORTS_PATH, label: 'Danh sách phản ánh' }
 const DL = 'grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[14px] [&_dt]:text-muted-foreground'
-type Decision = 'review' | 'resolve' | 'reject'
+type Decision = 'review' | 'resolve' | 'reject' | 'confirm-refund' | 'check-batch'
 
 function CustomerReportDetailPage({ reportId }: { reportId: string }) {
   const { can } = useSession()
   const canManage = can('CUSTOMER_REPORT_MANAGE'), canRefund = can('PAYMENT_REFUND'), canOrders = can('ORDER_READ')
   const report = useApi(signal => customerReportsApi.get(reportId, signal), reportId)
   const dialog = useDialog<Decision>()
+  const [batchResult, setBatchResult] = useState<CheckBatchResult | null>(null)
   const data = report.data
 
   if (report.error && !data) {
@@ -51,20 +58,23 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
   }
   if (!data) return <><PageHead title="Phản ánh của khách" back={BACK} /><Loading label="Đang tải phản ánh…" rows={6} /></>
 
-  const actions = reportActions(data, canManage)
+  const actions = reportActions(data, canManage, canRefund)
   const refundLink = refundLinkOf(data, canRefund)
   return <>
     <PageHead title={`Phản ánh ${data.code ?? ''}`} back={BACK} subtitle={`${reportTypeLabel(data.type)} · máy ${data.machineCode ?? '—'} · gửi lúc ${formatDateTime(data.createdAt)}`}
       actions={actions.length ? <div className="flex flex-wrap gap-2">
         {actions.includes('review') && <Button type="button" variant="outline" onClick={() => dialog.open('review')}>Nhận xử lý</Button>}
-        {actions.includes('resolve') && <Button type="button" onClick={() => dialog.open('resolve')}>Giải quyết</Button>}
+        {actions.includes('confirm-refund') && <Button type="button" onClick={() => dialog.open('confirm-refund')}>Xác nhận hoàn tiền</Button>}
+        {actions.includes('check-batch') && <Button type="button" variant="outline" onClick={() => dialog.open('check-batch')}>Kiểm tra lô</Button>}
+        {actions.includes('resolve') && <Button type="button" variant={actions.includes('confirm-refund') ? 'outline' : 'default'} onClick={() => dialog.open('resolve')}>Giải quyết</Button>}
         {actions.includes('reject') && <Button type="button" variant="destructive-outline" onClick={() => dialog.open('reject')}>Từ chối</Button>}
       </div> : undefined} />
     <section aria-labelledby="report-next" className="mb-5 rounded-xl border bg-muted/40 p-4">
       <h2 id="report-next" className="mb-1.5! flex flex-wrap items-center gap-2 text-base font-semibold"><Badge domain="customerReport" explain value={data.status} /></h2>
       <p className="text-[14px]">{reportNextStep(data, canManage, canRefund)}</p>
-      {refundLink && <p className="mt-2! text-[14px]"><Link to={refundLink} className={LINK}>Ghi nhận hoàn tiền cho đơn {data.order?.orderCode ?? ''}</Link></p>}
+      {refundLink && !actions.includes('confirm-refund') && <p className="mt-2! text-[14px]"><Link to={refundLink} className={LINK}>Ghi nhận hoàn tiền cho đơn {data.order?.orderCode ?? ''}</Link></p>}
     </section>
+    {batchResult && <BatchResult result={batchResult} />}
     <div className="grid gap-x-5 lg:grid-cols-2">
       <section className={PANEL} aria-labelledby="report-info">
         <h2 id="report-info" className={HEADING}>Khách báo</h2>
@@ -74,6 +84,8 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
           <dt>Mã đơn khách nhập</dt><dd className="font-mono text-[13px] break-all">{data.orderCodeInput || '—'}</dd>
           <dt>Mô tả</dt><dd className="break-words whitespace-pre-wrap">{data.description?.trim() || '—'}</dd>
           <dt>Liên hệ</dt><dd className="break-words">{contactText(data.contact)}{data.contact?.masked ? <span className="block text-xs text-muted-foreground">Đã che; chỉ quản trị viên xem được đầy đủ.</span> : null}</dd>
+          {data.bankAccount && <><dt>Tài khoản nhận hoàn</dt><dd className="break-words" data-figure="report-bank">{bankAccountText(data.bankAccount)}
+            {data.bankAccount.masked && <span className="block text-xs text-muted-foreground">Số tài khoản đã che; chỉ người có quyền hoàn tiền xem được đầy đủ.</span>}</dd></>}
           <dt>Gửi lúc</dt><dd>{formatDateTime(data.createdAt)}</dd>
         </dl>
       </section>
@@ -84,7 +96,13 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
           <dt>Đơn</dt><dd>{data.order?.id
             ? <span className="flex flex-wrap items-center gap-2">{canOrders ? <Link to={`/admin/orders/${data.order.id}`} className={LINK}>{data.order.orderCode ?? shortId(data.order.id)}</Link> : <span className="font-mono text-[13px]">{data.order.orderCode}</span>}<Badge domain="order" value={data.order.status} /></span>
             : '—'}</dd>
-          {data.batch && <><dt>Lô của hộp đã bán</dt><dd>{data.batch.batchCode ?? '—'} · {data.batch.productName ?? ''}{data.batch.expiresAt ? `, hạn ${formatDate(data.batch.expiresAt)}` : ''}</dd></>}
+          {data.batch && <><dt>Lô của hộp đã bán</dt><dd>
+            <span className="flex flex-wrap items-center gap-2">{data.batch.batchCode ?? '—'} · {data.batch.productName ?? ''}{data.batch.expiresAt ? `, hạn ${formatDate(data.batch.expiresAt)}` : ''}
+              {data.batch.saleBlocked && <span className="rounded-md bg-status-danger px-1.5 py-0.5 text-xs font-medium text-status-danger-foreground">Tạm ngừng bán</span>}</span>
+            <span className="block text-[13px] text-muted-foreground">{sameBatchText(data.batch.sameBatchReports?.length ?? 0)}</span>
+            {!!data.batch.sameBatchReports?.length && <ul className="mt-1 grid gap-0.5 text-[13px]">{data.batch.sameBatchReports.map(other => <li key={other.id}>
+              <Link to={customerReportPath(other.id)} className={LINK}>{other.code}</Link> · {formatDateTime(other.createdAt)}</li>)}</ul>}
+          </dd></>}
           <dt>Phiếu sự cố</dt><dd>{data.workOrder?.id
             ? <span className="flex flex-wrap items-center gap-2"><Link to={ticketPath(data.workOrder.id)} className={LINK}>{data.workOrder.code ?? shortId(data.workOrder.id)}</Link><Badge domain="ticket" value={data.workOrder.status} /></span>
             : '—'}</dd>
@@ -102,6 +120,8 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
         report.reload()
       }} />}
     {(dialog.value === 'resolve' || dialog.value === 'reject') && <DecisionDialog kind={dialog.value} report={data} close={dialog.close} done={report.reload} />}
+    {dialog.value === 'confirm-refund' && <ConfirmRefundDialog report={data} close={dialog.close} done={report.reload} />}
+    {dialog.value === 'check-batch' && <CheckBatchDialog report={data} close={dialog.close} done={result => { if (result) setBatchResult(result); report.reload() }} />}
   </>
 }
 
@@ -114,7 +134,7 @@ function DecisionDialog({ kind, report, close, done }: { kind: 'resolve' | 'reje
       const errors = validateDecision(form.values, options)
       if (Object.keys(errors).length) throw new ValidationError(errors)
       const body = decisionBody(form.values)
-      try { await (kind === 'resolve' ? customerReportsApi.resolve(report.id ?? '', body) : customerReportsApi.reject(report.id ?? '', body)) } catch (error) {
+      try { await (kind === 'resolve' ? customerReportsApi.resolve(report.id ?? '', body as ReportDecisionBody) : customerReportsApi.reject(report.id ?? '', body as Parameters<typeof customerReportsApi.reject>[1])) } catch (error) {
         if (error instanceof ApiError && error.status === 409) done()
         throw reportActionError(error)
       }
@@ -132,11 +152,61 @@ function DecisionDialog({ kind, report, close, done }: { kind: 'resolve' | 'reje
       {form.errors.resolution && <small className="mt-1 block text-xs font-medium text-destructive">{form.errors.resolution}</small>}
       {kind === 'resolve' && <p className={`${HINT} mt-2!`}>Chọn “Đã hoàn tiền” chỉ khi tiền đã được ghi nhận hoàn ở màn Hoàn tiền; ghi nhận hoàn tiền ở đó tự giải quyết phản ánh.</p>}
     </fieldset>
-    <FormField label="Ghi chú (không bắt buộc)" error={form.errors.note} hint={`${form.values.note.trim().length}/${DECISION_NOTE_MAX} ký tự. Không ghi số tài khoản của khách.`}>
+    <FormField label={form.values.resolution === 'NOT_VALID' ? 'Lý do từ chối' : 'Ghi chú (không bắt buộc)'} required={form.values.resolution === 'NOT_VALID'} error={form.errors.note} hint={`${form.values.note.trim().length}/${DECISION_NOTE_MAX} ký tự. Không ghi số tài khoản của khách.`}>
       <Textarea value={form.values.note} maxLength={DECISION_NOTE_MAX} onChange={event => form.set('note')(event.target.value)} />
     </FormField>
     <p className={`${HINT} mt-3!`}>Không hoàn tác được: phản ánh đã giải quyết hoặc từ chối không mở lại.</p>
   </FormDialog>
+}
+
+/** KM-05 step 4: the admin transferred the money to the customer's account, then records the transfer reference here. */
+function ConfirmRefundDialog({ report, close, done }: { report: CustomerReportDetail; close: () => void; done: () => void }) {
+  const form = useForm({ transferReference: '', note: '' })
+  return <FormDialog title={`Xác nhận hoàn tiền phản ánh ${report.code ?? ''}`} submitLabel="Xác nhận đã hoàn tiền" close={close} onFieldErrors={form.setErrors}
+    onSubmit={async () => {
+      const errors = validateConfirmRefund(form.values)
+      if (Object.keys(errors).length) throw new ValidationError(errors)
+      try { await customerReportsApi.confirmRefund(report.id ?? '', confirmRefundBody(form.values)) } catch (error) {
+        if (error instanceof ApiError && error.status === 409) done()
+        throw reportActionError(error)
+      }
+      done()
+    }}>
+    <dl className="mb-4 grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-1.5 rounded-lg border bg-muted/40 p-3 text-[14px] [&_dt]:text-muted-foreground">
+      <dt>Đơn</dt><dd className="font-mono text-[13px]">{report.order?.orderCode ?? '—'}</dd>
+      {report.refundedAmount != null && <><dt>Số tiền</dt><dd className="font-semibold">{formatMoney(report.refundedAmount)}</dd></>}
+      <dt>Chuyển tới</dt><dd className="break-words">{bankAccountText(report.bankAccount)}</dd>
+    </dl>
+    <FormField label="Mã giao dịch chuyển khoản" required error={form.errors.transferReference} hint="Trên sao kê hoặc ứng dụng ngân hàng sau khi chuyển." className="mb-3">
+      <Input value={form.values.transferReference} maxLength={TRANSFER_REF_MAX} autoComplete="off" className="font-mono" onChange={event => form.set('transferReference')(event.target.value)} />
+    </FormField>
+    <FormField label="Ghi chú (không bắt buộc)" error={form.errors.note}>
+      <Textarea value={form.values.note} maxLength={DECISION_NOTE_MAX} onChange={event => form.set('note')(event.target.value)} />
+    </FormField>
+    <p className={`${HINT} mt-3!`}>Đơn chuyển sang “Đã hoàn tiền” và phản ánh được giải quyết. Không hoàn tác được; mỗi khoản chỉ hoàn một lần.</p>
+  </FormDialog>
+}
+
+/** KM-05 step 5: the batch stops selling; one work order per machine holding its bowls takes them out. */
+function CheckBatchDialog({ report, close, done }: { report: CustomerReportDetail; close: () => void; done: (result?: CheckBatchResult) => void }) {
+  return <ConfirmDialog title={`Kiểm tra lô ${report.batch?.batchCode ?? ''}?`} confirmLabel="Tạm ngừng bán lô" danger close={close} successDescription={null}
+    message={<>Kiosk ngừng bán mọi tô của lô <strong>{report.batch?.batchCode}</strong> ({report.batch?.productName}). Hệ thống tạo phiếu cho nhân viên ra máy “Mở tất cả” lấy tô cùng lô rồi check-out. Mở bán lại ở màn Lô hàng khi đã kiểm tra xong.</>}
+    onConfirm={async () => {
+      try { done(await customerReportsApi.checkBatch(report.id ?? '')) } catch (error) {
+        if (error instanceof ApiError && error.status === 409) done()
+        throw reportActionError(error)
+      }
+    }} />
+}
+
+/** What "Kiểm tra lô" did, kept on the page: the batch is off sale and the work orders to take its bowls out. */
+function BatchResult({ result }: { result: CheckBatchResult }) {
+  return <section role="status" aria-labelledby="batch-result" className="mb-5 rounded-xl border border-status-danger-foreground/40 bg-status-danger/40 p-4 text-[14px]">
+    <h2 id="batch-result" className="mb-1! text-base font-semibold">Lô {result.batch.batchCode} đã tạm ngừng bán</h2>
+    <p>{result.workOrders.length ? 'Đã tạo phiếu lấy tô cùng lô ra khỏi máy:' : 'Không máy nào còn tô của lô này.'}</p>
+    {!!result.workOrders.length && <ul className="mt-1 grid gap-0.5">{result.workOrders.map(order => <li key={order.id}>
+      <Link to={ticketPath(order.id)} className={LINK}>{order.code}</Link> · máy {order.machineCode} · {order.bowls} tô</li>)}</ul>}
+  </section>
 }
 
 // ---- photos: blob photos come with short-lived signed URLs (backend #80, BE-80-CORS) shown straight in <img>; rows not

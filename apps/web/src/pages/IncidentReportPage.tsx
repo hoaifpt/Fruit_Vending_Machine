@@ -3,20 +3,25 @@
 // /public/report-forms/{token}: machine, types, photo limits); a wrong or rotated token (404) shows how to get a working
 // QR instead of the form. Rules and error mapping live in features/incident/incident.ts; contract in api.yaml
 // (backend #74). Every accepted report answers the same receipt, whatever the order.
+// Đợt 3 (ĐX-6, ĐX-7): /report/o/{orderToken} is Form 1 "Sự cố đơn hàng": the order shown read-only (no order code to
+// type), name, phone, details and the bank account to refund to required, a photo for "Nhận sai món" / "Trái cây hư";
+// 410 after 7 days shows who to call. The machine QR is Form 2 "Sự cố máy" once the backend sends `kind: MACHINE`.
 import { CircleAlert, CircleCheck, ImagePlus, Info, LoaderCircle, Moon, QrCode, RotateCw, Send, Sun, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import { publicReportsApi } from '../api/resources'
-import type { ReportForm, ReportSubmitted } from '../api/resources'
+import type { OrderReportForm, OrderReportSubmitted, ReportForm } from '../api/resources'
 import { Button } from '../components/ui/button'
 import { FormField } from '../components/ui/form-field'
 import { Input, Textarea } from '../components/ui/input'
 import {
-  buildReportForm, CONTACT_NAME_MAX, describeIncidentError, DESCRIPTION_MAX, draftFromSearch, emptyDraft, firstErrorField, formLoadProblem, GONE_MESSAGE,
-  limitsOf, megabytes, offeredTypes, photoError, PHOTO_TYPES, thankYouMessage, tokenFromPath, typeOption, validateIncident, waitText,
+  ACCOUNT_HOLDER_MAX, BANK_NAME_MAX, buildOrderReportForm, buildReportForm, CONTACT_NAME_MAX, describeIncidentError, DESCRIPTION_MAX, draftFromSearch, emptyDraft, EXPIRED_MESSAGE,
+  firstErrorField, formLoadProblem, GONE_MESSAGE, limitsOf, megabytes, offeredOrderTypes, offeredTypes, orderThankYou, orderTokenFromPath, photoError, photoLabel, PHOTO_TYPES,
+  tokenFromPath, typeOption, validateIncident, validateOrderIncident, waitText,
 } from '../features/incident/incident'
 import type { FormLoadProblem, IncidentDraft, IncidentFailure, IncidentField, IncidentFieldErrors, Photo, ReportType } from '../features/incident/incident'
 import { useTheme } from '../lib/theme'
+import { formatDateTime, formatMoney } from '../lib/format'
 
 // Same ink and focus treatment as the login page (DESIGN.md); dark mode uses the shared --ui-* tokens.
 const INK = 'text-[oklch(0.316_0.05_163)] dark:text-foreground'
@@ -39,22 +44,29 @@ function ThemeToggle() {
 /** Wall clock for the Retry-After wait (read in event handlers and timers only). */
 const clock = () => Date.now()
 
-type Load = { kind: 'loading' } | { kind: 'ready'; form: ReportForm } | FormLoadProblem | { kind: 'missing' }
+type Load = { kind: 'loading' } | { kind: 'ready'; form: ReportForm; order?: OrderReportForm } | FormLoadProblem | { kind: 'missing' }
 
 function IncidentReportPage() {
-  const [token] = useState(() => tokenFromPath(window.location.pathname))
+  const [route] = useState(() => {
+    const order = orderTokenFromPath(window.location.pathname)
+    return order ? { token: order, byOrder: true } : { token: tokenFromPath(window.location.pathname), byOrder: false }
+  })
+  const { token, byOrder } = route
   const [load, setLoad] = useState<Load>(() => (token ? { kind: 'loading' } : { kind: 'missing' }))
   const [attemptLoad, setAttemptLoad] = useState(0)
 
   useEffect(() => {
     if (!token) return
     const controller = new AbortController()
-    publicReportsApi.form(token, controller.signal).then(
-      form => { if (!controller.signal.aborted) setLoad({ kind: 'ready', form }) },
+    const read: Promise<Load> = byOrder
+      ? publicReportsApi.orderForm(token, controller.signal).then(order => ({ kind: 'ready', order, form: { machineCode: order.machineCode, machineName: order.machineName ?? undefined, types: order.types, maxPhotos: order.maxPhotos, maxPhotoBytes: order.maxPhotoBytes } }))
+      : publicReportsApi.form(token, controller.signal).then(form => ({ kind: 'ready', form }))
+    read.then(
+      next => { if (!controller.signal.aborted) setLoad(next) },
       error => { if (!controller.signal.aborted) setLoad(formLoadProblem(error)) },
     )
     return () => controller.abort()
-  }, [token, attemptLoad])
+  }, [token, byOrder, attemptLoad])
   const retry = () => { setLoad({ kind: 'loading' }); setAttemptLoad(value => value + 1) }
 
   return (
@@ -64,8 +76,8 @@ function IncidentReportPage() {
         <ThemeToggle />
       </div>
       <div className="mx-auto w-full max-w-[520px] px-4 pt-4 pb-12">
-        {load.kind === 'ready' ? <ReportFormView token={token} form={load.form} onGone={() => setLoad({ kind: 'gone' })} />
-          : load.kind === 'loading' ? <div role="status" className={`${CARD} flex items-center gap-3 text-[16px]`}><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Đang mở trang báo sự cố của máy…</div>
+        {load.kind === 'ready' ? <ReportFormView token={token} form={load.form} order={load.order} onGone={() => setLoad({ kind: 'gone' })} onExpired={() => setLoad({ kind: 'expired' })} />
+          : load.kind === 'loading' ? <div role="status" className={`${CARD} flex items-center gap-3 text-[16px]`}><LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />{byOrder ? 'Đang mở đơn hàng của bạn…' : 'Đang mở trang báo sự cố của máy…'}</div>
           : <Problem load={load} retry={retry} />}
       </div>
     </main>
@@ -75,10 +87,11 @@ function IncidentReportPage() {
 function Problem({ load, retry }: { load: Exclude<Load, { kind: 'loading' } | { kind: 'ready' }>; retry: () => void }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { headingRef.current?.focus() }, [load.kind])
-  const title = load.kind === 'missing' ? 'Hãy quét mã QR trên máy' : load.kind === 'gone' ? 'Mã QR không còn dùng được' : load.kind === 'busy' ? 'Hệ thống đang bận' : 'Chưa mở được trang báo sự cố'
+  const title = load.kind === 'missing' ? 'Hãy quét mã QR trên máy' : load.kind === 'gone' ? 'Mã QR không còn dùng được' : load.kind === 'expired' ? 'Đường dẫn đã hết hạn' : load.kind === 'busy' ? 'Hệ thống đang bận' : 'Chưa mở được trang báo sự cố'
   const text = load.kind === 'missing'
     ? 'Trang báo sự cố mở từ mã QR dán trên máy bán trái cây (hoặc nút “Báo sự cố” trên màn hình máy), để báo cáo đến đúng máy. Hãy quét lại mã QR đó bằng camera điện thoại.'
     : load.kind === 'gone' ? GONE_MESSAGE
+    : load.kind === 'expired' ? EXPIRED_MESSAGE
     : load.kind === 'busy' ? waitText(load.retryAfterSeconds)
     : `${load.message} Kiểm tra kết nối mạng rồi thử lại.`
   return <section aria-labelledby="incident-problem" className={CARD} role="alert">
@@ -89,11 +102,14 @@ function Problem({ load, retry }: { load: Exclude<Load, { kind: 'loading' } | { 
   </section>
 }
 
-function ReportFormView({ token, form, onGone }: { token: string; form: ReportForm; onGone: () => void }) {
+function ReportFormView({ token, form, order, onGone, onExpired }: { token: string; form: ReportForm; order?: OrderReportForm; onGone: () => void; onExpired: () => void }) {
   const limits = limitsOf(form)
-  const types = offeredTypes(form)
+  const byOrder = !!order
+  // Form 2 of V33 (kind MACHINE): machine types only, no order code; the current backend's form keeps the order code.
+  const machineOnly = !byOrder && form.kind === 'MACHINE'
+  const types = byOrder ? offeredOrderTypes(order.types) : offeredTypes(form)
   const [draft, setDraft] = useState<IncidentDraft>(() => {
-    const initial = draftFromSearch(window.location.search)
+    const initial = byOrder || machineOnly ? emptyDraft() : draftFromSearch(window.location.search)
     return initial.type && !types.some(option => option.value === initial.type) ? { ...initial, type: '' } : initial
   })
   const [errors, setErrors] = useState<IncidentFieldErrors>({})
@@ -102,7 +118,7 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
   const [now, setNow] = useState(clock)
   const [attempt, setAttempt] = useState(0)
   const [pending, setPending] = useState(false)
-  const [receipt, setReceipt] = useState<ReportSubmitted | null>(null)
+  const [receipt, setReceipt] = useState<(Partial<OrderReportSubmitted> & { reportCode?: string }) | null>(null)
   const [previews, setPreviews] = useState<string[]>([])
   const consentId = useId()
 
@@ -189,21 +205,23 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
     event.preventDefault()
     if (requestRef.current || waiting) return // one report at a time; never before Retry-After
     setFormError('')
-    const fieldErrors = validateIncident(draft, limits)
+    const fieldErrors = byOrder ? validateOrderIncident(draft, limits) : validateIncident(draft, limits)
     if (firstErrorField(fieldErrors)) { fail({ fieldErrors, message: '', focus: firstErrorField(fieldErrors)!, rateLimited: false }); return }
     setErrors({})
     const controller = new AbortController()
     requestRef.current = controller
     setPending(true)
     try {
-      const result = await publicReportsApi.submit(token, buildReportForm(draft), controller.signal)
+      const result = byOrder
+        ? await publicReportsApi.orderSubmit(token, buildOrderReportForm(draft), controller.signal)
+        : await publicReportsApi.submit(token, buildReportForm(draft), controller.signal)
       if (controller.signal.aborted) return
       setReceipt(result)
     } catch (error) {
       if (controller.signal.aborted) return
       // Whatever went wrong, everything typed (and the photos) stays in the form; a rotated QR leaves the form.
       const failure = describeIncidentError(error)
-      if (failure.gone) onGone(); else fail(failure)
+      if (failure.gone) onGone(); else if (failure.expired) onExpired(); else fail(failure)
     } finally {
       requestRef.current = null
       if (!controller.signal.aborted) setPending(false)
@@ -226,23 +244,25 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
       <CircleCheck className="size-10 text-primary" aria-hidden="true" />
       <h1 id="incident-done-title" ref={successRef} tabIndex={-1} className={`rounded-sm pt-3 text-[28px] leading-tight font-bold tracking-[-0.5px] ${FOCUS}`}>Đã gửi báo cáo</h1>
       {receipt.reportCode && <p className="pt-3 text-[17px] leading-relaxed">
-        {thankYouMessage(receipt.reportCode).split(receipt.reportCode)[0]}<strong className="font-mono font-semibold tracking-wide whitespace-nowrap">{receipt.reportCode}</strong>.
+        {orderThankYou(receipt.reportCode, receipt.appended).split(receipt.reportCode)[0]}<strong className="font-mono font-semibold tracking-wide whitespace-nowrap">{receipt.reportCode}</strong>{orderThankYou(receipt.reportCode, receipt.appended).split(receipt.reportCode)[1]}
       </p>}
       {machine && <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px]"><dt className="text-muted-foreground">Máy</dt><dd className="font-medium break-words">{machine}</dd></dl>}
+      {order && <dl className="mt-1.5 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px]"><dt className="text-muted-foreground">Đơn</dt><dd className="font-mono font-medium">{order.order.orderCode}</dd></dl>}
       <p className="pt-4 text-[15px] leading-relaxed text-muted-foreground">
-        Hãy ghi lại mã báo cáo để tra cứu khi liên hệ. Nhân viên vận hành sẽ kiểm tra; báo cáo không tự hoàn tiền hay thay đổi đơn hàng.
+        {byOrder ? 'Quản trị viên sẽ kiểm tra; nếu được hoàn tiền, tiền chuyển về tài khoản ngân hàng bạn đã khai. ' : ''}Hãy ghi lại mã báo cáo để tra cứu khi liên hệ. {byOrder ? '' : 'Nhân viên vận hành sẽ kiểm tra; báo cáo không tự hoàn tiền hay thay đổi đơn hàng.'}
         {draft.contactPhone.trim() || draft.contactEmail.trim() ? ' Chúng tôi sẽ liên hệ theo thông tin bạn để lại nếu cần thêm thông tin.' : ''}
       </p>
-      <Button type="button" variant="outline" onClick={startOver} className={`mt-6 h-12 w-full rounded-lg text-base ${FOCUS}`}>Gửi báo cáo khác</Button>
+      {!byOrder && <Button type="button" variant="outline" onClick={startOver} className={`mt-6 h-12 w-full rounded-lg text-base ${FOCUS}`}>Gửi báo cáo khác</Button>}
     </section>
   )
 
   const descriptionLength = draft.description.length
   const secondsLeft = Math.max(0, Math.ceil((waitUntil - now) / 1000))
   return <>
-    <h1 className="text-[28px] leading-tight font-bold tracking-[-0.5px] min-[761px]:text-[32px]">Báo sự cố</h1>
-    <p className="pt-2 text-[16px] leading-normal text-muted-foreground">Gặp vấn đề khi mua trái cây? Gửi báo cáo, không cần tài khoản. Trường có dấu <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">sao</span> là bắt buộc.</p>
-    {machine && <p className="mt-4 rounded-lg border bg-card px-4 py-3 text-[15px]"><span className="text-muted-foreground">Máy: </span><strong className="font-semibold break-words">{machine}</strong></p>}
+    <h1 className="text-[28px] leading-tight font-bold tracking-[-0.5px] min-[761px]:text-[32px]">{byOrder ? 'Sự cố đơn hàng' : machineOnly ? 'Báo sự cố máy' : 'Báo sự cố'}</h1>
+    <p className="pt-2 text-[16px] leading-normal text-muted-foreground">{byOrder ? 'Đơn hàng của bạn đã được điền sẵn, không cần nhập mã đơn.' : 'Gặp vấn đề khi mua trái cây? Gửi báo cáo, không cần tài khoản.'} Trường có dấu <span className="text-destructive" aria-hidden="true">*</span><span className="sr-only">sao</span> là bắt buộc.</p>
+    {order ? <OrderCard order={order} machine={machine} />
+      : machine && <p className="mt-4 rounded-lg border bg-card px-4 py-3 text-[15px]"><span className="text-muted-foreground">Máy: </span><strong className="font-semibold break-words">{machine}</strong></p>}
 
     <form onSubmit={handleSubmit} noValidate aria-busy={pending} aria-labelledby="incident-form-title" className="relative mt-6 flex flex-col gap-6">
       <h2 id="incident-form-title" className="sr-only">Thông tin sự cố</h2>
@@ -263,14 +283,14 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
         {errors.type && <small id="incident-type-message" className="text-xs font-medium text-destructive">{errors.type}</small>}
       </fieldset>
 
-      <FormField label={option?.orderRequired ? 'Mã đơn' : 'Mã đơn (không bắt buộc)'} required={!!option?.orderRequired} error={errors.orderCode}
+      {!byOrder && !machineOnly && <FormField label={option?.orderRequired ? 'Mã đơn' : 'Mã đơn (không bắt buộc)'} required={!!option?.orderRequired} error={errors.orderCode}
         hint="Hiện trên màn hình máy sau khi thanh toán, dạng ORD-20261109-AB12CD34." className={FIELD}>
         <Input ref={register('orderCode')} id="incident-order" name="orderCode" autoComplete="off" autoCapitalize="characters" spellCheck={false}
           readOnly={pending} value={draft.orderCode} maxLength={32} className={`${CONTROL} uppercase`} onChange={event => update('orderCode', event.target.value)} />
-      </FormField>
+      </FormField>}
 
       <div className="flex flex-col gap-1">
-        <FormField label={option && !option.descriptionRequired ? 'Mô tả (không bắt buộc)' : 'Mô tả'} required={!option || option.descriptionRequired} error={errors.description}
+        <FormField label={byOrder ? 'Thông tin chi tiết' : option && !option.descriptionRequired ? 'Mô tả (không bắt buộc)' : 'Mô tả'} required={byOrder || !option || option.descriptionRequired} error={errors.description}
           hint={`Điều gì đã xảy ra? Tối đa ${DESCRIPTION_MAX} ký tự.`} className={FIELD}>
           <Textarea ref={register('description')} id="incident-description" name="description" rows={4} maxLength={DESCRIPTION_MAX} readOnly={pending} value={draft.description}
             className={`min-h-28 rounded-lg px-4 py-3 text-base border-[oklch(0.66_0.035_157)] dark:border-[oklch(0.55_0.02_160)] hover:border-primary ${FOCUS}`}
@@ -280,6 +300,7 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
         <span className="sr-only" aria-live="polite">{descriptionLength >= DESCRIPTION_MAX - 50 ? `Còn ${DESCRIPTION_MAX - descriptionLength} ký tự.` : ''}</span>
       </div>
 
+      {byOrder ? <OrderContact draft={draft} errors={errors} pending={pending} register={register} update={update} /> : <>
       <fieldset className="flex min-w-0 flex-col gap-4">
         <legend className="pb-1 text-[15px] font-semibold">Liên hệ{option?.contactRequired ? <span aria-hidden="true" className="text-destructive"> *</span> : ' (không bắt buộc)'}</legend>
         <p className="-mt-2 text-[14px] text-muted-foreground">{option?.contactRequired ? 'Cần số điện thoại hoặc email để nhân viên liên hệ về khoản tiền hoặc hộp trái cây.' : 'Để lại nếu bạn muốn nhân viên liên hệ lại.'}</p>
@@ -297,11 +318,13 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
         </FormField>
       </fieldset>
 
+      </>}
+
       <div className="flex flex-col gap-3">
         {/* Native file input kept for keyboard and screen readers, visually replaced by a Vietnamese button
             (the browser's own "Choose File" text follows the browser language, not the page). */}
         <div data-slot="form-field" className="flex min-w-0 flex-col gap-2">
-          <span id="incident-photo-label" className="text-[15px] font-semibold">{option?.photoRequired ? <>Ảnh tô trái cây bị hư<span aria-hidden="true" className="text-destructive"> *</span><span className="sr-only"> (bắt buộc)</span></> : 'Ảnh (không bắt buộc)'}</span>
+          <span id="incident-photo-label" className="text-[15px] font-semibold">{option?.photoRequired ? <>{photoLabel(option.value)}<span aria-hidden="true" className="text-destructive"> *</span><span className="sr-only"> (bắt buộc)</span></> : 'Ảnh (không bắt buộc)'}</span>
           <input ref={element => { photoInputRef.current = element; refs.current.photos = element }} id="incident-photo" name="photos" type="file" multiple
             accept={PHOTO_TYPES.join(',')} disabled={pending || draft.photos.length >= limits.maxPhotos} onChange={choosePhotos} className="peer sr-only"
             aria-labelledby="incident-photo-label incident-photo-button" aria-describedby="incident-photo-message" aria-invalid={errors.photos ? true : undefined} />
@@ -332,10 +355,14 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
         <label htmlFor={consentId} className="flex cursor-pointer gap-3 rounded-lg border border-[oklch(0.66_0.035_157)] bg-card px-4 py-3 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-solid has-focus-visible:outline-primary dark:border-[oklch(0.55_0.02_160)]">
           <input ref={register('consent')} id={consentId} type="checkbox" checked={draft.consent} disabled={pending} onChange={event => update('consent', event.target.checked)}
             aria-invalid={errors.consent ? true : undefined} aria-describedby="incident-consent-message" className="mt-1 size-5 shrink-0 accent-primary outline-none" />
-          <span className="text-[15px] leading-snug">Tôi đồng ý để Fruit Vending dùng thông tin liên hệ và ảnh trong báo cáo này chỉ để xử lý phản ánh.<span aria-hidden="true" className="text-destructive"> *</span></span>
+          <span className="text-[15px] leading-snug">{byOrder
+            ? 'Tôi đồng ý để Fruit Vending dùng thông tin liên hệ, tài khoản ngân hàng và ảnh trong báo cáo này chỉ để xử lý phản ánh và hoàn tiền.'
+            : 'Tôi đồng ý để Fruit Vending dùng thông tin liên hệ và ảnh trong báo cáo này chỉ để xử lý phản ánh.'}<span aria-hidden="true" className="text-destructive"> *</span></span>
         </label>
         <small id="incident-consent-message" className={errors.consent ? 'text-xs font-medium text-destructive' : 'text-xs text-muted-foreground'}>
-          {errors.consent ?? 'Thông tin liên hệ chỉ quản trị viên xem được; không hiện trên phiếu công việc của nhân viên.'}
+          {errors.consent ?? (byOrder
+            ? 'Chỉ quản trị viên xem được thông tin liên hệ và tài khoản; số tài khoản được xoá sau 30 ngày.'
+            : 'Thông tin liên hệ chỉ quản trị viên xem được; không hiện trên phiếu công việc của nhân viên.')}
         </small>
       </div>
 
@@ -364,3 +391,58 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
 }
 
 export default IncidentReportPage
+
+/** Form 1: the order of the link, read-only (the backend filled it in; nothing to type). */
+function OrderCard({ order, machine }: { order: OrderReportForm; machine: string }) {
+  const items = order.order.items.map(item => `${item.quantity} × ${item.productName}`).join(', ')
+  return <section aria-label="Đơn hàng của bạn" className="mt-4 rounded-lg border bg-card px-4 py-3">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-[15px] [&_dt]:text-muted-foreground">
+      {machine && <><dt>Máy</dt><dd className="font-medium break-words">{machine}</dd></>}
+      <dt>Mã đơn</dt><dd className="font-mono font-medium">{order.order.orderCode}</dd>
+      {items && <><dt>Món</dt><dd className="break-words">{items}</dd></>}
+      <dt>Số tiền</dt><dd className="font-medium">{formatMoney(order.order.totalAmount)}</dd>
+      <dt>Giờ mua</dt><dd>{formatDateTime(order.order.createdAt)}</dd>
+    </dl>
+    <p className="pt-2 text-[13px] text-muted-foreground">Đường dẫn này dùng được tới {formatDateTime(order.expiresAt)}.{order.openReportCode ? ` Đơn đã có phản ánh ${order.openReportCode}; gửi thêm sẽ được bổ sung vào phản ánh đó.` : ''}</p>
+  </section>
+}
+
+type Update = <K extends keyof IncidentDraft>(field: K, value: IncidentDraft[K]) => void
+/** Form 1: the four required fields of a refund (name, phone, then the bank account), e-mail optional. */
+function OrderContact({ draft, errors, pending, register, update }: {
+  draft: IncidentDraft; errors: IncidentFieldErrors; pending: boolean; register: (field: IncidentField) => (element: HTMLElement | null) => void; update: Update
+}) {
+  return <>
+    <fieldset className="flex min-w-0 flex-col gap-4">
+      <legend className="pb-1 text-[15px] font-semibold">Liên hệ<span aria-hidden="true" className="text-destructive"> *</span></legend>
+      <FormField label="Họ và tên" required error={errors.contactName} className={FIELD}>
+        <Input ref={register('contactName')} id="incident-name" name="contactName" autoComplete="name" readOnly={pending} value={draft.contactName} maxLength={CONTACT_NAME_MAX}
+          className={CONTROL} onChange={event => update('contactName', event.target.value)} />
+      </FormField>
+      <FormField label="Số điện thoại" required error={errors.contactPhone} hint="Ví dụ 0912 345 678 hoặc +84 912 345 678." className={FIELD}>
+        <Input ref={register('contactPhone')} id="incident-phone" name="contactPhone" type="tel" inputMode="tel" autoComplete="tel" readOnly={pending} value={draft.contactPhone}
+          maxLength={20} className={CONTROL} onChange={event => update('contactPhone', event.target.value)} />
+      </FormField>
+      <FormField label="Email (không bắt buộc)" error={errors.contactEmail} className={FIELD}>
+        <Input ref={register('contactEmail')} id="incident-email" name="contactEmail" type="email" inputMode="email" autoComplete="email" readOnly={pending} value={draft.contactEmail}
+          maxLength={254} className={CONTROL} onChange={event => update('contactEmail', event.target.value)} />
+      </FormField>
+    </fieldset>
+    <fieldset className="flex min-w-0 flex-col gap-4">
+      <legend className="pb-1 text-[15px] font-semibold">Tài khoản nhận tiền hoàn<span aria-hidden="true" className="text-destructive"> *</span></legend>
+      <p className="-mt-2 text-[14px] text-muted-foreground">Nếu được hoàn tiền, chúng tôi chuyển khoản vào tài khoản này. Kiểm tra kỹ số tài khoản và tên chủ tài khoản.</p>
+      <FormField label="Ngân hàng" required error={errors.bankName} hint="Ví dụ Vietcombank, MB, Techcombank." className={FIELD}>
+        <Input ref={register('bankName')} id="incident-bank" name="bankName" autoComplete="off" readOnly={pending} value={draft.bankName} maxLength={BANK_NAME_MAX}
+          className={CONTROL} onChange={event => update('bankName', event.target.value)} />
+      </FormField>
+      <FormField label="Số tài khoản" required error={errors.bankAccountNumber} hint="6 đến 20 chữ số." className={FIELD}>
+        <Input ref={register('bankAccountNumber')} id="incident-account" name="bankAccountNumber" inputMode="numeric" autoComplete="off" readOnly={pending} value={draft.bankAccountNumber}
+          maxLength={30} className={`${CONTROL} font-mono`} onChange={event => update('bankAccountNumber', event.target.value)} />
+      </FormField>
+      <FormField label="Chủ tài khoản" required error={errors.bankAccountHolder} hint="Đúng như in trên thẻ, ví dụ NGUYEN VAN A." className={FIELD}>
+        <Input ref={register('bankAccountHolder')} id="incident-holder" name="bankAccountHolder" autoComplete="off" autoCapitalize="characters" readOnly={pending} value={draft.bankAccountHolder}
+          maxLength={ACCOUNT_HOLDER_MAX} className={`${CONTROL} uppercase`} onChange={event => update('bankAccountHolder', event.target.value)} />
+      </FormField>
+    </fieldset>
+  </>
+}

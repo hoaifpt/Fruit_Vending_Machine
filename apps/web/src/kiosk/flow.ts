@@ -6,6 +6,8 @@ export const POLL_MS = 2_500
 export const MAX_POLL_BACKOFF_MS = 10_000
 export const CATALOG_REFRESH_MS = 45_000
 export const PAID_RETURN_MS = 12_000
+/** Đợt 3 (ĐX-7): with the report button on, the "lấy hàng" screen stays 2 minutes so Form 1 can be scanned there. */
+export const PAID_REPORT_HOLD_MS = 120_000
 export const ENDED_RETURN_MS = 10_000
 /** A failed dispense stays up long enough for the customer to write down or photograph the order code. */
 export const DISPENSE_FAILED_RETURN_MS = 60_000

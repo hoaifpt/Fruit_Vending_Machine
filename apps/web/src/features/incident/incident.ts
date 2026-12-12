@@ -1,13 +1,17 @@
 // Public customer report form (FE 8.2, screen P1 / K-09), opened from the machine's QR: /report/{reportToken}[?order=].
+// Đợt 3 (ĐX-6, ĐX-7): Form 1 "Sự cố đơn hàng" opens from the order's own link /report/o/{orderToken} (GET / POST
+// /public/order-reports/{orderToken}, drafts in api/drafts/incident-refund.d.ts): the order is shown read-only, no order
+// code to type, and name, phone, details and the bank account to refund to are required. Form 2 "Sự cố máy" stays on the
+// machine token with its own types (MACHINE_FAULT, SCREEN_FAULT, OTHER) when the backend says `kind: MACHINE`.
 // Contract: api.yaml (backend #74, docs/customer-reports.md): GET /public/report-forms/{reportToken} (machine, types,
 // photo limits) and POST /public/report-forms/{reportToken}/reports, multipart: part `report` (PublicReportRequest JSON)
 // and 0..3 `photos` (JPEG/PNG, at most 2 MB and 4000 x 4000 px each). Pure rules only (no React), unit-tested in
 // tests/incident-report.test.mjs.
 import { ApiError } from '../../api/client.ts'
-import type { PublicReportBody, ReportForm, ReportType } from '../../api/resources.ts'
+import type { OrderReportBody, OrderReportType, PublicReportBody, ReportForm, ReportType } from '../../api/resources.ts'
 
 export type { ReportType }
-export type IncidentField = 'type' | 'orderCode' | 'description' | 'contactName' | 'contactPhone' | 'contactEmail' | 'photos' | 'consent'
+export type IncidentField = 'type' | 'orderCode' | 'description' | 'contactName' | 'contactPhone' | 'contactEmail' | 'bankName' | 'bankAccountNumber' | 'bankAccountHolder' | 'photos' | 'consent'
 export type IncidentFieldErrors = Partial<Record<IncidentField, string>>
 
 /** Route of the form on the web; the backend's PUBLIC_REPORT_BASE_URL points here (`https://<web>/report`). */
@@ -35,11 +39,18 @@ export interface ReportTypeOption {
   photoRequired: boolean
 }
 
-/** The four types of the backend; PAID_NOT_RECEIVED needs the order code, the others a description. */
+/**
+ * Every type the pages know. Form 1 (by order): PAID_NOT_RECEIVED, WRONG_ITEM, SPOILED_FRUIT. Form 2 (by machine):
+ * MACHINE_FAULT, SCREEN_FAULT, OTHER. PRODUCT_QUALITY is the current backend's type, replaced by SPOILED_FRUIT in V33.
+ * On the machine form of the current backend PAID_NOT_RECEIVED needs the order code, the others a description.
+ */
 export const REPORT_TYPES: readonly ReportTypeOption[] = [
   { value: 'PAID_NOT_RECEIVED', label: 'Đã trả tiền nhưng không nhận hàng', help: 'Cần mã đơn hiện trên màn hình máy sau khi thanh toán và số điện thoại hoặc email.', orderRequired: true, descriptionRequired: false, contactRequired: true, photoRequired: false },
   { value: 'PRODUCT_QUALITY', label: 'Trái cây không đạt chất lượng', help: 'Mô tả vấn đề, nên kèm mã đơn; bắt buộc chụp ảnh tô trái cây bị hư và để lại số điện thoại hoặc email.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
-  { value: 'MACHINE_FAULT', label: 'Máy lỗi', help: 'Ví dụ: màn hình không phản hồi, cửa lấy hàng bị kẹt.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
+  { value: 'WRONG_ITEM', label: 'Nhận sai món', help: 'Hộp rơi xuống khác với món bạn đã chọn. Chụp ảnh hộp đã nhận.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
+  { value: 'SPOILED_FRUIT', label: 'Trái cây hư', help: 'Trái cây bị dập, úng, có mùi lạ hoặc mốc. Chụp ảnh tô trái cây bị hư.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
+  { value: 'MACHINE_FAULT', label: 'Máy lỗi', help: 'Ví dụ: cửa lấy hàng bị kẹt, máy kêu lạ, không nhận thanh toán.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
+  { value: 'SCREEN_FAULT', label: 'Màn hình lỗi', help: 'Màn hình tắt, đứng hình, không chạm được.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
   { value: 'OTHER', label: 'Khác', help: 'Mô tả ngắn vấn đề bạn gặp.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
 ]
 export const typeOption = (type: ReportType | '' | string | undefined | null): ReportTypeOption | undefined => REPORT_TYPES.find(option => option.value === type)
@@ -53,10 +64,36 @@ export function offeredTypes(form: Pick<ReportForm, 'types'> | undefined): Repor
   return listed.flatMap(type => typeOption(type) ?? [])
 }
 
+export const ORDER_REPORT_TYPES: readonly OrderReportType[] = ['PAID_NOT_RECEIVED', 'WRONG_ITEM', 'SPOILED_FRUIT']
+export const MACHINE_REPORT_TYPES: readonly ReportType[] = ['MACHINE_FAULT', 'SCREEN_FAULT', 'OTHER']
+/** Help of the order form (Form 1): the order is known, the bank account is asked instead of an order code. */
+export const ORDER_TYPE_HELP: Readonly<Record<OrderReportType, string>> = {
+  PAID_NOT_RECEIVED: 'Đã trừ tiền nhưng máy không nhả hộp, hoặc hộp không rơi xuống khay.',
+  WRONG_ITEM: 'Hộp rơi xuống khác với món bạn đã chọn. Chụp ảnh hộp đã nhận.',
+  SPOILED_FRUIT: 'Trái cây bị dập, úng, có mùi lạ hoặc mốc. Chụp ảnh tô trái cây bị hư.',
+}
+/** The order form's types the server lists, in its order (default: all three). */
+export function offeredOrderTypes(types: readonly string[] | undefined): ReportTypeOption[] {
+  const listed = types?.length ? types : ORDER_REPORT_TYPES
+  return listed.filter(type => (ORDER_REPORT_TYPES as readonly string[]).includes(type)).flatMap(type => {
+    const option = typeOption(type)
+    return option ? [{ ...option, help: ORDER_TYPE_HELP[type as OrderReportType] }] : []
+  })
+}
+/** Label of the photo field for the chosen type. */
+export function photoLabel(type: string | undefined | null): string {
+  if (type === 'WRONG_ITEM') return 'Ảnh hộp đã nhận'
+  if (type === 'SPOILED_FRUIT' || type === 'PRODUCT_QUALITY') return 'Ảnh tô trái cây bị hư'
+  return 'Ảnh'
+}
+
 /** Messages of the SRS. */
 export const MSG48 = 'Bạn gửi quá nhiều báo cáo. Vui lòng thử lại sau ít phút.'
 export const thankYouMessage = (reportCode: string) => `Cảm ơn bạn. Mã báo cáo của bạn là ${reportCode}.`
 export const GONE_MESSAGE = 'Mã QR này không còn dùng được (máy đã đổi mã hoặc ngừng hoạt động). Hãy quét lại mã QR đang dán trên máy hoặc báo nhân viên.'
+
+export const EXPIRED_MESSAGE = 'Đường dẫn báo sự cố của đơn này đã hết hạn (quá 7 ngày kể từ lúc mua). Vui lòng gọi số điện thoại hỗ trợ dán trên máy, đọc mã đơn để được hỗ trợ.'
+export const ORDER_REPORT_DAYS = 7
 
 const TOKEN = /^[A-Za-z0-9_-]{1,64}$/
 const ORDER_CODE = /^ORD-\d{8}-[0-9A-Z]{8}$/
@@ -66,6 +103,15 @@ const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 /** The report token of the page path `/report/{token}`, or '' when absent or malformed (never sent to the API then). */
 export function tokenFromPath(pathname: string): string {
   const match = /^\/report\/([^/]+)\/?$/.exec(pathname)
+  if (!match) return ''
+  let token = ''
+  try { token = decodeURIComponent(match[1]) } catch { return '' }
+  return TOKEN.test(token) ? token : ''
+}
+
+/** The order token of the page path `/report/o/{token}` (Form 1), or ''. */
+export function orderTokenFromPath(pathname: string): string {
+  const match = /^\/report\/o\/([^/]+)\/?$/.exec(pathname)
   if (!match) return ''
   let token = ''
   try { token = decodeURIComponent(match[1]) } catch { return '' }
@@ -107,12 +153,18 @@ export interface IncidentDraft {
   contactName: string
   contactPhone: string
   contactEmail: string
+  /** Form 1 only: the account the refund goes to. */
+  bankName: string
+  bankAccountNumber: string
+  bankAccountHolder: string
   consent: boolean
   /** Honeypot: hidden from people; a filled value makes the server accept and drop the report. */
   website: string
   photos: Photo[]
 }
-export const emptyDraft = (): IncidentDraft => ({ type: '', orderCode: '', description: '', contactName: '', contactPhone: '', contactEmail: '', consent: false, website: '', photos: [] })
+export const emptyDraft = (): IncidentDraft => ({
+  type: '', orderCode: '', description: '', contactName: '', contactPhone: '', contactEmail: '', bankName: '', bankAccountNumber: '', bankAccountHolder: '', consent: false, website: '', photos: [],
+})
 
 /** A well-formed `?order=` of the page (the kiosk adds it after a failed dispense), or ''. */
 export function orderFromSearch(search: string): string {
@@ -129,7 +181,7 @@ export function draftFromSearch(search: string): IncidentDraft {
 }
 
 /** Fields in screen order: the first one with an error receives focus. */
-export const FIELD_ORDER: readonly IncidentField[] = ['type', 'orderCode', 'description', 'contactName', 'contactPhone', 'contactEmail', 'photos', 'consent']
+export const FIELD_ORDER: readonly IncidentField[] = ['type', 'orderCode', 'description', 'contactName', 'contactPhone', 'contactEmail', 'bankName', 'bankAccountNumber', 'bankAccountHolder', 'photos', 'consent']
 export const firstErrorField = (errors: IncidentFieldErrors): IncidentField | undefined => FIELD_ORDER.find(field => errors[field])
 
 export interface FormLimits { maxPhotos: number; maxPhotoBytes: number }
@@ -158,16 +210,88 @@ export function validateIncident(draft: IncidentDraft, limits: FormLimits = DEFA
   if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) errors.contactEmail = 'Email chưa đúng, ví dụ ten@example.com.'
   if (option?.contactRequired && !phone && !email) errors.contactPhone = 'Để lại số điện thoại hoặc email để chúng tôi liên hệ lại.'
 
-  if (option?.photoRequired && !draft.photos.length) errors.photos = 'Chụp ít nhất 1 ảnh tô trái cây bị hư để chúng tôi kiểm tra.'
+  checkPhotos(draft, option, limits, errors)
+  if (!draft.consent) errors.consent = 'Bạn cần đồng ý để chúng tôi dùng thông tin này xử lý phản ánh.'
+  return errors
+}
+
+function checkPhotos(draft: IncidentDraft, option: ReportTypeOption | undefined, limits: FormLimits, errors: IncidentFieldErrors) {
+  if (option?.photoRequired && !draft.photos.length) errors.photos = `Chụp ít nhất 1 ${photoLabel(option.value).toLowerCase()} để chúng tôi kiểm tra.`
   else if (draft.photos.length > limits.maxPhotos) errors.photos = `Tối đa ${limits.maxPhotos} ảnh.`
   else {
     const problem = draft.photos.map(photo => photoError(photo, limits.maxPhotoBytes)).find(Boolean)
     if (problem) errors.photos = problem
     else if (draft.photos.reduce((sum, photo) => sum + photo.size, 0) > REQUEST_MAX_BYTES - 64 * 1024) errors.photos = 'Tổng dung lượng ảnh quá lớn. Bỏ bớt ảnh rồi gửi lại.'
   }
-  if (!draft.consent) errors.consent = 'Bạn cần đồng ý để chúng tôi dùng thông tin này xử lý phản ánh.'
+}
+
+// ---- Form 1: by order (ĐX-6, ĐX-7)
+
+export const BANK_NAME_MAX = 100
+export const ACCOUNT_HOLDER_MAX = 100
+/** Account number as banks print it: 6–20 digits; spaces, dots and dashes typed for readability are removed. */
+export function normalizeAccountNumber(raw: string): string | null {
+  const compact = raw.replace(/[\s.\-]/g, '')
+  return /^\d{6,20}$/.test(compact) ? compact : null
+}
+/** Holder as on the bank card: trimmed, single spaces, upper case (Vietnamese marks kept: the bank checks the name). */
+export const normalizeHolder = (raw: string) => raw.trim().replace(/\s+/g, ' ').toLocaleUpperCase('vi-VN')
+
+/**
+ * Checks of the order form: a type of Form 1, then the four required fields (họ tên, SĐT, thông tin chi tiết, tài khoản
+ * ngân hàng: ngân hàng, số tài khoản, chủ tài khoản), a photo for WRONG_ITEM and SPOILED_FRUIT, and the consent.
+ */
+export function validateOrderIncident(draft: IncidentDraft, limits: FormLimits = DEFAULT_LIMITS): IncidentFieldErrors {
+  const errors: IncidentFieldErrors = {}
+  const option = (ORDER_REPORT_TYPES as readonly string[]).includes(draft.type) ? typeOption(draft.type) : undefined
+  if (!option) errors.type = 'Chọn loại sự cố.'
+  const description = draft.description.trim()
+  if (!description) errors.description = 'Ghi rõ điều gì đã xảy ra với đơn hàng.'
+  else if (description.length > DESCRIPTION_MAX) errors.description = `Tối đa ${DESCRIPTION_MAX} ký tự (đang có ${description.length}).`
+  const name = draft.contactName.trim()
+  if (!name) errors.contactName = 'Nhập họ và tên để chúng tôi liên hệ và hoàn tiền.'
+  else if (name.length > CONTACT_NAME_MAX) errors.contactName = `Họ tên tối đa ${CONTACT_NAME_MAX} ký tự.`
+  if (!draft.contactPhone.trim()) errors.contactPhone = 'Nhập số điện thoại để chúng tôi liên hệ.'
+  else if (!normalizePhone(draft.contactPhone)) errors.contactPhone = 'Số điện thoại chưa đúng, ví dụ 0912 345 678 hoặc +84 912 345 678.'
+  const email = normalizeEmail(draft.contactEmail)
+  if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) errors.contactEmail = 'Email chưa đúng, ví dụ ten@example.com.'
+  const bank = draft.bankName.trim()
+  if (!bank) errors.bankName = 'Nhập tên ngân hàng nhận tiền hoàn, ví dụ Vietcombank.'
+  else if (bank.length > BANK_NAME_MAX) errors.bankName = `Tên ngân hàng tối đa ${BANK_NAME_MAX} ký tự.`
+  if (!draft.bankAccountNumber.trim()) errors.bankAccountNumber = 'Nhập số tài khoản nhận tiền hoàn.'
+  else if (!normalizeAccountNumber(draft.bankAccountNumber)) errors.bankAccountNumber = 'Số tài khoản gồm 6 đến 20 chữ số.'
+  const holder = normalizeHolder(draft.bankAccountHolder)
+  if (!holder) errors.bankAccountHolder = 'Nhập tên chủ tài khoản đúng như trên thẻ ngân hàng.'
+  else if (holder.length > ACCOUNT_HOLDER_MAX) errors.bankAccountHolder = `Tên chủ tài khoản tối đa ${ACCOUNT_HOLDER_MAX} ký tự.`
+  else if (/\d/.test(holder)) errors.bankAccountHolder = 'Tên chủ tài khoản không có chữ số.'
+  checkPhotos(draft, option, limits, errors)
+  if (!draft.consent) errors.consent = 'Bạn cần đồng ý để chúng tôi dùng thông tin này xử lý phản ánh và hoàn tiền.'
   return errors
 }
+
+/** Part `report` of Form 1. Call after validateOrderIncident passed. */
+export function orderReportBody(draft: IncidentDraft): OrderReportBody {
+  const email = normalizeEmail(draft.contactEmail)
+  return {
+    type: draft.type as OrderReportType,
+    description: draft.description.trim(),
+    contactName: draft.contactName.trim(),
+    contactPhone: normalizePhone(draft.contactPhone) ?? draft.contactPhone.trim(),
+    ...(email ? { contactEmail: email } : {}),
+    bankName: draft.bankName.trim(),
+    bankAccountNumber: normalizeAccountNumber(draft.bankAccountNumber) ?? draft.bankAccountNumber.trim(),
+    bankAccountHolder: normalizeHolder(draft.bankAccountHolder),
+    consent: true,
+    ...(draft.website ? { website: draft.website } : {}),
+  }
+}
+export function buildOrderReportForm(draft: IncidentDraft): FormData {
+  return multipart(orderReportBody(draft), draft.photos)
+}
+/** Thank-you line of Form 1; a report added to the order's open one keeps that code. */
+export const orderThankYou = (reportCode: string, appended?: boolean) => appended
+  ? `Đã bổ sung vào phản ánh ${reportCode} của đơn này.`
+  : thankYouMessage(reportCode)
 
 /** The JSON of part `report`: only contract fields, normalised, blank optional fields left out. Call after validateIncident passed. */
 export function reportBody(draft: IncidentDraft): PublicReportBody {
@@ -190,9 +314,12 @@ export function reportBody(draft: IncidentDraft): PublicReportBody {
 
 /** multipart/form-data body: part `report` as application/json, then one `photos` part per photo. */
 export function buildReportForm(draft: IncidentDraft): FormData {
+  return multipart(reportBody(draft), draft.photos)
+}
+function multipart(report: object, photos: readonly Photo[]): FormData {
   const form = new FormData()
-  form.append('report', new Blob([JSON.stringify(reportBody(draft))], { type: 'application/json' }), 'report.json')
-  draft.photos.forEach((photo, index) => form.append('photos', photo, photo.name || `photo-${index + 1}.${photo.type === 'image/png' ? 'png' : 'jpg'}`))
+  form.append('report', new Blob([JSON.stringify(report)], { type: 'application/json' }), 'report.json')
+  photos.forEach((photo, index) => form.append('photos', photo, photo.name || `photo-${index + 1}.${photo.type === 'image/png' ? 'png' : 'jpg'}`))
   return form
 }
 
@@ -207,6 +334,8 @@ export interface IncidentFailure {
   retryAfterSeconds?: number
   /** 404: the QR's token is unknown or was rotated; the page shows the "quét lại" screen instead of the form. */
   gone?: boolean
+  /** 410: the order's link is past its 7 days. */
+  expired?: boolean
 }
 
 /** Backend field messages are English validation text; the form uses its own wording per field. */
@@ -217,6 +346,9 @@ const SERVER_FIELD_MESSAGES: Record<IncidentField, string> = {
   contactName: `Tên chưa hợp lệ hoặc dài hơn ${CONTACT_NAME_MAX} ký tự.`,
   contactPhone: 'Kiểm tra lại số điện thoại (ví dụ 0912 345 678), hoặc để lại email.',
   contactEmail: 'Email chưa đúng, ví dụ ten@example.com.',
+  bankName: `Tên ngân hàng chưa hợp lệ hoặc dài hơn ${BANK_NAME_MAX} ký tự.`,
+  bankAccountNumber: 'Số tài khoản gồm 6 đến 20 chữ số.',
+  bankAccountHolder: `Tên chủ tài khoản chưa hợp lệ hoặc dài hơn ${ACCOUNT_HOLDER_MAX} ký tự.`,
   photos: 'Có ảnh không gửi được: chỉ nhận ảnh JPG hoặc PNG, tối đa 2 MB và 4000 × 4000 điểm ảnh.',
   consent: 'Bạn cần đồng ý để chúng tôi dùng thông tin này xử lý phản ánh.',
 }
@@ -244,6 +376,7 @@ export function describeIncidentError(error: unknown): IncidentFailure {
     case 415:
     case 422: return onFields({ photos: SERVER_FIELD_MESSAGES.photos })
     case 404: return { ...formOnly(GONE_MESSAGE), gone: true }
+    case 410: return { ...formOnly(EXPIRED_MESSAGE), expired: true }
     case 400: {
       const fieldErrors: IncidentFieldErrors = {}
       const keys = Object.keys(error.fieldErrors)
@@ -257,8 +390,9 @@ export function describeIncidentError(error: unknown): IncidentFailure {
 }
 
 /** What the page shows when the form information cannot be read (before the form is shown). */
-export type FormLoadProblem = { kind: 'gone' } | { kind: 'busy'; retryAfterSeconds?: number } | { kind: 'failed'; message: string }
+export type FormLoadProblem = { kind: 'gone' } | { kind: 'expired' } | { kind: 'busy'; retryAfterSeconds?: number } | { kind: 'failed'; message: string }
 export function formLoadProblem(error: unknown): FormLoadProblem {
+  if (error instanceof ApiError && error.status === 410) return { kind: 'expired' }
   if (error instanceof ApiError && (error.status === 404 || error.status === 400)) return { kind: 'gone' }
   if (error instanceof ApiError && error.status === 429) return { kind: 'busy', retryAfterSeconds: error.retryAfterSeconds }
   return { kind: 'failed', message: error instanceof ApiError ? error.message : 'Không tải được trang báo sự cố. Kiểm tra kết nối mạng rồi thử lại.' }

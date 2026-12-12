@@ -171,7 +171,7 @@ test('Tiêu chí xong (mock): a "đã trả nhưng không nhận hàng" report o
   const candidate = (await refundsApi.candidates({ type: 'CUSTOMER_REPORT', page: 0, size: 20 })).content
   assert.deepEqual(candidate.map(entry => entry.paymentId), [PAY_FAILED])
   assert.equal(candidate[0].type, 'DISPENSE_FAILED')
-  assert.deepEqual(candidate[0].customerReport, { id: row.id, reportCode: sent.reportCode, verdict: 'REFUND_ELIGIBLE', contactName: 'A***', contactPhone: '091****678' })
+  assert.deepEqual(candidate[0].customerReport, { id: row.id, reportCode: sent.reportCode, type: 'PAID_NOT_RECEIVED', verdict: 'REFUND_ELIGIBLE', contactName: 'A***', contactPhone: '091****678', bankAccount: null })
   assert.deepEqual(candidate[0].relatedWorkOrder, { id: ticket.id, code: ticket.code })
 
   // Recording the refund (noted on the work order) resolves the open report as REFUNDED.

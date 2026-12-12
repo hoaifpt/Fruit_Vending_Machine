@@ -80,7 +80,7 @@ test('URL filters keep only contract values; each list sends only contract param
   assert.equal(refundPathFor(ORDER_FAILED, id('61000000', 1)), `/admin/refunds?orderId=${ORDER_FAILED}&workOrderId=${id('61000000', 1)}`)
   assert.equal(refundPathFor('not-a-uuid'), '/admin/refunds')
   assert.deepEqual(summaryRows({ byReason: [{ reason: 'OTHER', count: 2, totalAmount: 70000 }] }).map(row => [row.reason, row.count, row.totalAmount]), [
-    ['DISPENSE_FAILED', 0, 0], ['LATE_PAYMENT', 0, 0], ['DUPLICATE_PAYMENT', 0, 0], ['PRODUCT_QUALITY', 0, 0], ['OTHER', 2, 70000],
+    ['DISPENSE_FAILED', 0, 0], ['LATE_PAYMENT', 0, 0], ['DUPLICATE_PAYMENT', 0, 0], ['SPOILED_FRUIT', 0, 0], ['WRONG_ITEM', 0, 0], ['PRODUCT_QUALITY', 0, 0], ['OTHER', 2, 70000],
   ])
 })
 
@@ -97,7 +97,7 @@ test('refundCase follows docs/refunds.md: reasons per case, expected or only on 
   assert.equal(payingPayment(dup).id, 'first')
   assert.deepEqual(refundCase(dup, 'later').reasons, ['DUPLICATE_PAYMENT'])
   const delivered = refundCase(dup, 'first')
-  assert.deepEqual([delivered.kind, delivered.reasons, delivered.expected], ['ready', ['PRODUCT_QUALITY', 'OTHER'], false])
+  assert.deepEqual([delivered.kind, delivered.reasons, delivered.expected], ['ready', ['SPOILED_FRUIT', 'WRONG_ITEM', 'OTHER'], false])
   // Without a payment: the expected case first (the later duplicate), never the delivered one.
   assert.equal(refundCase(dup).paymentId, 'later')
   assert.equal(refundReasonLabel('DUPLICATE_PAYMENT'), 'Thanh toán trùng')
@@ -285,7 +285,7 @@ test('mock: refunds and their totals by Vietnam day of refundedAt, reason, machi
   assert.equal((await refundsApi.list({ machineId: MACHINE_2, page: 0, size: 100 })).totalElements, 0)
   const summary = await refundsApi.summary({ from: today, to: today })
   assert.deepEqual([summary.from, summary.to, summary.count, summary.totalAmount], [today, today, 1, todays.content[0].amount])
-  assert.deepEqual(summary.byReason.map(row => row.reason), ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'PRODUCT_QUALITY', 'OTHER'])
+  assert.deepEqual(summary.byReason.map(row => row.reason), ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'SPOILED_FRUIT', 'WRONG_ITEM', 'PRODUCT_QUALITY', 'OTHER'])
   assert.equal(summary.byReason.find(row => row.reason === 'LATE_PAYMENT').count, 1)
   const total = await refundsApi.summary({})
   assert.equal(total.count, all.totalElements)

@@ -11,7 +11,7 @@ import { Icon } from '../components/Icon'
 import { configuredKioskKey, createKioskApi } from '../kiosk/api'
 import type { KioskApi, KioskIdentity, KioskOrder, KioskProduct } from '../kiosk/api'
 import {
-  CATALOG_REFRESH_MS, COUNTDOWN_WARN_SECONDS, DISPENSE_FAILED_RETURN_MS, DISPENSE_SLOW_MS, DISPENSE_STUCK_MS, ENDED_RETURN_MS, MACHINE_STATE_COPY, PAID_RETURN_MS,
+  CATALOG_REFRESH_MS, COUNTDOWN_WARN_SECONDS, DISPENSE_FAILED_RETURN_MS, DISPENSE_SLOW_MS, DISPENSE_STUCK_MS, ENDED_RETURN_MS, MACHINE_STATE_COPY, PAID_REPORT_HOLD_MS, PAID_RETURN_MS,
   SERVICE_RETRY_MS, chargeOutcome, clockOffset, configuredSeconds, formatCountdown, holdSeconds, isResumable, machineStateOf, nextPollDelay, productFromOrder, productImage,
   secondsLeft, viewForOrder,
 } from '../kiosk/flow'
@@ -62,7 +62,7 @@ type PaymentProblem = '' | 'provider' | 'network' | 'conflict' | 'busy'
 type Cooldown = { action: 'order' | 'payment' | 'cancel'; until: number }
 
 const isAuthError = (error: unknown) => error instanceof ApiError && (error.status === 401 || error.status === 403)
-const RETURN_MS = (screen: Screen) => screen.kind === 'paid' ? PAID_RETURN_MS : screen.kind === 'ended' ? (screen.reason === 'dispense-failed' || screen.reason === 'dispense-stuck' ? DISPENSE_FAILED_RETURN_MS : ENDED_RETURN_MS) : 0
+const RETURN_MS = (screen: Screen, holdForReport = false) => screen.kind === 'paid' ? (holdForReport ? PAID_REPORT_HOLD_MS : PAID_RETURN_MS) : screen.kind === 'ended' ? (screen.reason === 'dispense-failed' || screen.reason === 'dispense-stuck' ? DISPENSE_FAILED_RETURN_MS : ENDED_RETURN_MS) : 0
 const RETRYING: MachineState[] = ['offline', 'busy', 'paused', 'sold-out', 'maintenance', 'inactive']
 /** Screens from which the hidden gesture opens the setup screen: never while a customer's order is on screen. */
 const SETTINGS_FROM: Screen['kind'][] = ['booting', 'service', 'catalog']
@@ -95,7 +95,7 @@ export default function PurchasePage() {
   const [creatingPayment, setCreatingPayment] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const [cancelling, setCancelling] = useState(false)
-  const [dialog, setDialog] = useState<'help' | 'cancel' | 'incident' | 'unpair' | null>(null)
+  const [dialog, setDialog] = useState<'help' | 'cancel' | 'incident' | 'order-incident' | 'unpair' | null>(null)
   const [cooldown, setCooldownState] = useState<Cooldown | null>(null)
   const cooldownRef = useRef<Cooldown | null>(null)
   const startCooldown = useCallback((action: Cooldown['action'], error: unknown) => {
@@ -478,7 +478,7 @@ export default function PurchasePage() {
   }, [clock, screen, setScreen])
 
   // Final screens return to the catalog by themselves; the time left is shown on screen.
-  const returnMs = RETURN_MS(screen)
+  const returnMs = RETURN_MS(screen, incident.enabled)
   const returnLeft = returnMs ? Math.min(returnMs / 1000, Math.max(0, Math.ceil((enteredAt.current + returnMs - clock) / 1000))) : 0
   useEffect(() => {
     if (returnMs && clock - enteredAt.current >= returnMs) goHome()
@@ -517,6 +517,11 @@ export default function PurchasePage() {
   const slowDispense = screen.kind === 'dispensing' && clock - enteredAt.current >= DISPENSE_SLOW_MS
   // K-07 (FE 8.3): after a paid order the machine did not serve, the incident QR also carries the order code.
   const failedOrderCode = screen.kind === 'ended' && (screen.reason === 'dispense-failed' || screen.reason === 'dispense-stuck') ? screen.order.orderCode : undefined
+  // Đợt 3 (ĐX-6/7): Form 1 "Sự cố đơn hàng" from the screens after payment (dispensing, served, failed): the order's own link.
+  const reportOrder = screen.kind === 'dispensing' || screen.kind === 'paid' || failedOrderCode ? ('order' in screen ? screen.order : undefined) : undefined
+  const orderIssue = incident.enabled && reportOrder?.id
+    ? <button className="buy-incident buy-incident-inline buy-incident-order" onClick={() => setDialog('order-incident')}><span aria-hidden="true">!</span> Có vấn đề với đơn hàng?</button>
+    : null
   const orderWait = waitLeft('order')
   const cancelWait = waitLeft('cancel')
 
@@ -605,6 +610,7 @@ export default function PurchasePage() {
         </div>
         {slowDispense && <div className="buy-slow" role="alert"><strong>Máy đang xử lý lâu hơn bình thường.</strong> Bạn đã thanh toán, không cần thanh toán lại. Nếu chưa nhận được hộp sau 2 phút, vui lòng báo nhân viên mã đơn bên dưới.</div>}
         <OrderCode code={screen.order.orderCode} large={slowDispense} />
+        {orderIssue && <div className="buy-result-actions">{orderIssue}</div>}
       </section>}
 
       {screen.kind === 'paid' && <section className="buy-result buy-result-success" aria-labelledby="buy-result-title">
@@ -613,7 +619,10 @@ export default function PurchasePage() {
         <h1 id="buy-result-title" ref={heading} tabIndex={-1}>Mời bạn lấy trái cây</h1>
         <div role="status" className="buy-result-description"><p>Hộp <strong>{screen.product.name?.toLowerCase()}</strong> đã ở khay bên dưới. Chúc bạn ngon miệng!</p></div>
         <OrderCode code={screen.order.orderCode} />
-        <div className="buy-result-actions"><button className="buy-primary" onClick={goHome}>Mua sản phẩm khác <Icon name="arrow" /></button><small>Tự về màn hình chính sau {returnLeft} giây</small></div>
+        <div className="buy-result-actions">
+          <div className="buy-result-actions-row">{orderIssue}<button className="buy-primary" onClick={goHome}>Mua sản phẩm khác <Icon name="arrow" /></button></div>
+          <small>Tự về màn hình chính sau {returnLeft} giây</small>
+        </div>
       </section>}
 
       {screen.kind === 'ended' && (screen.reason === 'dispense-failed' || screen.reason === 'dispense-stuck') && <section className="buy-result buy-result-failed" aria-labelledby="buy-result-title">
@@ -626,7 +635,7 @@ export default function PurchasePage() {
         <OrderCode code={screen.order.orderCode} large machineCode={machine?.machineCode} />
         <div className="buy-result-actions">
           <div className="buy-result-actions-row">
-            {incident.enabled && <button className="buy-incident buy-incident-inline" onClick={() => setDialog('incident')}><span aria-hidden="true">!</span> Quét mã QR báo sự cố</button>}
+            {incident.enabled && <button className="buy-incident buy-incident-inline" onClick={() => setDialog(reportOrder?.id ? 'order-incident' : 'incident')}><span aria-hidden="true">!</span> Quét mã QR báo sự cố</button>}
             <button className="buy-primary" onClick={goHome}>Tôi đã ghi lại mã đơn</button>
           </div>
           <small>Tự về màn hình chính sau {returnLeft} giây</small>
@@ -639,7 +648,7 @@ export default function PurchasePage() {
       ? <button className="buy-incident" onClick={() => setDialog('incident')}><span aria-hidden="true">!</span> Báo sự cố</button>
       : <span><Icon name="leaf" /> Tươi ngon, gần bạn hơn.</span>}<span>1 hộp / đơn <b>·</b> Thanh toán VietQR</span></footer>
     <dialog className="buy-dialog" ref={modal} onCancel={() => setDialog(null)} onClose={() => setDialog(null)} aria-labelledby="buy-dialog-title">
-      <header><h2 id="buy-dialog-title">{dialog === 'cancel' ? 'Hủy đơn hàng?' : dialog === 'incident' ? 'Báo sự cố với máy' : dialog === 'unpair' ? 'Bỏ ghép máy này?' : 'Bạn cần hỗ trợ?'}</h2><button aria-label="Đóng" onClick={() => setDialog(null)}><Icon name="close" /></button></header>
+      <header><h2 id="buy-dialog-title">{dialog === 'cancel' ? 'Hủy đơn hàng?' : dialog === 'incident' ? 'Báo sự cố với máy' : dialog === 'order-incident' ? 'Sự cố với đơn hàng' : dialog === 'unpair' ? 'Bỏ ghép máy này?' : 'Bạn cần hỗ trợ?'}</h2><button aria-label="Đóng" onClick={() => setDialog(null)}><Icon name="close" /></button></header>
       {dialog === 'cancel' && <><p>Bạn chưa bị trừ tiền. Hộp trái cây đang giữ cho bạn sẽ được trả lại. Sau khi hủy, đừng chuyển tiền vào mã QR này.</p>
         <div className="buy-dialog-actions"><button className="buy-primary" onClick={() => setDialog(null)}>Tiếp tục thanh toán</button><button disabled={cancelling} onClick={() => void cancelOrder()}>{cancelling ? 'Đang hủy…' : 'Xác nhận hủy đơn'}</button></div></>}
       {dialog === 'unpair' && <><p>Thiết bị này sẽ ngừng bán hàng ngay. Khóa của máy{machine ? <> <strong>{machine.machineCode}</strong></> : null} trên thiết bị bị thu hồi; muốn bán lại phải tạo mã ghép mới trên trang quản trị.</p>
@@ -649,7 +658,8 @@ export default function PurchasePage() {
         <h3>Đã thanh toán nhưng màn hình chưa xác nhận?</h3><p>Không thanh toán lại. Chờ thêm ít giây; nếu vẫn chưa xác nhận, hãy báo nhân viên mã đơn và mã máy.</p>
         {orderCode && <p><strong>Mã đơn {orderCode}</strong></p>}
         {machine && <p><strong>Máy {machine.machineCode}</strong> · {machine.machineName}</p>}</>}
-      {dialog === 'incident' && <IncidentPanel api={api} machine={machine} orderCode={failedOrderCode} />}
+      {dialog === 'incident' && <IncidentPanel api={api} machine={machine} />}
+      {dialog === 'order-incident' && <IncidentPanel api={api} machine={machine} orderCode={reportOrder?.orderCode} orderId={reportOrder?.id} />}
     </dialog>
   </div>
 }
@@ -888,23 +898,25 @@ function Countdown({ screen, serverNow }: { screen: Screen; serverNow: number })
  * the order code after a failed dispense when the order is this machine's), read each time the dialog opens so a
  * rotated token shows at once. Never built by the kiosk.
  */
-function IncidentPanel({ api, machine, orderCode }: { api: KioskApi; machine: KioskIdentity | null; orderCode?: string }) {
-  const [link, setLink] = useState<{ url: string | null; problem: string } | null>(null)
+function IncidentPanel({ api, machine, orderCode, orderId }: { api: KioskApi; machine: KioskIdentity | null; orderCode?: string; orderId?: string }) {
+  const [link, setLink] = useState<{ url: string | null; problem: string; byOrder?: boolean } | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    api.incidentReportLink(orderCode, controller.signal).then(
+    api.incidentReportLink(orderCode, controller.signal, orderId).then(
       result => {
         if (controller.signal.aborted) return
         const url = safeReportUrl(result.data?.url)
-        setLink(url ? { url, problem: '' } : { url: null, problem: reportLinkProblem(undefined) })
+        setLink(url ? { url, problem: '', byOrder: result.data?.kind === 'ORDER' } : { url: null, problem: reportLinkProblem(undefined) })
       },
       error => { if (!controller.signal.aborted) setLink({ url: null, problem: reportLinkProblem(error) }) },
     )
     return () => controller.abort()
-  }, [api, orderCode, attempt])
+  }, [api, orderCode, orderId, attempt])
   return <div className="buy-incident-panel">
-    {orderCode
+    {link?.byOrder
+      ? <p>Quét mã bằng điện thoại để báo <strong>đã trả tiền nhưng không nhận hàng, nhận sai món hoặc trái cây hư</strong>. Trang mở sẵn đơn <strong>{orderCode}</strong>, không cần nhập mã đơn; đường dẫn dùng được trong 7 ngày. Nếu được hoàn tiền, tiền chuyển về tài khoản bạn khai.</p>
+      : orderCode
       ? <p>Quét mã bằng điện thoại để báo <strong>đã trả tiền nhưng không nhận hàng</strong>. Trang báo sự cố mở đúng máy{machine ? <> <strong>{machine.machineCode}</strong></> : null} và điền sẵn mã đơn <strong>{orderCode}</strong>; bạn không cần nhập lại.</p>
       : <p>Quét mã bằng điện thoại để báo sự cố{machine ? <> với máy <strong>{machine.machineCode}</strong></> : null}: máy không nhả hàng, đã trừ tiền nhưng không nhận hàng, hàng hư hỏng…</p>}
     {link?.url
