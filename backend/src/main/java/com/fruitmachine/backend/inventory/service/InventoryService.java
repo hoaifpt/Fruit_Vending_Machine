@@ -85,7 +85,7 @@ public class InventoryService {
         User actor = actor();
         var slot = item.getSlot();
         UUID machineId = slot == null ? null : slot.getMachine().getId();
-        // Issue #89: only the assignee of an IN_PROGRESS work order of the bowl's machine; the work order is the history reference.
+        // Issue #89, #104: assignee or manager, under an IN_PROGRESS work order of the bowl's machine; the work order is the history reference.
         var workOrder = columnGuard.require(request.workOrderId(), machineId, actor.getId());
         InventoryStatus before = item.getStatus();
         if (!MANUALLY_REMOVABLE.contains(before))

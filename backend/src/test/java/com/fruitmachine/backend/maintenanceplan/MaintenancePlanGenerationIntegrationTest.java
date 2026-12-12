@@ -148,21 +148,25 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         assertThat(code(fixtures.response("POST", BASE, body(machine, 7, 0, null, inactive.id()), admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plans WHERE machine_id = ?", Long.class, machine)).isZero();
 
-        // The ADMIN may execute work orders but not operate columns (V30): fine without tasks, refused once the plan has tasks.
+        // A user who executes work orders but may not operate columns: fine without tasks, refused once the plan has tasks. ADMIN may (#104).
+        var limited = fixtures.staff(admin.token(), PASSWORD);
+        com.fruitmachine.backend.support.WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
         UUID slot = createSlot(machine, "A", 6);
-        var adminPlan = create(machine, 7, 0, today().plusDays(5), admin.id());
-        assertThat(code(fixtures.response("PUT", path(adminPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))),
+        var limitedPlan = create(machine, 7, 0, today().plusDays(5), limited.id());
+        assertThat(code(fixtures.response("PUT", path(limitedPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         var staffPlan = create(machine, 7, 0, today().plusDays(5), staff.id());
         var withTasks = fixtures.api("PUT", path(staffPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))), admin.token(), 200);
-        assertThat(code(fixtures.response("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", admin.id()),
+        assertThat(code(fixtures.response("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", limited.id()),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
+        withTasks = fixtures.api("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", admin.id()),
+                admin.token(), 200);
         assertThat(code(fixtures.response("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "clearDefaultAssignee", true),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_REQUIRED");
 
         // A plan from before #101 without assignee keeps working, and says it needs one.
-        jdbc.update("UPDATE maintenance_plans SET default_assignee_id = NULL WHERE id = ?", id(adminPlan));
-        assertThat(get(adminPlan).path("needsAssignee").asBoolean()).isTrue();
+        jdbc.update("UPDATE maintenance_plans SET default_assignee_id = NULL WHERE id = ?", id(limitedPlan));
+        assertThat(get(limitedPlan).path("needsAssignee").asBoolean()).isTrue();
         assertThat(get(staffPlan).path("needsAssignee").asBoolean()).isFalse();
     }
 

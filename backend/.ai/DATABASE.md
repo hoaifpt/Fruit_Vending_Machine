@@ -320,7 +320,7 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Seed mapping (reproduces the former role checks): ADMIN = all 15; STAFF = PRODUCT_READ, MACHINE_READ, BATCH_READ, BATCH_CREATE,
   INVENTORY_READ, INVENTORY_WRITE, ORDER_READ.
 - Mapped by `Permission` and `RolePermission` (EmbeddedId `RolePermissionId`, like `UserRole`); `Role.permissionGrants` without cascade.
-- Role permission replacement locks the `roles` row (PESSIMISTIC_WRITE) and writes `audit_logs` (action ROLE_PERMISSIONS_CHANGED,
+- (Until V34, issue #104: the editing API is removed; past audit rows stay.) Role permission replacement locks the `roles` row (PESSIMISTIC_WRITE) and writes `audit_logs` (action ROLE_PERMISSIONS_CHANGED,
   entity_type Role, old/new `{"permissions":[sorted codes]}`, user_id = actor). V1-V12 untouched. ERD: 2 new tables.
 
 ## 17. Issue #52 — V14 dispense hardening
@@ -534,7 +534,7 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - V2 / V4 / V17 keep the history; TemperatureOnlyRepositoryCheckTest fails if the removed word appears anywhere else in backend,
   api-contract, docs, scripts or infra. Tests spell legacy names in two parts for that reason.
 
-## 33. Issue #89 — V30 Staff-only column operations
+## 33. Issue #89 — V30 Staff-only column operations (superseded by V34, §37)
 
 - No table change. New permission `INVENTORY_REMOVE_EXECUTE` (`20000000-…-000000000044`) granted to STAFF only.
 - `MAINTENANCE_COMMAND_EXECUTE` is revoked from ADMIN (STAFF keeps it); descriptions of it and of `INVENTORY_WRITE` (legacy) updated.
@@ -583,3 +583,10 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   per occurrence.
 - Written only by `MaintenancePlanRepository.recordGeneration` (native UPDATE: no version or updated_at change); the entity maps the
   columns read-only.
+
+## 37. Issue #104 — V34 ADMIN holds every permission
+
+- No table change. ADMIN is granted every row of `permissions` (idempotent), including `MAINTENANCE_COMMAND_EXECUTE` and
+  `INVENTORY_REMOVE_EXECUTE` that V30 kept from it; `WORK_ORDER_REVIEW` and `PERMISSION_MANAGE` are removed from STAFF if present.
+- `PERMISSION_MANAGE` stays in the catalog, "Unused since V34": no endpoint edits role permissions any more. Catalog: 44; ADMIN 44, STAFF 19.
+- **Rule for every later migration: a new permission is granted to ADMIN in the same migration** (and to STAFF only when it is field work).

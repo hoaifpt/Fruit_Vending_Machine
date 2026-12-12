@@ -766,7 +766,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(conflictCode(create(rig, rig.a(), body("CLOSE_REFILL", null), "key-dispensing", 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
     }
 
-    // ---- issue #89: column operations are Staff work under their own IN_PROGRESS work order ----
+    // ---- issue #89: #104: column operations need an IN_PROGRESS work order, as assignee or manager ----
 
     static Map<String, Object> withWorkOrder(Map<String, Object> body, UUID workOrder) {
         var sent = new HashMap<String, Object>(body);
@@ -775,15 +775,13 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void columnCommandsNeedTheCallersInProgressWorkOrderOfTheMachineAndAdminNeverOperates() throws Exception {
+    void columnCommandsNeedAnInProgressWorkOrderOfTheMachineAsItsAssigneeOrAManager() throws Exception {
         var rig = rig(1, 0);
         var operations = List.of(body("REMOVE_ITEM", "DAMAGED"), body("EMPTY_COLUMN", "INSPECTION"), body("CLOSE_COLUMN", null), body("OPEN_REFILL", null),
                 body("CLOSE_REFILL", null));
         for (var operation : operations) {
             String name = (String) operation.get("operation");
-            // ADMIN: 403 with or without a work order (MAINTENANCE_COMMAND_EXECUTE is Staff only since V30).
-            create(rig, rig.a(), operation, "adm-" + name, 403, admin.token());
-            create(rig, rig.a(), withWorkOrder(operation, null), "adm0-" + name, 403, admin.token());
+            assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(operation, null), "adm0-" + name, 400, admin.token()))).isEqualTo("WORK_ORDER_REQUIRED");
             assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(operation, null), "none-" + name, 400))).isEqualTo("WORK_ORDER_REQUIRED");
         }
         // Someone else's work order is invisible (404), another machine's is 409, one that is not IN_PROGRESS is 409.
@@ -796,7 +794,13 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
             UUID notRunning = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, rig.machine(), staff.id(), state);
             assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), notRunning), "state-" + state, 409)))
                     .as(state).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
+            assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), notRunning), "adm-" + state, 409, admin.token())))
+                    .as("ADMIN " + state).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         }
+        // Issue #104: the manager rule does not lift the other checks: unknown work order 404, another machine's 409.
+        create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), UUID.randomUUID()), "adm-unknown1", 404, admin.token());
+        assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), elsewhere), "adm-mach0001", 409, admin.token())))
+                .isEqualTo("WORK_ORDER_OTHER_MACHINE");
         assertThat(transport.sent).isEmpty();
         // The assignee of the IN_PROGRESS work order operates as before, and the command keeps the work order.
         var open = create(rig, rig.a(), body("OPEN_REFILL", null), "reuse-key-01", 201).path("data");
@@ -805,35 +809,21 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(create(rig, rig.a(), body("OPEN_REFILL", null), "reuse-key-01", 200).path("data").path("id").asText()).isEqualTo(open.path("id").asText());
         UUID second = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, rig.machine(), staff.id());
         assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_REFILL", null), second), "reuse-key-01", 409))).isEqualTo("IDEMPOTENCY_KEY_REUSED");
-        // The permission API never gives ADMIN the column permissions.
-        UUID adminRole = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'ADMIN'", UUID.class);
-        var codes = new java.util.ArrayList<>(jdbc.queryForList(
-                "SELECT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id WHERE rp.role_id = ?", String.class, adminRole));
-        assertThat(codes).doesNotContain("MAINTENANCE_COMMAND_EXECUTE", "INVENTORY_REMOVE_EXECUTE").contains("MACHINE_RESET", "MAINTENANCE_COMMAND_READ");
-        for (String forbidden : List.of("MAINTENANCE_COMMAND_EXECUTE", "INVENTORY_REMOVE_EXECUTE")) {
-            var withForbidden = new java.util.ArrayList<>(codes);
-            withForbidden.add(forbidden);
-            var error = fixtures.response("PUT", "/api/v1/roles/" + adminRole + "/permissions", Map.of("permissions", withForbidden), admin.token(), 400);
-            assertThat(error.path("message").asText()).startsWith("ADMIN_CANNOT_OPERATE_MACHINE");
-        }
-        assertThat(jdbc.queryForList("SELECT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id JOIN roles r ON r.id = rp.role_id "
-                + "WHERE r.name = 'STAFF' AND p.code IN ('MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE')", String.class))
-                .containsExactlyInAnyOrder("MAINTENANCE_COMMAND_EXECUTE", "INVENTORY_REMOVE_EXECUTE");
     }
 
     @Test
-    void onlyTheWorkOrderAssigneeReconcilesWhileItRunsAndLegacyCommandsFollowTheOldRule() throws Exception {
+    void theAssigneeOrAManagerReconcilesWhileTheWorkOrderRunsAndLegacyCommandsFollowTheOldRule() throws Exception {
         var rig = rig(3, 0);
         var other = fixtures.staff(admin.token(), PASSWORD);
 
         var aborted = created(rig, rig.a(), body("OPEN_REFILL", null));
         event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText());
         String path = "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile";
-        fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), admin.token(), 403);
         fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), other.token(), 404);
         // Submitted for review: the assignee may still reconcile; any other state of a live work order is 409.
         jdbc.update("UPDATE work_orders SET status = 'ASSIGNED', started_at = NULL WHERE id = ?", rig.workOrder());
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
+        assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), admin.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         jdbc.update("UPDATE work_orders SET status = 'PENDING_REVIEW', started_at = now() - interval '20 minutes', submitted_at = now(), submitted_by = ?, "
                 + "result_note = 'Done' WHERE id = ?", staff.id(), rig.workOrder());
         assertThat(fixtures.api("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 200).path("status").asText()).isEqualTo("RECONCILED");

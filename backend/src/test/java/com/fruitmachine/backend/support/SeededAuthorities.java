@@ -17,8 +17,8 @@ public final class SeededAuthorities {
     }
 
     public static List<GrantedAuthority> of(String role) {
-        // Issue #89 (V30): ADMIN holds every permission except the physical column operations.
-        var permissions = role.equals("ADMIN") ? Permissions.ALL.stream().filter(c -> !Permissions.ADMIN_FORBIDDEN.contains(c)).toList() : role.equals("STAFF") ? STAFF_PERMISSIONS : List.<String>of();
+        // Issue #104 (V34): ADMIN holds every permission.
+        var permissions = role.equals("ADMIN") ? Permissions.ALL : role.equals("STAFF") ? STAFF_PERMISSIONS : List.<String>of();
         return Stream.concat(Stream.of("ROLE_" + role), permissions.stream()).<GrantedAuthority>map(SimpleGrantedAuthority::new).toList();
     }
 }

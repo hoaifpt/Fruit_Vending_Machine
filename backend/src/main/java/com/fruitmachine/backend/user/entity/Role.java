@@ -27,7 +27,7 @@ public class Role extends CreatedEntity {
     @Setter(AccessLevel.NONE)
     private Set<UserRole> userMemberships = new HashSet<>();
 
-    // No cascade: grants are replaced explicitly by RolePermissionService.
+    // No cascade: grants are reference data written by migrations only (issue #104).
     @OneToMany(mappedBy = "role", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<RolePermission> permissionGrants = new HashSet<>();

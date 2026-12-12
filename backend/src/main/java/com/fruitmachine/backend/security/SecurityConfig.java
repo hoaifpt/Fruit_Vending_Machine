@@ -71,8 +71,6 @@ public class SecurityConfig {
                     // callers that hold the write permission of the path.
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/users", "/api/v1/users/**").hasAuthority(Permissions.USER_READ);
                     authorize.requestMatchers("/api/v1/users", "/api/v1/users/**").hasAuthority(Permissions.USER_WRITE);
-                    authorize.requestMatchers("/api/v1/roles", "/api/v1/roles/**", "/api/v1/permissions", "/api/v1/permissions/**")
-                            .hasAuthority(Permissions.PERMISSION_MANAGE);
                     // Kiosks are machine credentials, not users; kiosk and credential rules precede the broader machine rules.
                     authorize.requestMatchers("/api/v1/kiosk", "/api/v1/kiosk/**").hasRole("KIOSK");
                     authorize.requestMatchers("/api/v1/machines/*/kiosk-credentials", "/api/v1/machines/*/kiosk-credentials/**")
@@ -128,7 +126,7 @@ public class SecurityConfig {
                     // Inventory views nested under a machine are inventory reads, not machine reads (same permission as their @PreAuthorize).
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/machines/*/inventory", "/api/v1/machines/*/slots/*/inventory",
                             "/api/v1/machines/*/slots/*/inventory/**").hasAuthority(Permissions.INVENTORY_READ);
-                    // Issue #64: before the generic machine rules (STAFF runs maintenance commands without MACHINE_WRITE).
+                    // Issue #64: before the generic machine rules (maintenance commands do not need MACHINE_WRITE).
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/machines/*/slots/*/maintenance-commands").hasAuthority(Permissions.MAINTENANCE_COMMAND_EXECUTE);
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/machines/*/reset").hasAuthority(Permissions.MACHINE_RESET);
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/machines/*/report-token/rotate").hasAuthority(Permissions.MACHINE_REPORT_LINK_MANAGE);
@@ -143,7 +141,7 @@ public class SecurityConfig {
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_READ);
                     // Issue #68: direct loading is ADMIN only; Staff loads through restock work orders.
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/inventory/load").hasAuthority(Permissions.INVENTORY_LOAD_DIRECT);
-                    // Issue #89: manual removal is Staff work under an assigned work order.
+                    // Issue #89, #104: manual removal under an IN_PROGRESS work order (Staff and Admin).
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/inventory/*/remove").hasAuthority(Permissions.INVENTORY_REMOVE_EXECUTE);
                     authorize.requestMatchers("/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_WRITE);
                     authorize.anyRequest().authenticated();

@@ -67,18 +67,23 @@ Responsible for operational activities such as:
 - monitoring temperature
 - handling operational alerts
 
-Physical column operations (issue #89) are STAFF only, and only by the assignee of an IN_PROGRESS work order of that machine; since issue #93 each operation must also belong to an OPEN task of that work order on that slot (work orders
+ADMIN is a superset of STAFF (issue #104, V34): it holds every permission. STAFF holds a fixed field set. Both sets are written by
+migrations only; there is no permission editing API. The web reads the caller's real permissions from `GET /api/v1/auth/me`.
+
+Physical column operations (issues #89, #104) need an IN_PROGRESS work order of that machine and are done by its assignee (Staff or
+Admin) or by a manager (`WORK_ORDER_MANAGE`); anyone else gets 404. The history records who really did it. Since issue #93 each operation must also belong to an OPEN task of that work order on that slot (work orders
 started before #93 keep the old rule):
 
 | Operation | Permission | ADMIN | STAFF |
 | --- | --- | :-: | :-: |
-| REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
-| reconcile a maintenance command | `MAINTENANCE_COMMAND_EXECUTE` | | ✓ |
-| manual removal `POST /api/v1/inventory/{id}/remove` (`workOrderId` required) | `INVENTORY_REMOVE_EXECUTE` | | ✓ |
+| REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
+| reconcile a maintenance command | `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
+| manual removal `POST /api/v1/inventory/{id}/remove` (`workOrderId` required) | `INVENTORY_REMOVE_EXECUTE` | ✓ | ✓ |
 | RESET a controller fault | `MACHINE_RESET` | ✓ | |
 | read maintenance commands | `MAINTENANCE_COMMAND_READ` | ✓ | ✓ |
 
-The ADMIN role can never be granted `MAINTENANCE_COMMAND_EXECUTE` or `INVENTORY_REMOVE_EXECUTE` (400 `ADMIN_CANNOT_OPERATE_MACHINE`).
+Marking a work order task done / skipped / reopened stays with the assignee (an Admin takes the work order first). "Tự làm" in one click is
+a later issue.
 
 Issue #10 establishes ADMIN/STAFF method authorization infrastructure with independent
 roles. Role policies for each business use case belong to its dedicated issue.

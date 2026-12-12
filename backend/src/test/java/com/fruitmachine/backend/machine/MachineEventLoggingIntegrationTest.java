@@ -291,13 +291,15 @@ class MachineEventLoggingIntegrationTest extends AbstractWebhookIntegrationTest 
 
     @Test
     void auditLogShowsUserAndSystemChangesWithFiltersPagingAndAdminOnlyAccess() throws Exception {
-        // A user change (#48: role permissions, replaced with the same set) and a system change (#52: automatic maintenance).
+        // A user change (#48: role permissions; the editing API was removed by #104, its history stays) and a system change (#52: automatic maintenance).
         UUID staffRole = UUID.fromString("10000000-0000-0000-0000-000000000002");
         var staffCodes = jdbc.queryForList("SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ? ORDER BY p.code",
                 String.class, staffRole);
         // audit_logs.created_at comes from the database clock, which may differ slightly from the JVM clock.
         Instant start = jdbc.queryForObject("SELECT now() - interval '1 minute'", java.time.OffsetDateTime.class).toInstant();
-        fixtures.api("PUT", "/api/v1/roles/" + staffRole + "/permissions", Map.of("permissions", staffCodes), admin.token(), 200);
+        String codes = json.writeValueAsString(Map.of("permissions", staffCodes));
+        jdbc.update("INSERT INTO audit_logs (user_id, action, entity_type, entity_id, old_value, new_value) VALUES (?, 'ROLE_PERMISSIONS_CHANGED', 'Role', ?, ?::jsonb, ?::jsonb)",
+                admin.id(), staffRole, codes, codes);
         UUID machine = fixtures.machine(admin.token());
         jdbc.update("UPDATE machines SET status='ACTIVE' WHERE id=?", machine);
         transactions.executeWithoutResult(status -> machineService.enterMaintenanceBySystem(machine, "TEST_AUDIT"));

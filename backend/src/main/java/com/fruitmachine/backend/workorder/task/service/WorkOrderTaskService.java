@@ -320,7 +320,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
                 .orElseThrow(() -> new BadRequestException("slotId must be a slot of the work order's machine"));
         if (!assigneeCanOperate(order))
             throw new BadRequestException(ASSIGNEE_CANNOT_OPERATE + ": the assignee cannot operate machine columns (MAINTENANCE_COMMAND_EXECUTE); "
-                    + "assign a Staff member before adding tasks");
+                    + "assign a user who holds it before adding tasks");
         if (tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), input.slotId(), input.type()))
             throw conflict(TASK_DUPLICATE, "this work order already has a " + input.type() + " task on that slot");
         var task = new WorkOrderTask();
@@ -351,7 +351,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         if (task.getStatus() != WorkOrderTaskStatus.OPEN) throw conflict(TASK_NOT_OPEN, "the task is " + task.getStatus() + "; reopen it first");
     }
 
-    /** Tasks are the assignee's work (a manager acting for them is not enough: the column operations are theirs too). */
+    /** Marking a task is the assignee's statement about their work; a manager acting for them is not enough (unlike column operations, #104). */
     private static void requireAssignee(WorkOrder order, User actor) {
         if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw new ResourceNotFoundException("Work order not found");
     }

@@ -25,7 +25,7 @@ class PermissionSchemaIntegrationTest extends AbstractCoreIntegrationTest {
     @Test
     void v13AppliesAndSeedsExactlyTheCatalogWithFixedIds() {
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("33");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("34");
         var rows = jdbc.queryForList("SELECT id, code, description FROM permissions ORDER BY id");
         assertThat(rows).extracting(r -> r.get("code")).containsExactlyElementsOf(Permissions.ALL);
         for (int n = 0; n < rows.size(); n++) {
@@ -37,11 +37,17 @@ class PermissionSchemaIntegrationTest extends AbstractCoreIntegrationTest {
     }
 
     @Test
-    void seededMappingReproducesTheFormerAdminAndStaffAccess() {
-        // Issue #89 (V30): ADMIN holds everything except the physical column operations, which are Staff work.
-        assertThat(codesOf(ADMIN)).containsExactlyElementsOf(Permissions.ALL.stream().filter(c -> !Permissions.ADMIN_FORBIDDEN.contains(c)).sorted().toList());
+    void adminHoldsEveryPermissionAndStaffTheFixedFieldSet() {
+        // Issue #104 (V34): ADMIN is a superset of STAFF; both sets come from migrations only.
+        assertThat(codesOf(ADMIN)).containsExactlyElementsOf(Permissions.ALL.stream().sorted().toList());
         assertThat(codesOf(STAFF)).containsExactlyElementsOf(STAFF_CODES);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM role_permissions", Long.class)).isEqualTo(42 + 19);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM role_permissions", Long.class)).isEqualTo(44 + 19);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM permissions", Long.class)).isEqualTo(codesOf(ADMIN).size());
+        assertThat(codesOf(ADMIN)).containsAll(codesOf(STAFF));
+        assertThat(codesOf(STAFF)).doesNotContain("WORK_ORDER_REVIEW", "PERMISSION_MANAGE");
+        assertThat(jdbc.queryForObject("SELECT description FROM permissions WHERE code = 'PERMISSION_MANAGE'", String.class)).isEqualTo("Unused since V34");
+        assertThat(jdbc.queryForList("SELECT description FROM permissions WHERE code IN ('MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE')", String.class))
+                .hasSize(2).allMatch(d -> d.endsWith("(Staff and Admin)"));
     }
 
     @Test

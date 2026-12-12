@@ -206,20 +206,23 @@ class MqttContractDocumentationTest {
         assertThat(MachineTopic.allMachines("vending", MachineChannel.EVENTS)).isEqualTo("vending/+/events");
     }
 
+    /** vending/{machineCode}/..., vending/<code>/..., vending/+/..., vending/FV-... */
+    private static final java.util.regex.Pattern MACHINE_TOPIC = java.util.regex.Pattern.compile("\\bvending/(?:[{<+%]|[A-Z])");
+
     @Test
     void mqttDocsLinkTheContractAndNoLongerDefineOldTopics() throws IOException {
-        List<String> stale = new ArrayList<>();
+        List<String> stale = new ArrayList<>(), unlinked = new ArrayList<>();
         try (Stream<Path> docs = Files.walk(Path.of("../docs"))) {
             for (Path doc : docs.filter(p -> p.toString().endsWith(".md")).toList()) {
-                if (Files.readString(doc).contains("fruit-vending/")) stale.add(doc.toString());
+                String text = Files.readString(doc);
+                if (text.contains("fruit-vending/")) stale.add(doc.toString());
+                // Whatever documents exist: one that names a machine topic points to the contract that defines it.
+                if (MACHINE_TOPIC.matcher(text).find() && !text.contains("mqtt-contract.md")) unlinked.add(doc.toString());
             }
         }
         assertThat(stale).as("docs still using fruit-vending/ topics").isEmpty();
-        for (String doc : List.of("mqtt-dispense.md", "backend-machine-health.md", "backend-machine-health-implementation.md",
-                "backend-maintenance-clear-column.md", "backend-hardware-integration-tasks.md")) {
-            assertThat(Files.readString(Path.of("../docs", doc))).as(doc).contains("api-contract/mqtt-contract.md");
-        }
-        for (String doc : List.of(".ai/ARCHITECTURE.md", ".ai/PROJECT.md", "../firmware/README.md"))
+        assertThat(unlinked).as("docs naming a vending/ topic without a link to api-contract/mqtt-contract.md").isEmpty();
+        for (String doc : List.of(".ai/ARCHITECTURE.md", ".ai/PROJECT.md", "../firmware/README.md", "../infra/mosquitto/README.md", "../README.md"))
             assertThat(Files.readString(Path.of(doc))).as(doc).contains("api-contract/mqtt-contract.md");
     }
 

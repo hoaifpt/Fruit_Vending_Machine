@@ -3,6 +3,8 @@
 Tài liệu cho người lắp đặt / vận hành: các bước để một máy bán hàng thật (ESP32) chạy được với backend staging / production. Backend
 không phân biệt máy thật và máy ảo ([virtual-machine.md](virtual-machine.md)): mọi luồng đã thử với máy ảo chạy y hệt với máy thật.
 
+Topic và bản tin MQTT: [api-contract/mqtt-contract.md](../api-contract/mqtt-contract.md).
+
 Giá trị staging hiện tại:
 
 | Mục | Giá trị |

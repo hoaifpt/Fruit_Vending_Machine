@@ -73,12 +73,15 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
 
     @org.junit.jupiter.api.Test
     void assignmentTellsWhetherTheAssigneeCanOperateTheMachine() throws Exception {
-        // Issue #89: an ADMIN may be assigned but cannot do column work under the work order; the response warns about it.
+        // Issue #104: Staff and Admin may both do column work; a user without the permission may be assigned, the response warns about it.
         var unassigned = create("MAINTENANCE", machine(), null);
         assertThat(unassigned.path("canOperateMachine").isNull()).isTrue();
         var toAdmin = fixtures.api("POST", path(unassigned, "assign"), Map.of("assigneeId", admin.id(), "version", version(unassigned)), admin.token(), 200);
         assertThat(toAdmin.path("assignee").path("id").asText()).isEqualTo(admin.id().toString());
-        assertThat(toAdmin.path("canOperateMachine").asBoolean(true)).isFalse();
+        assertThat(toAdmin.path("canOperateMachine").asBoolean(false)).isTrue();
+        var limited = fixtures.staff(admin.token(), PASSWORD);
+        com.fruitmachine.backend.support.WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
+        assertThat(create("MAINTENANCE", machine(), limited.id()).path("canOperateMachine").asBoolean(true)).isFalse();
         var toStaff = fixtures.api("POST", path(unassigned, "assign"), Map.of("assigneeId", staff.id(), "version", version(unassigned)), admin.token(), 200);
         assertThat(toStaff.path("canOperateMachine").asBoolean(false)).isTrue();
         assertThat(create("RESTOCK", machine(), staff.id()).path("canOperateMachine").asBoolean(false)).isTrue();

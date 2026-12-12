@@ -1,3 +1,20 @@
+# Chat handoff - Issue #104, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-104 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/104, ADMIN holds every permission, fixed role permissions, GET /auth/me.
+Branch feature/104-admin-all-permissions from origin/dev c5e0883. Git delivery: committed and pushed on request; no PR opened.
+../backend-102 holds unfinished, uncommitted #102 work that also has a V34 migration: whichever merges second must become V35.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 964 tests, 2 failures, 1 error, BUILD FAILURE.
+- CoreManagementFlowIntegrationTest still expected ADMIN 403 on manual removal: updated, passes on rerun (no full verify after that).
+- MqttContractDocumentationTest read docs deleted by 741f820 (red on dev too): now checks every docs/*.md that names a vending/ topic
+  for a link to the contract; machine-onboarding.md got the link. A second full verify was started after this change.
+- AzuriteMediaStorageTest signed URL expiry: flaky on this PC, also on unmodified dev (Docker clock 2-4 s behind); passes in CI.
+Checkboxes of #104 ticked except the one that requires a fully green verify.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #101, 2026-12-08
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-101 (git worktree of the backend repository), Spring module backend/.
