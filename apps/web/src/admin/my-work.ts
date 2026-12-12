@@ -1,7 +1,6 @@
 // "Việc của tôi" (STAFF home): the work orders an admin assigned to the caller (GET /work-orders/me) and, on the machines
-// of those work orders, the slots that need someone on site: a head that failed to dispense ("Rút hộp kẹt", maintenance
-// command REMOVE_ITEM, ./head-remove-parts.tsx) and expired boxes ("Dọn ngăn hết hạn", POST /inventory/{id}/remove per
-// box). Pure rules, unit-tested; the screen is ./pages/MyWorkPage.tsx.
+// of those work orders, the slots that need someone on site: a head that failed to dispense ("Gỡ tô kẹt") and expired
+// boxes ("Lấy tô hết hạn"); Đợt 4 (ĐX-5): both are done with the gate buttons of the machine's maintenance tab. Pure rules, unit-tested; the screen is ./pages/MyWorkPage.tsx.
 import { workOrdersApi } from '../api/resources.ts'
 import type { InventoryItem, MyWorkOrderQuery, Page, WorkOrder, WorkOrderStatus } from '../api/resources.ts'
 import { errorMessage } from './useApi.ts'

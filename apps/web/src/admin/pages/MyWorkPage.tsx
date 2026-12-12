@@ -2,22 +2,18 @@
 // - Phiếu cần làm: GET /work-orders/me (ASSIGNED, ACCEPTED, IN_PROGRESS), under way first, then overdue, priority, due time; each
 //   card says the next step and opens the work order (RESTOCK: "Thực hiện nạp hàng").
 // - Việc tại máy: for every machine of those work orders, its stock map (GET /inventory etc., ../inventory-map.ts) reduced
-//   to the slots that need someone: a jammed head (DISPENSE_FAILED) → "Rút hộp kẹt" (maintenance command REMOVE_ITEM,
-//   ../head-remove-parts.tsx, locked with why while the machine is not in MAINTENANCE or offline) and expired boxes →
-//   "Dọn ngăn hết hạn" (every expired box of the slot recorded as taken out, ../inventory-remove-parts.tsx).
+//   to the slots that need someone: a jammed head (DISPENSE_FAILED) → "Gỡ tô kẹt" and expired bowls → "Lấy tô hết hạn",
+//   both on the machine's maintenance tab with the column picked (Đợt 4, ĐX-5: the six gate buttons, ../slot-control-parts.tsx).
 // Everything reloads every 30 s. Rules: ../my-work.ts.
 import { useId, useState } from 'react'
 import { CircleCheck, ClipboardList, PackageX, RefreshCw, TriangleAlert } from 'lucide-react'
-import type { InventoryItem, WorkOrder } from '../../api/resources.ts'
+import type { WorkOrder } from '../../api/resources.ts'
 import { Button, buttonVariants } from '../../components/ui/button.tsx'
 import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { alertTypeLabel } from '../alerts.ts'
-import { HeadRemoveCommand } from '../head-remove-parts.tsx'
-import { useHeadCommandEnv } from '../head-remove.ts'
 import { loadMachineMap, mapColumns } from '../inventory-map.ts'
-import { ClearExpiredSheet } from '../inventory-remove-parts.tsx'
 import { ErrorState, Link, Loading, PageHead } from '../kit.tsx'
 import { MY_WORK_POLL_MS, loadMyWork, slotChores, sortTasks, taskFlags, taskMachines } from '../my-work.ts'
 import type { Chore, TaskMachine } from '../my-work.ts'
@@ -102,12 +98,11 @@ function TaskCard({ task }: { task: WorkOrder }) {
 /** One machine of my work orders: its slots with a jammed head or expired boxes, each with the action that fixes it. */
 function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: number }) {
   const { can } = useSession()
-  const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE'), canRemove = can('INVENTORY_REMOVE_EXECUTE')
+  const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE')
   const state = useApi(signal => loadMachineMap(machine.machineId, signal), `my-work-map|${machine.machineId}|${refresh}`, { pollMs: MY_WORK_POLL_MS })
   const data = state.data?.machine.id === machine.machineId ? state.data : undefined
   const chores = data ? slotChores(mapColumns(data)) : []
-  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && chores.some(chore => chore.kind === 'jammed'), state.reload, data?.asOf, data?.slots)
-  const [clearing, setClearing] = useState<{ slotCode: string; items: InventoryItem[] } | null>(null)
+  const workOrderId = machine.tasks.find(task => task.status === 'IN_PROGRESS')?.id ?? machine.tasks[0]?.id
   const label = `${machine.code} · ${machine.name}`
 
   let body
@@ -118,7 +113,7 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
   else if (!chores.length) body = <p className="flex items-start gap-2 text-[13px]"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-success-foreground" />Không có hộp kẹt hay hộp hết hạn ở máy này.</p>
   else body = <ul className="grid divide-y" aria-label={`Ngăn cần xử lý của máy ${machine.code}`}>
     {chores.map(chore => <li key={`${chore.kind}-${chore.column.slot.id}`} className="py-2.5 first:pt-0 last:pb-0">
-      <ChoreRow chore={chore} headCommand={headCommand} canRemove={canRemove} clear={items => setClearing({ slotCode: chore.column.slot.slotCode, items })} />
+      <ChoreRow chore={chore} canMaintain={canMaintain} path={controlPath(machine.machineId, chore.column.slot.id, workOrderId)} />
     </li>)}
   </ul>
 
@@ -132,32 +127,36 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
     </header>
     {body}
     {data && state.error && <p role="status" className="text-xs text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số liệu lần trước.</p>}
-    {clearing && <ClearExpiredSheet slotCode={clearing.slotCode} machineLabel={label} items={clearing.items} close={() => setClearing(null)}
-      done={state.reload} stale={state.reload} />}
   </article>
 }
 
-function ChoreRow({ chore, headCommand, canRemove, clear }: {
-  chore: Chore; headCommand: ReturnType<typeof useHeadCommandEnv>; canRemove: boolean; clear: (items: InventoryItem[]) => void
-}) {
+/** The machine's maintenance tab with the column and the work order picked: the six gate buttons are there. */
+const controlPath = (machineId: string, slotId: string | undefined, workOrderId: string | undefined) => {
+  const query = new URLSearchParams({ tab: 'maintenance' })
+  if (slotId) query.set('maintenanceSlot', slotId)
+  if (workOrderId) query.set('workOrder', workOrderId)
+  return `/admin/machines/${encodeURIComponent(machineId)}?${query}`
+}
+
+function ChoreRow({ chore, canMaintain, path }: { chore: Chore; canMaintain: boolean; path: string }) {
   const describedBy = useId()
   const { column } = chore
+  const noRight = <p className="text-xs text-muted-foreground">Tài khoản của bạn chưa có quyền điều khiển ngăn. Liên hệ quản trị viên.</p>
   if (chore.kind === 'jammed') return <div data-chore="jammed" className="grid gap-1.5">
     <p id={describedBy} className="text-[13px]"><PackageX aria-hidden="true" className="mr-1 inline size-4 align-text-bottom text-destructive" />
-      <strong>Ngăn <span className="font-mono">{column.slot.slotCode}</span>: hộp kẹt</strong> (nhả hàng thất bại) · {chore.item.productName}. Ngăn không bán được cho tới khi rút hộp này.</p>
-    {headCommand
-      ? <HeadRemoveCommand env={headCommand} slot={column.slot} item={chore.item} describedBy={describedBy}
-        reservedInSlot={column.summary?.reservedCount ?? column.boxes.filter(box => box.status === 'RESERVED').length} />
-      : <p className="text-xs text-muted-foreground">Tài khoản của bạn chưa có quyền gửi lệnh bảo trì cho máy. Liên hệ quản trị viên.</p>}
+      <strong>Ngăn <span className="font-mono">{column.slot.slotCode}</span>: tô kẹt</strong> (nhả hàng thất bại) · {chore.item.productName}. “Mở ngăn dưới”, lấy tô, “Đóng ngăn dưới” rồi chọn Giao tay cho khách hoặc Bỏ đi.</p>
+    {canMaintain
+      ? <Link to={path} className={cn(buttonVariants({ size: 'sm', variant: 'destructive' }), 'w-fit no-underline max-sm:h-11')} aria-describedby={describedBy}>Gỡ tô kẹt</Link>
+      : noRight}
   </div>
   const count = chore.items.length
   return <div data-chore="expired" className="grid gap-1.5">
     <p id={describedBy} className="text-[13px]"><TriangleAlert aria-hidden="true" className="mr-1 inline size-4 align-text-bottom text-status-warning-foreground" />
-      <strong>Ngăn <span className="font-mono">{column.slot.slotCode}</span>: {count} hộp hết hạn</strong>{column.state.kind === 'blocked' && column.state.reason === 'expired' ? ' · đang chặn ngăn' : ''}.
-      {' '}Lấy các hộp này ra khỏi máy rồi xác nhận.</p>
-    {canRemove
-      ? <Button type="button" size="sm" variant="destructive" className="w-fit max-sm:h-11" aria-describedby={describedBy} onClick={() => clear(chore.items)}>Dọn ngăn hết hạn</Button>
-      : <p className="text-xs text-muted-foreground">Tài khoản của bạn chưa có quyền rút hộp. Liên hệ quản trị viên.</p>}
+      <strong>Ngăn <span className="font-mono">{column.slot.slotCode}</span>: {count} tô hết hạn</strong>{column.state.kind === 'blocked' && column.state.reason === 'expired' ? ' · đang chặn ngăn' : ''}.
+      {' '}“Mở tất cả”, lấy tô hết hạn ra, “Đóng tất cả” và ghi số tô.</p>
+    {canMaintain
+      ? <Link to={path} className={cn(buttonVariants({ size: 'sm', variant: 'destructive' }), 'w-fit no-underline max-sm:h-11')} aria-describedby={describedBy}>Lấy tô hết hạn</Link>
+      : noRight}
   </div>
 }
 

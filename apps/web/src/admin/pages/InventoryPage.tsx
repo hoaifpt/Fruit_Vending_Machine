@@ -48,12 +48,11 @@ import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
 import { LowStockSetting } from '../stock-settings-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
-import { HeadRemoveCommand } from '../head-remove-parts.tsx'
 import { RemoveSheet } from '../inventory-remove-parts.tsx'
 import type { RemoveTarget } from '../inventory-remove-parts.tsx'
-import { useHeadCommandEnv } from '../head-remove.ts'
+/** Đợt 4: the maintenance tab of the column's machine, with the column picked. */
+const jamPath = (slot: { machineId?: string; id?: string }) => `/admin/machines/${encodeURIComponent(slot.machineId ?? '')}?tab=maintenance&maintenanceSlot=${encodeURIComponent(slot.id ?? '')}`
 import { columnOpenText } from '../maintenance-commands.ts'
-import type { HeadCommandEnv } from '../head-remove.ts'
 
 const SORTS = [{ value: 'loadedAt,desc', label: 'Nạp gần nhất' }, { value: 'updatedAt,desc', label: 'Cập nhật gần nhất' }, { value: 'status,asc', label: 'Trạng thái' }]
 const VIEW_LABELS: Record<InventoryView, string> = { map: 'Sơ đồ ngăn', list: 'Danh sách hộp' }
@@ -146,10 +145,10 @@ function MapView({ canWrite, changes, focusAfter, load, hideLoad }: {
   // While another machine loads, the previous one's map (and its slots in the Ngăn filter) is not shown.
   const data = machineId && state.data?.machine.id === machineId ? state.data : undefined
   const [target, setTarget] = useState<RemoveTarget | null>(null)
-  // A dispense-failed head is taken out by the machine (REMOVE_ITEM), so the map follows the machine and its commands.
+  // Đợt 4 (ĐX-5): a dispense-failed head is taken out with "Mở ngăn dưới" / "Đóng ngăn dưới" on the machine's maintenance tab.
   const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
   const failedHead = !!data && mapColumns(data).some(column => column.state.kind === 'blocked' && column.state.reason === 'dispenseFailed')
-  const headCommand = useHeadCommandEnv(data?.machine, canMaintain && failedHead, state.reload, data?.asOf, data?.slots)
+  const headCommand = canMaintain && failedHead
   // After a load or a removal the button used may disappear with the new data: focus goes to the slot, not <body>.
   useEffect(() => {
     if (state.loading) return
@@ -206,7 +205,7 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
 
 function MapBody({ state, data, slotId, canWrite, headCommand, remove, load, showAll }: {
   state: { loading: boolean; refreshing: boolean; error?: unknown; updatedAt?: number; reload: () => void }
-  data?: MachineMap; slotId: string; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void; showAll: () => void
+  data?: MachineMap; slotId: string; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void; showAll: () => void
 }) {
   if (state.error && !data) {
     const status = state.error instanceof ApiError ? state.error.status : undefined
@@ -295,7 +294,7 @@ const SALE_TONE: Record<SlotColumn['state']['kind'], string> = {
  * load Sheet for this slot when it can take boxes (slot ACTIVE, machine not INACTIVE, free places), with the batch of
  * the newest box suggested when it can still be loaded.
  */
-function Column({ column, canWrite, headCommand, remove, load }: { column: SlotColumn; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void }) {
+function Column({ column, canWrite, headCommand, remove, load }: { column: SlotColumn; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void; load: (prefill: LoadPrefill) => void }) {
   const titleId = useId()
   const { slot, summary } = column
   const inactive = slot.status !== 'ACTIVE'
@@ -352,7 +351,7 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
  * "Rút hộp" when the API allows it. A box whose batch expires today says "Giảm giá hôm nay" (discountEligibleToday of
  * backend #61: the server decides; the price itself is only known on the kiosk and the order).
  */
-function Box({ item, position, column, canWrite, headCommand, remove }: { item: InventoryItem; position: number; column: SlotColumn; canWrite: boolean; headCommand?: HeadCommandEnv; remove: (target: RemoveTarget) => void }) {
+function Box({ item, position, column, canWrite, headCommand, remove }: { item: InventoryItem; position: number; column: SlotColumn; canWrite: boolean; headCommand?: boolean; remove: (target: RemoveTarget) => void }) {
   const head = position === 1
   const state = column.state
   const blocking = head && state.kind === 'blocked'
@@ -394,9 +393,11 @@ function Box({ item, position, column, canWrite, headCommand, remove }: { item: 
             onClick={() => remove({ item, slotCode: column.slot.slotCode, head: true })}><PackageMinus aria-hidden="true" />Rút hộp</Button>
           : <p className="text-xs text-muted-foreground">Người có quyền nạp/rút hộp cần rút hộp này để ngăn bán lại.</p>
         : state.reason === 'dispenseFailed' && headCommand
-          // The machine drops the box itself: maintenance command REMOVE_ITEM, followed until it ends (../head-remove-parts.tsx).
-          ? <HeadRemoveCommand env={headCommand} slot={column.slot} item={item} describedBy={describedBy}
-            reservedInSlot={column.summary?.reservedCount ?? column.boxes.filter(box => box.status === 'RESERVED').length} />
+          // The stuck bowl comes out through the lower gate: the six buttons of the maintenance tab (../slot-control-parts.tsx).
+          ? <Button asChild size="sm" variant="destructive" className="justify-self-start max-sm:h-11">
+            <a href={jamPath(column.slot)} onClick={linkHandler(jamPath(column.slot))} aria-describedby={describedBy} className="no-underline">
+              <PackageMinus aria-hidden="true" />Gỡ tô kẹt (Mở ngăn dưới)</a>
+          </Button>
           : <>
           {/* Without MAINTENANCE_COMMAND_EXECUTE the button is shown locked, with why and what to do. */}
           {canWrite && <Button type="button" size="sm" variant="outline" className="cursor-not-allowed justify-self-start opacity-60 hover:bg-card"

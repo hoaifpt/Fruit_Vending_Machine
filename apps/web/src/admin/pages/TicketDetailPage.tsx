@@ -8,12 +8,14 @@
 // V33 (ĐX-3): the assignee accepts or declines, checks in with a photo, ticks the checklist, checks out with photos; no
 // review. "Hồ sơ làm việc" keeps what was done (times, photos, commands, bowls per column) for the admin to check later.
 // Managers edit the checklist until the check-in.
+// V33 (ĐX-9): the history is paged (GET /work-orders/{id}/events?page&size, newest first, 20 a page).
+import { useState } from 'react'
 import { workOrdersApi } from '../../api/resources.ts'
 import type { WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { formatDate, formatDateTime } from '../../lib/format.ts'
 import { alertPath, alertTypeLabel, machinePath } from '../alerts.ts'
-import { Badge, ErrorState, Link, Loading, PageHead, useDialog } from '../kit.tsx'
+import { Badge, ErrorState, Link, Loading, PageHead, Pagination, useDialog } from '../kit.tsx'
 import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
 import { DueText, PriorityText, TicketActionButtons, TicketActionDialog, TicketHistory } from '../ticket-parts.tsx'
 import type { TicketActionState } from '../ticket-parts.tsx'
@@ -33,6 +35,8 @@ import { WorkLogPanel } from '../work-log-parts.tsx'
 import { customerReportPath, verdictLabel } from '../customer-reports.ts'
 import { TasksPanel } from '../work-order-tasks-parts.tsx'
 
+const HISTORY_PAGE_SIZE = 20
+
 const BACK = { to: TICKETS_PATH, label: 'Danh sách phiếu công việc' }
 
 function TicketDetailPage({ ticketId }: { ticketId: string }) {
@@ -41,7 +45,9 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
   const canMachines = can('MACHINE_READ'), canAlerts = can('ALERT_READ'), canPlans = can('MAINTENANCE_PLAN_READ'), canReports = can('CUSTOMER_REPORT_READ')
   const state = useApi(signal => loadTicket(ticketId, signal), ticketId)
   const ticket = state.data
-  const events = useApi(signal => ticket ? workOrdersApi.events(ticketId, signal) : Promise.resolve(undefined), `${ticketId}|events|${ticket?.version ?? ''}|${ticket?.updatedAt ?? ''}`)
+  const [historyPage, setHistoryPage] = useState(0)
+  const events = useApi(signal => ticket ? workOrdersApi.eventsPage(ticketId, { page: historyPage, size: HISTORY_PAGE_SIZE }, signal) : Promise.resolve(undefined),
+    `${ticketId}|events|${historyPage}|${ticket?.version ?? ''}|${ticket?.updatedAt ?? ''}`)
   const action = useDialog<TicketActionState>()
   const attachments = useAttachments(ticket)
 
@@ -98,7 +104,10 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
         {isRestock(ticket) && <RestockEntry ticket={ticket} viewer={viewer} />}
         {events.error && !events.data ? <ErrorState error={events.error} retry={events.reload} />
           : !events.data ? <Loading label="Đang tải lịch sử phiếu…" rows={3} />
-          : <TicketHistory events={events.data} />}
+          : <>
+            <TicketHistory events={events.data.content} />
+            <Pagination page={events.data.page} totalPages={events.data.totalPages} totalElements={events.data.totalElements} onPage={setHistoryPage} />
+          </>}
       </section>
       {/* Backend #93: the per-column tasks (Admin plans them, the assignee works them). */}
       <div className="min-w-0 empty:hidden lg:col-span-2"><TasksPanel ticket={ticket} viewer={viewer} changed={changed} /></div>

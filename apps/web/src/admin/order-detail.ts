@@ -163,6 +163,16 @@ function dispenseStep(order: OrderDetail): TimelineStep {
   }
 }
 
+/** Label of an order whose stuck bowl staff handed to the customer (V33 ĐX-5, CLOSE_LOWER handedToCustomer). */
+export const DELIVERED_MANUALLY_LABEL = 'Đã giao tay'
+
+/** "Giao tay lúc … bởi …" of a hand-delivered order; '' otherwise. */
+export function manualHandoverText(order: Pick<OrderDetail, 'deliveredManually' | 'deliveredManuallyAt' | 'deliveredManuallyBy'>): string {
+  if (!order.deliveredManually) return ''
+  const by = order.deliveredManuallyBy?.fullName?.trim()
+  return `Giao tay lúc ${formatDateTime(order.deliveredManuallyAt ?? undefined)}${by ? ` bởi ${by}` : ''}.`
+}
+
 /**
  * Steps of the order, oldest first: created → payment → dispensing → end. Built from the order's own instants, status
  * and allocations. An order that never got paid stops at the payment step; a live order shows the steps still to come
@@ -186,7 +196,8 @@ export function orderTimeline(order: OrderDetail): TimelineStep[] {
       return [created, paid, dispenseStep(order), completion]
     case 'COMPLETED':
       return [created, paid, dispenseStep(order), { ...completion, state: 'done', at: order.completedAt,
-        detail: failedBowls(order) ? 'Đơn hoàn tất vì máy đã nhả được hộp sau cùng; hộp nhả lỗi vẫn cần xử lý.' : 'Khách đã nhận hộp.' }]
+        detail: order.deliveredManually ? `Nhân viên mở ngăn dưới và giao tay tô kẹt cho khách. ${manualHandoverText(order)}`
+          : failedBowls(order) ? 'Đơn hoàn tất vì máy đã nhả được hộp sau cùng; hộp nhả lỗi vẫn cần xử lý.' : 'Khách đã nhận hộp.' }]
     case 'DISPENSE_FAILED':
       return [created, paid, dispenseStep(order)]
     case 'REFUNDED':

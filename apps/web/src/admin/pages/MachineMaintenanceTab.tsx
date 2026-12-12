@@ -1,6 +1,7 @@
 // C3 tab "Bảo trì" (`?tab=maintenance`, FE 7.4, screen O6): maintenance commands sent to the machine and their history.
-// - Lệnh theo ngăn: pick a column (`?maintenanceSlot=` in the URL), see its bowls and refill gate, then OPEN_REFILL /
-//   CLOSE_REFILL (sent at once), REMOVE_ITEM or EMPTY_COLUMN (ask first, with the reason and how many bowls).
+// - Điều khiển ngăn (Đợt 4, ĐX-5): pick a column (`?maintenanceSlot=` in the URL), see its bowls and gates, then the six
+//   buttons of ../slot-control-parts.tsx: an opening is sent at once, a close asks what was done (bowls loaded by batch,
+//   bowls taken out with the reason, the stuck bowl handed to the customer or thrown away).
 // - Lệnh cho cả máy: RESET of the controller (MACHINE_RESET, Admin), asks first.
 // - Lịch sử lệnh: newest first; reloads every 2 s while a command is unfinished, else 30 s. A command waiting for
 //   reconciliation (NEEDS_RECONCILIATION) gets "Đối soát": Staff say whether the machine did it.
@@ -19,7 +20,7 @@ import { toast } from 'sonner'
 import { ApiError } from '../../api/client.ts'
 import { fieldMessageVi } from '../../api/field-errors.ts'
 import { maintenanceCommandsApi, slotsApi } from '../../api/resources.ts'
-import type { InventorySummary, Machine, MaintenanceCommand, MaintenanceOperation, MaintenanceReason, Page } from '../../api/resources.ts'
+import type { GateOperation, InventorySummary, Machine, MaintenanceCommand, MaintenanceOperation, MaintenanceReason, Page } from '../../api/resources.ts'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '../../components/ui/alert-dialog.tsx'
 import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
@@ -35,11 +36,12 @@ import { DataTable, ErrorState, Loading, Pagination } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import {
   COMMAND_INFO, MAINTENANCE_IDLE_POLL_MS, MAINTENANCE_MISSING, MAINTENANCE_PAGE_SIZE, MAINTENANCE_POLL_MS, NOTE_MAX, REASON_OPTIONS,
-  commandDetail, commandLabel, commandStatusText, createAttempts, gateText, isMaintenanceMissing, isRemoval, machineLock,
-  needsReconciliation, needsRefresh, runningCommand, sendMaintenanceCommand, sendReset, slotPlan,
+  commandDetail, commandLabel, commandStatusText, createAttempts, isMaintenanceMissing, isRemoval, machineLock,
+  needsReconciliation, needsRefresh, runningCommand, sendReset,
 } from '../maintenance-commands.ts'
-import type { ColumnOperation, Lock, SlotPlan } from '../maintenance-commands.ts'
-import { columnOpenText, openColumns } from '../maintenance-commands.ts'
+import type { Lock, SlotPlan } from '../maintenance-commands.ts'
+import { MACHINE_GATES_OPEN, anyOpen, gateStateText, gatesOf, openGateList } from '../slot-control.ts'
+import { SlotControl } from '../slot-control-parts.tsx'
 import { useMachineWork } from '../machine-work.ts'
 import type { MachineWork } from '../machine-work.ts'
 import { MyWorkLink, WorkOrderBar } from '../machine-work-parts.tsx'
@@ -55,7 +57,6 @@ import { ReconcileDialog } from '../maintenance-parts.tsx'
 const PANEL = 'min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
 const ERROR_BOX = 'rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive'
 const LOCKED = 'cursor-not-allowed border-dashed bg-card text-muted-foreground shadow-none hover:bg-card hover:text-muted-foreground'
-const SLOT_OPERATIONS: readonly ColumnOperation[] = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN']
 
 export default function MachineMaintenanceTab({ machine, connection, reloadMachine, openStatusChange }: {
   machine: Machine
@@ -89,7 +90,7 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
   // Poll fast exactly while the newest command is unfinished (state adjusted during render, React's derived-state pattern).
   if (newest && fast !== !!running) setFast(!!running)
 
-  const slots = useApi(signal => slotsApi.list(machineId, { page: 0, size: 100, sort: 'slotCode,asc' }, signal), `${machineId}|maintenance-slots`)
+  const slots = useApi(signal => slotsApi.list(machineId, { page: 0, size: 20, sort: 'slotCode,asc' }, signal), `${machineId}|maintenance-slots`)
   const slot = slots.data?.content.find(candidate => candidate.id === slotId)
   const summary = useApi(signal => (slot ? slotsApi.summary(machineId, slot.id, signal) : Promise.resolve(undefined)), `${machineId}|maintenance-summary|${slot?.id ?? ''}`)
 
@@ -113,7 +114,6 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
   const resetLock: Lock | null = lock?.code === 'permission' && canReset ? null : lock
   const lockId = useId()
   const lockRef = useRef<HTMLDivElement>(null)
-  const [sending, setSending] = useState<MaintenanceOperation | null>(null)
   const [failure, setFailure] = useState('')
   const [asking, setAsking] = useState<MaintenanceOperation | null>(null)
   const [reconciling, setReconciling] = useState<MaintenanceCommand | null>(null)
@@ -127,35 +127,13 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
     head.reload(); reloadHistory()
     if (page) update({ commandPage: undefined })
   }
-  async function sendNow(operation: ColumnOperation) {
-    if (sending || !slot) return
-    setSending(operation); setFailure('')
-    try { sent(await sendMaintenanceCommand(attempts, machineId!, slot.id!, operation, { workOrderId, taskId: scopes[operation].task?.id })) } catch (error) {
-      setFailure(errorMessage(error)); refreshAfter(error)
-    } finally { setSending(null) }
-  }
   const run = (operation: MaintenanceOperation) => {
-    const blocking = operation === 'RESET' ? resetLock : lock
-    if (blocking) { lockRef.current?.focus(); return }
-    if (COMMAND_INFO[operation].confirm) { setFailure(''); setAsking(operation) } else void sendNow(operation as ColumnOperation)
+    if (resetLock) { lockRef.current?.focus(); return }
+    if (COMMAND_INFO[operation].confirm) { setFailure(''); setAsking(operation) }
   }
 
-  const gateOpen = !!slot?.refillGateOpen
-  const machineOpenColumns = openColumns(slots.data?.content)
-  const gates = { refillGateOpen: gateOpen, columnOpen: !!slot?.columnOpen, machineOpenColumns }
-  const plans: Record<ColumnOperation, SlotPlan> = Object.fromEntries(SLOT_OPERATIONS.map(operation =>
-    [operation, slot ? slotPlan(operation, summary.data, gates) : { count: 0, blocked: 'Chọn ngăn trước.' }])) as Record<ColumnOperation, SlotPlan>
-  const scopes: Record<ColumnOperation, CommandScope> = Object.fromEntries(SLOT_OPERATIONS.map(operation =>
-    [operation, commandScope(work.selected, work.tasks, slot?.id, operation)])) as Record<ColumnOperation, CommandScope>
-  const summaryPending = !!slot && !summary.data
-  const openGates = (slots.data?.content ?? []).filter(candidate => candidate.refillGateOpen)
-  const blockedFor = (operation: ColumnOperation): string | undefined => {
-    if (!slot) return 'Chọn ngăn trước.'
-    if (summaryPending && operation !== 'CLOSE_REFILL' && operation !== 'CLOSE_COLUMN') return 'Đang kiểm tra số hộp trong ngăn…'
-    if (plans[operation].blocked) return plans[operation].blocked
-    if (canMaintain && work.selected && !scopes[operation].allowed) return scopes[operation].blocked
-    return undefined
-  }
+  const openGates = openGateList(slots.data?.content)
+  const scopeOf = (operation: GateOperation): CommandScope | undefined => (canMaintain && work.selected ? commandScope(work.selected, work.tasks, slot?.id, operation) : undefined)
 
   return <section aria-labelledby="maintenance-title" className="grid gap-5">
     <div>
@@ -165,8 +143,8 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
 
     {canMaintain && <WorkOrderBar work={work} />}
     {lock && <LockNotice ref={lockRef} id={lockId} lock={lock} openStatusChange={lock.code === 'status' ? openStatusChange : undefined} />}
-    {machineOpenColumns.length > 0 && <p role="status" className="rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive">
-      Cột {machineOpenColumns.join(', ')} đang mở để xả: máy không bán, không chạy lệnh nào khác và không bật Hoạt động được cho tới khi gửi “Đóng cột, hoàn tất xả”.
+    {openGates.length > 0 && <p role="status" className="rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive">
+      Đang mở cổng: ngăn {openGates.join(', ')}. {MACHINE_GATES_OPEN}
     </p>}
     {!lock && shown.shown === 'UNKNOWN' && <p role="status" className="rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
       {unknownDetail(shown.staleSince)}. Lệnh vẫn gửi được, nhưng nếu máy đã mất kết nối thì lệnh sẽ thất bại sau 30 giây.
@@ -174,10 +152,9 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
     {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
 
     <section aria-labelledby="maintenance-slot-title" className={PANEL}>
-      <h3 id="maintenance-slot-title" className="text-sm font-semibold">Lệnh theo ngăn</h3>
+      <h3 id="maintenance-slot-title" className="text-sm font-semibold">Điều khiển ngăn</h3>
       <p className="mt-1! mb-3! text-[13px] text-muted-foreground">
-        Chọn ngăn rồi gửi lệnh. Rút hộp cần cổng nạp đóng và không có hộp đang giữ cho đơn.
-        {openGates.length ? <> <strong className="font-medium text-foreground">Đang mở cổng nạp: ngăn {openGates.map(candidate => candidate.slotCode).join(', ')}.</strong></> : null}
+        Chọn ngăn rồi dùng 6 nút. Nạp hàng: Mở ngăn trên → xếp tô → Đóng ngăn trên. Lấy tô ra: Mở tất cả → lấy tô → Đóng tất cả. Tô bị kẹt: Mở ngăn dưới → lấy tô → Đóng ngăn dưới. Khi đóng, ghi lại đã làm gì; tồn kho theo số bạn ghi.
       </p>
       {slots.error && !slots.data ? <ErrorState error={slots.error} retry={slots.reload} />
         : !slots.data ? <Loading label="Đang tải danh sách ngăn…" rows={2} />
@@ -187,16 +164,15 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
             <FormField label="Ngăn cần thao tác">
               <NativeSelect value={slot ? slot.id : ''} data-focus-key="maintenance-slot" onChange={event => update({ maintenanceSlot: event.target.value || undefined })}>
                 <option value="">Chọn ngăn…</option>
-                {slots.data.content.map(candidate => <option key={candidate.id} value={candidate.id}>Ngăn {candidate.slotCode} ({statusMeta('slot', candidate.status ?? '').label}{candidate.refillGateOpen ? ', cổng nạp mở' : ''}{candidate.columnOpen ? ', cột đang mở' : ''})</option>)}
+                {slots.data.content.map(candidate => <option key={candidate.id} value={candidate.id}>Ngăn {candidate.slotCode} ({statusMeta('slot', candidate.status ?? '').label}{anyOpen(gatesOf(candidate)) ? `, ${gateStateText(gatesOf(candidate)).toLowerCase().replace(/\.$/, '')}` : ''})</option>)}
               </NativeSelect>
             </FormField>
           </div>
-          {slot && <SlotFacts summary={summary.data} gateOpen={gateOpen} columnOpen={!!slot.columnOpen} error={summary.error} retry={summary.reload} />}
+          {slot && <SlotFacts summary={summary.data} error={summary.error} retry={summary.reload} />}
           {slot && canMaintain && <SlotTasks work={work} slotId={slot.id} />}
-          <ul className="mt-3 grid gap-3" aria-label="Lệnh theo ngăn">
-            {SLOT_OPERATIONS.map(operation => <CommandRow key={operation} operation={operation} lock={lock} lockId={lockId} sending={sending === operation} busy={!!sending}
-              blocked={blockedFor(operation)} onRun={() => run(operation)} />)}
-          </ul>
+          {slot && <div className="mt-3"><SlotControl machineId={machineId!} slot={slot} summary={summary.data} workOrderId={workOrderId} scopeOf={scopeOf}
+            lock={lock} lockId={lockId} onLocked={() => lockRef.current?.focus()} attempts={attempts} readOnly={!canMaintain}
+            sent={command => { setFailure(''); sent(command) }} failed={error => { setFailure(errorMessage(error)); refreshAfter(error) }} /></div>}
         </>}
     </section>
 
@@ -204,7 +180,7 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
       <h3 id="maintenance-machine-title" className="text-sm font-semibold">Lệnh cho cả máy</h3>
       {canReset
         ? <ul className="mt-3 grid gap-3" aria-label="Lệnh cho cả máy">
-          <CommandRow operation="RESET" lock={resetLock} lockId={lockId} sending={sending === 'RESET'} busy={!!sending} onRun={() => run('RESET')} />
+          <CommandRow operation="RESET" lock={resetLock} lockId={lockId} sending={false} busy={false} onRun={() => run('RESET')} />
         </ul>
         : <p className="mt-1! text-[13px] text-muted-foreground">Khởi động lại bộ điều khiển (xóa lỗi FAULT) chỉ dành cho Quản trị viên. Báo Quản trị viên nếu thẻ Cảm biến & Sự kiện báo FAULT.</p>}
     </section>
@@ -212,18 +188,9 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
     <HistoryPanel state={history} page={page} missing={isMaintenanceMissing(history.error) && !history.data} canReconcile={canMaintain}
       reconcile={setReconciling} onPage={next => update({ commandPage: next ? String(next) : undefined })} />
 
-    {asking && <CommandDialog machine={machine} operation={asking} slotCode={slot?.slotCode}
-      plan={asking !== 'RESET' ? plans[asking as ColumnOperation] : undefined} scope={asking !== 'RESET' ? scopes[asking as ColumnOperation] : undefined}
-      close={() => setAsking(null)}
-      send={async (reason, note) => {
-        const scope = asking !== 'RESET' ? scopes[asking as ColumnOperation] : undefined
-        try {
-          sent(asking === 'RESET'
-            ? await sendReset(attempts, machineId!, note)
-            : await sendMaintenanceCommand(attempts, machineId!, slot!.id!, asking as ColumnOperation, {
-              reason: scope?.reason ?? reason, note, workOrderId, taskId: scope?.task?.id, noteRequired: scope?.noteRequired,
-            }))
-        } catch (error) { refreshAfter(error); throw error }
+    {asking && <CommandDialog machine={machine} operation={asking} slotCode={slot?.slotCode} close={() => setAsking(null)}
+      send={async (_reason, note) => {
+        try { sent(await sendReset(attempts, machineId!, note)) } catch (error) { refreshAfter(error); throw error }
       }} />}
     {reconciling && <ReconcileDialog command={reconciling} close={() => setReconciling(null)} done={() => { reloadHistory(); head.reload(); reloadSummary(); reloadSlots() }} />}
   </section>
@@ -281,13 +248,13 @@ function SlotTasks({ work, slotId }: { work: MachineWork; slotId: string | undef
   </ul>
 }
 
-function SlotFacts({ summary, gateOpen, columnOpen, error, retry }: { summary: InventorySummary | undefined; gateOpen: boolean; columnOpen: boolean; error: unknown; retry: () => void }) {
+function SlotFacts({ summary, error, retry }: { summary: InventorySummary | undefined; error: unknown; retry: () => void }) {
   if (error && !summary) return <div className={cn(ERROR_BOX, 'flex flex-wrap items-center gap-2')} role="alert">Không tải được số hộp của ngăn: {errorMessage(error)}
     {!(error instanceof ApiError && (error.status === 401 || error.status === 403)) && <Button type="button" size="sm" variant="outline" onClick={retry}>Thử lại</Button>}</div>
   if (!summary) return <p className="text-[13px] text-muted-foreground" role="status">Đang kiểm tra số hộp trong ngăn…</p>
   const failed = Math.max(0, (summary.occupiedCount ?? 0) - (summary.availableCount ?? 0) - (summary.expiredCount ?? 0) - (summary.reservedCount ?? 0))
   return <p className="text-[13px]" role="status">
-    {columnOpen ? <strong className="font-semibold text-destructive">{columnOpenText(true)} </strong> : null}{gateText(gateOpen)} Đang có <strong className="font-semibold">{summary.occupiedCount ?? 0} hộp</strong> (sức chứa {summary.capacity ?? '—'}): {summary.availableCount ?? 0} sẵn sàng, {summary.expiredCount ?? 0} hết hạn, {summary.reservedCount ?? 0} đang giữ cho đơn{failed ? `, ${failed} nhả hàng thất bại` : ''}.
+    Đang có <strong className="font-semibold">{summary.occupiedCount ?? 0} hộp</strong> (sức chứa {summary.capacity ?? '—'}): {summary.availableCount ?? 0} sẵn sàng, {summary.expiredCount ?? 0} hết hạn, {summary.reservedCount ?? 0} đang giữ cho đơn{failed ? `, ${failed} nhả hàng thất bại` : ''}.
     {summary.headStatus ? <> Hộp ở đáy ngăn: {statusMeta('box', summary.headStatus).label.toLowerCase()}{summary.headExpired && summary.headStatus !== 'EXPIRED' ? ' (đã hết hạn)' : ''}.</> : null}
   </p>
 }

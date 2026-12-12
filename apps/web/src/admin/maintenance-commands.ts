@@ -23,6 +23,7 @@ import { statusMeta } from '../lib/status.ts'
 import type { ShownConnection } from './connection.ts'
 import type { MachineStatus } from './machines.ts'
 import { errorCode } from './form-error.ts'
+import { closeRecordText } from './slot-control.ts'
 
 export type ColumnOperation = Exclude<MaintenanceOperation, 'RESET'>
 export const MAINTENANCE_OPERATIONS = ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN', 'RESET'] as const satisfies readonly MaintenanceOperation[]
@@ -75,6 +76,31 @@ export const COMMAND_INFO: Readonly<Record<MaintenanceOperation, CommandInfo>> =
     label: 'Đóng cột, hoàn tất xả (bước 2)', confirm: true, danger: true,
     does: 'Máy đóng cổng trên rồi cổng dưới của ngăn. Khi máy báo xong, mọi hộp Sẵn sàng, Hết hạn, Nhả hàng thất bại của ngăn chuyển Đã rút (lý do lấy từ bước 1) và máy hết tình trạng mở cột.',
   },
+  // Đợt 4 (ĐX-5): the six gate buttons (../slot-control.ts). The four above stay for commands written before V33.
+  OPEN_LOWER: {
+    label: 'Mở ngăn dưới', confirm: false, danger: false,
+    does: 'Máy mở cổng dưới của ngăn và giữ mở để lấy tô bị kẹt. Trong lúc cổng mở, cả máy không bán.',
+  },
+  CLOSE_LOWER: {
+    label: 'Đóng ngăn dưới', confirm: true, danger: false,
+    does: 'Máy đóng cổng dưới. Khi đóng, ghi tô kẹt đã giao tay cho khách hay đã bỏ đi.',
+  },
+  OPEN_UPPER: {
+    label: 'Mở ngăn trên', confirm: false, danger: false,
+    does: 'Máy mở cổng trên của ngăn và giữ mở để xếp tô vào. Trong lúc cổng mở, cả máy không bán.',
+  },
+  CLOSE_UPPER: {
+    label: 'Đóng ngăn trên', confirm: true, danger: false,
+    does: 'Máy đóng cổng trên. Khi đóng, ghi số tô đã nạp theo từng lô.',
+  },
+  OPEN_ALL: {
+    label: 'Mở tất cả', confirm: false, danger: false,
+    does: 'Máy mở cổng dưới rồi cổng trên của ngăn, giữ cả hai mở để lấy tô ra (hết hạn, hỏng, xả cột).',
+  },
+  CLOSE_ALL: {
+    label: 'Đóng tất cả', confirm: true, danger: true,
+    does: 'Máy đóng cổng trên rồi cổng dưới. Khi đóng, ghi số tô đã lấy ra và lý do; tô được ghi Đã rút từ đầu cột.',
+  },
   RESET: {
     label: 'Khởi động lại bộ điều khiển', confirm: true, danger: false,
     does: 'Máy xóa lỗi FAULT của bộ điều khiển. Không đổi tồn kho; máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.',
@@ -118,6 +144,8 @@ export function commandDetail(command: MaintenanceCommand): string {
   const applied = command.status === 'COMPLETED' || (command.status === 'RECONCILED' && command.reconciliationOutcome === 'DONE')
   if (applied && command.operation === 'EMPTY_COLUMN') parts.push('cột đã mở, chờ bước 2')
   if (applied && typeof command.removedCount === 'number' && takesOut(command.operation)) parts.push(`đã rút ${command.removedCount} hộp`)
+  const record = closeRecordText(command)
+  if (record) parts.push(applied ? record : `sẽ ghi: ${record}`)
   if (typeof command.bowlCount === 'number') parts.push(`máy đếm ${command.bowlCount} hộp rơi qua cảm biến`)
   if (command.bowlCountMismatch) parts.push('số máy đếm khác số hộp đã rút (không chặn, người duyệt sẽ xem)')
   if (command.status === 'FAILED' || command.status === 'NEEDS_RECONCILIATION') parts.push(failureText(command.failureReason))

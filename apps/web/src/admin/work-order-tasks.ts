@@ -29,11 +29,11 @@ export const TASK_TYPE_LABELS: Readonly<Record<WorkOrderTaskType, string>> = {
 }
 /** What the task allows, for the Admin choosing it and the Staff doing it. */
 export const TASK_TYPE_HELP: Readonly<Record<WorkOrderTaskType, string>> = {
-  REMOVE_EXPIRED: 'Rút hộp đáy khi hộp đó hết hạn, hoặc rút tay hộp hết hạn. Tự xong khi ngăn hết hộp hết hạn.',
-  REMOVE_JAMMED: 'Rút hộp đáy khi hộp đó nhả hàng thất bại, hoặc rút tay hộp đó. Tự xong khi ngăn hết hộp nhả hàng thất bại.',
-  REMOVE_DAMAGED: 'Rút hộp đáy bất kỳ (trừ hộp đang giữ cho đơn), hoặc rút tay; luôn phải ghi chú hộp hỏng thế nào. Nhân viên tự bấm xong.',
-  EMPTY_COLUMN: 'Xả cột hai bước (mở cột, lấy hết hộp, đóng cột), hoặc rút tay hộp bất kỳ. Tự xong khi ngăn trống và cột đã đóng.',
-  GATE_SERVICE: 'Mở và đóng cổng nạp để kiểm tra, không đổi tồn kho. Nhân viên bấm xong khi cổng đã đóng.',
+  REMOVE_EXPIRED: '“Mở tất cả”, lấy tô hết hạn ra, “Đóng tất cả” và ghi số tô đã lấy. Tự xong khi ngăn hết tô hết hạn.',
+  REMOVE_JAMMED: '“Mở ngăn dưới”, lấy tô kẹt, “Đóng ngăn dưới” rồi chọn Giao tay cho khách hoặc Bỏ đi. Tự xong khi ngăn hết tô kẹt.',
+  REMOVE_DAMAGED: '“Mở tất cả”, lấy tô hỏng ra, “Đóng tất cả” và ghi số tô, ghi chú tô hỏng thế nào. Nhân viên tự bấm xong.',
+  EMPTY_COLUMN: '“Mở tất cả”, lấy hết tô, “Đóng tất cả” và ghi số tô đã lấy. Tự xong khi ngăn trống và hai cổng đã đóng.',
+  GATE_SERVICE: '“Mở ngăn trên” rồi “Đóng ngăn trên” để kiểm tra, không đổi tồn kho. Nhân viên bấm xong khi cổng đã đóng.',
 }
 export const taskTypeLabel = (type: string | undefined) => TASK_TYPE_LABELS[type as WorkOrderTaskType] ?? type ?? '—'
 
@@ -82,7 +82,15 @@ export function tasksOfSlot(tasks: readonly WorkOrderTask[] | undefined, slotId:
 export const isLegacy = (workOrder: Pick<WorkOrder, 'legacyColumnScope'> | undefined) => !!workOrder?.legacyColumnScope
 
 /** Operations always allowed under a work order, without a task (safety): CLOSE_COLUMN of an open column, CLOSE_REFILL. */
-export const SAFETY_OPERATIONS: readonly MaintenanceOperation[] = ['CLOSE_COLUMN', 'CLOSE_REFILL']
+export const SAFETY_OPERATIONS: readonly MaintenanceOperation[] = ['CLOSE_COLUMN', 'CLOSE_REFILL', 'CLOSE_LOWER', 'CLOSE_UPPER', 'CLOSE_ALL']
+/**
+ * Đợt 4 (ĐX-5): a gate button fits a task that allows its pre-V33 counterpart (a backend still listing the old names):
+ * "Mở tất cả" empties the column or takes bowls from its head, "Mở ngăn dưới" takes the stuck head out, "Mở ngăn trên"
+ * opens the refill gate. Every close is a safety operation (a gate can always be closed).
+ */
+export const GATE_AS_LEGACY: Partial<Record<MaintenanceOperation, readonly MaintenanceOperation[]>> = {
+  OPEN_ALL: ['EMPTY_COLUMN', 'REMOVE_ITEM'], OPEN_LOWER: ['REMOVE_ITEM'], OPEN_UPPER: ['OPEN_REFILL'],
+}
 
 /** How a column command would be sent under the work order: allowed or not (why), with which task and reason. */
 export interface CommandScope {
@@ -108,16 +116,18 @@ export function commandScope(workOrder: Pick<WorkOrder, 'type' | 'legacyColumnSc
   slotId: string | undefined, operation: MaintenanceOperation): CommandScope {
   const base = { chooseReason: false, noteRequired: false }
   if (!workOrder) return { ...base, allowed: false, blocked: 'Chưa chọn phiếu.' }
-  if (isLegacy(workOrder)) return { ...base, allowed: true, chooseReason: operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' }
+  const removal = operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' || operation === 'OPEN_ALL' || operation === 'OPEN_LOWER'
+  if (isLegacy(workOrder)) return { ...base, allowed: true, chooseReason: removal }
   if (SAFETY_OPERATIONS.includes(operation)) return { ...base, allowed: true }
   const open = tasksOfSlot(tasks, slotId).filter(task => task.status === 'OPEN')
-  const fit = open.filter(task => task.allowedOperations?.includes(operation))
+  const names = [operation, ...(GATE_AS_LEGACY[operation] ?? [])]
+  const fit = open.filter(task => names.some(name => task.allowedOperations?.includes(name as never)))
   const preferred = fit.find(task => task.type !== 'REMOVE_DAMAGED') ?? fit[0]
   if (preferred) {
     const reason = taskReason(preferred.type, workOrder.type)
-    return { ...base, allowed: true, task: preferred, reason: operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' ? reason : undefined, noteRequired: preferred.type === 'REMOVE_DAMAGED' }
+    return { ...base, allowed: true, task: preferred, reason: removal ? reason : undefined, noteRequired: preferred.type === 'REMOVE_DAMAGED' }
   }
-  if (operation === 'OPEN_REFILL' && workOrder.type === 'RESTOCK') return { ...base, allowed: true }
+  if ((operation === 'OPEN_REFILL' || operation === 'OPEN_UPPER') && workOrder.type === 'RESTOCK') return { ...base, allowed: true }
   if (!tasks) return { ...base, allowed: false, blocked: 'Đang tải danh sách việc của phiếu…' }
   if (!open.length) return { ...base, allowed: false, blocked: 'Phiếu không có việc nào đang mở cho ngăn này. Nhờ Quản trị viên thêm việc vào phiếu nếu cần.' }
   const why = open.map(task => blockedText(task.blockedReason)).find(Boolean)

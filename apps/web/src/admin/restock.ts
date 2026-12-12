@@ -67,8 +67,9 @@ export function restockStep(input: StepInput): RestockStep {
   if (input.status === 'DONE' || input.status === 'CANCELLED') return 'done'
   if (input.status !== 'IN_PROGRESS') return 'start'
   const operation = input.running?.operation
-  if (operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' || operation === 'CLOSE_COLUMN' || (input.columnsOpen ?? 0) > 0) return 'remove'
-  if (operation === 'OPEN_REFILL') return 'load'
+  // Đợt 4 (ĐX-5): "Mở/Đóng tất cả" belong to taking bowls out, "Mở/Đóng ngăn trên" to loading.
+  if (operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' || operation === 'CLOSE_COLUMN' || operation === 'OPEN_ALL' || operation === 'CLOSE_ALL' || (input.columnsOpen ?? 0) > 0) return 'remove'
+  if (operation === 'OPEN_REFILL' || operation === 'OPEN_UPPER' || operation === 'CLOSE_UPPER') return 'load'
   if (operation === 'CLOSE_REFILL') return 'close'
   const full = input.lines.length > 0 && input.lines.every(line => loadedOf(line) >= plannedOf(line))
   if (input.gatesOpen > 0) return full ? 'close' : 'load'
@@ -302,8 +303,9 @@ export function describeCompleteError(error: unknown, rows: readonly ReconcileRo
 // ---- refill gates and linked maintenance commands
 
 /** Slots of the machine whose refill gate is open (POST /complete refuses with REFILL_GATE_OPEN while any is). */
-export function openGates<T extends Pick<Slot, 'refillGateOpen'>>(slots: readonly T[] | undefined): T[] {
-  return (slots ?? []).filter(slot => slot.refillGateOpen)
+/** Columns whose upper (refill) gate is open alone; V33 upperOpen without the lower one, or the pre-V33 refillGateOpen. */
+export function openGates<T extends Pick<Slot, 'refillGateOpen' | 'upperOpen' | 'lowerOpen' | 'columnOpen'>>(slots: readonly T[] | undefined): T[] {
+  return (slots ?? []).filter(slot => (slot.upperOpen ?? (!!slot.refillGateOpen || !!slot.columnOpen)) && !(slot.lowerOpen ?? !!slot.columnOpen))
 }
 /** The newest maintenance command of this work order that needs attention: it failed, or waits for a reconciliation. */
 export function linkedAttention<T extends Pick<LinkedMaintenanceCommand, 'status' | 'createdAt'>>(commands: readonly T[] | undefined): T | undefined {
