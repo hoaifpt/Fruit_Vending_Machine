@@ -53,6 +53,11 @@ namespace AppConfig
     constexpr int SERVO_MAX_US = 2000;
     constexpr unsigned long SERVO_TEST_MAX_MS = 15000;
 
+    // Servos whose turning direction is reversed, as a bit mask (bit 0 = servo 1 ... bit 3 = servo 4).
+    // A reversed servo gets the mirrored pulse around SERVO_STOP_US for open/close (2000 us <-> 1000 us), so it turns the
+    // other way. 0b1111 = all four reversed, 0b0000 = original direction. Raw calibration pulses (SERVO <n> <us> <ms>) are not changed.
+    constexpr uint8_t SERVO_REVERSE_MASK = 0b1111;
+
     // Gates, as a bit mask of servo numbers (bit 0 = servo 1 on GPIO 18, bit 1 = servo 2 on GPIO 19, bit 2 = servo 3 on GPIO 21, bit 3 = servo 4 on GPIO 22).
     // Column 1: Servo 1 = lower gate, Servo 2 = upper gate
     constexpr uint8_t LOWER_GATE_COL1 = 0b0001;

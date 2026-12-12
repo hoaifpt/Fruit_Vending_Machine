@@ -90,14 +90,23 @@ void ServoDriver::writeMask(uint8_t servoMask, int pulseUs)
     }
 }
 
+// Open/close with the direction set per servo by AppConfig::SERVO_REVERSE_MASK: a reversed servo gets the pulse mirrored
+// around SERVO_STOP_US (2000 us -> 1000 us and back), so it turns the other way for the same time.
+void ServoDriver::writeGateMask(uint8_t servoMask, int pulseUs)
+{
+    const int mirroredUs = 2 * AppConfig::SERVO_STOP_US - pulseUs;
+    writeMask(servoMask & static_cast<uint8_t>(~AppConfig::SERVO_REVERSE_MASK), pulseUs);
+    writeMask(servoMask & AppConfig::SERVO_REVERSE_MASK, mirroredUs);
+}
+
 void ServoDriver::openGate(uint8_t servoMask)
 {
-    writeMask(servoMask, AppConfig::SERVO_OPEN_US);
+    writeGateMask(servoMask, AppConfig::SERVO_OPEN_US);
 }
 
 void ServoDriver::closeGate(uint8_t servoMask)
 {
-    writeMask(servoMask, AppConfig::SERVO_CLOSE_US);
+    writeGateMask(servoMask, AppConfig::SERVO_CLOSE_US);
 }
 
 bool ServoDriver::writePulse(uint8_t servoNumber, int pulseUs)

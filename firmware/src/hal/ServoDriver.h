@@ -28,4 +28,5 @@ private:
     bool initialized = false;
 
     void writeMask(uint8_t servoMask, int pulseUs);
+    void writeGateMask(uint8_t servoMask, int pulseUs);
 };
