@@ -9,7 +9,7 @@ import type { HandlerContext, KioskSimulation, Policy, RaiseAlertInput } from '.
 import { expireSince, readScenario, scenarioApplies } from './scenario.ts'
 import type { Scenario, ScenarioStorage } from './scenario.ts'
 import { createStore } from './seed.ts'
-import type { MockAlert, MockUser } from './seed.ts'
+import type { MockAlert, MockStore, MockUser } from './seed.ts'
 
 export const MOCK_GROUPS = ['auth', 'users', 'products', 'machines', 'slots', 'kiosk-credentials', 'batches', 'inventory', 'orders', 'payments', 'webhook-logs', 'kiosk', 'alerts', 'telemetry', 'tickets', 'maintenance-schedules', 'maintenance-commands', 'pricing', 'customer-reports', 'refunds', 'reports', 'dashboard', 'audit-logs', 'notifications'] as const
 export type MockGroup = (typeof MOCK_GROUPS)[number]
@@ -90,6 +90,10 @@ export interface MockOptions {
   /** Delay before a kiosk QR counts as paid; the `pending` scenario turns this off. */
   autoPayMs: number
   dispenseMs: number
+  /** Data saved in the browser by an earlier visit (./persist.ts); a fresh seed when absent. */
+  initialStore?: MockStore | null
+  /** Called after every mocked request (the store may have changed): used to save it in the browser. */
+  afterRequest?: () => void
 }
 
 const API_PREFIX = '/api/v1'
@@ -190,7 +194,7 @@ export interface MockControl {
   /** An administrator creates a pairing code for a machine (id or code, default the first): returns `XXXX-XXXX` (backend #78). */
   createPairingCode: (machine?: string) => string
 }
-export type MockFetcher = typeof fetch & { control: MockControl }
+export type MockFetcher = typeof fetch & { control: MockControl; store: MockStore }
 /** Kept for the FM5 kiosk tests: `window.__freshvendMock`. */
 export type MockControls = Pick<MockControl, 'payKioskOrder'>
 
@@ -206,7 +210,7 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
   const options: MockOptions = {
     realFetch: (...args) => fetch(...args), getSearch: () => '', storage: null, latencyMs: 0, slowMs: 3000, now: () => Date.now(), autoPayMs: 15_000, dispenseMs: 4_000, ...overrides,
   }
-  const store = createStore(options.now())
+  const store = options.initialStore ?? createStore(options.now())
   // Backend #78: a kiosk reloaded in this tab finds its key and open order again (kiosk-session.ts).
   restoreKioskSession(store, options.storage)
   const enabledGroups = new Set<string>(selection.groups)
@@ -335,12 +339,15 @@ export function createMockFetcher(selection: MockSelection, overrides: Partial<M
         return errorResponse(simulated.status, message, fullPath, now, fields)
       }
       const reply = dispatch(method, path, url.searchParams, new Headers(init?.headers), body, kioskSimulation(options, current))
+      options.afterRequest?.()
       return successResponse(scenario?.name === 'empty' && method === 'GET' ? { ...reply, data: emptied(reply.data) } : reply, now)
     } catch (error) {
+      // A refused request may still have moved time-driven state (orders, commands): save too.
+      if (error instanceof MockHttpError) options.afterRequest?.()
       if (error instanceof MockHttpError) return errorResponse(error.status, error.message, fullPath, now, error.fieldErrors, error.headers)
       console.error('[mock] handler failed', error)
       return errorResponse(500, 'An unexpected error occurred', fullPath, now)
     }
   }
-  return Object.assign(fetcher, { control })
+  return Object.assign(fetcher, { control, store })
 }

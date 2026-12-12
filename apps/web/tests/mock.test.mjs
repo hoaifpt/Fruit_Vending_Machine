@@ -545,12 +545,12 @@ test('installMock plugs into the client once, logs it, and stays off when empty'
   const warn = t.mock.method(console, 'warn', () => {})
   let realCalls = 0
   configureClient({ fetcher: async () => { realCalls += 1; return jsonResponse(200, { data: 'real' }) } })
-  assert.equal(installMock(''), null)
-  assert.equal(installMock(undefined), null)
+  assert.equal(await installMock(''), null)
+  assert.equal(await installMock(undefined), null)
   assert.equal(info.mock.callCount(), 0)
   assert.equal(await request('GET', '/products'), 'real')
 
-  assert.equal(installMock('all,nope', { latencyMs: 0 }).all, true)
+  assert.equal((await installMock('all,nope', { latencyMs: 0 })).all, true)
   assert.equal(info.mock.callCount(), 1)
   assert.equal(warn.mock.callCount(), 1)
   configureClient({ getToken: () => null, onUnauthorized: () => {} })
@@ -587,4 +587,26 @@ test('with auth mocked, an account missing from the mock store is still refused'
     const response = await fetcher('/api/v1/users', { headers: { Authorization: `Bearer ${realBackendToken()}` } })
     assert.equal(response.status, 401, mode)
   }
+})
+
+test('mock data kept in the browser: the store round-trips through text, photos included; another version is ignored', async () => {
+  const { encodeStore, decodeStore, PERSIST_VERSION } = await import('../src/api/mock/persist.ts')
+  const { createStore } = await import('../src/api/mock/seed.ts')
+  const store = createStore(Date.parse('2026-12-08T03:00:00Z'))
+  store.orders[0].note = 'nhập khi thử'
+  store.extraBytes = new Uint8Array([1, 2, 250])
+  const back = decodeStore(encodeStore(store))
+  assert.equal(back.orders[0].note, 'nhập khi thử')
+  assert.ok(back.extraBytes instanceof Uint8Array)
+  assert.deepEqual([...back.extraBytes], [1, 2, 250])
+  assert.deepEqual(back.machines, store.machines)
+  assert.equal(decodeStore(encodeStore(store).replace(PERSIST_VERSION, 'old')), null)
+  assert.equal(decodeStore('not json'), null)
+  // A fetcher started from saved data serves it.
+  const { createMockFetcher, parseSelection } = await import('../src/api/mock/fetcher.ts')
+  let saves = 0
+  const fetcher = createMockFetcher(parseSelection('all'), { initialStore: back, afterRequest: () => { saves += 1 } })
+  assert.equal(fetcher.store, back)
+  await fetcher('/api/v1/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'x@y.z', password: 'nope' }) })
+  assert.equal(saves, 1, 'every answered request schedules a save (time-driven state may have moved)')
 })
