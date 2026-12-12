@@ -1,3 +1,16 @@
+# Chat handoff - Issue #110, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-110 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/110, low-stock thresholds, refill targets and suggested restock.
+Branch feature/110-slot-thresholds from origin/dev 228adee (#109 merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 997 tests, 1 failure
+(AzuriteMediaStorageTest signed URL expiry: the Docker clock of this PC runs behind; passes in CI).
+Checkboxes of #110 ticked except the fully green verify and the prefilled restock form (web).
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #109, 2026-12-12
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-109 (git worktree of the backend repository), Spring module backend/.

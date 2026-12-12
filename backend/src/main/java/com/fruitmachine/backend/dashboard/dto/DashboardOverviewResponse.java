@@ -32,7 +32,7 @@ public record DashboardOverviewResponse(
     public record WorkOrders(long open, long inProgress, long overdue, long assignedToMe,
             @Schema(description = "Always 0 since issue #109 (no review step); kept for older clients.") long pendingReview) { }
 
-    @Schema(description = "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; "
+    @Schema(description = "Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= their effective low-stock threshold (slot, else machine, else system default); "
             + "blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today.")
     public record Stock(long lowStockSlots, long blockedSlots, long bowlsExpiringToday) { }
 

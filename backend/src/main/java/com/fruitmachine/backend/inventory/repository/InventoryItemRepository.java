@@ -159,10 +159,12 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         String getMachineCode(); UUID getSlotId(); String getSlotCode(); String getSlotStatus(); Integer getCapacity(); Boolean getRefillGateOpen(); Boolean getColumnOpen();
         UUID getProductId(); String getProductName(); long getPresent(); long getAvailable(); long getReserved(); long getExpired(); long getDispenseFailed(); long getSellable();
         UUID getHeadId(); String getHeadStatus(); UUID getHeadProductId(); String getHeadProductName(); String getHeadBatchCode(); Instant getHeadExpiresAt();
+        Integer getSlotThreshold(); Integer getMachineThreshold(); Integer getSystemThreshold(); Integer getRefillTarget(); long getLowStockSellable();
     }
     /**
      * Issue #107: every column of a machine with its present bowls per product and its head (the rule of {@link #findHeadCandidates}),
      * one row per column and product. Sellable follows {@link #counts}. No row: no such machine; one row without slot: no columns.
+     * lowStockSellable is the count the LOW_STOCK alert compares (HealthCheckQueries): 0 unless the head can be sold until {@code holdDeadline}.
      */
     @Query(value = """
         with present as (
@@ -185,11 +187,15 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                coalesce(k.reserved, 0) as "reserved", coalesce(k.expired, 0) as "expired", coalesce(k.dispense_failed, 0) as "dispenseFailed",
                case when m.status = 'ACTIVE' and s.status = 'ACTIVE' then coalesce(k.sellable, 0) else 0 end as "sellable",
                h.id as "headId", h.status as "headStatus", h.product_id as "headProductId", h.product_name as "headProductName",
-               h.batch_code as "headBatchCode", h.expires_at as "headExpiresAt"
+               h.batch_code as "headBatchCode", h.expires_at as "headExpiresAt",
+               s.low_stock_threshold as "slotThreshold", m.low_stock_threshold as "machineThreshold", s.refill_target as "refillTarget",
+               (select default_low_stock_threshold from inventory_settings) as "systemThreshold",
+               (select count(*) from present x where x.slot_id = s.id and s.status = 'ACTIVE' and h.status = 'AVAILABLE' and h.expires_at > :holdDeadline
+                   and h.product_status = 'ACTIVE' and x.status = 'AVAILABLE' and x.product_id = h.product_id and x.expires_at > :holdDeadline) as "lowStockSellable"
         from machines m left join machine_slots s on s.machine_id = m.id
         left join stock k on k.slot_id = s.id left join heads h on h.slot_id = s.id
         where m.id = :machineId
         order by s.slot_code, s.id, k.product_name, k.product_id
         """, nativeQuery = true)
-    List<StockMapRow> findStockMap(@Param("machineId") UUID machineId, @Param("now") Instant now);
+    List<StockMapRow> findStockMap(@Param("machineId") UUID machineId, @Param("now") Instant now, @Param("holdDeadline") Instant holdDeadline);
 }

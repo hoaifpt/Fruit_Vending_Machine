@@ -1,20 +1,28 @@
 package com.fruitmachine.backend.alert.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fruitmachine.backend.alert.dto.LowStockDetails;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.alert.enums.AlertType;
 import com.fruitmachine.backend.alert.repository.AlertWriter;
 import com.fruitmachine.backend.alert.repository.HealthCheckQueries;
+import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.config.properties.HealthCheckProperties;
 import com.fruitmachine.backend.config.properties.MachineHealthProperties;
 import com.fruitmachine.backend.config.properties.OrderProperties;
+import com.fruitmachine.backend.inventory.service.ThresholdResolver;
 import com.fruitmachine.backend.machine.entity.Machine;
 import com.fruitmachine.backend.machine.enums.MachineConnectivity;
 import com.fruitmachine.backend.machine.enums.MachineStatus;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
 import com.fruitmachine.backend.machine.service.ConnectivityEvaluator;
 import com.fruitmachine.backend.mqtt.contract.MachineErrorCode;
+import com.fruitmachine.backend.restock.dto.RestockSuggestionResponse.SlotSuggestion;
+import com.fruitmachine.backend.restock.service.RestockSuggestionService;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Service;
@@ -38,6 +46,10 @@ public class MachineHealthCheckService {
     private final HealthCheckProperties properties;
     private final MachineHealthProperties health;
     private final OrderProperties orders;
+    private final ThresholdResolver thresholds;
+    private final RestockSuggestionService restock;
+    private final BusinessCalendar calendar;
+    private final ObjectMapper json;
     private final com.fruitmachine.backend.maintenance.service.MaintenanceCommandService maintenance;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -87,13 +99,27 @@ public class MachineHealthCheckService {
         }
     }
 
+    private static LowStockDetails details(long sellable, int threshold, SlotSuggestion slot) {
+        var product = slot.suggestedProduct();
+        var batch = slot.suggestedBatch();
+        return new LowStockDetails(sellable, threshold, slot.refillTarget(), slot.suggestedLoadQuantity(), slot.suggestedAction(),
+                product == null ? null : product.id(), product == null ? null : product.name(), batch == null ? null : batch.id(),
+                batch == null ? null : batch.code(), batch == null ? null : batch.expiresAt(), slot.batchShort());
+    }
+
     private void slots(Machine machine, Instant now) {
         var conditions = queries.slots(machine.getId(), now, now.plus(orders.reservationTtl()), now.plus(properties.expiringWithin()));
+        Map<UUID, SlotSuggestion> suggestions = null;
         for (var slot : conditions) {
             String low = AlertSpec.slotKey(AlertType.LOW_STOCK, slot.slotId());
-            if ("ACTIVE".equals(slot.slotStatus()) && slot.sellable() <= properties.lowStockThreshold()) {
+            int threshold = thresholds.lowStock(slot.slotThreshold(), slot.machineThreshold(), slot.systemThreshold());
+            if ("ACTIVE".equals(slot.slotStatus()) && slot.sellable() <= threshold) {
+                // Issue #110: what to load, computed once per run and only when some slot of the machine is low.
+                if (suggestions == null) suggestions = restock.compute(machine.getId()).slots().stream().collect(Collectors.toMap(SlotSuggestion::slotId, s -> s));
+                var suggestion = suggestions.get(slot.slotId());
                 alerts.raise(new AlertSpec(AlertType.LOW_STOCK, AlertSeverity.WARNING, machine.getId(), slot.slotId(), null, low,
-                        AlertTemplates.title(AlertType.LOW_STOCK, null), AlertTemplates.lowStock(machine.getCode(), slot.slotCode(), slot.sellable())), now);
+                        AlertTemplates.title(AlertType.LOW_STOCK, null), AlertTemplates.lowStock(machine.getCode(), slot.sellable(), suggestion, calendar.zone()),
+                        json.valueToTree(details(slot.sellable(), threshold, suggestion))), now);
             } else {
                 alerts.autoResolve(low, now);
             }

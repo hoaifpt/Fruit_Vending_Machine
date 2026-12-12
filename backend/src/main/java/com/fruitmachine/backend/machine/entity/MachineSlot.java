@@ -38,6 +38,14 @@ public class MachineSlot extends UpdatedEntity {
     @Column(name = "capacity", nullable = false)
     private Integer capacity;
 
+    /** Issue #110: null = the machine's threshold, else the system default (ThresholdResolver). */
+    @Column(name = "low_stock_threshold")
+    private Integer lowStockThreshold;
+
+    /** Issue #110: bowls the column should hold after a refill; null = capacity. */
+    @Column(name = "refill_target")
+    private Integer refillTarget;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", length = 16, nullable = false)

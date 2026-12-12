@@ -117,6 +117,8 @@ public class SecurityConfig {
                     authorize.requestMatchers("/api/v1/work-orders", "/api/v1/work-orders/**").hasAuthority(Permissions.WORK_ORDER_MANAGE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/alerts", "/api/v1/alerts/**").hasAuthority(Permissions.ALERT_READ);
                     authorize.requestMatchers("/api/v1/alerts", "/api/v1/alerts/**").hasAuthority(Permissions.ALERT_MANAGE);
+                    authorize.requestMatchers(HttpMethod.GET, "/api/v1/inventory-settings", "/api/v1/inventory-settings/**").hasAuthority(Permissions.INVENTORY_READ);
+                    authorize.requestMatchers("/api/v1/inventory-settings", "/api/v1/inventory-settings/**").hasAuthority(Permissions.MACHINE_WRITE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/pricing/**").hasAuthority(Permissions.PRICING_READ);
                     authorize.requestMatchers("/api/v1/pricing/**").hasAuthority(Permissions.PRICING_MANAGE);
                     authorize.requestMatchers(HttpMethod.GET, "/api/v1/orders", "/api/v1/orders/**").hasAuthority(Permissions.ORDER_READ);

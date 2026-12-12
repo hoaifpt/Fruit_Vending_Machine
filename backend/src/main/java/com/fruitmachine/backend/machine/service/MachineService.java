@@ -56,6 +56,7 @@ public class MachineService {
     private final MediaService media;
     private final MediaAudit mediaAudit;
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository slots;
+    private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -79,7 +80,8 @@ public class MachineService {
             }
             return cb.and(predicates.toArray(Predicate[]::new));
         }, PageRequest.of(page, size, approvedSort(sort)));
-        return new MachinePageResponse(result.getContent().stream().map(mapper::toResponse).toList(),
+        int defaultThreshold = thresholds.systemDefault();
+        return new MachinePageResponse(result.getContent().stream().map(machine -> mapper.toResponse(machine, defaultThreshold)).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -122,6 +124,7 @@ public class MachineService {
     public MachineResponse updateMachine(UUID id, @Valid UpdateMachineRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
+        machine.setLowStockThreshold(request.lowStockThreshold());
         machines.flush();
         return mapper.toResponse(machine);
     }

@@ -614,3 +614,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   REVIEW_REMINDER are only read. `work_order_events.created_at` defaults to `clock_timestamp()`: events of one transaction keep their order.
 - Attachment phases CHECK_IN, CHECK_OUT: one each, written with the status change in one transaction, never deleted.
 - Permission WORK_ORDER_REVIEW is kept, "Unused since V36".
+
+## 40. Issue #110 — V37 low-stock thresholds and refill targets
+
+- `machine_slots.low_stock_threshold` (NULL = inherited; CHECK 0..capacity) and `refill_target` (NULL = capacity; CHECK 1..capacity);
+  `machines.low_stock_threshold` (NULL = inherited; CHECK >= 0, the API allows 0..100).
+- `inventory_settings`: singleton (like pricing_settings), `default_low_stock_threshold` 0..100 seeded with 2, `version` for PUT.
+- Effective threshold = slot, machine, inventory_settings; `ALERT_LOW_STOCK_THRESHOLD` only when the settings row is missing.
+- `alerts.details` JSONB: the suggestion of a LOW_STOCK alert (`LowStockDetails`), NULL for other types. Written by `AlertWriter` only:
+  on insert, and refreshed with `message` by every health check while the alert is not resolved.

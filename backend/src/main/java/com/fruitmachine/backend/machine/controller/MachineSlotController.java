@@ -82,11 +82,11 @@ public class MachineSlotController {
 
     @PutMapping(value = "/{slotId}", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
-    @Operation(operationId = "updateMachineSlot", summary = "Replace slot capacity",
-            description = "ADMIN only. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. "
+    @Operation(operationId = "updateMachineSlot", summary = "Replace slot configuration",
+            description = "ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. "
                     + "slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. "
                     + "Capacity is not stock; current occupancy validation is deferred to Inventory Management.")
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Updated slot capacity")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Updated slot configuration")
     public ResponseEntity<ApiResponse<MachineSlotResponse>> update(
             @PathVariable @Parameter(description = "Owning machine UUID.") UUID machineId,
             @PathVariable @Parameter(description = "Slot UUID belonging to the specified machine.") UUID slotId,

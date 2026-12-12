@@ -21,25 +21,28 @@ public class HealthCheckQueries {
     /**
      * Per slot of the machine: sellable bowls (the kiosk catalog rule: the slot's head is an AVAILABLE bowl of an ACTIVE product that
      * outlives {@code holdDeadline}, in an ACTIVE slot; count of AVAILABLE unexpired bowls of that product in the slot), physical bowls
-     * expiring within the window, and physical bowls already expired. Physical = AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED.
+     * expiring within the window, physical bowls already expired, and the configured low-stock thresholds (ThresholdResolver). Physical = AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED.
      */
-    public record SlotCondition(UUID slotId, String slotCode, String slotStatus, long sellable, long expiring, long expired) { }
+    public record SlotCondition(UUID slotId, String slotCode, String slotStatus, long sellable, long expiring, long expired,
+            Integer slotThreshold, Integer machineThreshold, Integer systemThreshold) { }
 
     public List<SlotCondition> slots(UUID machineId, Instant now, Instant holdDeadline, Instant expiringBy) {
         return jdbc.query(slotSql("s.machine_id = ?"),
-                (rs, row) -> new SlotCondition(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6)),
+                (rs, row) -> new SlotCondition(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6),
+                        rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class)),
                 machineId, ts(holdDeadline), ts(holdDeadline), ts(now), ts(expiringBy), ts(now), machineId);
     }
 
     /** Issue #76: the same slot conditions for every machine that is not INACTIVE, in one statement (dashboard), plus the head bowl status. */
-    public record MachineSlotCondition(UUID machineId, UUID slotId, String slotStatus, String headStatus, long sellable, long expiring, long expired) { }
+    public record MachineSlotCondition(UUID machineId, UUID slotId, String slotStatus, String headStatus, long sellable, long expiring, long expired,
+            Integer slotThreshold, Integer machineThreshold, Integer systemThreshold) { }
 
     public List<MachineSlotCondition> slotsOfOperatingMachines(Instant now, Instant holdDeadline, Instant expiringBy) {
         return jdbc.query(slotSql("s.machine_id IN (SELECT id FROM machines WHERE status <> 'INACTIVE')")
                         .replace("SELECT s.id, s.slot_code, s.status,", "SELECT s.id, s.slot_code, s.status, s.machine_id, (SELECT h.status FROM heads h WHERE h.slot_id = s.id),")
                         .replace("ORDER BY s.slot_code", "ORDER BY s.machine_id, s.slot_code"),
                 (rs, row) -> new MachineSlotCondition(rs.getObject(4, UUID.class), rs.getObject(1, UUID.class), rs.getString(3), rs.getString(5),
-                        rs.getLong(6), rs.getLong(7), rs.getLong(8)),
+                        rs.getLong(6), rs.getLong(7), rs.getLong(8), rs.getObject(9, Integer.class), rs.getObject(10, Integer.class), rs.getObject(11, Integer.class)),
                 ts(holdDeadline), ts(holdDeadline), ts(now), ts(expiringBy), ts(now));
     }
 
@@ -58,7 +61,9 @@ public class HealthCheckQueries {
                         WHERE x.slot_id = s.id AND s.status = 'ACTIVE' AND h.status = 'AVAILABLE' AND h.expires_at > ? AND p.status = 'ACTIVE'
                           AND x.status = 'AVAILABLE' AND x.product_id = h.product_id AND x.expires_at > ?) AS sellable,
                        (SELECT count(*) FROM phys x WHERE x.slot_id = s.id AND x.status <> 'EXPIRED' AND x.expires_at > ? AND x.expires_at <= ?) AS expiring,
-                       (SELECT count(*) FROM phys x WHERE x.slot_id = s.id AND (x.status = 'EXPIRED' OR x.expires_at <= ?)) AS expired
+                       (SELECT count(*) FROM phys x WHERE x.slot_id = s.id AND (x.status = 'EXPIRED' OR x.expires_at <= ?)) AS expired,
+                       s.low_stock_threshold, (SELECT m.low_stock_threshold FROM machines m WHERE m.id = s.machine_id) AS machine_threshold,
+                       (SELECT default_low_stock_threshold FROM inventory_settings) AS system_threshold
                 FROM machine_slots s WHERE %s ORDER BY s.slot_code""".formatted(machines, machines);
     }
 

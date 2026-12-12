@@ -29,4 +29,5 @@ public record AlertResponse(
                 types = {"string", "null"}, example = "system") String resolvedBy,
         @Schema(description = "Resolution note; \"Condition cleared\" for system resolutions.", types = {"string", "null"}) String resolutionNote,
         @Schema(description = "Issue #66: unfinished work order handling this alert; null if none.", types = {"string", "null"}, format = "uuid") UUID workOrderId,
-        @Schema(description = "Issue #66: its code, e.g. WO-20261113-K7QF; null if none.", types = {"string", "null"}) String workOrderCode) { }
+        @Schema(description = "Issue #66: its code, e.g. WO-20261113-K7QF; null if none.", types = {"string", "null"}) String workOrderCode,
+        @Schema(nullable = true, description = "Issue #110: the restock suggestion of a LOW_STOCK alert; null for other types.") LowStockDetails details) { }

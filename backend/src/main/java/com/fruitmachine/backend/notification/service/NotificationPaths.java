@@ -21,7 +21,7 @@ final class NotificationPaths {
             case ALERT -> {
                 if (!manager) yield n.getWorkOrderId() == null ? null : workOrder(n.getWorkOrderId(), false);
                 yield n.getAlert() != null && n.getAlert().getType() == AlertType.LOW_STOCK
-                        ? "/admin/tickets/new?machineId=" + n.getAlert().getMachine().getId() + "&from=low-stock" : "/admin/alerts/" + n.getTargetId();
+                        ? "/admin/tickets/new?machineId=" + n.getAlert().getMachine().getId() + "&from=low-stock&alertId=" + n.getTargetId() : "/admin/alerts/" + n.getTargetId();
             }
             case MACHINE -> "/admin/machines/" + n.getTargetId();
             case CUSTOMER_REPORT -> manager ? "/admin/customer-reports/" + n.getTargetId() : null;

@@ -4,6 +4,7 @@ import com.fruitmachine.backend.workorder.repository.WorkOrderAlertRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fruitmachine.backend.alert.dto.AlertPageResponse;
 import com.fruitmachine.backend.alert.dto.AlertResponse;
+import com.fruitmachine.backend.alert.dto.LowStockDetails;
 import com.fruitmachine.backend.alert.entity.Alert;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.alert.enums.AlertStatus;
@@ -73,6 +74,7 @@ public class AlertService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final WorkOrderAlertRepository workOrderLinks;
+    private final com.fasterxml.jackson.databind.ObjectMapper json;
 
     // ---- system side ----
 
@@ -89,6 +91,8 @@ public class AlertService {
             log.info("Alert {} {} raised for machine {} ({})", spec.type(), spec.errorCode() == null ? "" : spec.errorCode(), spec.machineId(), spec.dedupeKey());
             events.publishEvent(new AlertRaisedEvent(alertId, stopsMachine));
         });
+        // Issue #110: a repeat keeps the details current and tells nobody.
+        if (id.isEmpty() && spec.details() != null) writer.refresh(spec, now);
         return id.isPresent();
     }
 
@@ -243,7 +247,7 @@ public class AlertService {
         return page.stream().map(alert -> toResponse(alert, active.get(alert.getId()))).toList();
     }
 
-    static AlertResponse toResponse(Alert alert, WorkOrderAlertRepository.ActiveLink workOrder) {
+    private AlertResponse toResponse(Alert alert, WorkOrderAlertRepository.ActiveLink workOrder) {
         var slot = alert.getSlot();
         var acknowledgedBy = alert.getAcknowledgedBy();
         var resolvedBy = alert.getResolvedBy();
@@ -252,7 +256,11 @@ public class AlertService {
                 slot == null ? null : slot.getSlotCode(), alert.getType(), alert.getSeverity(), alert.getErrorCode(), alert.getTitle(),
                 alert.getMessage(), alert.getStatus(), alert.getTriggeredAt(), alert.getAcknowledgedAt(),
                 acknowledgedBy == null ? null : acknowledgedBy.getEmail(), alert.getResolvedAt(), resolver, alert.getResolutionNote(),
-                workOrder == null ? null : workOrder.getWorkOrderId(), workOrder == null ? null : workOrder.getCode());
+                workOrder == null ? null : workOrder.getWorkOrderId(), workOrder == null ? null : workOrder.getCode(), details(alert));
+    }
+
+    private LowStockDetails details(Alert alert) {
+        return alert.getDetails() == null || alert.getDetails().isNull() ? null : json.convertValue(alert.getDetails(), LowStockDetails.class);
     }
 
     private static ResourceNotFoundException missing() {
