@@ -13,7 +13,10 @@ import type { components } from '../schema'
 import { addDays, isDateString } from '../../admin/maintenance-schedules.ts'
 
 type S = components['schemas']
-export type Reason = NonNullable<S['RefundPaymentRequest']['reason']>
+/** The backend's reasons plus V33's WRONG_ITEM and SPOILED_FRUIT (Đợt 3, ĐX-7: refunds of delivered orders). */
+export type Reason = NonNullable<S['RefundPaymentRequest']['reason']> | 'WRONG_ITEM' | 'SPOILED_FRUIT'
+/** Reason as the generated schema types it (V33 adds WRONG_ITEM / SPOILED_FRUIT: the mock answers them as is). */
+type ApiReason = NonNullable<S['RefundPaymentRequest']['reason']>
 type CandidateType = NonNullable<S['RefundCandidateResponse']['type']>
 /** The refund columns of a REFUNDED payment (refunded_at, refunded_by, refund_reason, refund_transfer_ref, refund_note). */
 export interface MockRefund {
@@ -23,7 +26,7 @@ export interface MockRefund {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const TRANSFER_REFERENCE = /^[A-Za-z0-9._/-]{4,64}$/
-export const REASONS: readonly Reason[] = ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'PRODUCT_QUALITY', 'OTHER']
+export const REASONS: readonly Reason[] = ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'SPOILED_FRUIT', 'WRONG_ITEM', 'PRODUCT_QUALITY', 'OTHER']
 const CANDIDATE_TYPES: readonly CandidateType[] = ['DISPENSE_FAILED', 'LATE_PAYMENT', 'DUPLICATE_PAYMENT', 'CUSTOMER_REPORT']
 const UNFINISHED_ORDER: readonly MockOrder['status'][] = ['PENDING_PAYMENT', 'PAID', 'DISPENSING']
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -55,12 +58,12 @@ export const refundOfPayment = (store: MockStore, paymentId: string) => store.re
 /** PaymentDetailResponse.refund: null for a payment that was not refunded. */
 export function refundInfo(store: MockStore, paymentId: string): S['RefundInfoResponse'] | null {
   const refund = refundOfPayment(store, paymentId)
-  return refund ? { refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason, transferReference: refund.transferReference, note: refund.note ?? undefined } : null
+  return refund ? { refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason as ApiReason, transferReference: refund.transferReference, note: refund.note ?? undefined } : null
 }
 /** OrderDetailResponse.refunds (callers with REFUND_READ only) and refundedAt. */
 export function orderRefunds(store: MockStore, orderId: string): S['OrderRefundResponse'][] {
   return store.refunds.filter(refund => refund.orderId === orderId).sort((a, b) => a.refundedAt.localeCompare(b.refundedAt)).map(refund => ({
-    paymentId: refund.paymentId, amount: refund.amount, refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason,
+    paymentId: refund.paymentId, amount: refund.amount, refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason as ApiReason,
     transferReference: refund.transferReference, note: refund.note ?? undefined,
   }))
 }
@@ -77,12 +80,14 @@ export function payingPaymentOf(store: MockStore, orderId: string): MockPayment 
     .sort((a, b) => a.paidAt!.localeCompare(b.paidAt!) || a.id.localeCompare(b.id))[0]
 }
 
-function reasonFits(reason: Reason, order: MockOrder, paying: boolean): boolean {
+export function reasonFits(reason: Reason, order: MockOrder, paying: boolean): boolean {
   switch (reason) {
     case 'DISPENSE_FAILED': return paying && order.status === 'DISPENSE_FAILED'
     case 'LATE_PAYMENT': return order.status === 'CANCELLED'
     case 'DUPLICATE_PAYMENT': return !paying && order.status !== 'CANCELLED'
-    case 'PRODUCT_QUALITY': return paying && order.status === 'COMPLETED'
+    case 'PRODUCT_QUALITY':
+    case 'WRONG_ITEM':
+    case 'SPOILED_FRUIT': return paying && order.status === 'COMPLETED'
     case 'OTHER': return paying && (order.status === 'COMPLETED' || order.status === 'DISPENSE_FAILED')
   }
 }
@@ -151,7 +156,7 @@ export function paymentDetail(store: MockStore, { qrCode, ...payment }: MockPaym
 }
 
 function record(ctx: HandlerContext): Reply {
-  const { store, now } = ctx
+  const { store } = ctx
   const form = new Form(ctx.body, ['reason', 'transferReference', 'note', 'workOrderId'])
   const body = ctx.body as Record<string, unknown>
   const reason = body.reason === undefined || body.reason === null ? (form.reject('reason', 'must not be null'), 'OTHER' as Reason) : form.oneOf('reason', REASONS)
@@ -168,6 +173,22 @@ function record(ctx: HandlerContext): Reply {
   const payment = store.payments.find(candidate => candidate.id === id)
   if (!payment) throw notFound('Payment not found')
   const order = store.orders.find(candidate => candidate.id === payment.orderId)!
+  const workOrder = typeof workOrderId === 'string' ? store.workOrders.find(candidate => candidate.id === workOrderId.toLowerCase()) : undefined
+  if (typeof workOrderId === 'string' && (!workOrder || workOrder.type !== 'INCIDENT' || workOrder.status === 'CANCELLED')) {
+    throw new MockHttpError(400, 'Validation Failed', { workOrderId: 'Must be an INCIDENT work order that is not cancelled' })
+  }
+  applyRefund(ctx, payment, order, { reason, transferReference, note }, workOrder)
+  return ok(paymentDetail(store, payment))
+}
+
+/**
+ * Records the refund of one payment (POST /payments/{id}/refund and, Đợt 3, POST /customer-reports/{id}/confirm-refund):
+ * the same 409s, the payment REFUNDED, the order REFUNDED when it is its paying payment, the order's open reports closed.
+ */
+export function applyRefund(ctx: HandlerContext, payment: MockPayment, order: MockOrder, input: { reason: Reason; transferReference: string; note: string | null },
+  workOrder?: ReturnType<MockStore['workOrders']['find']>) {
+  const { store, now } = ctx
+  const { reason, transferReference, note } = input
   if (payment.status === 'REFUNDED') throw conflict('PAYMENT_ALREADY_REFUNDED: the payment is already refunded')
   if (payment.status !== 'SUCCESS') throw conflict(`PAYMENT_NOT_REFUNDABLE: a ${payment.status} payment cannot be refunded`)
   if (UNFINISHED_ORDER.includes(order.status)) throw conflict('DISPENSE_IN_PROGRESS: the order has no final result yet')
@@ -175,10 +196,6 @@ function record(ctx: HandlerContext): Reply {
   if (!reasonFits(reason, order, paying)) throw conflict(`REFUND_REASON_MISMATCH: ${reason} does not match an order ${order.status}${paying ? '' : ' (not the paying payment)'}`)
   if (store.refunds.some(refund => refund.transferReference.toLowerCase() === transferReference.toLowerCase())) {
     throw conflict('REFUND_TRANSFER_REF_USED: this transfer reference was already recorded for another refund')
-  }
-  const workOrder = typeof workOrderId === 'string' ? store.workOrders.find(candidate => candidate.id === workOrderId.toLowerCase()) : undefined
-  if (typeof workOrderId === 'string' && (!workOrder || workOrder.type !== 'INCIDENT' || workOrder.status === 'CANCELLED')) {
-    throw new MockHttpError(400, 'Validation Failed', { workOrderId: 'Must be an INCIDENT work order that is not cancelled' })
   }
 
   const at = iso(Math.max(now, Date.parse(payment.paidAt ?? '') || now))
@@ -194,14 +211,13 @@ function record(ctx: HandlerContext): Reply {
     recordEvent(store, workOrder, 'NOTE', user.id, now, { before: workOrder.status, note: `Refunded ${payment.amount} for order ${order.orderCode} (${reason}, ref ${transferReference})` })
     if (!closed(workOrder.status)) workOrder.updatedAt = iso(now)
   }
-  return ok(paymentDetail(store, payment))
 }
 
 function refundRow(store: MockStore, refund: MockRefund): S['RefundResponse'] & { machineId?: string } {
   const payment = store.payments.find(candidate => candidate.id === refund.paymentId)
   const order = store.orders.find(candidate => candidate.id === refund.orderId)
   return {
-    paymentId: refund.paymentId, amount: refund.amount, paidAt: payment?.paidAt, refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason,
+    paymentId: refund.paymentId, amount: refund.amount, paidAt: payment?.paidAt, refundedAt: refund.refundedAt, refundedBy: actor(refund), reason: refund.reason as ApiReason,
     transferReference: refund.transferReference, note: refund.note ?? undefined, order: orderRef(order), machineId: order?.machineId,
   }
 }
@@ -272,7 +288,7 @@ function summary(ctx: HandlerContext): Reply {
     from: range.fromDate, to: range.toDate, machineId: machineId ?? undefined, count: rows.length, totalAmount: rows.reduce((sum, refund) => sum + refund.amount, 0),
     byReason: REASONS.map(reason => {
       const of = rows.filter(refund => refund.reason === reason)
-      return { reason, count: of.length, totalAmount: of.reduce((sum, refund) => sum + refund.amount, 0) }
+      return { reason: reason as ApiReason, count: of.length, totalAmount: of.reduce((sum, refund) => sum + refund.amount, 0) }
     }),
   }
   return ok(result)

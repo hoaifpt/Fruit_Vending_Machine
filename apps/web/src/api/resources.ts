@@ -3,6 +3,10 @@ import { api, request, requestBlob, requestFile } from './client.ts'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
 import type {
+  AnyReportType, BatchV33, CheckBatchResult, ConfirmRefundBody, CustomerReportDetailV33, KioskReportLinkV33, MachineReportForm, OrderReportForm, OrderReportSubmitted,
+  RefundCandidateReportV33, RefundReasonV33, RejectReportBody,
+} from './drafts/incident-refund'
+import type {
   AlertWithDetails, InventorySettings, NotificationPage, NotificationQuery, NotificationWithTarget, SlotWithStock, StockMap, UpdateSlotWithStock,
 } from './drafts/notifications-stock'
 
@@ -12,7 +16,7 @@ export type Machine = S['MachineResponse']
 /** Đợt 2 (drafts/notifications-stock.d.ts): lowStockThreshold and refillTarget of the slot. */
 export type Slot = SlotWithStock
 export type User = S['UserResponse']
-export type Batch = S['ProductBatchResponse']
+export type Batch = BatchV33
 // Near-expiry discount (FE 7.5, backend #61): a bowl only carries `discountEligibleToday`; prices and the discount live
 // on order lines (originalUnitPrice, unitPrice, discountPercent, discountReason) and orders (discountAmount).
 export type InventoryItem = S['InventoryItemResponse']
@@ -110,6 +114,8 @@ export const kioskPairingApi = {
 export const batchesApi = {
   list: (query: Query<'listProductBatches'>, signal?: AbortSignal) => list<Batch>('/product-batches', query, signal),
   create: (body: S['CreateProductBatchRequest']) => api.post<Batch>('/product-batches', body),
+  /** Đợt 3 (ĐX-7): sell the batch again after "Kiểm tra lô" or the automatic stop (≥ 2 spoiled-fruit reports in 24 h). */
+  resumeSale: (batchId: string) => api.post<Batch>(`/product-batches/${id(batchId)}/resume-sale`),
 }
 
 export const inventoryApi = {
@@ -192,13 +198,13 @@ export const telemetryApi = {
 // waiting for a refund (candidates, with the payer's account from the verified webhook), the recorded refunds and their
 // totals; PAYMENT_REFUND (ADMIN) records one: the full amount of the payment, never sent by the client. from/to are
 // Vietnam calendar days (inclusive).
-export type RefundReason = NonNullable<S['RefundPaymentRequest']['reason']>
+export type RefundReason = RefundReasonV33
 export type Refund = S['RefundResponse']
-export type RefundCandidate = S['RefundCandidateResponse']
+export type RefundCandidate = Omit<S['RefundCandidateResponse'], 'customerReport'> & { customerReport?: RefundCandidateReportV33 }
 export type RefundCandidateType = NonNullable<RefundCandidate['type']>
 export type RefundSummary = S['RefundSummaryResponse']
 export type OrderRefund = S['OrderRefundResponse']
-export type RefundBody = S['RefundPaymentRequest']
+export type RefundBody = Omit<S['RefundPaymentRequest'], 'reason'> & { reason: RefundReason }
 export type RefundListQuery = Query<'listRefunds'>
 export type RefundCandidateQuery = Query<'listRefundCandidates'>
 export type RefundSummaryQuery = Query<'getRefundSummary'>
@@ -443,6 +449,7 @@ export type UpdateNearExpiryDiscountBody = S['UpdateNearExpiryDiscountRequest']
 // Đợt 2 (ĐX-8): portal notifications of the signed-in user, each with the page that handles it (actionPath).
 export type Notification = NotificationWithTarget
 export type { NotificationPage, NotificationQuery, InventorySettings, StockMap }
+export type { OrderReportType, MachineReportType, ReportFormKind, OrderReportBody, OrderReportForm, OrderReportSubmitted, ReportBankAccount, ReportBatchV33, CheckBatchResult } from './drafts/incident-refund'
 export type { NotificationType, NotificationTargetType, StockMapSlot, LowStockDetails, UpdateSlotWithStock } from './drafts/notifications-stock'
 export const notificationsApi = {
   mine: (query: NotificationQuery, signal?: AbortSignal) => api.get<NotificationPage>('/notifications/me', { ...query }, signal),
@@ -467,11 +474,11 @@ export type { Q as QueryParams }
 // Customer incident reports (backend #74, docs/customer-reports.md).
 // Public form (no account, no Authorization): the token of the machine's QR names the machine; the report goes as
 // multipart/form-data (part `report` = PublicReportRequest JSON, 0..3 `photos`), built by features/incident/incident.ts.
-export type ReportType = NonNullable<S['PublicReportRequest']['type']>
-export type ReportForm = S['ReportFormResponse']
+export type ReportType = AnyReportType
+export type ReportForm = MachineReportForm
 export type ReportSubmitted = S['ReportSubmittedResponse']
-export type PublicReportBody = S['PublicReportRequest']
-export type ReportLink = S['ReportLinkResponse']
+export type PublicReportBody = Omit<S['PublicReportRequest'], 'type'> & { type: ReportType }
+export type ReportLink = KioskReportLinkV33
 
 export const publicReportsApi = {
   /** Machine name and code, report types and photo limits; 404 for an unknown or rotated token (or INACTIVE machine). */
@@ -479,12 +486,17 @@ export const publicReportsApi = {
   /** 201 with the same body for every accepted report; 400, 404, 413 (over 7 MB), 429 with Retry-After. */
   submit: (reportToken: string, form: FormData, signal?: AbortSignal) =>
     request<ReportSubmitted>('POST', `/public/report-forms/${id(reportToken)}/reports`, { body: form, auth: false, signal, timeoutMs: 60_000 }),
+  /** Đợt 3 (ĐX-6) Form 1: the order of the link, read-only; 404 unknown token, 410 after the 7 days. */
+  orderForm: (orderToken: string, signal?: AbortSignal) => request<OrderReportForm>('GET', `/public/order-reports/${id(orderToken)}`, { auth: false, signal }),
+  /** multipart like `submit` (part `report` = OrderReportBody); 201, `appended` when added to the order's open report. */
+  orderSubmit: (orderToken: string, form: FormData, signal?: AbortSignal) =>
+    request<OrderReportSubmitted>('POST', `/public/order-reports/${id(orderToken)}/reports`, { body: form, auth: false, signal, timeoutMs: 60_000 }),
 }
 
 // Management side: CUSTOMER_REPORT_READ lists and reads (STAFF: only reports of work orders assigned to them, others
 // 404; contact always masked); CUSTOMER_REPORT_MANAGE (ADMIN) sees the full contact and reviews, resolves, rejects.
-export type CustomerReport = S['CustomerReportSummaryResponse']
-export type CustomerReportDetail = S['CustomerReportDetailResponse']
+export type CustomerReport = Omit<S['CustomerReportSummaryResponse'], 'type' | 'resolution'> & { type?: ReportType; resolution?: NonNullable<S['CustomerReportSummaryResponse']['resolution']> | 'NOT_VALID' }
+export type CustomerReportDetail = CustomerReportDetailV33
 export type CustomerReportListQuery = Query<'listCustomerReports'>
 export type ReportDecisionBody = S['ReportDecisionRequest']
 export type ReportStatus = NonNullable<CustomerReport['status']>
@@ -502,7 +514,14 @@ export const customerReportsApi = {
   /** → RESOLVED with FIXED, NO_ACTION_NEEDED or REFUNDED (final). */
   resolve: (reportId: string, body: ReportDecisionBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/resolve`, body),
   /** → REJECTED with SPAM or DUPLICATE (final). */
-  reject: (reportId: string, body: ReportDecisionBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/reject`, body),
+  reject: (reportId: string, body: RejectReportBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/reject`, body),
+  /**
+   * Đợt 3 (ĐX-7, PAYMENT_REFUND): the admin transferred the money to the account the customer gave; the paying payment
+   * is refunded (reason from the report type) and the report RESOLVED / REFUNDED. 409 like POST /payments/{id}/refund.
+   */
+  confirmRefund: (reportId: string, body: ConfirmRefundBody) => api.post<CustomerReportDetail>(`/customer-reports/${id(reportId)}/confirm-refund`, body),
+  /** Đợt 3: the batch of the report stops selling, and a work order takes its bowls out of each machine holding them. */
+  checkBatch: (reportId: string) => api.post<CheckBatchResult>(`/customer-reports/${id(reportId)}/check-batch`),
 }
 
 // Dashboard and sales reports (backend #76, docs/reports.md). Every figure is computed by the server; the web only

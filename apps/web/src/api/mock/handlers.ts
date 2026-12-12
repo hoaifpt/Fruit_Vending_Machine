@@ -230,6 +230,8 @@ function sellableHeads(ctx: HandlerContext, machineId: string) {
   return store.slots.filter(slot => slot.machineId === machineId && slot.status === 'ACTIVE').flatMap(slot => {
     const head = headOf(store, slot.id)
     if (!head || head.status !== 'AVAILABLE' || Date.parse(head.expiresAt) <= holdUntil) return []
+    // Đợt 3 (ĐX-7): a batch off sale ("Kiểm tra lô" or 2 spoiled-fruit reports in 24 h) blocks its column until its bowls are out.
+    if (store.batches.find(batch => batch.id === head.batchId)?.saleBlocked) return []
     return store.products.some(product => product.id === head.productId && product.status === 'ACTIVE') ? [{ slot, head }] : []
   })
 }
@@ -519,6 +521,14 @@ export const routes: Route[] = [
     const rows = ctx.store.batches.filter(batch => eq(ctx.query, 'productId', batch.productId))
     return ok(paginate(rows, ctx.query, { sorts: { id: row => row.id, batchCode: row => row.batchCode, manufacturedAt: row => row.manufacturedAt, expiresAt: row => row.expiresAt, quantity: row => row.quantity, createdAt: row => row.createdAt }, defaultSort: 'createdAt,desc' }))
   }),
+  // Đợt 3 (ĐX-7): sell a batch again after "Kiểm tra lô" or the automatic stop.
+  route('POST', '/product-batches/:id/resume-sale', 'admin', ctx => {
+    const batch = ctx.store.batches.find(candidate => candidate.id === decodeURIComponent(ctx.params.id))
+    if (!batch) throw notFound('Batch not found')
+    if (!batch.saleBlocked) throw conflict('BATCH_NOT_BLOCKED: the batch is on sale')
+    Object.assign(batch, { saleBlocked: false, saleBlockedReason: null, saleBlockedAt: null })
+    return ok(batch)
+  }),
   route('POST', '/product-batches', 'any', ctx => {
     const form = new Form(ctx.body, ['batchCode', 'productId', 'manufacturedAt', 'expiresAt', 'quantity'])
     const batchCode = form.text('batchCode', 64).toUpperCase(), productId = form.text('productId')
@@ -722,7 +732,8 @@ export const routes: Route[] = [
     const products = [...new Set(heads.map(({ head }) => head.productId))].map(productId => {
       const product = store.products.find(candidate => candidate.id === productId)!
       const slotIds = new Set(heads.filter(({ head }) => head.productId === productId).map(({ slot }) => slot.id))
-      const availableQuantity = store.items.filter(item => item.productId === productId && slotIds.has(item.slotId) && item.status === 'AVAILABLE' && Date.parse(item.expiresAt) > holdUntil).length
+      const blocked = new Set(store.batches.filter(batch => batch.saleBlocked).map(batch => batch.id))
+      const availableQuantity = store.items.filter(item => item.productId === productId && slotIds.has(item.slotId) && item.status === 'AVAILABLE' && Date.parse(item.expiresAt) > holdUntil && !blocked.has(item.batchId)).length
       // Backend #61: price of the head POST /kiosk/orders would pick now (FEFO between heads), with the current setting.
       const next = heads.filter(({ head }) => head.productId === productId).map(({ head }) => head).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.loadedAt.localeCompare(b.loadedAt))[0]
       const pricing = boxPrice(product.price!, next?.expiresAt, now, store.pricing)

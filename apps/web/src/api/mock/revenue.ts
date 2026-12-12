@@ -23,7 +23,7 @@ const VIETNAM_OFFSET_MS = 7 * 3_600_000
 export const MAX_RANGE_DAYS = 366
 export const MAX_IDS = 20
 export const ZONE = 'Asia/Ho_Chi_Minh'
-const DELIVERED_REFUND_REASONS = ['PRODUCT_QUALITY', 'OTHER']
+const DELIVERED_REFUND_REASONS = ['PRODUCT_QUALITY', 'WRONG_ITEM', 'SPOILED_FRUIT', 'OTHER']
 const iso = (ms: number) => new Date(ms).toISOString()
 
 export interface SalesScope {

@@ -4,22 +4,32 @@
 // start with the backend's code. Every accepted report verifies its order (verdict), then opens or joins an INCIDENT
 // work order (source CUSTOMER_REPORT). Contact data is masked in lists and for callers without CUSTOMER_REPORT_MANAGE,
 // and never written on the work order. Nothing is deleted.
+// Đợt 3 (ĐX-6, ĐX-7, drafts in api/drafts/incident-refund.d.ts): every order has its own report link (orders.report_token,
+// /report/o/{token}, 7 days from the order's creation, then 410); Form 1 by order needs name, phone, details and the
+// bank account (a photo for WRONG_ITEM / SPOILED_FRUIT), a second report of the order is added to the open one. The
+// machine form (Form 2) lists MACHINE_FAULT, SCREEN_FAULT, OTHER with kind MACHINE, and still takes the older types the
+// current backend accepts. Admin: confirm-refund (the refund recorded from the report), reject NOT_VALID with a note,
+// check-batch (batch off sale + a work order per machine holding its bowls); 2 SPOILED_FRUIT reports of one batch in
+// 24 hours stop the batch by themselves.
 import { conflict, created, fixedPage, Form, MockHttpError, notFound, ok } from './http.ts'
 import type { Reply } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
 import { permissionsOfUser } from './handlers.ts'
 import type { MockOrder, MockStore } from './seed.ts'
 import { closed, createWorkOrder, recordEvent } from './work-orders.ts'
+import { applyRefund, payingPaymentOf } from './refunds.ts'
+import type { Reason } from './refunds.ts'
 import type { MockWorkOrder } from './work-orders.ts'
 import type { components } from '../schema'
+import type { CustomerReportDetailV33, RefundCandidateReportV33 } from '../drafts/incident-refund'
 import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
-import { notifyCustomerReport } from './notifications.ts'
+import { adminIds, notify, notifyCustomerReport } from './notifications.ts'
 
 type S = components['schemas']
-export type ReportType = NonNullable<S['PublicReportRequest']['type']>
+export type ReportType = NonNullable<S['PublicReportRequest']['type']> | 'WRONG_ITEM' | 'SPOILED_FRUIT' | 'SCREEN_FAULT'
 export type ReportStatus = NonNullable<S['CustomerReportSummaryResponse']['status']>
 export type ReportVerdict = NonNullable<S['CustomerReportSummaryResponse']['verdict']>
-export type ReportResolution = NonNullable<S['CustomerReportSummaryResponse']['resolution']>
+export type ReportResolution = NonNullable<S['CustomerReportSummaryResponse']['resolution']> | 'NOT_VALID'
 
 /** A file part of a multipart body, as fetcher.ts passes it to handlers. */
 export interface MockUploadedFile { name: string; type: string; size: number; bytes?: Uint8Array }
@@ -29,16 +39,23 @@ export interface MockCustomerReport {
   id: string; code: string; machineId: string; type: ReportType; status: ReportStatus; verdict: ReportVerdict
   description: string | null; orderCodeInput: string | null; orderId: string | null; batchCode: string | null
   contactName: string | null; contactPhone: string | null; contactEmail: string | null
+  /** Đợt 3: Form 1's bank account (null on the machine form). */
+  bankName?: string | null; bankAccountNumber?: string | null; bankAccountHolder?: string | null
   photos: MockReportPhoto[]; workOrderId: string | null
   resolution: ReportResolution | null; resolutionNote: string | null; resolvedById: string | null; resolvedAt: string | null
   createdAt: string; updatedAt: string
 }
 
-export const REPORT_TYPES: readonly ReportType[] = ['PAID_NOT_RECEIVED', 'PRODUCT_QUALITY', 'MACHINE_FAULT', 'OTHER']
+/** Types the machine form takes: Form 2's own (V33) and the older ones of the current backend. */
+export const REPORT_TYPES: readonly ReportType[] = ['PAID_NOT_RECEIVED', 'PRODUCT_QUALITY', 'MACHINE_FAULT', 'SCREEN_FAULT', 'OTHER']
+export const MACHINE_TYPES: readonly ReportType[] = ['MACHINE_FAULT', 'SCREEN_FAULT', 'OTHER']
+export const ORDER_TYPES: readonly ReportType[] = ['PAID_NOT_RECEIVED', 'WRONG_ITEM', 'SPOILED_FRUIT']
+/** ĐX-6: days an order's report link stays open, from the order's creation. */
+export const ORDER_REPORT_DAYS = 7
 const STATUSES: readonly ReportStatus[] = ['NEW', 'IN_REVIEW', 'RESOLVED', 'REJECTED']
 const VERDICTS: readonly ReportVerdict[] = ['NOT_APPLICABLE', 'ORDER_NOT_FOUND', 'REFUND_ELIGIBLE', 'DISPENSE_PENDING', 'DELIVERED_PER_MACHINE', 'ALREADY_REFUNDED', 'NOT_PAID']
 const RESOLVE: readonly ReportResolution[] = ['FIXED', 'NO_ACTION_NEEDED', 'REFUNDED']
-const REJECT: readonly ReportResolution[] = ['SPAM', 'DUPLICATE']
+const REJECT: readonly ReportResolution[] = ['SPAM', 'DUPLICATE', 'NOT_VALID']
 /** app.public-report limits of the backend (defaults). */
 export const REPORT_LIMITS = { perMinute: 5, perMachineHour: 60, formPerMinute: 30, maxPhotos: 3, maxPhotoBytes: 2 * 1024 * 1024, maxRequestBytes: 7 * 1024 * 1024, maxPixels: 4000 } as const
 /** Form path of the web (PUBLIC_REPORT_BASE_URL in the backend's configuration). */
@@ -48,7 +65,7 @@ const ORDER_CODE = /^ORD-\d{8}-[0-9A-Z]{8}$/
 const PHONE = /^(0|\+84)[0-9]{9,10}$/
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const PRIORITY: Record<ReportType, 'HIGH' | 'NORMAL' | 'LOW'> = { PAID_NOT_RECEIVED: 'HIGH', MACHINE_FAULT: 'HIGH', PRODUCT_QUALITY: 'NORMAL', OTHER: 'LOW' }
+const PRIORITY: Record<ReportType, 'HIGH' | 'NORMAL' | 'LOW'> = { PAID_NOT_RECEIVED: 'HIGH', MACHINE_FAULT: 'HIGH', SCREEN_FAULT: 'HIGH', PRODUCT_QUALITY: 'NORMAL', WRONG_ITEM: 'NORMAL', SPOILED_FRUIT: 'HIGH', OTHER: 'LOW' }
 const OPEN: readonly ReportStatus[] = ['NEW', 'IN_REVIEW']
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR
 const BUSY_ORDER: readonly MockOrder['status'][] = ['PAID', 'DISPENSING']
@@ -87,6 +104,27 @@ function machineOfToken(store: MockStore, token: string) {
   const machine = entry ? store.machines.find(candidate => candidate.id === entry[0]) : undefined
   if (!machine || machine.status === 'INACTIVE') throw notFound('Report form not found')
   return machine
+}
+
+// ---- report token of an order (ĐX-6: orders.report_token, 22 characters of base64url)
+
+/** The order's token, made on first use: readable in demos (`/report/o/mock-order-ord-20261109-ab12cd34`). */
+export function orderReportToken(store: MockStore, order: MockOrder): string {
+  const tokens = (store.orderReportTokens ??= {})
+  return (tokens[order.id] ??= `mock-order-${order.orderCode.toLowerCase()}`.replace(/[^a-z0-9_-]/g, '-').slice(0, 40).padEnd(22, '0'))
+}
+export const orderReportExpiry = (order: MockOrder) => iso(Date.parse(order.createdAt) + ORDER_REPORT_DAYS * DAY)
+export function orderReportUrl(store: MockStore, order: MockOrder): string {
+  return `${reportBaseUrl()}/o/${orderReportToken(store, order)}`
+}
+function orderOfToken(store: MockStore, token: string, now: number): MockOrder {
+  const tokens = store.orderReportTokens ?? {}
+  let order = store.orders.find(candidate => tokens[candidate.id] === token)
+  // Seed orders get their token when first read (the kiosk link), or straight from the readable form.
+  if (!order) order = store.orders.find(candidate => !tokens[candidate.id] && orderReportToken(store, candidate) === token)
+  if (!order) throw notFound('Report link not found')
+  if (now >= Date.parse(orderReportExpiry(order))) throw new MockHttpError(410, 'REPORT_LINK_EXPIRED: the report link of this order is older than 7 days')
+  return order
 }
 
 // ---- rate limits (one in-memory sliding window, a single source in the mock)
@@ -166,7 +204,8 @@ export function verdictOf(store: MockStore, order: MockOrder | undefined): Repor
 }
 
 function linkedView(report: MockCustomerReport): S['WorkOrderLinkedReport'] {
-  return { id: report.id, code: report.code, type: report.type, verdict: report.verdict, status: report.status }
+  // V33 types (WRONG_ITEM, SPOILED_FRUIT, SCREEN_FAULT) pass through as the backend will send them.
+  return { id: report.id, code: report.code, type: report.type as S['WorkOrderLinkedReport']['type'], verdict: report.verdict, status: report.status }
 }
 /** Keeps the work order's linkedReports in step with the report (status after review / resolve / reject). */
 function syncLinked(store: MockStore, report: MockCustomerReport) {
@@ -177,7 +216,7 @@ function syncLinked(store: MockStore, report: MockCustomerReport) {
   else order.linkedReports.push(linkedView(report))
 }
 
-const TYPE_WORDS: Record<ReportType, string> = { PAID_NOT_RECEIVED: 'Paid, not received', PRODUCT_QUALITY: 'Product quality', MACHINE_FAULT: 'Machine fault', OTHER: 'Other' }
+const TYPE_WORDS: Record<ReportType, string> = { PAID_NOT_RECEIVED: 'Paid, not received', PRODUCT_QUALITY: 'Product quality', WRONG_ITEM: 'Wrong item', SPOILED_FRUIT: 'Spoiled fruit', MACHINE_FAULT: 'Machine fault', SCREEN_FAULT: 'Screen fault', OTHER: 'Other' }
 
 function attachWorkOrder(store: MockStore, report: MockCustomerReport, now: number) {
   const unfinished = (order: MockWorkOrder | undefined) => !!order && !closed(order.status)
@@ -187,7 +226,7 @@ function attachWorkOrder(store: MockStore, report: MockCustomerReport, now: numb
   let target = sibling ? store.workOrders.find(order => order.id === sibling.workOrderId) : undefined
   if (target) report.status = 'IN_REVIEW'
   // 2. MACHINE_FAULT / OTHER while the machine has an unfinished INCIDENT work order from customer reports.
-  if (!target && (report.type === 'MACHINE_FAULT' || report.type === 'OTHER')) {
+  if (!target && (report.type === 'MACHINE_FAULT' || report.type === 'SCREEN_FAULT' || report.type === 'OTHER')) {
     target = store.workOrders.find(order => order.machineId === report.machineId && order.type === 'INCIDENT' && order.source === 'CUSTOMER_REPORT' && !closed(order.status))
   }
   if (target) {
@@ -221,8 +260,12 @@ export function refundReportOf(store: MockStore, orderId: string): MockCustomerR
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0]
 }
 /** RefundCandidateReportResponse: contact masked. */
-export function candidateReportView(report: MockCustomerReport): S['RefundCandidateReportResponse'] {
-  return { id: report.id, reportCode: report.code, verdict: report.verdict, contactName: maskName(report.contactName) ?? undefined, contactPhone: maskPhone(report.contactPhone) ?? undefined, contactEmail: maskEmail(report.contactEmail) ?? undefined }
+/** V33: plus the type and the bank account the customer gave (the candidate list is for PAYMENT_REFUND). */
+export function candidateReportView(report: MockCustomerReport): RefundCandidateReportV33 {
+  const bankAccount = report.bankAccountNumber
+    ? { bankName: report.bankName ?? '', accountNumber: report.bankAccountNumber, accountHolder: report.bankAccountHolder ?? '', masked: false }
+    : null
+  return { id: report.id, reportCode: report.code, type: report.type, verdict: report.verdict, contactName: maskName(report.contactName) ?? undefined, contactPhone: maskPhone(report.contactPhone) ?? undefined, contactEmail: maskEmail(report.contactEmail) ?? undefined, bankAccount }
 }
 
 // ---- public form
@@ -230,8 +273,8 @@ export function candidateReportView(report: MockCustomerReport): S['RefundCandid
 function formInfo(ctx: HandlerContext): Reply {
   limit(ctx.store.formRequestLog, ctx.now, MINUTE, REPORT_LIMITS.formPerMinute)
   const machine = machineOfToken(ctx.store, decode(ctx.params.token))
-  const form: S['ReportFormResponse'] = { machineName: machine.name, machineCode: machine.code, types: [...REPORT_TYPES], maxPhotos: REPORT_LIMITS.maxPhotos, maxPhotoBytes: REPORT_LIMITS.maxPhotoBytes }
-  return ok(form)
+  // V33 Form 2: the machine's own types only; order problems go through the order's link (Form 1).
+  return ok({ kind: 'MACHINE', machineName: machine.name, machineCode: machine.code, types: [...MACHINE_TYPES], maxPhotos: REPORT_LIMITS.maxPhotos, maxPhotoBytes: REPORT_LIMITS.maxPhotoBytes })
 }
 
 function readReportPart(value: unknown): Record<string, unknown> {
@@ -331,13 +374,134 @@ function submit(ctx: HandlerContext): Reply {
 }
 const RECEIVED = 'Report received'
 
+// ---- Form 1: by order (ĐX-6, ĐX-7)
+
+const ORDER_FIELDS = ['type', 'description', 'contactName', 'contactPhone', 'contactEmail', 'bankName', 'bankAccountNumber', 'bankAccountHolder', 'consent', 'website'] as const
+const ACCOUNT = /^\d{6,20}$/
+const openReportOf = (store: MockStore, orderId: string) => store.customerReports.find(report => report.orderId === orderId && OPEN.includes(report.status))
+
+function orderFormInfo(ctx: HandlerContext): Reply {
+  limit(ctx.store.formRequestLog, ctx.now, MINUTE, REPORT_LIMITS.formPerMinute)
+  const order = orderOfToken(ctx.store, decode(ctx.params.token), ctx.now)
+  const machine = ctx.store.machines.find(candidate => candidate.id === order.machineId)
+  return ok({
+    kind: 'ORDER', machineCode: machine?.code ?? order.machineCode, machineName: machine?.name ?? null,
+    order: {
+      orderCode: order.orderCode, status: order.status, createdAt: order.createdAt, totalAmount: order.totalAmount,
+      items: order.items.map(line => ({ productName: line.productName ?? '', quantity: line.quantity })),
+    },
+    expiresAt: orderReportExpiry(order), types: [...ORDER_TYPES], maxPhotos: REPORT_LIMITS.maxPhotos, maxPhotoBytes: REPORT_LIMITS.maxPhotoBytes,
+    openReportCode: openReportOf(ctx.store, order.id)?.code ?? null,
+  })
+}
+
+/** Photo parts checked as the machine form does (count, size, JPEG/PNG by content, 4000 px). */
+function readPhotos(form: Form, rawPhotos: unknown[], required: string | null): MockReportPhoto[] {
+  const photos: MockReportPhoto[] = []
+  if (required && !rawPhotos.length) form.reject('photos', required)
+  else if (rawPhotos.length > REPORT_LIMITS.maxPhotos) form.reject('photos', `at most ${REPORT_LIMITS.maxPhotos} photos`)
+  else rawPhotos.forEach((photo, index) => {
+    if (!isFile(photo) || !photo.bytes) { form.reject(`photos[${index}]`, 'must be a file'); return }
+    const kind = photoKind(photo.bytes)
+    if (photo.size > REPORT_LIMITS.maxPhotoBytes) form.reject(`photos[${index}]`, 'larger than 2 MB')
+    else if (!kind) form.reject(`photos[${index}]`, 'must be a JPEG or PNG image')
+    else {
+      const size = photoSize(photo.bytes)
+      if (!size) form.reject(`photos[${index}]`, 'unreadable image')
+      else if (size.width > REPORT_LIMITS.maxPixels || size.height > REPORT_LIMITS.maxPixels) form.reject(`photos[${index}]`, 'at most 4000 x 4000 pixels')
+      else photos.push({ id: newId(), contentType: kind, sizeBytes: photo.size, bytes: photo.bytes })
+    }
+  })
+  return photos
+}
+
+/** The batch of the bowl the order delivered (allocation DISPENSED), for WRONG_ITEM / SPOILED_FRUIT of a COMPLETED order. */
+const soldBatchCode = (order: MockOrder) => order.status === 'COMPLETED' || order.status === 'REFUNDED'
+  ? order.items.flatMap(line => line.allocations).find(allocation => allocation.status === 'DISPENSED')?.batchCode ?? null : null
+
+/** ĐX-7: 2 spoiled-fruit reports of one batch within 24 hours stop selling it and tell the admins. */
+export const AUTO_BLOCK = { reports: 2, windowMs: DAY } as const
+function autoBlockBatch(store: MockStore, report: MockCustomerReport, now: number) {
+  if (report.type !== 'SPOILED_FRUIT' || !report.batchCode) return
+  const recent = store.customerReports.filter(other => other.type === 'SPOILED_FRUIT' && other.batchCode === report.batchCode && Date.parse(other.createdAt) > now - AUTO_BLOCK.windowMs)
+  const batch = store.batches.find(candidate => candidate.batchCode === report.batchCode)
+  if (!batch || batch.saleBlocked || recent.length < AUTO_BLOCK.reports) return
+  Object.assign(batch, { saleBlocked: true, saleBlockedAt: iso(now), saleBlockedReason: `${recent.length} phản ánh trái cây hư trong 24 giờ` })
+  notify(store, adminIds(store), {
+    type: 'CUSTOMER_REPORT', targetType: 'CUSTOMER_REPORT', targetId: report.id, machineId: report.machineId, alertId: null, workOrderId: null,
+    title: `Lô ${batch.batchCode} tự tạm ngừng bán`, message: `${recent.length} phản ánh trái cây hư trong 24 giờ. Kiểm tra lô và lấy tô ra khỏi máy.`, severity: 'CRITICAL',
+  }, now)
+}
+
+function orderSubmit(ctx: HandlerContext): Reply {
+  const { store, now } = ctx
+  limit(store.reportRequestLog, now, MINUTE, REPORT_LIMITS.perMinute)
+  const order = orderOfToken(store, decode(ctx.params.token), now)
+  limit((store.machineReportLog[order.machineId] ??= []), now, HOUR, REPORT_LIMITS.perMachineHour)
+
+  const parts = (ctx.body && typeof ctx.body === 'object' ? ctx.body : {}) as Record<string, unknown>
+  const rawPhotos = parts.photos === undefined ? [] : Array.isArray(parts.photos) ? parts.photos : [parts.photos]
+  if (rawPhotos.reduce((sum: number, photo) => sum + (isFile(photo) ? photo.size : 0), 0) > REPORT_LIMITS.maxRequestBytes) throw new MockHttpError(413, 'Request too large')
+  const unknownParts = Object.keys(parts).filter(name => name !== 'report' && name !== 'photos')
+  if (unknownParts.length) throw new MockHttpError(400, 'Validation Failed', Object.fromEntries(unknownParts.map(name => [name, 'Unknown part'])))
+  const body = readReportPart(parts.report)
+  const form = new Form(body, ORDER_FIELDS)
+  if (typeof body.website === 'string' && body.website.trim()) return created({ reportCode: `RPT-${vietnamDate(now).replaceAll('-', '')}-${code4()}`, message: RECEIVED })
+  // Each form takes only its own types (400 otherwise).
+  const type = form.oneOf('type', ORDER_TYPES)
+  const description = typeof body.description === 'string' ? clean(body.description) : ''
+  if (!description) form.reject('description', 'must not be blank')
+  else if (description.length > 1000) form.reject('description', 'size must be between 1 and 1000')
+  const contactName = form.text('contactName', 100)
+  const contactPhone = form.text('contactPhone', 20)
+  if (contactPhone && !PHONE.test(contactPhone)) form.reject('contactPhone', 'must match ^(0|\\+84)[0-9]{9,10}$')
+  const emailRaw = form.optionalText('contactEmail', 254)
+  const contactEmail = emailRaw ? emailRaw.toLowerCase() : null
+  if (contactEmail && !EMAIL.test(contactEmail)) form.reject('contactEmail', 'must be a well-formed email address')
+  const bankName = form.text('bankName', 100)
+  const bankAccountNumber = form.text('bankAccountNumber', 20)
+  if (bankAccountNumber && !ACCOUNT.test(bankAccountNumber)) form.reject('bankAccountNumber', 'must be 6 to 20 digits')
+  const bankAccountHolder = form.text('bankAccountHolder', 100)
+  if (body.consent !== true) form.reject('consent', 'must be true')
+  const needsPhoto = type === 'WRONG_ITEM' || type === 'SPOILED_FRUIT'
+  const photos = readPhotos(form, rawPhotos, needsPhoto ? `PHOTO_REQUIRED: a photo is required for ${type}` : null)
+  form.done()
+
+  // One open report per order: a new submission is added to it (photos, details), same code.
+  const open = openReportOf(store, order.id)
+  if (open) {
+    open.photos.push(...photos.slice(0, Math.max(0, REPORT_LIMITS.maxPhotos * 2 - open.photos.length)))
+    open.description = [open.description, `[${iso(now)}] ${TYPE_WORDS[type]}: ${description}`].filter(Boolean).join('\n---\n')
+    Object.assign(open, { bankName, bankAccountNumber, bankAccountHolder, contactName, contactPhone, contactEmail: contactEmail ?? open.contactEmail, updatedAt: iso(now) })
+    return created({ reportCode: open.code, message: RECEIVED, appended: true })
+  }
+  const day = vietnamDate(now).replaceAll('-', '')
+  let code = `RPT-${day}-${code4()}`
+  while (store.customerReports.some(report => report.code === code)) code = `RPT-${day}-${code4()}`
+  const at = iso(now)
+  const report: MockCustomerReport = {
+    id: newId(), code, machineId: order.machineId, type, status: 'NEW', verdict: verdictOf(store, order), description, orderCodeInput: null, orderId: order.id,
+    batchCode: type === 'PAID_NOT_RECEIVED' ? null : soldBatchCode(order),
+    contactName, contactPhone, contactEmail, bankName, bankAccountNumber, bankAccountHolder,
+    photos, workOrderId: null, resolution: null, resolutionNote: null, resolvedById: null, resolvedAt: null, createdAt: at, updatedAt: at,
+  }
+  store.customerReports.push(report)
+  attachWorkOrder(store, report, now)
+  notifyCustomerReport(store, report, now)
+  autoBlockBatch(store, report, now)
+  return created({ reportCode: code, message: RECEIVED })
+}
+
 // ---- kiosk link and token rotation
 
 function kioskLink(ctx: HandlerContext): Reply {
+  // Đợt 3 (ĐX-6): with orderId, the order's own link (Form 1) when the order is this machine's.
+  const orderId = (ctx.query.get('orderId') ?? '').trim().toLowerCase()
+  const ownOrder = orderId ? ctx.store.orders.find(order => order.id === orderId && order.machineId === ctx.machineId) : undefined
+  if (ownOrder) return ok({ machineId: ctx.machineId, url: orderReportUrl(ctx.store, ownOrder), kind: 'ORDER', expiresAt: orderReportExpiry(ownOrder) })
   const orderCode = (ctx.query.get('orderCode') ?? '').trim().toUpperCase()
   const own = orderCode && ctx.store.orders.some(order => order.orderCode === orderCode && order.machineId === ctx.machineId)
-  const link: S['ReportLinkResponse'] = { machineId: ctx.machineId, url: reportUrl(ctx.store, ctx.machineId, own ? orderCode : null) }
-  return ok(link)
+  return ok({ machineId: ctx.machineId, url: reportUrl(ctx.store, ctx.machineId, own ? orderCode : null), kind: 'MACHINE' })
 }
 
 function rotate(ctx: HandlerContext): Reply {
@@ -371,7 +535,7 @@ function workOrderRef(store: MockStore, report: MockCustomerReport): S['ReportWo
   return order ? { id: order.id, code: order.code, status: order.status as NonNullable<S['ReportWorkOrderResponse']['status']> } : undefined
 }
 
-function summaryView(store: MockStore, report: MockCustomerReport): S['CustomerReportSummaryResponse'] {
+function summaryView(store: MockStore, report: MockCustomerReport): Omit<S['CustomerReportSummaryResponse'], 'type' | 'resolution'> & { type?: ReportType; resolution?: ReportResolution } {
   const machine = store.machines.find(candidate => candidate.id === report.machineId)
   const order = store.orders.find(candidate => candidate.id === report.orderId)
   return {
@@ -381,7 +545,63 @@ function summaryView(store: MockStore, report: MockCustomerReport): S['CustomerR
   }
 }
 
-export function detailView(ctx: HandlerContext, report: MockCustomerReport): S['CustomerReportDetailResponse'] {
+/** "•••• 6789": the last 4 digits only. */
+export const maskAccount = (number: string) => `•••• ${number.slice(-4)}`
+/** The paying payment to refund from the report: SUCCESS, order finished (failed or delivered), report open. */
+function refundable(store: MockStore, report: MockCustomerReport): { refundablePaymentId: string | null; refundedAmount: number | null } {
+  const order = store.orders.find(candidate => candidate.id === report.orderId)
+  const payment = order ? payingPaymentOf(store, order.id) : undefined
+  const ok = !!order && !!payment && payment.status === 'SUCCESS' && OPEN.includes(report.status) && (order.status === 'COMPLETED' || order.status === 'DISPENSE_FAILED')
+  return { refundablePaymentId: ok ? payment!.id : null, refundedAmount: payment?.amount ?? null }
+}
+/** Refund reason of a confirmed report: the report type for a delivered order, DISPENSE_FAILED for a failed one. */
+function reasonOfReport(report: MockCustomerReport, order: MockOrder): Reason {
+  if (order.status === 'DISPENSE_FAILED') return 'DISPENSE_FAILED'
+  if (report.type === 'SPOILED_FRUIT' || report.type === 'WRONG_ITEM' || report.type === 'PRODUCT_QUALITY') return report.type
+  return 'OTHER'
+}
+
+function confirmRefund(ctx: HandlerContext): Reply {
+  const form = new Form(ctx.body, ['transferReference', 'note'])
+  const transferReference = form.text('transferReference', 64)
+  if (transferReference && !/^[A-Za-z0-9._/-]{4,64}$/.test(transferReference)) form.reject('transferReference', 'must match "^[A-Za-z0-9._/-]{4,64}$"')
+  const note = form.optionalText('note', 500)
+  form.done()
+  const report = findReport(ctx)
+  if (!OPEN.includes(report.status)) throw conflict('REPORT_ALREADY_CLOSED: the report is already closed')
+  const order = ctx.store.orders.find(candidate => candidate.id === report.orderId)
+  if (!order) throw conflict('REPORT_HAS_NO_ORDER: the report is not linked to an order')
+  const payment = payingPaymentOf(ctx.store, order.id)
+  if (!payment) throw conflict('PAYMENT_NOT_REFUNDABLE: the order has no payment')
+  const reason = reasonOfReport(report, order)
+  applyRefund(ctx, payment, order, { reason, transferReference, note: note ?? (reason === 'OTHER' ? `Customer report ${report.code}` : null) },
+    ctx.store.workOrders.find(candidate => candidate.id === report.workOrderId && candidate.type === 'INCIDENT' && candidate.status !== 'CANCELLED'))
+  return ok(detailView(ctx, report))
+}
+
+/** ĐX-7 "Kiểm tra lô": the batch off sale, one INCIDENT work order per machine still holding its bowls. */
+function checkBatch(ctx: HandlerContext): Reply {
+  const { store, now } = ctx
+  const report = findReport(ctx)
+  const batch = report.batchCode ? store.batches.find(candidate => candidate.batchCode === report.batchCode) : undefined
+  if (!batch) throw conflict('REPORT_HAS_NO_BATCH: the report has no batch to check')
+  if (batch.saleBlocked) throw conflict('BATCH_ALREADY_BLOCKED: the batch is already off sale')
+  Object.assign(batch, { saleBlocked: true, saleBlockedAt: iso(now), saleBlockedReason: `Kiểm tra lô từ phản ánh ${report.code}` })
+  const present = store.items.filter(item => item.batchId === batch.id && ['AVAILABLE', 'RESERVED', 'EXPIRED', 'DISPENSE_FAILED'].includes(item.status))
+  const machines = [...new Set(present.map(item => item.machineId))]
+  const workOrders = machines.map(machineId => {
+    const machine = store.machines.find(candidate => candidate.id === machineId)
+    const bowls = present.filter(item => item.machineId === machineId).length
+    const order = createWorkOrder(store, {
+      type: 'INCIDENT', source: 'CUSTOMER_REPORT', machineId, title: `[${report.code}] Lấy ${bowls} tô lô ${batch.batchCode}`, priority: 'HIGH', dueAt: iso(now + DAY), createdById: ctx.user!.id,
+      description: `Lô ${batch.batchCode} tạm ngừng bán (phản ánh trái cây hư). "Mở tất cả", lấy hết tô của lô (lý do Hỏng), "Đóng tất cả", rồi check-out.`, linkedReports: [linkedView(report)],
+    }, now)
+    return { id: order.id, code: order.code, machineCode: machine?.code ?? '', bowls }
+  })
+  return ok({ batch: { id: batch.id, batchCode: batch.batchCode, saleBlocked: true }, workOrders })
+}
+
+export function detailView(ctx: HandlerContext, report: MockCustomerReport): CustomerReportDetailV33 {
   const { store } = ctx
   const machine = store.machines.find(candidate => candidate.id === report.machineId)
   const order = store.orders.find(candidate => candidate.id === report.orderId)
@@ -391,7 +611,16 @@ export function detailView(ctx: HandlerContext, report: MockCustomerReport): S['
     id: report.id, code: report.code, type: report.type, status: report.status, verdict: report.verdict, machineId: report.machineId, machineCode: machine?.code, machineName: machine?.name,
     description: report.description ?? undefined, orderCodeInput: report.orderCodeInput ?? undefined,
     order: order ? { id: order.id, orderCode: order.orderCode, status: order.status } : undefined,
-    batch: batch ? { id: batch.id, batchCode: batch.batchCode, productName: batch.productName, expiresAt: batch.expiresAt } : undefined,
+    batch: batch ? {
+      id: batch.id, batchCode: batch.batchCode, productName: batch.productName, expiresAt: batch.expiresAt, saleBlocked: !!batch.saleBlocked,
+      sameBatchReports: store.customerReports.filter(other => other.id !== report.id && other.batchCode === batch.batchCode && (other.type === 'SPOILED_FRUIT' || other.type === 'PRODUCT_QUALITY'))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map(other => ({ id: other.id, code: other.code, createdAt: other.createdAt, status: other.status })),
+    } : undefined,
+    bankAccount: report.bankAccountNumber ? {
+      bankName: report.bankName ?? '', accountHolder: report.bankAccountHolder ?? '', masked: !has(ctx, 'PAYMENT_REFUND'),
+      accountNumber: has(ctx, 'PAYMENT_REFUND') ? report.bankAccountNumber : maskAccount(report.bankAccountNumber),
+    } : null,
+    ...refundable(store, report),
     contact: contactView(report, has(ctx, 'CUSTOMER_REPORT_MANAGE')),
     // BE-80-CORS: blob photos carry signed URLs (the mock has no blob storage: a data:image URL of the bytes stands in).
     photos: report.photos.map(photo => {
@@ -451,6 +680,7 @@ function decide(ctx: HandlerContext, allowed: readonly ReportResolution[], statu
   if (!(RESOLVE as readonly unknown[]).concat(REJECT).includes(value)) form.reject('resolution', `Must be one of: ${[...RESOLVE, ...REJECT].join(', ')}`)
   else if (!allowed.includes(value as ReportResolution)) form.reject('resolution', `Must be one of: ${allowed.join(', ')}`)
   const note = form.optionalText('note', 1000)
+  if (value === 'NOT_VALID' && !note) form.reject('note', 'is required for NOT_VALID')
   form.done()
   const report = findReport(ctx)
   if (!OPEN.includes(report.status)) throw conflict('REPORT_ALREADY_CLOSED: the report is already closed')
@@ -462,6 +692,8 @@ function decide(ctx: HandlerContext, allowed: readonly ReportResolution[], statu
 export const customerReportRoutes: Route[] = [
   route('GET', '/public/report-forms/:token', 'public', formInfo),
   route('POST', '/public/report-forms/:token/reports', 'public', submit),
+  route('GET', '/public/order-reports/:token', 'public', orderFormInfo),
+  route('POST', '/public/order-reports/:token/reports', 'public', orderSubmit),
   route('GET', '/kiosk/incident-report-link', 'kiosk', kioskLink),
   route('POST', '/machines/:id/report-token/rotate', { permission: 'MACHINE_REPORT_LINK_MANAGE' }, rotate),
   route('GET', '/customer-reports', { permission: 'CUSTOMER_REPORT_READ' }, list),
@@ -477,4 +709,6 @@ export const customerReportRoutes: Route[] = [
   }),
   route('POST', '/customer-reports/:id/resolve', { permission: 'CUSTOMER_REPORT_MANAGE' }, ctx => decide(ctx, RESOLVE, 'RESOLVED')),
   route('POST', '/customer-reports/:id/reject', { permission: 'CUSTOMER_REPORT_MANAGE' }, ctx => decide(ctx, REJECT, 'REJECTED')),
+  route('POST', '/customer-reports/:id/confirm-refund', { permission: 'PAYMENT_REFUND' }, confirmRefund),
+  route('POST', '/customer-reports/:id/check-batch', { permission: 'CUSTOMER_REPORT_MANAGE' }, checkBatch),
 ]

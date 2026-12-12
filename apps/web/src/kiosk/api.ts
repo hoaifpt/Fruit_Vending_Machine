@@ -1,6 +1,7 @@
 // Kiosk-facing API (tags Kiosk, Kiosk Orders, Kiosk Payments, Kiosk Pairing). Authenticated only by the machine-bound
 // X-Kiosk-Key header — never a user JWT. The key comes from pairing (backend #78, stored on the device; see pairing.ts)
 // and is never logged or rendered.
+import type { KioskReportLinkV33 } from '../api/drafts/incident-refund'
 import { requestWithMeta } from '../api/client.ts'
 import type { ApiResult, RequestOptions } from '../api/client.ts'
 import type { components } from '../api/schema'
@@ -15,7 +16,7 @@ export type KioskOrderLine = S['KioskOrderItemResponse']
 export type KioskOrder = S['KioskOrderResponse']
 export type KioskPayment = S['KioskPaymentResponse']
 /** URL of this machine's public report form (backend #74), shown as the "Báo sự cố" QR. */
-export type KioskReportLink = S['ReportLinkResponse']
+export type KioskReportLink = KioskReportLinkV33
 
 /**
  * Dev fallback key (VITE_KIOSK_API_KEY): only in a dev server (`npm run dev`, `--mode mock`), never in a production build
@@ -41,7 +42,8 @@ export interface KioskApi {
   cancelOrder: (orderId: string) => Promise<ApiResult<KioskOrder>>
   createPayment: (orderId: string) => Promise<ApiResult<KioskPayment>>
   /** GET /kiosk/incident-report-link; orderCode is kept by the server only when it is an order of this machine. 409 REPORT_LINK_NOT_CONFIGURED. */
-  incidentReportLink: (orderCode?: string, signal?: AbortSignal) => Promise<ApiResult<KioskReportLink>>
+  /** Đợt 3 (ĐX-6): with `orderId` a V33 backend answers the order's own link (`kind: ORDER`); `orderCode` is the older form. */
+  incidentReportLink: (orderCode?: string, signal?: AbortSignal, orderId?: string) => Promise<ApiResult<KioskReportLink>>
 }
 
 export function createKioskApi(key: string): KioskApi {
@@ -58,6 +60,6 @@ export function createKioskApi(key: string): KioskApi {
     getOrder: (orderId, signal) => call('GET', `/kiosk/orders/${id(orderId)}`, { signal, timeoutMs: 8_000 }),
     cancelOrder: orderId => call('POST', `/kiosk/orders/${id(orderId)}/cancel`),
     createPayment: orderId => call('POST', `/kiosk/orders/${id(orderId)}/payments`, { timeoutMs: 30_000 }),
-    incidentReportLink: (orderCode, signal) => call('GET', '/kiosk/incident-report-link', { query: { orderCode: orderCode || undefined }, signal, timeoutMs: 8_000 }),
+    incidentReportLink: (orderCode, signal, orderId) => call('GET', '/kiosk/incident-report-link', { query: { orderCode: orderCode || undefined, orderId: orderId || undefined }, signal, timeoutMs: 8_000 }),
   }
 }
