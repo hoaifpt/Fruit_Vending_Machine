@@ -293,12 +293,14 @@ public class WorkOrderService {
             requireFuture(request.dueAt(), now());
             change(changes, "dueAt", order.getDueAt() == null ? null : order.getDueAt().toString(), request.dueAt().toString());
             order.setDueAt(request.dueAt());
-            // A new due time re-arms the overdue notification.
+            // A new due time re-arms the overdue notification (and the due-soon one: its dedupe key carries the due time).
             order.setOverdueNotifiedAt(null);
         }
         if (changes.isEmpty()) return response(id);
         workOrders.flush();
         record(order, WorkOrderEventType.UPDATED, order.getStatus(), order.getStatus(), actor, null, changes);
+        // Issue #106: the assignee is told that the work in their hands changed.
+        if (order.getAssignee() != null) notice(order, WorkOrderNotice.Kind.UPDATED, actor);
         return response(id);
     }
 
@@ -325,6 +327,8 @@ public class WorkOrderService {
         ObjectNode details = JsonNodeFactory.instance.objectNode().put("assigneeId", assignee.getId().toString());
         if (previous != null) details.put("previousAssigneeId", previous.getId().toString());
         record(order, WorkOrderEventType.ASSIGNED, before, order.getStatus(), actor, null, details);
+        // Issue #106: on a reassignment the previous assignee is told the work is no longer theirs.
+        if (previous != null) unassignedNotice(order, actor, previous.getId());
         notice(order, WorkOrderNotice.Kind.ASSIGNED, actor);
         return response(id);
     }
@@ -342,6 +346,7 @@ public class WorkOrderService {
         workOrders.flush();
         record(order, WorkOrderEventType.UNASSIGNED, WorkOrderStatus.ASSIGNED, WorkOrderStatus.OPEN, actor, null,
                 JsonNodeFactory.instance.objectNode().put("previousAssigneeId", previous.toString()));
+        unassignedNotice(order, actor, previous);
         return response(id);
     }
 
@@ -668,6 +673,19 @@ public class WorkOrderService {
         return true;
     }
 
+    /**
+     * Issue #106: ASSIGNED / IN_PROGRESS work orders with an assignee, due between {@code now} and {@code now + before}: each assignee is
+     * told once per due time (the dedupe key carries it, so a new due time re-arms it). Called by WorkOrderOverdueJob.
+     *
+     * @return work orders announced (repeats included; the publisher drops repeats)
+     */
+    @Transactional
+    public int announceDueSoon(Instant now, java.time.Duration before) {
+        var due = workOrders.findDueSoon(now, now.plus(before), List.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS));
+        for (WorkOrder order : due) notice(order, WorkOrderNotice.Kind.DUE_SOON, null);
+        return due.size();
+    }
+
     /** Issue #82: reviews waiting since before {@code submittedBefore} whose reviewers were not reminded yet. */
     @Transactional(readOnly = true)
     public List<UUID> reviewReminderIds(Instant submittedBefore, int limit) {
@@ -847,6 +865,10 @@ public class WorkOrderService {
 
     private void notice(WorkOrder order, WorkOrderNotice.Kind kind, User actor) {
         events.publishEvent(new WorkOrderNotice(order.getId(), kind, actor == null ? null : actor.getId()));
+    }
+
+    private void unassignedNotice(WorkOrder order, User actor, UUID previousAssigneeId) {
+        events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.UNASSIGNED, actor.getId(), previousAssigneeId));
     }
 
     private static void change(ObjectNode changes, String field, String from, String to) {

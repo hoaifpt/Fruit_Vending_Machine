@@ -694,3 +694,16 @@ Role permissions are fixed by migrations (issue #104, V34): ADMIN holds every pe
 lets the assignee or a WORK_ORDER_MANAGE holder operate columns under an IN_PROGRESS work order. Swagger adds `x-required-permission` to each operation from the handler's
 @PreAuthorize (OpenApiConfig). Adding a permission later: migration (permission + role_permissions rows, always ADMIN, fixed UUIDs), constant,
 URL rule + @PreAuthorize, extend the authorization tests.
+
+## 24. Notifications — Issue #106
+
+Every producer (alerts, work orders, maintenance commands and plans, customer reports, refunds, dispense) goes through
+`notification.service.NotificationPublisher` with a `NotificationRequest`: type, text, recipients (users and / or holders of a permission,
+ACTIVE only), target, optional dedupe key and the actor, who is never told of their own action.
+- `publish` is called inside the source transaction: it writes after the commit in a transaction of its own; nothing on rollback, and a
+  failure is logged only. `write` is for AFTER_COMMIT listeners that already run in their own REQUIRES_NEW transaction.
+- `RefundCandidateNotifier` listens to `DispenseFailedEvent` and `RefundCandidateCheckEvent` (late / duplicate payment, customer report,
+  order completed) and asks `RefundQueryService` for the order's candidates, so the list and the notifications follow the same rules.
+- `NotificationPaths` computes `actionPath` on every read for the reader's role: WORK_ORDER_MANAGE → `/admin/tickets/...` and the other
+  Admin pages, anyone else → `/admin/my-work/...` or null.
+- A new type: add it to `NotificationType`, publish it; a new target type also needs the CHECK and a case in `NotificationPaths`.

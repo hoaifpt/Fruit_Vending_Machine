@@ -387,7 +387,9 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("PATCH", path(late, null), Map.of("dueAt", clock.instant().plusSeconds(60).toString(), "version", version(late)), admin.token(), 200);
         clock.advance(Duration.ofMinutes(2));
         overdueJob.runOnce(clock.instant());
-        assertThat(notifications(staff.id(), late)).isEqualTo(3);
+        // Assigned, overdue, changed due time (issue #106), overdue again; the managers hear about overdue work too.
+        assertThat(notifications(staff.id(), late)).isEqualTo(4);
+        assertThat(notifications(admin.id(), late)).isEqualTo(2);
         assertThat(eventTypes(late)).containsExactly("CREATED", "OVERDUE", "UPDATED", "OVERDUE");
 
         var finished = fixtures.api("POST", BASE, Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Done early", "assigneeId", staff.id(),

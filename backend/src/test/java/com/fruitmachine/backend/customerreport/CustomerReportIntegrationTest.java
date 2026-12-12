@@ -376,13 +376,15 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         Instant due = ((java.sql.Timestamp) wo.get("due_at")).toInstant();
         assertThat(Duration.between(before.plus(Duration.ofHours(24)), due).abs()).isLessThan(Duration.ofMinutes(1));
         assertThat(column(first, "status")).isEqualTo("NEW");
-        assertThat(notifications(first)).isEqualTo(1);
+        // Issue #106: the new work order and the report itself.
+        assertThat(notifications(first)).isEqualTo(2);
 
         String second = submit(token(order), report("PAID_NOT_RECEIVED", order.orderCode(), null), 201).path("data").path("reportCode").asText();
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
         assertThat(column(second, "status")).isEqualTo("IN_REVIEW");
-        assertThat(notifications(second)).isZero();
-        assertThat(notifications(first)).isEqualTo(1);
+        // Joined the work order: no new work order to announce, but the report is told (issue #106).
+        assertThat(notifications(second)).isEqualTo(1);
+        assertThat(notifications(first)).isEqualTo(2);
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note LIKE ?", workOrder, "%" + second + "%")).isEqualTo(1);
 
         // Priorities of the other types.
@@ -409,7 +411,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
         assertThat(column(third, "work_order_id")).isEqualTo(workOrder);
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note=?", workOrder, "New customer report " + second)).isEqualTo(1);
-        assertThat(notifications(second)).isZero();
+        assertThat(notifications(second)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id=?", machine)).isEqualTo(1);
         // Work order detail lists the linked reports.
         JsonNode detail = fixtures.api("GET", "/api/v1/work-orders/" + workOrder, null, admin.token(), 200);

@@ -1,25 +1,27 @@
-# Issue #104 — [BE] Admin Holds Every Staff Permission, Fixed Role Permissions
+# Issue #106 — [BE] Notifications with Type, Target and Action Path
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/104
-Branch: feature/104-admin-all-permissions (from origin/dev c5e0883), git worktree ../backend-104.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/106 (replaces #102, closed)
+Branch: feature/106-notification-targets (from origin/dev 074ccd5), git worktree ../backend-106.
 Authorized: implementation and local verification. Commit/push only on request; no PR/merge; no issue comments. Ticking verified
 GitHub checkboxes allowed.
 
 ## Scope delivered
-- V34__admin_all_permissions.sql: ADMIN = every permission; STAFF never holds WORK_ORDER_REVIEW / PERMISSION_MANAGE; descriptions.
-- Removed: RoleController, PermissionController, RolePermissionService, their DTOs, PermissionRepository, RolePermissionRepository, unused
-  RoleRepository queries, Permissions.ADMIN_FORBIDDEN / ADMIN_REQUIRED / HAS_PERMISSION_MANAGE, the /roles and /permissions URL rule.
-- GET /api/v1/auth/me (CurrentUserResponse), any signed-in user, read from the database, no-store.
-- ColumnOperationGuard.mayOperate: assignee or WORK_ORDER_MANAGE; used by commands, manual removal and reconcile. Task scope unchanged.
-- Swagger descriptions, api-contract/api.yaml, .ai/PROJECT.md, .ai/DATABASE.md §37, .ai/ARCHITECTURE.md §23.
+- V35: type, target_type, target_id, dedupe_key, backfill, CHECK, unique index.
+- NotificationType / NotificationTargetType, NotificationRequest, NotificationPublisher (the only writer), NotificationPaths (actionPath).
+- New notifications: CUSTOMER_REPORT, REFUND_CANDIDATE, LATE_SUCCESS_AFTER_REFUND, WORK_ORDER_UPDATED, WORK_ORDER_UNASSIGNED,
+  WORK_ORDER_DUE_SOON (app.work-order.due-soon-before, 2 h), WORK_ORDER_OVERDUE also to managers, COMMAND_ATTENTION, CRITICAL ALERT to the worker.
+- Existing producers moved to the publisher. GET /notifications/me?type= (repeatable); response + type, targetType, targetId, actionPath.
 
 ## Decisions / deviations
-- Marking a task done / skipped / reopened stays assignee only (the issue changes the column operations, not this rule of #93).
-- docs/permission-authorization.md, admin-staff-authorization.md, maintenance-commands.md and work-orders.md named by the issue were deleted
-  from dev (741f820, 8c347f0), so the rules are documented in .ai/ and Swagger only.
+- A duplicate payment during dispensing becomes a refund candidate only when the order completes: order completion also checks.
+- WORK_ORDER_UNASSIGNED of an Admin opens /admin/tickets/{id} (the Admin has no "my work" page); Staff opens /admin/my-work.
+- COMMAND_ATTENTION of a command without work order (RESET) and an open column without work order target the MACHINE.
+- WORK_ORDER_CANCELLED and WORK_ORDER_APPROVED still also reach the creator, as before.
+- WORK_ORDER_ACCEPTED / DECLINED are defined, not sent.
 
 ## Non-goals
-Self-assign in one click, frontend changes (permissions.ts, routes.ts, roles page, useSession).
+Accept / decline actions, low-stock suggestion text and prefilled form, the frontend bell. The web has no route yet for
+/admin/my-work/{id}, /admin/tickets/new and /admin/maintenance-schedules/{id}.
 
 ## Status and verification
 See HANDOFF.md.

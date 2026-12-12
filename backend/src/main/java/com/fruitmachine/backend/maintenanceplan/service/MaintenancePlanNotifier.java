@@ -1,12 +1,13 @@
 package com.fruitmachine.backend.maintenanceplan.service;
 
+import com.fruitmachine.backend.security.permission.Permissions;
+import com.fruitmachine.backend.notification.service.NotificationPublisher;
+import com.fruitmachine.backend.notification.service.NotificationRequest;
+import com.fruitmachine.backend.notification.enums.NotificationTargetType;
+import com.fruitmachine.backend.notification.enums.NotificationType;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.maintenanceplan.event.MaintenancePlanSkippedEvent;
 import com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanRepository;
-import com.fruitmachine.backend.notification.entity.Notification;
-import com.fruitmachine.backend.notification.repository.NotificationRepository;
-import com.fruitmachine.backend.user.repository.UserRepository;
-import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
 import java.time.format.DateTimeFormatter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,9 +29,7 @@ public class MaintenancePlanNotifier {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final MaintenancePlanRepository plans;
-    private final WorkOrderRepository workOrders;
-    private final NotificationRepository notifications;
-    private final UserRepository users;
+    private final NotificationPublisher publisher;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -47,20 +46,12 @@ public class MaintenancePlanNotifier {
         if (plan == null) return;
         String machine = plan.getMachine().getCode();
         String occurrence = DATE.format(event.occurrence());
-        String title = MaintenancePlanGenerator.ASSIGNEE_NOT_VALID.equals(event.note())
-                ? "Lịch bảo trì “" + plan.getTitle() + "” tạo phiếu chưa có người làm"
-                : "Lịch bảo trì “" + plan.getTitle() + "” không tạo được phiếu";
-        String message = "Máy " + machine + ", lần " + occurrence + ": " + reason(event.note());
-        for (var userId : workOrders.findManagerIds()) {
-            var row = new Notification();
-            row.setUser(users.getReferenceById(userId));
-            row.setWorkOrderId(event.workOrderId());
-            row.setTitle(truncate(title, 255));
-            row.setMessage(truncate(message, 1000));
-            row.setSeverity(AlertSeverity.WARNING);
-            notifications.save(row);
-        }
-        notifications.flush();
+        // Issue #106: once per plan, occurrence and reason.
+        publisher.write(NotificationRequest.of(NotificationType.PLAN_SKIPPED, "Lịch bảo trì “" + plan.getTitle() + "” không tạo được phiếu",
+                        "Máy " + machine + ", lần " + occurrence + ": " + reason(event.note()))
+                .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(AlertSeverity.WARNING).workOrder(event.workOrderId())
+                .target(NotificationTargetType.MAINTENANCE_PLAN, plan.getId())
+                .dedupe("PLAN_SKIPPED:" + plan.getId() + ":" + event.occurrence() + ":" + event.note()));
     }
 
     /** Vietnamese UI text of a generation note. */
@@ -73,9 +64,5 @@ public class MaintenancePlanNotifier {
                     "người làm mặc định không còn hợp lệ (bị khóa hoặc mất quyền) hoặc chưa chọn, phiếu chưa được giao; hãy phân công và sửa người làm mặc định của lịch.";
             default -> note;
         };
-    }
-
-    private static String truncate(String text, int max) {
-        return text == null ? null : text.length() > max ? text.substring(0, max) : text;
     }
 }

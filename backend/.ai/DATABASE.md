@@ -45,7 +45,7 @@ The lists below are actual columns. Nullable links/timestamps are clarified afte
 | inventory_items | id, batch_id, slot_id, status, loaded_at, reserved_at, sold_at, removed_at, created_at, updated_at |
 | sensor_readings | id, machine_id, temperature (NOT NULL since V29), recorded_at |
 | alerts | id, machine_id, slot_id, type, severity, error_code, dedupe_key, title, message, status, triggered_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by, resolution_note, created_at, updated_at |
-| notifications | id, user_id, alert_id, title, message, severity, read_at, created_at |
+| notifications | id, user_id, alert_id, work_order_id, title, message, severity, type, target_type, target_id, dedupe_key, read_at, created_at |
 | orders | id, order_code, machine_id, status, subtotal, discount_amount (V18), total_amount, created_at, paid_at, completed_at, cancelled_at, expires_at (V11, nullable reservation deadline), refunded_at (V23) |
 | order_items | id, order_id, product_id, quantity, original_unit_price, unit_price, total_price, discount_percent, discount_reason, created_at |
 | pricing_settings | id, near_expiry_enabled, near_expiry_percent, version, updated_at, updated_by, singleton |
@@ -590,3 +590,11 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   `INVENTORY_REMOVE_EXECUTE` that V30 kept from it; `WORK_ORDER_REVIEW` and `PERMISSION_MANAGE` are removed from STAFF if present.
 - `PERMISSION_MANAGE` stays in the catalog, "Unused since V34": no endpoint edits role permissions any more. Catalog: 44; ADMIN 44, STAFF 19.
 - **Rule for every later migration: a new permission is granted to ADMIN in the same migration** (and to STAFF only when it is field work).
+
+## 38. Issue #106 — V35 notification types and targets
+
+- `notifications.type` VARCHAR(32) NOT NULL (a code validated by the enum `NotificationType`, no CHECK: a new type needs no migration),
+  `target_type` (CHECK: ALERT, WORK_ORDER, CUSTOMER_REPORT, PAYMENT, ORDER, MACHINE, MAINTENANCE_PLAN, MAINTENANCE_COMMAND), `target_id` UUID.
+- `dedupe_key` VARCHAR(160), partial unique index `uq_notifications_dedupe (user_id, dedupe_key)`: one notification per user and key.
+- Backfill: rows with an alert → ALERT, rows with a work order → WORK_ORDER_UPDATED, the rest → SYSTEM.
+- Rows are written only by `NotificationPublisher` (INSERT ... ON CONFLICT DO NOTHING). `actionPath` is not stored.

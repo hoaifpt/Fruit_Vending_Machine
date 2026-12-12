@@ -93,6 +93,15 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMaintenancePlanIdAndScheduledFor(UUID maintenancePlanId, java.time.LocalDate scheduledFor);
 
+    /** Issue #106: assigned work orders due in [from, until], for the due-soon notification. */
+    @Query("select w from WorkOrder w where w.status in :statuses and w.assignee is not null and w.dueAt >= :from and w.dueAt <= :until")
+    List<WorkOrder> findDueSoon(@Param("from") java.time.Instant from, @Param("until") java.time.Instant until,
+            @Param("statuses") Collection<WorkOrderStatus> statuses);
+
+    /** Issue #106: work orders being done on a machine (their assignees are told about its CRITICAL alerts). */
+    @Query("select w from WorkOrder w join fetch w.assignee where w.machineId = :machineId and w.status = :status")
+    List<WorkOrder> findByMachineIdAndStatusAndAssigneeNotNull(@Param("machineId") UUID machineId, @Param("status") WorkOrderStatus status);
+
     /** Issue #101: the occurrence's own work order is still unfinished (generated, being worked on). */
     boolean existsByMaintenancePlanIdAndScheduledForAndStatusIn(UUID maintenancePlanId, java.time.LocalDate scheduledFor, Collection<WorkOrderStatus> statuses);
 
@@ -120,16 +129,4 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
             SELECT DISTINCT ur.user_id FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id
             JOIN permissions p ON p.id = rp.permission_id WHERE ur.user_id IN (:userIds) AND p.code = :code""", nativeQuery = true)
     List<UUID> findUsersHolding(@Param("userIds") Collection<UUID> userIds, @Param("code") String code);
-
-    /** ACTIVE users holding WORK_ORDER_MANAGE (notified about system-created or unassigned overdue work orders). */
-    @Query(value = """
-            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
-            JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_MANAGE'""", nativeQuery = true)
-    List<UUID> findManagerIds();
-
-    /** Issue #82: ACTIVE users holding WORK_ORDER_REVIEW (told about submissions and long reviews). */
-    @Query(value = """
-            SELECT DISTINCT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN role_permissions rp ON rp.role_id = ur.role_id
-            JOIN permissions p ON p.id = rp.permission_id WHERE u.status = 'ACTIVE' AND p.code = 'WORK_ORDER_REVIEW'""", nativeQuery = true)
-    List<UUID> findReviewerIds();
 }
