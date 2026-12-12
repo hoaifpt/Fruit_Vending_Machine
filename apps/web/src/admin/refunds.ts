@@ -72,6 +72,8 @@ export interface RefundFilters {
   orderId: string
   /** INCIDENT work order the refund of the focused order is noted on (deep link from a report or a work order). */
   workOrderId: string
+  /** Candidate to bring forward on "Cần hoàn tiền" (deep link from a "Cần hoàn tiền" notification). */
+  paymentId: string
   machineId: string
   /** "Cần hoàn tiền": candidate type. */
   type: RefundCandidateType | ''
@@ -100,6 +102,7 @@ export function readRefundFilters(params: URLSearchParams): RefundFilters {
     view: (oneOf(params.get('view'), REFUND_VIEWS) || 'pending') as RefundView,
     orderId: uuidParam((params.get('orderId') ?? '').trim()),
     workOrderId: uuidParam((params.get('workOrderId') ?? '').trim()),
+    paymentId: uuidParam((params.get('paymentId') ?? '').trim()),
     machineId: uuidParam((params.get('machineId') ?? '').trim()),
     type: oneOf(params.get('type'), CANDIDATE_TYPES) as RefundCandidateType | '',
     reason: oneOf(params.get('reason'), REFUND_REASONS) as RefundReason | '',
@@ -107,6 +110,13 @@ export function readRefundFilters(params: URLSearchParams): RefundFilters {
     from, to,
     page: Number.isSafeInteger(page) && page > 0 ? page : 0,
   }
+}
+
+/** The focused candidate first, the rest in the server's order; `found` says whether it is on this page. */
+export function focusCandidate<T extends { paymentId?: string }>(rows: T[] | undefined, paymentId: string): { rows: T[] | undefined; found: T | undefined } {
+  if (!rows || !paymentId) return { rows, found: undefined }
+  const found = rows.find(row => row.paymentId === paymentId)
+  return { rows: found ? [found, ...rows.filter(row => row !== found)] : rows, found }
 }
 
 /** GET /refunds/candidates: only contract parameters, absent when not in effect (no sort: oldest waiting first). */

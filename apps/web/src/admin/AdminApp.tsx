@@ -5,10 +5,9 @@ import { endSession, expireSession, loadMe, loginPathFor, setLoginRedirect } fro
 import { ROUTE_MESSAGE } from '../lib/route-message.ts'
 import { confirmLeave, navigate, useLocation } from '../lib/router.ts'
 import { Forbidden, Link, PageSkeleton } from './kit.tsx'
-import { can } from './permissions.ts'
 import { canOpen, homeFor, matchRoute, navFor } from './routes.ts'
 import { AdminShell } from './shell/AdminShell.tsx'
-import { AlertBell } from './shell/AlertBell.tsx'
+import { NotificationBell } from './shell/NotificationBell.tsx'
 import { useSession } from './useSession.ts'
 
 const OverviewPage = lazy(() => import('./pages/OverviewPage.tsx'))
@@ -118,7 +117,7 @@ function AdminApp() {
   }
 
   return <AdminShell nav={navFor(subject)} route={route} email={session.user.email} roles={roles} onLogout={logout}
-    bell={can(subject, 'ALERT_READ') ? <AlertBell key={session.user.email} /> : null}>
+    bell={<NotificationBell key={session.user.email} />}>
     <Suspense fallback={<PageSkeleton />}>{content}</Suspense>
   </AdminShell>
 }

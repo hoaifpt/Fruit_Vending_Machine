@@ -14,7 +14,7 @@
 //   Adding the status to REMOVABLE_STATUSES once the backend allows it turns the button on.
 import { ApiError } from '../api/client.ts'
 import { inventoryApi, machinesApi, slotsApi } from '../api/resources.ts'
-import type { InventoryItem, InventorySummary, Machine, Slot } from '../api/resources.ts'
+import type { InventoryItem, InventorySummary, Machine, Slot, StockMapSlot } from '../api/resources.ts'
 import { formatDateTime } from '../lib/format.ts'
 import { statusMeta } from '../lib/status.ts'
 import { formatSort, oneOf, parseSort, uuidParam } from '../lib/table-query.ts'
@@ -206,9 +206,36 @@ export interface SlotColumn {
   machineStatus?: MachineStatus
   /** The kiosk can sell this slot's head now: head ready, machine and slot ACTIVE, and the server counts it sellable. */
   selling: boolean
+  /** ĐX-4 row of GET /machines/{id}/stock-map (threshold, refill target, suggestion); absent on a backend without it. */
+  stock?: StockMapSlot
+  /** ACTIVE slot with sellable boxes at or under its threshold: drawn with the "Sắp hết" mark. */
+  lowStock: boolean
 }
 
-export interface ColumnOptions { maxCells?: number; machineStatus?: MachineStatus }
+export interface ColumnOptions { maxCells?: number; machineStatus?: MachineStatus; stock?: Readonly<Record<string, StockMapSlot>> }
+
+/** Below threshold: the slot sells (ACTIVE) and has `lowStockThreshold` sellable boxes or fewer. */
+export const isLowStock = (row: StockMapSlot | undefined) => !!row && row.status === 'ACTIVE' && row.sellable <= row.lowStockThreshold
+
+/** "Sắp hết" line of a column below its threshold, with the refill suggestion (null when not below). */
+export function lowStockText(column: Pick<SlotColumn, 'lowStock' | 'stock'>): string | null {
+  const row = column.stock
+  if (!column.lowStock || !row) return null
+  const suggestion = row.suggestedQty > 0 ? ` Gợi ý nạp ${row.suggestedQty} hộp${row.suggestedBatch ? ` lô ${row.suggestedBatch.batchCode}` : ''}.` : ''
+  return `Sắp hết: còn ${row.sellable} hộp bán được, ngưỡng ${row.lowStockThreshold}.${suggestion}`
+}
+
+/** InventorySummaryResponse of a stock-map row, so the columns read one shape whichever endpoint answered. */
+export function summaryOfStock(row: StockMapSlot, machineId: string, asOf: string): InventorySummary {
+  const { available, reserved, expired, dispenseFailed } = row.counts
+  // `available` counts unexpired AVAILABLE boxes; `expired` also counts AVAILABLE boxes past their date.
+  const occupied = available + reserved + expired + dispenseFailed
+  return {
+    machineId, slotId: row.slotId, capacity: row.capacity, occupiedCount: occupied, availableCount: available, expiredCount: expired, reservedCount: reserved,
+    sellableCount: row.sellable, remainingCapacity: Math.max(0, row.capacity - occupied), asOf,
+    headStatus: (row.head?.status ?? null) as InventorySummary['headStatus'], headExpired: !!row.head?.expired,
+  }
+}
 
 /**
  * One column per slot, in the order given (slot code). Boxes are the present items of that slot, in dispense order.
@@ -216,7 +243,7 @@ export interface ColumnOptions { maxCells?: number; machineStatus?: MachineStatu
  * free places.
  */
 export function buildColumns(slots: readonly Slot[], items: readonly InventoryItem[], summaries: Readonly<Record<string, SummaryResult>> = {}, options: ColumnOptions = {}): SlotColumn[] {
-  const { maxCells = MAX_VISIBLE_CELLS, machineStatus } = options
+  const { maxCells = MAX_VISIBLE_CELLS, machineStatus, stock = {} } = options
   const bySlot = new Map<string, InventoryItem[]>()
   for (const item of items) {
     if (!item.slotId || !isPresent(item)) continue
@@ -241,6 +268,7 @@ export function buildColumns(slots: readonly Slot[], items: readonly InventoryIt
     return {
       slot, boxes, head, state, occupied, free, visibleBoxes, hiddenBoxes: occupied - visibleBoxes.length,
       emptyCells, hiddenFree: free - emptyCells, summary, summaryFailed: !!result && !result.ok, outOfSync, machineStatus, selling,
+      stock: stock[slot.id], lowStock: isLowStock(stock[slot.id]),
     }
   })
 }
@@ -347,6 +375,8 @@ export interface MachineMap {
   slots: Slot[]
   items: InventoryItem[]
   summaries: Record<string, SummaryResult>
+  /** Stock-map rows by slot id (empty when the backend has no stock-map yet and the summaries were read one by one). */
+  stock: Record<string, StockMapSlot>
   /** The slot list or a status had more than could be read; the map may miss some. */
   incomplete: boolean
   asOf: number
@@ -384,30 +414,42 @@ export async function loadPresentItems(machineId: string, signal?: AbortSignal):
 }
 
 /**
- * The machine, its slots (first 100 by code), every present box and one summary per slot (at most
- * SUMMARY_CONCURRENCY at once). A failing summary only marks its column; a failing machine, slot list or box list fails
- * the whole map (shown as the page error).
+ * The machine, its slots (first 100 by code), every present box, and the stock of every slot in one call (GET
+ * /machines/{id}/stock-map, ĐX-4: counts, threshold, refill suggestion). A backend without stock-map (404/405/501)
+ * falls back to one summary per slot (at most SUMMARY_CONCURRENCY at once); a failing summary only marks its column.
+ * A failing machine, slot list or box list fails the whole map (shown as the page error).
  */
 export async function loadMachineMap(machineId: string, signal?: AbortSignal): Promise<MachineMap> {
-  const [machine, slotPage, present] = await Promise.all([
+  const [machine, slotPage, present, stockMap] = await Promise.all([
     machinesApi.get(machineId, signal),
     slotsApi.list(machineId, { page: 0, size: PAGE, sort: 'slotCode,asc' }, signal),
     loadPresentItems(machineId, signal),
+    slotsApi.stockMap(machineId, signal).catch((error: unknown) => {
+      if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return null
+      throw error
+    }),
   ])
-  const results = await settleLimited(slotPage.content, SUMMARY_CONCURRENCY, slot => slotsApi.summary(machineId, slot.id, signal))
-  const summaries = Object.fromEntries(slotPage.content.map((slot, index) => {
-    const result = results[index]
-    return [slot.id, result.status === 'fulfilled' ? { ok: true, summary: result.value } : { ok: false, error: result.reason }] as const
-  })) as Record<string, SummaryResult>
+  let summaries: Record<string, SummaryResult>
+  const stock: Record<string, StockMapSlot> = {}
+  if (stockMap) {
+    for (const row of stockMap.slots) stock[row.slotId] = row
+    summaries = Object.fromEntries(slotPage.content.filter(slot => stock[slot.id]).map(slot => [slot.id, { ok: true, summary: summaryOfStock(stock[slot.id], machineId, stockMap.asOf) }] as const))
+  } else {
+    const results = await settleLimited(slotPage.content, SUMMARY_CONCURRENCY, slot => slotsApi.summary(machineId, slot.id, signal))
+    summaries = Object.fromEntries(slotPage.content.map((slot, index) => {
+      const result = results[index]
+      return [slot.id, result.status === 'fulfilled' ? { ok: true, summary: result.value } : { ok: false, error: result.reason }] as const
+    })) as Record<string, SummaryResult>
+  }
   return {
-    machine, slots: slotPage.content, items: present.items, summaries,
+    machine, slots: slotPage.content, items: present.items, summaries, stock,
     incomplete: present.incomplete || slotPage.totalElements > slotPage.content.length, asOf: Date.now(),
   }
 }
 
 /** Columns of a loaded map, built with its machine status. */
 export function mapColumns(map: MachineMap, maxCells = MAX_VISIBLE_CELLS): SlotColumn[] {
-  return buildColumns(map.slots, map.items, map.summaries, { maxCells, machineStatus: map.machine.status })
+  return buildColumns(map.slots, map.items, map.summaries, { maxCells, machineStatus: map.machine.status, stock: map.stock })
 }
 
 // ---- remove errors

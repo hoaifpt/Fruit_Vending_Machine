@@ -67,7 +67,7 @@ test('REFUND_READ and PAYMENT_REFUND are ADMIN only: STAFF sees no menu and the 
 
 test('URL filters keep only contract values; each list sends only contract parameters (Vietnam days, no sort)', () => {
   const filters = readRefundFilters(new URLSearchParams(`view=weird&orderId=nope&workOrderId=x&machineId=${MACHINE_1}&type=LOST&reason=PAYMENT_LATE&from=2026-11-01&to=bad&page=-1&refundedBy=${ADMIN}`))
-  assert.deepEqual(filters, { view: 'pending', orderId: '', workOrderId: '', machineId: MACHINE_1, type: '', reason: '', refundedBy: ADMIN, from: '2026-11-01', to: '', page: 0 })
+  assert.deepEqual(filters, { view: 'pending', orderId: '', workOrderId: '', paymentId: '', machineId: MACHINE_1, type: '', reason: '', refundedBy: ADMIN, from: '2026-11-01', to: '', page: 0 })
   assert.deepEqual(candidateQuery({ ...filters, type: 'CUSTOMER_REPORT', page: 2 }, 20), { page: 2, size: 20, type: 'CUSTOMER_REPORT', machineId: MACHINE_1, from: '2026-11-01', to: undefined })
   const refunded = readRefundFilters(new URLSearchParams('view=refunded&reason=LATE_PAYMENT&from=2026-11-09&to=2026-11-01&page=3'))
   assert.deepEqual([refunded.from, refunded.to], ['2026-11-01', '2026-11-09'], 'a reversed range is put in order')

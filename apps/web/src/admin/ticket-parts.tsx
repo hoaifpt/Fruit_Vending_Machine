@@ -359,8 +359,9 @@ function SuggestionPreview({ machineId }: { machineId: string }) {
  * machine's suggestions (POST /machines/{id}/restock-work-orders), so it has lines and can be started. Only fields of the
  * contract are sent, optional ones when filled in.
  */
-export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
-  initial?: TicketValues; close: () => void; created: (ticket: WorkOrder) => void
+export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, created }: {
+  /** LOW_STOCK alert this job answers: linked to the new work order (best effort, the work order stands either way). */
+  initial?: TicketValues; alertId?: string; close: () => void; created: (ticket: WorkOrder) => void
 }) {
   const machines = useMachineOptions()
   const { can } = useSession()
@@ -392,6 +393,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, close, created }: {
         ticket = fromSuggestions ? await restockApi.createFromSuggestions(values.machineId, restockFromSuggestionsBody(values))
           : await workOrdersApi.create(createTicketBody(values, tasks.filter(task => task.slotId && task.type), planned.lines ?? []))
       } catch (error) { throw createError(error) }
+      if (alertId && ticket.id) ticket = await workOrdersApi.linkAlert(ticket.id, alertId).catch(() => ticket)
       created(ticket)
     }}>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">

@@ -21,7 +21,7 @@ import { CreateTicketSheet, DueText, PriorityText, TicketActionButtons, TicketAc
 import type { TicketActionState } from '../ticket-parts.tsx'
 import {
   PRIORITY_OPTIONS, SOURCE_OPTIONS, TICKETS_MISSING, TICKET_STATUS_ALL, TICKET_STATUS_DEFAULT_LABEL, TICKET_STATUS_FILTER_OPTIONS, TICKET_TYPE_OPTIONS, assigneeText, isClosed, isOverdue, myTicketQuery, nextActions,
-  readTicketFilters, ticketFilterKeys, ticketListQuery, ticketOrigin, ticketPath, ticketTypeLabel, ticketsAvailability,
+  NEW_TICKET_PARAM_KEYS, readNewTicket, readTicketFilters, ticketFilterKeys, ticketListQuery, ticketOrigin, ticketPath, ticketTypeLabel, ticketsAvailability,
 } from '../tickets.ts'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -45,6 +45,10 @@ function TicketsPage() {
   const missing = !state.data && !!state.error && isMissing(state.error)
   const action = useDialog<TicketActionState>()
   const create = useDialog()
+  // `?new=restock&machineId=&alertId=` (a "Ngăn sắp hết" notification or alert) opens the sheet filled in; closing it drops the keys.
+  const linked = viewer.canWrite ? readNewTicket(params) : null
+  // The machine stays as the list filter, so the new job shows up under it.
+  const closeLinked = () => update(Object.fromEntries(NEW_TICKET_PARAM_KEYS.map(key => [key, undefined])))
   const rows = state.data?.content
   const forbidden = state.error instanceof ApiError && state.error.status === 403 && !rows
   const keys = ticketFilterKeys(readAll)
@@ -103,6 +107,7 @@ function TicketsPage() {
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: next ? String(next) : undefined })} />}
     <TicketActionDialog state={action.value} close={action.close} changed={state.reload} screen="list" />
     {create.value && <CreateTicketSheet close={create.close} created={() => state.reload()} />}
+    {!create.value && linked && <CreateTicketSheet key={`${linked.initial.machineId}|${linked.alertId}`} initial={linked.initial} alertId={linked.alertId || undefined} close={closeLinked} created={() => state.reload()} />}
   </>
 }
 

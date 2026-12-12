@@ -8,6 +8,7 @@
 import { ApiError } from '../api/client.ts'
 import { ValidationError, errorCode } from './form-error.ts'
 import type { components } from '../api/schema'
+import type { UpdateSlotWithStock } from '../api/resources.ts'
 import { formatSort, oneOf, parseSort } from '../lib/table-query.ts'
 import type { SortRule, SortState } from '../lib/table-query.ts'
 import { MACHINE_NOT_FOUND, UNKNOWN_FIELD, translateFieldError as translateMachineFieldError } from './machines.ts'
@@ -78,7 +79,11 @@ export const SLOT_LIMITS = { slotCode: 1, capacityMax: 2_147_483_647 } as const
 /** The backend only accepts the two columns of the machine (CreateMachineSlotRequest.slotCode enum). */
 export const SLOT_CODES = ['A', 'B'] as const
 export type SlotCode = typeof SLOT_CODES[number]
-export type SlotValues = { slotCode: string; capacity: string }
+export type SlotValues = {
+  slotCode: string; capacity: string
+  /** ĐX-4, edit only: "Ngưỡng cảnh báo" and "Mức nạp mục tiêu" (boxes); empty = the default threshold / the full capacity. */
+  lowStockThreshold?: string; refillTarget?: string
+}
 
 export type CapacityResult = { ok: true; value: number } | { ok: false; message: string }
 
@@ -103,7 +108,23 @@ export function validateSlot(values: SlotValues, mode: 'create' | 'edit'): Recor
   }
   const capacity = parseCapacity(values.capacity)
   if (!capacity.ok) errors.capacity = capacity.message
+  const max = capacity.ok ? capacity.value : SLOT_LIMITS.capacityMax
+  const threshold = parseStockField(values.lowStockThreshold, 0, max, 'Ngưỡng cảnh báo')
+  if (threshold.message) errors.lowStockThreshold = threshold.message
+  const target = parseStockField(values.refillTarget, 1, max, 'Mức nạp mục tiêu')
+  if (target.message) errors.refillTarget = target.message
   return errors
+}
+
+/** An optional box count of the slot form: absent (not on the form), null (empty: use the default), or a number in min..max. */
+export function parseStockField(raw: string | undefined, min: number, max: number, label: string): { value?: number | null; message?: string } {
+  if (raw === undefined) return {}
+  const text = raw.trim()
+  if (!text) return { value: null }
+  if (!/^\d+$/.test(text)) return { message: `${label} là số nguyên số hộp.` }
+  const value = Number(text)
+  if (value < min || value > max) return { message: `${label} từ ${min} đến ${max} hộp (không quá sức chứa).` }
+  return { value }
 }
 
 function capacityOf(values: SlotValues): number {
@@ -119,17 +140,30 @@ export function createSlotBody(values: SlotValues): S['CreateMachineSlotRequest'
   return { slotCode: values.slotCode.trim().toUpperCase() as SlotCode, capacity: capacityOf(values) }
 }
 
-/** PUT body: capacity only (the slot code never changes). */
-export function updateSlotBody(values: SlotValues): S['UpdateMachineSlotRequest'] {
-  return { capacity: capacityOf(values) }
+/** PUT body: capacity, plus the threshold and refill target when the form has them (empty sends null: back to the default). The slot code never changes. */
+export function updateSlotBody(values: SlotValues): UpdateSlotWithStock {
+  const capacity = capacityOf(values)
+  const body: UpdateSlotWithStock = { capacity }
+  const threshold = parseStockField(values.lowStockThreshold, 0, capacity, 'Ngưỡng cảnh báo')
+  const target = parseStockField(values.refillTarget, 1, capacity, 'Mức nạp mục tiêu')
+  const errors: Record<string, string> = {}
+  if (threshold.message) errors.lowStockThreshold = threshold.message
+  if (target.message) errors.refillTarget = target.message
+  if (Object.keys(errors).length) throw new ValidationError(errors)
+  if (threshold.value !== undefined) body.lowStockThreshold = threshold.value
+  if (target.value !== undefined) body.refillTarget = target.value
+  return body
 }
+
+/** Form text of a slot's optional box count (null/absent = empty). */
+export const stockFieldText = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value))
 
 export const SLOT_CODE_TAKEN = 'Máy này đã có ngăn mang mã này (không phân biệt hoa thường). Hãy nhập mã khác; máy khác vẫn dùng được cùng mã.'
 export const SLOT_CONFLICT = 'Máy chủ từ chối vì ngăn vừa bị thay đổi ở nơi khác. Hãy tải lại danh sách ngăn rồi thử lại.'
 export const SLOT_GONE = 'Không tìm thấy ngăn này trong máy (có thể đường dẫn đã cũ). Danh sách ngăn đã được tải lại.'
 export const MACHINE_GONE = MACHINE_NOT_FOUND
 export const MALFORMED = 'Dữ liệu gửi lên không đúng định dạng (sức chứa phải là số nguyên). Hãy kiểm tra rồi thử lại.'
-const SLOT_FIELDS = ['slotCode', 'capacity'] as const
+const SLOT_FIELDS = ['slotCode', 'capacity', 'lowStockThreshold', 'refillTarget'] as const
 
 /** Bean-validation messages for the slot fields (English) in Vietnamese; an unknown message is kept as is. */
 export function translateSlotFieldError(field: string, message: string): string {

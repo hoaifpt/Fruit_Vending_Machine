@@ -331,6 +331,20 @@ export interface TicketValues {
 }
 export const NEW_TICKET: TicketValues = { type: '', machineId: '', title: '', description: '', priority: 'NORMAL', dueAt: '', assigneeId: '' }
 
+/** URL keys of the "create a restock job" deep link (`?new=restock&machineId=&alertId=`, from a "Ngăn sắp hết" notification or alert). */
+export const NEW_TICKET_PARAM_KEYS = ['new', 'alertId'] as const
+/** The create sheet the URL asks for: RESTOCK on the given machine, the LOW_STOCK alert to link once created. */
+export function readNewTicket(params: URLSearchParams): { initial: TicketValues; alertId: string } | null {
+  if (params.get('new') !== 'restock') return null
+  return { initial: { ...NEW_TICKET, type: 'RESTOCK', machineId: uuidParam((params.get('machineId') ?? '').trim()) }, alertId: uuidParam((params.get('alertId') ?? '').trim()) }
+}
+/** Path of the restock deep link for a machine (and the LOW_STOCK alert behind it). */
+export function newRestockPath(machineId: string, alertId?: string | null): string {
+  const query = new URLSearchParams({ new: 'restock', machineId })
+  if (alertId) query.set('alertId', alertId)
+  return `/admin/tickets?${query}`
+}
+
 function checkDue(values: Pick<TicketValues, 'dueAt'>, now: number, errors: Record<string, string>) {
   if (!values.dueAt) return
   const due = localDateTimeToInstant(values.dueAt)

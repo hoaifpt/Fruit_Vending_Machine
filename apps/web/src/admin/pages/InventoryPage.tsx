@@ -30,7 +30,7 @@ import {
 } from '../inventory-load.ts'
 import type { FitConflict, LoadRoom, LoadValues, Reload } from '../inventory-load.ts'
 import {
-  ITEM_STATUSES, LIST_FILTER_KEYS, LIST_PARAM_LABELS, LIST_SORT, REMOVE_LOCKED, blockedText, boxDescription, boxStatusText, columnLabel, columnSaleText,
+  ITEM_STATUSES, LIST_FILTER_KEYS, LIST_PARAM_LABELS, LIST_SORT, REMOVE_LOCKED, blockedText, boxDescription, boxStatusText, columnLabel, columnSaleText, lowStockText,
   headLabel, isExpiredBox, listApiQuery, listFilterCount, listRemoveState, loadMachineMap, lockedNextStep, mapColumns, mapOverview, overviewText,
   readListQuery, readMapQuery,
 } from '../inventory-map.ts'
@@ -43,8 +43,10 @@ import { CONNECTION_POLL_MS } from '../connection.ts'
 import type { Connectivity } from '../connection.ts'
 import { useApi } from '../useApi.ts'
 import { useLiveLastSeen } from '../useConnection.ts'
+import { newRestockPath } from '../tickets.ts'
 import { useSession } from '../useSession.ts'
 import { DiscountSetting } from '../pricing-parts.tsx'
+import { LowStockSetting } from '../stock-settings-parts.tsx'
 import { DISCOUNT_TODAY } from '../pricing.ts'
 import { HeadRemoveCommand } from '../head-remove-parts.tsx'
 import { RemoveSheet } from '../inventory-remove-parts.tsx'
@@ -108,6 +110,7 @@ function InventoryPage() {
         <ArrowDownToLine aria-hidden="true" />Nạp hộp</Button> : undefined} />
     <InventoryTabs current="items" />
     <DiscountSetting />
+    <LowStockSetting />
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <span id="inventory-view-label" className="text-[13px] text-muted-foreground">Cách xem</span>
       <div role="group" aria-labelledby="inventory-view-label" className="inline-flex gap-1 rounded-lg border bg-muted p-1">
@@ -299,10 +302,13 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
   const removable = canWrite && column.state.kind === 'blocked' && column.state.removable
   const canLoad = useSession().can('INVENTORY_LOAD_DIRECT')
   const loadable = canLoad && !inactive && column.machineStatus !== 'INACTIVE' && column.free > 0
+  const canTicket = useSession().can('WORK_ORDER_MANAGE')
+  const low = lowStockText(column)
   const newest = column.boxes[column.boxes.length - 1]
   const suggested = newest && !isExpiredBox(newest) ? newest.batchId : undefined
   return <section aria-labelledby={titleId} tabIndex={-1} data-focus-key={removable ? undefined : `slot-${slot.id}`} data-slot-column={slot.slotCode}
-    className={cn('flex w-full flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40', column.state.kind === 'blocked' && !inactive && 'border-destructive/50')}>
+    className={cn('flex w-full flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40', column.state.kind === 'blocked' && !inactive ? 'border-destructive/50' : low && 'border-status-warning-foreground/60 bg-status-warning/10')}
+    data-low-stock={low ? 'true' : undefined}>
     <header className="grid gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 id={titleId} className="text-[15px] font-semibold"><span className="sr-only">Ngăn </span><span className="font-mono">{slot.slotCode}</span></h3>
@@ -319,6 +325,10 @@ function Column({ column, canWrite, headCommand, remove, load }: { column: SlotC
         {column.state.kind === 'reserved' && !inactive && <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}
         <span>{columnSaleText(column)}</span>
       </p>
+      {low && <div className="grid gap-1.5 rounded-md border border-dashed border-status-warning-foreground/50 p-2 text-[13px] font-medium text-status-warning-foreground">
+        <p className="flex items-start gap-1.5"><TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{low}</p>
+        {canTicket && <Button asChild size="sm" variant="outline" className="w-fit max-sm:h-11"><a href={newRestockPath(slot.machineId)} onClick={linkHandler(newRestockPath(slot.machineId))}>Tạo việc nạp hàng</a></Button>}
+      </div>}
       {summary && <p className="text-xs text-muted-foreground">Bán được {summary.sellableCount ?? 0}{summary.expiredCount ? ` · hết hạn ${summary.expiredCount}` : ''}{summary.reservedCount ? ` · đang giữ ${summary.reservedCount}` : ''}</p>}
       {column.summaryFailed && <p className="text-xs text-muted-foreground">Không tải được số liệu tóm tắt của ngăn; các hộp bên dưới vẫn đúng theo danh sách.</p>}
       {column.outOfSync && <p className="text-xs text-muted-foreground">Ngăn vừa thay đổi trong lúc tải. Bấm Tải lại để xem bản mới nhất.</p>}

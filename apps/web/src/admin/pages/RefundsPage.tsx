@@ -26,7 +26,7 @@ import { RefundDialog } from '../refund-parts.tsx'
 import type { RefundTarget } from '../refund-parts.tsx'
 import {
   CANDIDATE_TYPES, CANDIDATE_TYPE_LABELS, NO_PAYER, PENDING_FILTER_KEYS, REFUNDED_FILTER_KEYS, REFUND_REASONS, REFUND_REASON_LABELS, blockedText, candidateQuery,
-  candidateTypeLabel, pageValue, payerLines, readRefundFilters, refundCase, refundListQuery, refundOf, refundReasonLabel, summaryQuery, summaryRows,
+  candidateTypeLabel, focusCandidate, pageValue, payerLines, readRefundFilters, refundCase, refundListQuery, refundOf, refundReasonLabel, summaryQuery, summaryRows,
 } from '../refunds.ts'
 import type { RefundFilters } from '../refunds.ts'
 import { ticketPath } from '../tickets.ts'
@@ -66,7 +66,7 @@ function RefundsPage() {
   const changed = () => { candidates.reload(); refunded.reload(); summary.reload(); setFocusTick(tick => tick + 1) }
   const open = (target: RefundTarget) => dialog.open(target)
   // Switching view clears the other view's filters (from/to mean paidAt in one, refundedAt in the other).
-  const setView = (view: RefundFilters['view']) => update({ view, orderId: undefined, workOrderId: undefined, page: undefined, type: undefined, reason: undefined, refundedBy: undefined, from: undefined, to: undefined })
+  const setView = (view: RefundFilters['view']) => update({ view, orderId: undefined, workOrderId: undefined, paymentId: undefined, page: undefined, type: undefined, reason: undefined, refundedBy: undefined, from: undefined, to: undefined })
   const set = (patch: Record<string, string | undefined>) => update({ ...patch, page: undefined })
 
   const forbidden = pendingView ? is403(candidates) : refundedView ? is403(refunded) : false
@@ -94,7 +94,7 @@ function RefundsPage() {
           <DateFilter label={pendingView ? 'Tiền về từ ngày' : 'Hoàn từ ngày'} value={filters.from} onChange={value => set({ from: value })} />
           <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => set({ to: value })} />
         </FilterBar>
-        {pendingView && <Candidates state={candidates} filters={filters} canRecord={canRecord} open={open} onPage={next => update({ page: pageValue(next) })} />}
+        {pendingView && <Candidates state={candidates} filters={filters} canRecord={canRecord} open={open} onPage={next => update({ page: pageValue(next) })} clearFocus={() => update({ paymentId: undefined })} />}
         {refundedView && <>
           <SummaryBlock state={summary} filters={filters} />
           <RefundedList state={refunded} filters={filters} update={update} />
@@ -113,9 +113,17 @@ function PayerCell({ payer }: { payer: RefundCandidate['payer'] | null }) {
     <span className="text-xs text-muted-foreground">{lines.bank}</span></span>
 }
 
-function Candidates({ state, filters, canRecord, open, onPage }: {
-  state: ApiState<PageOf<RefundCandidate> | undefined>; filters: RefundFilters; canRecord: boolean; open: (target: RefundTarget) => void; onPage: (page: number) => void
+function recordTarget(row: RefundCandidate): RefundTarget {
+  return {
+    orderId: row.order!.id!, paymentId: row.paymentId!, orderCode: row.order!.orderCode, candidateType: row.type, payer: row.payer ?? null,
+    workOrder: row.relatedWorkOrder?.id ? { id: row.relatedWorkOrder.id, code: row.relatedWorkOrder.code } : undefined,
+  }
+}
+
+function Candidates({ state, filters, canRecord, open, onPage, clearFocus }: {
+  state: ApiState<PageOf<RefundCandidate> | undefined>; filters: RefundFilters; canRecord: boolean; open: (target: RefundTarget) => void; onPage: (page: number) => void; clearFocus: () => void
 }) {
+  const focus = focusCandidate(state.data?.content, filters.paymentId)
   const columns: Column<RefundCandidate>[] = [
     { head: 'Đơn hàng', cell: row => <span className="grid justify-items-start gap-1">
       {row.order?.id ? <Link to={`/admin/orders/${row.order.id}`} className={LINK} label={`Mở đơn ${row.order.orderCode ?? ''}`}>{row.order.orderCode ?? shortId(row.order.id)}</Link> : '—'}
@@ -133,17 +141,21 @@ function Candidates({ state, filters, canRecord, open, onPage }: {
     { head: 'Chờ từ', cell: row => <span className="grid gap-0.5">{formatDateTime(row.waitingSince ?? row.paidAt)}
       {row.paymentId && <Link to={paymentPath(row.paymentId)} className={`${BASE_LINK} text-xs`}>Mở thanh toán</Link>}</span> },
     { head: 'Thao tác', cell: row => canRecord && row.paymentId && row.order?.id
-      ? <RecordButton label={`Ghi nhận hoàn tiền đơn ${row.order.orderCode ?? ''}`} onClick={() => open({
-        orderId: row.order!.id!, paymentId: row.paymentId!, orderCode: row.order!.orderCode, candidateType: row.type, payer: row.payer ?? null,
-        workOrder: row.relatedWorkOrder?.id ? { id: row.relatedWorkOrder.id, code: row.relatedWorkOrder.code } : undefined,
-      })} />
+      ? <RecordButton label={`Ghi nhận hoàn tiền đơn ${row.order.orderCode ?? ''}`} onClick={() => open(recordTarget(row))} />
       : <span className="text-xs text-muted-foreground">Chỉ quản trị viên có quyền hoàn tiền ghi nhận được.</span> },
   ]
   const filtered = activeFilterCount(PENDING_FILTER_KEYS.map(key => filters[key])) > 0
   return <section className={SECTION} aria-labelledby="refund-pending">
     <h2 id="refund-pending" className={HEADING}>Cần hoàn tiền</h2>
     <p className={HINT}>Danh sách do hệ thống lập: khách đã trả tiền nhưng không nhận hộp, tiền về sau khi đơn hủy, thanh toán trùng, hoặc khách phản ánh về đơn. Chờ lâu nhất ở trên cùng. Chuyển khoản đúng số tiền tới tài khoản người trả rồi bấm “Ghi nhận hoàn tiền”.</p>
-    <DataTable state={state} rows={state.data?.content} rowKey={row => row.paymentId ?? ''} caption="Các khoản thanh toán cần hoàn tiền" columns={columns}
+    {filters.paymentId && state.data && <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3 text-[13px]" data-focus="refund-candidate">
+      {focus.found
+        ? <span>Khoản từ thông báo: đơn <strong>{focus.found.order?.orderCode ?? shortId(focus.found.order?.id ?? '')}</strong>, {formatMoney(focus.found.amount)}. Đã đưa lên đầu danh sách.</span>
+        : <span>Khoản từ thông báo không còn trong trang này: có thể đã được ghi nhận hoàn tiền, hoặc nằm ở trang khác.</span>}
+      {focus.found && canRecord && focus.found.paymentId && focus.found.order?.id && <RecordButton label={`Ghi nhận hoàn tiền đơn ${focus.found.order.orderCode ?? ''}`} onClick={() => open(recordTarget(focus.found!))} />}
+      <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={clearFocus}>Bỏ chọn</Button>
+    </div>}
+    <DataTable state={state} rows={focus.rows} rowKey={row => row.paymentId ?? ''} caption="Các khoản thanh toán cần hoàn tiền" columns={columns}
       empty={filtered ? 'Không có khoản nào khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.' : 'Không có khoản nào cần hoàn tiền.'} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={onPage} />}
   </section>

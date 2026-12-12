@@ -14,6 +14,7 @@ import { inventoryMapPath } from '../order-detail.ts'
 import { FAULT_CODES, describeFault } from '../telemetry.ts'
 import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
 import { useApi } from '../useApi.ts'
+import { newRestockPath } from '../tickets.ts'
 import { useSession } from '../useSession.ts'
 
 const BACK = { to: ALERTS_PATH, label: 'Danh sách cảnh báo' }
@@ -39,7 +40,7 @@ async function loadAlert(alertId: string, signal: AbortSignal) {
 
 function AlertDetailPage({ alertId }: { alertId: string }) {
   const { can } = useSession()
-  const canWrite = can('ALERT_MANAGE'), canMachines = can('MACHINE_READ'), canInventory = can('INVENTORY_READ')
+  const canWrite = can('ALERT_MANAGE'), canMachines = can('MACHINE_READ'), canInventory = can('INVENTORY_READ'), canTicket = can('WORK_ORDER_MANAGE')
   const state = useApi(signal => loadAlert(alertId, signal), alertId)
   const action = useDialog<'acknowledge' | 'resolve'>()
   const alert = state.data
@@ -88,6 +89,11 @@ function AlertDetailPage({ alertId }: { alertId: string }) {
         {alert.status !== 'RESOLVED' && <p className={HINT}><strong className="font-medium text-foreground">Việc cần làm: </strong>{alertTypeHint(alert.type)}</p>}
         <HandledBy alert={alert} withNote className="mb-4 text-[14px]!" />
         {!canWrite && alert.status !== 'RESOLVED' && <p className={HINT}>Tài khoản của bạn chỉ xem được cảnh báo, không xác nhận hay đóng được. Hãy báo quản trị viên.</p>}
+        {alert.type === 'LOW_STOCK' && alert.status !== 'RESOLVED' && alert.details && <div className="mb-4 rounded-lg border border-dashed p-3 text-[14px]" data-figure="low-stock-suggestion">
+          <p className="mb-1!">Còn <strong>{alert.details.sellable}</strong> hộp bán được, ngưỡng cảnh báo {alert.details.threshold}.</p>
+          <p className="mb-2!">Gợi ý nạp: <strong>{alert.details.suggestedQty}</strong> hộp{alert.details.batchCode ? <> từ lô <span className="font-mono">{alert.details.batchCode}</span> (hết hạn sớm nhất trước)</> : ''}.</p>
+          {canTicket && !alert.workOrderId && <Button asChild size="sm" className="max-sm:h-11"><Link to={newRestockPath(alert.machineId, alert.id!)}>Tạo việc nạp hàng</Link></Button>}
+        </div>}
         {alert.status !== 'RESOLVED' && <OpenTicketButton alert={alert} changed={state.reload} />}
       </section>
     </div>

@@ -47,7 +47,7 @@ import type { MachineStatus } from '../machines.ts'
 import {
   MACHINE_STATUS_ACTIONS, SLOT_FILTER_KEYS, SLOT_LIMITS, SLOT_SORT, SLOT_STATUSES, SLOT_STATUS_HELP, TAB_LABELS, createSlotBody,
   KEY_NOT_RETURNED, describeKeyError, keyLeaveQuestion, describeSlotError, describeSlotStatusError, describeStatusError, hasActiveKey, issuedKey, issuePrompt, maskedKey, missingForSale,
-  readDetailTab, readSlotFilters, readiness, slotListQuery, statusTargets, tabSearch, updateSlotBody, validateSlot, visibleTabs,
+  readDetailTab, readSlotFilters, readiness, slotListQuery, statusTargets, stockFieldText, tabSearch, updateSlotBody, validateSlot, visibleTabs,
 } from '../machine-detail.ts'
 import type { DetailTab, ReadinessItem, SlotStatus, SlotValues } from '../machine-detail.ts'
 import { MachineSheet } from './MachinesPage.tsx'
@@ -303,7 +303,8 @@ function SlotsTab({ machine, canWrite, canKeys, canInventory, jumpTo }: { machin
 
   const columns: Column<Slot>[] = [
     { head: 'Mã ngăn', sortKey: 'slotCode', nowrap: true, cell: slot => <span className="font-mono text-[13px] font-medium">{slot.slotCode}</span> },
-    { head: 'Sức chứa', sortKey: 'capacity', nowrap: true, cell: slot => <span className="tabular-nums">{slot.capacity} hộp</span> },
+    { head: 'Sức chứa', sortKey: 'capacity', nowrap: true, cell: slot => <span className="grid gap-0.5 tabular-nums">{slot.capacity} hộp
+      <span className="text-xs text-muted-foreground">Ngưỡng {stockFieldText(slot.lowStockThreshold) || 'mặc định'} · nạp tới {stockFieldText(slot.refillTarget) || 'đầy'}</span></span> },
     // The inventory summary is an inventory endpoint (INVENTORY_READ), not a machine one.
     ...(canInventory ? [{ head: 'Tồn kho', cell: (slot: Slot) => <SlotSummary machineId={machineId} slot={slot} /> }] : []),
     { head: 'Trạng thái', sortKey: 'status', cell: slot => <span className="grid justify-items-start gap-1"><StatusBadge domain="slot" value={slot.status} />
@@ -313,7 +314,7 @@ function SlotsTab({ machine, canWrite, canKeys, canInventory, jumpTo }: { machin
     { head: 'Cập nhật', secondary: true, nowrap: true, cell: slot => formatDateTime(slot.updatedAt) },
     ...(canWrite || canInventory ? [{ head: 'Thao tác', cell: (slot: Slot) => <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:justify-start">
       {canWrite && <>
-        <Button type="button" size="sm" variant="outline" data-focus-key={`slot-capacity-${slot.id}`} aria-label={`Sửa sức chứa ngăn ${slot.slotCode}`} onClick={() => dialog.open({ kind: 'capacity', slot })}><Pencil aria-hidden="true" />Sức chứa</Button>
+        <Button type="button" size="sm" variant="outline" data-focus-key={`slot-capacity-${slot.id}`} aria-label={`Sửa sức chứa và ngưỡng ngăn ${slot.slotCode}`} onClick={() => dialog.open({ kind: 'capacity', slot })}><Pencil aria-hidden="true" />Sức chứa</Button>
         <Button type="button" size="sm" variant="outline" data-focus-key={`slot-status-${slot.id}`} aria-label={`Đổi trạng thái ngăn ${slot.slotCode}`} onClick={() => dialog.open({ kind: 'status', slot })}>Đổi trạng thái</Button>
       </>}
       {canInventory && <Button asChild size="sm" variant="ghost"><Link to={`/admin/inventory?machineId=${machineId}&slotId=${slot.id}`}>Xem hộp</Link></Button>}
@@ -370,10 +371,12 @@ function SlotSummary({ machineId, slot }: { machineId: string; slot: Slot }) {
 /** Add a slot (code + capacity, starts ACTIVE) or change the capacity of one (the code is fixed). */
 function SlotSheet({ machineId, slot, close, done }: { machineId: string; slot?: Slot; close: () => void; done: () => void }) {
   const editing = !!slot
-  const form = useForm<SlotValues>({ slotCode: slot?.slotCode ?? '', capacity: slot ? String(slot.capacity) : '' })
+  const form = useForm<SlotValues>(slot
+    ? { slotCode: slot.slotCode ?? '', capacity: String(slot.capacity), lowStockThreshold: stockFieldText(slot.lowStockThreshold), refillTarget: stockFieldText(slot.refillTarget) }
+    : { slotCode: '', capacity: '' })
   const { values, errors } = form
-  return <FormSheet title={editing ? `Sức chứa ngăn ${slot.slotCode}` : 'Thêm ngăn'} submitLabel={editing ? 'Lưu sức chứa' : 'Thêm ngăn'}
-    successMessage={editing ? 'Đã lưu sức chứa' : 'Đã thêm ngăn'} close={close} onFieldErrors={form.setErrors}
+  return <FormSheet title={editing ? `Sức chứa và ngưỡng ngăn ${slot.slotCode}` : 'Thêm ngăn'} submitLabel={editing ? 'Lưu' : 'Thêm ngăn'}
+    successMessage={editing ? 'Đã lưu ngăn' : 'Đã thêm ngăn'} close={close} onFieldErrors={form.setErrors}
     successDescription={`Ngăn ${editing ? slot.slotCode : values.slotCode.trim().toUpperCase()}: sức chứa ${values.capacity.trim()} hộp.`}
     description={editing
       ? 'Sức chứa là số hộp tối đa ngăn chứa được. Hộp đang có trong ngăn không bị thay đổi.'
@@ -397,6 +400,14 @@ function SlotSheet({ machineId, slot, close, done }: { machineId: string; slot?:
         <Input value={values.slotCode} maxLength={SLOT_LIMITS.slotCode} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono" onChange={event => form.set('slotCode')(event.target.value)} /></FormField>}
     <FormField label="Sức chứa (số hộp)" required error={errors.capacity} hint="Số nguyên lớn hơn 0, ví dụ 6." className="mb-4">
       <Input value={values.capacity} inputMode="numeric" autoComplete="off" onChange={event => form.set('capacity')(event.target.value)} /></FormField>
+    {editing && <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
+      <FormField label="Ngưỡng cảnh báo (hộp)" error={errors.lowStockThreshold} className="mb-4"
+        hint="Còn bằng hoặc ít hơn số hộp bán được này thì báo “Ngăn sắp hết”. Để trống: dùng ngưỡng mặc định của hệ thống.">
+        <Input value={values.lowStockThreshold ?? ''} inputMode="numeric" autoComplete="off" placeholder="Mặc định" onChange={event => form.set('lowStockThreshold')(event.target.value)} /></FormField>
+      <FormField label="Mức nạp mục tiêu (hộp)" error={errors.refillTarget} className="mb-4"
+        hint="Số hộp muốn có sau khi nạp; gợi ý nạp = mục tiêu − số hộp đang có. Để trống: nạp đầy sức chứa.">
+        <Input value={values.refillTarget ?? ''} inputMode="numeric" autoComplete="off" placeholder="Đầy ngăn" onChange={event => form.set('refillTarget')(event.target.value)} /></FormField>
+    </div>}
   </FormSheet>
 }
 
