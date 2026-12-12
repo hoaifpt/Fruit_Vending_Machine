@@ -67,6 +67,17 @@ public class Order extends CreatedEntity {
     @Column(name = "expires_at", columnDefinition = "timestamptz")
     private Instant expiresAt;
 
+    /** Issue #116: Staff handed the jammed bowl to the customer; set together with _at and _by (CHECK ck_orders_manual_delivery). */
+    @Column(name = "delivered_manually", nullable = false)
+    private boolean deliveredManually;
+
+    @Column(name = "delivered_manually_at", columnDefinition = "timestamptz")
+    private Instant deliveredManuallyAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "delivered_manually_by")
+    private com.fruitmachine.backend.user.entity.User deliveredManuallyBy;
+
     /** Set only together with status REFUNDED (issue #72, CHECK ck_orders_refunded). */
     @Column(name = "refunded_at", columnDefinition = "timestamptz")
     private Instant refundedAt;

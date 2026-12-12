@@ -31,7 +31,7 @@ public record WorkLogResponse(
             @Schema(nullable = true) Instant finishedAt, @Schema(nullable = true) String failureReason) { }
 
     public record WorkLogStock(String slotCode, long loaded, long removed,
-            @Schema(description = "Bowls handed over by hand; 0 until hand-over exists.") long handedOver,
+            @Schema(description = "Jammed bowls handed to their customers (issue #116).") long handedOver,
             @Schema(nullable = true, description = "Bowls the machine counted while emptying the column; null when it reported none.") Long sensorCount) { }
 
     public record WorkLogNote(Instant at, @Schema(nullable = true, description = "null = the system.") WorkOrderUser author, String note) { }

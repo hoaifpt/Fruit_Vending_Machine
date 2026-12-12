@@ -41,10 +41,10 @@ public interface OrderRepository extends JpaRepository<Order, UUID>, JpaSpecific
 
     /** To-one graph only: collections are never fetched while paging. */
     @Override
-    @EntityGraph(attributePaths = {"machine"})
+    @EntityGraph(attributePaths = {"machine", "deliveredManuallyBy"})
     Page<Order> findAll(Specification<Order> specification, Pageable pageable);
 
-    @EntityGraph(attributePaths = {"machine", "items", "items.product"})
+    @EntityGraph(attributePaths = {"machine", "items", "items.product", "deliveredManuallyBy"})
     Optional<Order> findWithDetailsById(UUID id);
 
     @EntityGraph(attributePaths = {"items", "items.product"})

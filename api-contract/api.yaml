@@ -1122,7 +1122,7 @@ paths:
       "tags":
         - "Inventory"
       "summary": "Record a bowl taken out by hand (Staff or Admin, work order)"
-      "description": "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager (WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference."
+      "description": "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager (WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. A DISPENSE_FAILED bowl may be handed to the customer of its order instead (handedToCustomer, issue #116): -> SOLD, one SALE history row, order COMPLETED. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference."
       "operationId": "removeInventory"
       "parameters":
         -
@@ -1143,7 +1143,7 @@ paths:
         "required": true
       "responses":
         "200":
-          "description": "Item retained as REMOVED"
+          "description": "Item retained as REMOVED, or SOLD when handed over"
           "headers":
             "Cache-Control":
               "schema":
@@ -1161,8 +1161,8 @@ paths:
                   "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                   "expiresAt": "2026-10-12T01:00:00Z"
                   "productName": "Mango Fruit Box"
-                  "loadedAt": "2026-10-10T02:00:00Z"
                   "createdAt": "2026-10-10T02:00:00Z"
+                  "loadedAt": "2026-10-10T02:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "expired": false
                   "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
@@ -1209,7 +1209,7 @@ paths:
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Not Found"
         "409":
-          "description": "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict"
+          "description": "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, HAND_OVER_NOT_ALLOWED, invalid transition or database conflict"
           "content":
             "application/json":
               "schema":
@@ -7357,7 +7357,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee or a manager (WORK_ORDER_MANAGE, issue #104) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee or a manager (WORK_ORDER_MANAGE, issue #104) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; REMOVE_ITEM of a jammed head may hand the bowl to its customer (handedToCustomer, issue #116; else 409 HAND_OVER_NOT_ALLOWED); the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -15282,6 +15282,10 @@ components:
           "description": "Issue #93: what was found; required for a REMOVE_DAMAGED task (400 NOTE_REQUIRED). Stored after the reason in the history."
           "maxLength": 450
           "minLength": 0
+        "handedToCustomer":
+          "type": "null"
+          "$ref": "#/components/schemas/HandedToCustomer"
+          "description": "Issue #116, DISPENSE_FAILED bowl only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
       "required":
         - "workOrderId"
     "ApiResponseProductBatchPageResponse":
@@ -16554,6 +16558,18 @@ components:
         "cancelledAt":
           "type": "string"
           "format": "date-time"
+        "deliveredManually":
+          "type": "boolean"
+          "description": "Issue #116: Staff handed the jammed bowl to the customer (shown as \"Đã giao tay\")."
+        "deliveredManuallyAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "deliveredManuallyBy":
+          "type": "null"
+          "$ref": "#/components/schemas/OrderActorResponse"
+          "description": "Who handed it over."
     "ApiResponsePaymentDetailResponse":
       "type": "object"
       "properties":
@@ -16784,6 +16800,18 @@ components:
           "description": "Refunded payments of the order with transfer reference; empty unless the caller holds REFUND_READ."
           "items":
             "$ref": "#/components/schemas/OrderRefundResponse"
+        "deliveredManually":
+          "type": "boolean"
+          "description": "Issue #116: Staff handed the jammed bowl to the customer (shown as \"Đã giao tay\")."
+        "deliveredManuallyAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "deliveredManuallyBy":
+          "type": "null"
+          "$ref": "#/components/schemas/OrderActorResponse"
+          "description": "Who handed it over."
     "OrderItemDetailResponse":
       "type": "object"
       "properties":
@@ -17888,6 +17916,10 @@ components:
             - "null"
           "format": "uuid"
           "description": "Issue #93, optional: the task of this work order and slot the operation is for, when several fit (e.g. REMOVE_EXPIRED and REMOVE_DAMAGED). Without it the backend picks one. An operation no OPEN task allows is 409 OPERATION_NOT_IN_TASKS (CLOSE_COLUMN and CLOSE_REFILL are always allowed). REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED)."
+        "handedToCustomer":
+          "type": "null"
+          "$ref": "#/components/schemas/HandedToCustomer"
+          "description": "Issue #116, REMOVE_ITEM for a REMOVE_JAMMED task only: the jammed head bowl is given to the customer of this order; once the machine reports COMPLETED (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Left out: the bowl is discarded and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
       "required":
         - "operation"
         - "workOrderId"
@@ -17999,7 +18031,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>] or a contract reason."
+          "description": "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason."
         "removedCount":
           "type":
             - "integer"
@@ -18042,6 +18074,12 @@ components:
         "bowlCountMismatch":
           "type": "boolean"
           "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: to be checked on site."
+        "handedToOrderId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #116: REMOVE_ITEM that hands the jammed bowl to the customer of this order."
       "required":
         - "bowlCountMismatch"
     "MaintenanceTargetItem":
@@ -20013,6 +20051,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "DELIVERED_MANUALLY"
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -20135,6 +20174,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "DELIVERED_MANUALLY"
         "resolutionNote":
           "type": "string"
         "resolvedBy":
@@ -20263,6 +20303,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "DELIVERED_MANUALLY"
         "note":
           "type":
             - "string"
@@ -21983,7 +22024,7 @@ components:
         "handedOver":
           "type": "integer"
           "format": "int64"
-          "description": "Bowls handed over by hand; 0 until hand-over exists."
+          "description": "Jammed bowls handed to their customers (issue #116)."
         "sensorCount":
           "type":
             - "integer"
@@ -22459,3 +22500,22 @@ components:
           "description": "Columns to empty."
           "items":
             "type": "string"
+    "HandedToCustomer":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #116: the jammed bowl is given to the customer who paid for it instead of being discarded."
+      "properties":
+        "orderId":
+          "type": "string"
+          "format": "uuid"
+          "description": "The DISPENSE_FAILED order this bowl was reserved for."
+      "required":
+        - "orderId"
+    "OrderActorResponse":
+      "type": "object"
+      "properties":
+        "id":
+          "type": "string"
+          "format": "uuid"
+        "fullName":
+          "type": "string"

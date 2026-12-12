@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenance.dto;
 
+import com.fruitmachine.backend.order.dto.HandedToCustomer;
+import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceOperation;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceReason;
@@ -27,7 +29,11 @@ public record CreateMaintenanceCommandRequest(
         @Schema(description = "Issue #93, optional: the task of this work order and slot the operation is for, when several fit (e.g. REMOVE_EXPIRED "
                 + "and REMOVE_DAMAGED). Without it the backend picks one. An operation no OPEN task allows is 409 OPERATION_NOT_IN_TASKS "
                 + "(CLOSE_COLUMN and CLOSE_REFILL are always allowed). REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED).",
-                types = {"string", "null"}, format = "uuid") UUID taskId) {
+                types = {"string", "null"}, format = "uuid") UUID taskId,
+        @Valid @Schema(nullable = true, description = "Issue #116, REMOVE_ITEM for a REMOVE_JAMMED task only: the jammed head bowl is given to the customer of this "
+                + "order; once the machine reports COMPLETED (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Left out: the bowl is discarded and "
+                + "the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order.")
+        HandedToCustomer handedToCustomer) {
     public CreateMaintenanceCommandRequest {
         note = note == null || note.isBlank() ? null : note.strip();
     }

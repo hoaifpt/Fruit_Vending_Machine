@@ -16,6 +16,17 @@ public final class OrderTransitions {
         return REFUNDABLE.contains(order.getStatus());
     }
 
+    /** Issue #116: DISPENSE_FAILED -> COMPLETED by hand; called only by ManualDeliveryService under the order lock. */
+    static void deliverManually(Order order, com.fruitmachine.backend.user.entity.User actor, Instant at) {
+        if (order.getStatus() != OrderStatus.DISPENSE_FAILED)
+            throw new IllegalStateException("Illegal order transition " + order.getStatus() + " to " + OrderStatus.COMPLETED);
+        order.setStatus(OrderStatus.COMPLETED);
+        order.setCompletedAt(at);
+        order.setDeliveredManually(true);
+        order.setDeliveredManuallyAt(at);
+        order.setDeliveredManuallyBy(actor);
+    }
+
     /** DISPENSE_FAILED / COMPLETED -> REFUNDED; called only by RefundService under the order lock. */
     public static void refund(Order order, Instant at) {
         if (!refundable(order)) throw new IllegalStateException("Illegal order transition " + order.getStatus() + " to " + OrderStatus.REFUNDED);

@@ -27,7 +27,7 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true) Instant sentAt,
         @Schema(nullable = true) Instant acceptedAt,
         @Schema(nullable = true) Instant finishedAt,
-        @Schema(nullable = true, description = "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>] or a contract reason.")
+        @Schema(nullable = true, description = "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason.")
         String failureReason,
         @Schema(nullable = true, description = "Bowls taken out of inventory by this command.") Integer removedCount,
         @Schema(nullable = true) ReconciliationOutcome reconciliationOutcome,
@@ -40,7 +40,8 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true, description = "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open "
                 + "(informational; stacked bowls may count as one).") Integer bowlCount,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: "
-                + "to be checked on site.") boolean bowlCountMismatch) {
+                + "to be checked on site.") boolean bowlCountMismatch,
+        @Schema(nullable = true, format = "uuid", description = "Issue #116: REMOVE_ITEM that hands the jammed bowl to the customer of this order.") UUID handedToOrderId) {
 
     public record MaintenanceTargetItem(UUID inventoryItemId, UUID productId, String productName, UUID batchId, String batchCode) { }
 
