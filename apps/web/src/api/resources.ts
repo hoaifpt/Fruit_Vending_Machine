@@ -9,12 +9,15 @@ import type {
 import type {
   AlertWithDetails, InventorySettings, NotificationPage, NotificationQuery, NotificationWithTarget, SlotWithStock, StockMap, UpdateSlotWithStock,
 } from './drafts/notifications-stock'
+import type {
+  GateCommandBody, MaintenanceCommandV33, MaintenanceOperationV33, OptionRow, OptionsQuery, OrderDeliveredManually, SlotGates,
+} from './drafts/slot-control'
 
 type S = components['schemas']
 export type Product = S['ProductResponse']
 export type Machine = S['MachineResponse']
 /** Đợt 2 (drafts/notifications-stock.d.ts): lowStockThreshold and refillTarget of the slot. */
-export type Slot = SlotWithStock
+export type Slot = SlotWithStock & SlotGates
 export type User = S['UserResponse']
 export type Batch = BatchV33
 // Near-expiry discount (FE 7.5, backend #61): a bowl only carries `discountEligibleToday`; prices and the discount live
@@ -26,7 +29,8 @@ export type KioskCredential = S['KioskCredentialResponse']
 export type IssuedKioskCredential = S['IssuedKioskCredentialResponse']
 export type OrderSummary = S['OrderSummaryResponse']
 export type OrderLine = S['OrderItemDetailResponse']
-export type OrderDetail = S['OrderDetailResponse']
+/** Đợt 4 (ĐX-5): `deliveredManually` when staff handed the stuck bowl to the customer. */
+export type OrderDetail = S['OrderDetailResponse'] & OrderDeliveredManually
 export type Payment = S['PaymentResponse']
 export type PaymentDetail = S['PaymentDetailResponse']
 export type WebhookLogSummary = S['PaymentWebhookLogSummaryResponse']
@@ -252,6 +256,9 @@ export const workOrdersApi = {
   get: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrder>(`/work-orders/${id(workOrderId)}`, undefined, signal),
   /** Append-only history, oldest first. */
   events: (workOrderId: string, signal?: AbortSignal) => api.get<WorkOrderEvent[]>(`/work-orders/${id(workOrderId)}/events`, undefined, signal),
+  /** Đợt 4 (ĐX-9): the same history one page at a time, newest first. */
+  eventsPage: (workOrderId: string, query: { page: number; size: number }, signal?: AbortSignal) =>
+    api.get<Page<WorkOrderEvent>>(`/work-orders/${id(workOrderId)}/events`, query, signal),
   /** Source MANUAL; OPEN, ASSIGNED with an assignee, or ACCEPTED for the caller with selfAssign. RESTOCK lines need RESTOCK_PLAN too. */
   create: (body: CreateWorkOrderBody) => api.post<WorkOrder>('/work-orders', body),
   /** Partial edit of an unfinished work order (title, description, priority, dueAt) with its version. */
@@ -418,8 +425,9 @@ export const maintenancePlansApi = {
 // Maintenance commands (tab "Bảo trì" of C3, FE 7.4; also the restock of FE 7.2): api.yaml (backend #64, #68).
 // MAINTENANCE_COMMAND_EXECUTE sends a column command and reconciles; MACHINE_RESET (ADMIN) resets the controller;
 // MAINTENANCE_COMMAND_READ lists. POSTs need an Idempotency-Key: one per click, the same one when retrying that click.
-export type MaintenanceCommand = S['MaintenanceCommandResponse']
-export type MaintenanceOperation = NonNullable<MaintenanceCommand['operation']>
+/** Đợt 4 (drafts/slot-control.d.ts): six gate operations and what a close recorded. */
+export type MaintenanceCommand = MaintenanceCommandV33
+export type MaintenanceOperation = MaintenanceOperationV33
 export type MaintenanceCommandStatus = NonNullable<MaintenanceCommand['status']>
 export type MaintenanceReason = NonNullable<S['CreateMaintenanceCommandRequest']['reason']>
 export type CreateMaintenanceCommandBody = S['CreateMaintenanceCommandRequest']
@@ -434,6 +442,9 @@ export const maintenanceCommandsApi = {
   get: (commandId: string, signal?: AbortSignal) => api.get<MaintenanceCommand>(`/maintenance-commands/${id(commandId)}`, undefined, signal),
   /** PENDING command for one column; the same key and body answer the existing command (200). */
   create: (machineId: string, slotId: string, body: CreateMaintenanceCommandBody, idempotencyKey: string) =>
+    api.post<MaintenanceCommand>(`/machines/${id(machineId)}/slots/${id(slotId)}/maintenance-commands`, body, idempotent(idempotencyKey)),
+  /** Đợt 4 (ĐX-5): one of the six gate buttons; a close carries what the person did (removed, loads or handedToCustomer). */
+  gate: (machineId: string, slotId: string, body: GateCommandBody, idempotencyKey: string) =>
     api.post<MaintenanceCommand>(`/machines/${id(machineId)}/slots/${id(slotId)}/maintenance-commands`, body, idempotent(idempotencyKey)),
   /** RESET of the controller (MACHINE_RESET). */
   reset: (machineId: string, body: ResetMachineBody, idempotencyKey: string) =>
@@ -558,3 +569,14 @@ export const salesReportsApi = {
   export: (query: Query<'exportSalesReport'>, signal?: AbortSignal) =>
     requestFile('/reports/sales/export', { query, accept: query.format === 'PDF' ? 'application/pdf, application/json' : 'text/csv, application/json', signal, timeoutMs: 60_000 }),
 }
+
+// Đợt 4 (ĐX-9): pickers search on the server (at most 20 short rows) instead of loading 100 records.
+const optionsOf = (path: string) => (query: OptionsQuery = {}, signal?: AbortSignal) =>
+  api.get<OptionRow[]>(path, { q: query.q?.trim() || undefined, productId: query.productId || undefined, role: query.role || undefined, activeOnly: query.activeOnly || undefined }, signal)
+export const optionsApi = {
+  machines: optionsOf('/machines/options'),
+  products: optionsOf('/products/options'),
+  batches: optionsOf('/batches/options'),
+  users: optionsOf('/users/options'),
+}
+export type { GateCommandBody, GateOperation, LoadedBowls, OptionRow, RemovedBowls, StuckOrder } from './drafts/slot-control'

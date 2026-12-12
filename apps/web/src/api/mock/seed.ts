@@ -34,6 +34,8 @@ export type MockItem = Omit<S['InventoryItemResponse'], 'expired'> & { id: strin
 export type MockTransaction = S['InventoryTransactionResponse'] & { id: string; createdAt: string }
 export type MockOrderItem = S['OrderItemDetailResponse'] & { productId: string; quantity: number; totalPrice: number; allocations: S['OrderAllocationResponse'][] }
 export type MockOrder = Omit<S['OrderDetailResponse'], 'payments' | 'items'> & {
+  /** Đợt 4 (ĐX-5): the stuck bowl was handed over by staff ("Đã giao tay"). */
+  deliveredManually?: boolean; deliveredManuallyAt?: string | null; deliveredManuallyBy?: { id: string; fullName: string } | null
   id: string; orderCode: string; machineId: string; machineCode: string; status: NonNullable<S['OrderDetailResponse']['status']>
   totalAmount: number; createdAt: string; items: MockOrderItem[]
   /** Near-expiry discount of the order (backend #61): subtotal minus totalAmount. */
@@ -75,7 +77,8 @@ export interface MockStore {
   users: MockUser[]
   products: S['ProductResponse'][]
   machines: S['MachineResponse'][]
-  slots: S['MachineSlotResponse'][]
+  /** Đợt 4 (ĐX-5): lowerOpen / upperOpen (V33) next to the pre-V33 columnOpen / refillGateOpen, kept in step. */
+  slots: (S['MachineSlotResponse'] & { lowerOpen?: boolean; upperOpen?: boolean; gateOpenedAt?: string | null; gateAlertedAt?: string | null })[]
   credentials: MockCredential[]
   batches: MockBatch[]
   items: MockItem[]

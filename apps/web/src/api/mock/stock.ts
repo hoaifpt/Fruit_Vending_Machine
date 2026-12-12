@@ -104,7 +104,7 @@ export function stockMapSlot(store: MockStore, slot: MockSlot, now: number): Sto
     product: stock.product ? { id: stock.product.id!, name: stock.product.name ?? '' } : null,
     counts: stock.counts, sellable: stock.sellable,
     head: stock.head ? { status: stock.head.status, expired: stock.headExpired } : null,
-    lowerOpen: !!slot.columnOpen, upperOpen: !!slot.refillGateOpen,
+    lowerOpen: slot.lowerOpen ?? !!slot.columnOpen, upperOpen: slot.upperOpen ?? (!!slot.refillGateOpen || !!slot.columnOpen),
     lowStockThreshold: thresholdOf(store, slot), refillTarget: refillTargetOf(slot), suggestedQty: quantity,
     suggestedBatch: quantity ? fefoBatch(store, stock.product?.id, quantity, now) : null,
   }

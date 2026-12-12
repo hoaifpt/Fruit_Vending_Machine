@@ -26,6 +26,8 @@ export const isMockEnabled = (selection: MockSelection) => selection.all || sele
 
 const TOP_LEVEL_GROUPS: Record<string, MockGroup> = {
   auth: 'auth', users: 'users', products: 'products', machines: 'machines', 'product-batches': 'batches',
+  // Đợt 4 (ĐX-9): GET /batches/options (the pickers of batches).
+  batches: 'batches',
   inventory: 'inventory', orders: 'orders', payments: 'payments', 'payment-webhook-logs': 'webhook-logs', kiosk: 'kiosk',
   'audit-logs': 'audit-logs',
   // Alerts of backend #58 (api.yaml); POST /alerts/{id}/work-orders belongs here too.

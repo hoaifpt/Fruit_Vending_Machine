@@ -254,6 +254,15 @@ export function resolveReportsOnRefund(store: MockStore, orderId: string, userId
   }
 }
 
+/** Đợt 4 (ĐX-5): the stuck bowl was handed to the customer: the order's open reports close as FIXED. */
+export function resolveReportsOnHandover(store: MockStore, orderId: string, userId: string, now: number) {
+  for (const report of store.customerReports) {
+    if (report.orderId !== orderId || !OPEN.includes(report.status)) continue
+    Object.assign(report, { status: 'RESOLVED', resolution: 'FIXED', resolutionNote: 'Nhân viên đã giao tay tô bị kẹt cho khách.', resolvedById: userId, resolvedAt: iso(now), updatedAt: iso(now) })
+    syncLinked(store, report)
+  }
+}
+
 /** The open report of an order (oldest) that makes it a CUSTOMER_REPORT refund candidate, or undefined. */
 export function refundReportOf(store: MockStore, orderId: string): MockCustomerReport | undefined {
   return store.customerReports.filter(report => report.orderId === orderId && OPEN.includes(report.status) && (report.verdict === 'REFUND_ELIGIBLE' || report.verdict === 'DELIVERED_PER_MACHINE'))

@@ -279,7 +279,29 @@ function base64Url(text: string): string {
   return btoa(String.fromCharCode(...new TextEncoder().encode(text))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+/** Đợt 4 (ĐX-9): picker rows, at most 20, matching `q` (accents and case ignored) on code and name. */
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase()
+function optionRows<T>(rows: readonly T[], query: URLSearchParams, view: (row: T) => { id: string; code?: string | null; name: string; detail?: string | null }) {
+  const q = fold((query.get('q') ?? '').trim())
+  return ok(rows.map(view).filter(row => !q || fold(`${row.code ?? ''} ${row.name}`).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'vi')).slice(0, 20))
+}
+const OPTION_ROUTES: Route[] = [
+  route('GET', '/machines/options', 'any', ctx => optionRows(ctx.store.machines, ctx.query, machine => ({ id: machine.id!, code: machine.code, name: machine.name ?? machine.code ?? '' }))),
+  route('GET', '/products/options', 'any', ctx => optionRows(ctx.store.products.filter(product => ctx.query.get('activeOnly') !== 'true' || product.status === 'ACTIVE'), ctx.query,
+    product => ({ id: product.id!, code: product.sku, name: product.name ?? '' }))),
+  route('GET', '/batches/options', 'any', ctx => {
+    const productId = ctx.query.get('productId')
+    const rows = ctx.store.batches.filter(batch => !productId || batch.productId === productId).sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))
+    const q = fold((ctx.query.get('q') ?? '').trim())
+    return ok(rows.map(batch => ({ id: batch.id, code: batch.batchCode, name: batch.productName, detail: batch.expiresAt }))
+      .filter(row => !q || fold(`${row.code} ${row.name}`).includes(q)).slice(0, 20))
+  }),
+  route('GET', '/users/options', 'admin', ctx => optionRows(ctx.store.users.filter(user => user.status === 'ACTIVE' && (!ctx.query.get('role') || user.roles.some(role => role.replace(/^ROLE_/, '') === ctx.query.get('role')))),
+    ctx.query, user => ({ id: user.id!, code: user.email, name: user.fullName ?? user.email ?? '' }))),
+]
+
 export const routes: Route[] = [
+  ...OPTION_ROUTES,
   // ---- auth
   route('POST', '/auth/login', 'public', ctx => {
     const form = new Form(ctx.body, ['email', 'password'])
@@ -405,7 +427,8 @@ export const routes: Route[] = [
     const machine = findMachine(ctx)
     const status = statusForm(ctx, MACHINE_STATUSES)
     // #91: no activation while a column of the machine is open.
-    const open = ctx.store.slots.filter(slot => slot.machineId === machine.id && slot.columnOpen)
+    // Đợt 4 (ĐX-5): nor while any gate (lower or upper) is open.
+    const open = ctx.store.slots.filter(slot => slot.machineId === machine.id && (slot.columnOpen || slot.lowerOpen || slot.upperOpen))
     if (status === 'ACTIVE' && open.length) throw conflict(`COLUMN_OPEN: column ${open.map(slot => slot.slotCode).join(', ')} of machine ${machine.code} is open`)
     Object.assign(machine, { status, updatedAt: iso(ctx.now) })
     return ok(machineView(ctx.store, machine, ctx.now))
