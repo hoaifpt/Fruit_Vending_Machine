@@ -71,14 +71,15 @@ test('buttonState: an open is blocked with a reason, a close never is', () => {
   assert.deepEqual(buttonState('OPEN_UPPER', closed, summary), {})
   assert.match(buttonState('OPEN_UPPER', { lower: false, upper: true }, summary).blocked, /trên đã mở/)
   assert.match(buttonState('OPEN_LOWER', closed, { ...summary, reservedCount: 1 }).blocked, /đang giữ/)
-  assert.match(buttonState('OPEN_ALL', closed, { ...summary, occupiedCount: 0 }).blocked, /trống/)
-  assert.match(buttonState('OPEN_UPPER', closed, { ...summary, remainingCapacity: 0 }).blocked, /đầy/)
+  // Đợt 4 (luồng staff): an empty or full column does not lock the buttons.
+  assert.deepEqual(buttonState('OPEN_ALL', closed, { ...summary, occupiedCount: 0 }), {})
+  assert.deepEqual(buttonState('OPEN_UPPER', closed, { ...summary, remainingCapacity: 0 }), {})
   assert.deepEqual(buttonState('CLOSE_UPPER', closed, summary), { next: false })
   assert.deepEqual(buttonState('CLOSE_UPPER', { lower: false, upper: true }, summary), { next: true })
   assert.deepEqual(buttonState('CLOSE_ALL', { lower: true, upper: false }, summary), { next: false })
   assert.deepEqual(['CLOSE_LOWER', 'CLOSE_UPPER', 'CLOSE_ALL', 'OPEN_ALL'].map(closeKindOf), ['jam', 'load', 'remove', null])
-  // Đợt 4: each task of a work order shows only the pair it needs.
-  assert.deepEqual(['REMOVE_EXPIRED', 'REMOVE_JAMMED', 'GATE_SERVICE'].map(pairsOfTask), [['ALL'], ['LOWER'], ['UPPER', 'ALL', 'LOWER']])
+  // Đợt 4 (luồng staff): every task shows all six buttons: trên, dưới, tất cả.
+  for (const type of ['REMOVE_EXPIRED', 'REMOVE_JAMMED', 'REMOVE_DAMAGED', 'GATE_SERVICE']) assert.deepEqual(pairsOfTask(type), ['UPPER', 'LOWER', 'ALL'])
 })
 
 test('validators of the close dialogs', () => {

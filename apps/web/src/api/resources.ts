@@ -1,5 +1,6 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
+import type { RestockLineInputV, RestockLineV, RestockViewV, TaskInspectionBody, TaskResultBody, UpdateRestockLineBodyV, WorkOrderTaskV } from './drafts/staff-steps'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
 import type {
@@ -303,7 +304,7 @@ export const workOrdersApi = {
 // Work order tasks (backend #93, docs/work-orders.md "Việc theo cột"): what may be done on which column. Anyone who may
 // read the work order lists them (with allowedOperations / blockedReason computed now); WORK_ORDER_MANAGE adds, edits
 // (with version) and deletes (only while unused); the assignee marks done, skips with a reason or reopens.
-export type WorkOrderTask = S['WorkOrderTaskResponse']
+export type WorkOrderTask = WorkOrderTaskV
 export type WorkOrderTaskType = NonNullable<WorkOrderTask['type']>
 export type WorkOrderTaskStatus = NonNullable<WorkOrderTask['status']>
 export type WorkOrderTaskInput = S['WorkOrderTaskInput']
@@ -324,6 +325,10 @@ export const workOrderTasksApi = {
   skip: (workOrderId: string, taskId: string, reason: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/skip`, { reason }),
   /** SKIPPED or DONE by hand → OPEN (met automatically: 409 TASK_NOT_REOPENABLE). */
   reopen: (workOrderId: string, taskId: string) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/reopen`),
+  /** Đợt 4 (drafts/staff-steps.d.ts): REMOVE_DAMAGED, how many bowls of the column must go and what is wrong, before the gates. */
+  inspect: (workOrderId: string, taskId: string, body: TaskInspectionBody) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/inspection`, body),
+  /** Đợt 4: bowls taken out, typed once after the gates (every gate of the column closed); a difference needs a note. */
+  result: (workOrderId: string, taskId: string, body: TaskResultBody) => api.post<WorkOrderTask>(`/work-orders/${id(workOrderId)}/tasks/${id(taskId)}/result`, body),
 }
 
 // Work order evidence (backend #82, docs/work-order-evidence.md). WORK_ORDER_EXECUTE (assignee or Admin) uploads photos
@@ -365,14 +370,14 @@ export const workOrderEvidenceApi = {
 // Restock of a RESTOCK work order (FE 7.2, backend #68). RESTOCK_PLAN (ADMIN): suggestions, work order from suggestions,
 // planned lines (only while nothing was loaded against them). RESTOCK_EXECUTE: bowls loaded per line from one batch,
 // while the work order is IN_PROGRESS. Old bowls are taken out with maintenance commands carrying workOrderId.
-export type RestockView = S['RestockViewResponse']
-export type RestockLine = S['RestockLineResponse']
+export type RestockView = RestockViewV
+export type RestockLine = RestockLineV
 export type RestockLoad = S['RestockLoad']
 export type LinkedMaintenanceCommand = S['LinkedMaintenanceCommand']
 export type RestockSuggestions = S['RestockSuggestionResponse']
 export type SlotSuggestion = S['SlotSuggestion']
-export type RestockLineInput = S['RestockLineInput']
-export type UpdateRestockLineBody = S['UpdateRestockLineRequest']
+export type RestockLineInput = RestockLineInputV
+export type UpdateRestockLineBody = UpdateRestockLineBodyV
 export type RestockLoadBody = S['RestockLoadRequest']
 export type RestockLoadResult = S['RestockLoadResponse']
 export type CreateRestockWorkOrderBody = S['CreateRestockWorkOrderRequest']
@@ -580,3 +585,4 @@ export const optionsApi = {
   users: optionsOf('/users/options'),
 }
 export type { GateCommandBody, GateOperation, LoadedBowls, OptionRow, OptionsQuery, RemovedBowls, StuckOrder } from './drafts/slot-control'
+export type { TaskInspectionBody, TaskResultBody } from './drafts/staff-steps'

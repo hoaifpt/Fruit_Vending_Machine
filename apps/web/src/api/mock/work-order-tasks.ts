@@ -3,7 +3,7 @@
 // English with the backend's code first (`TASK_DUPLICATE: …`), as the backend sends them.
 import { conflict, created, Form, MockHttpError, notFound, ok } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
-import { headOf, machineView, permissionsOfUser, presentItems } from './handlers.ts'
+import { headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
 import type { MockAlert, MockItem, MockStore } from './seed.ts'
 import type { components } from '../schema'
 import { findWorkOrder, planView, recordEvent, syncPlans } from './work-orders.ts'
@@ -20,6 +20,10 @@ export interface MockTask {
   id: string; workOrderId: string; slotId: string; type: TaskType; status: TaskStatus; instructions: string | null
   removedCount: number; skipReason: string | null; doneAt: string | null; doneById: string | null; manualDone: boolean
   createdById: string | null; version: number; createdAt: string
+  /** Đợt 4 (luồng staff): REMOVE_DAMAGED checks the whole column first and says how many bowls must go. */
+  inspectedCount?: number | null; inspectionNote?: string | null
+  /** Đợt 4: what the Staff typed after working the gates, the figure of the system it was compared with, and why they differ. */
+  reportedCount?: number | null; expectedCount?: number | null; resultNote?: string | null
 }
 export interface MockPlanTask { id: string; planId: string; slotId: string; type: TaskType; instructions: string | null }
 
@@ -77,18 +81,23 @@ function allowed(store: MockStore, order: MockWorkOrder, task: MockTask, slot: S
   const connectivity = machineView(store, machine, now).connectivity
   if (connectivity === 'OFFLINE' || connectivity === 'NEVER_SEEN') return none('MACHINE_OFFLINE')
   if (store.maintenanceCommands.some(command => command.machineId === machine.id && UNFINISHED_COMMAND.includes(command.status))) return none('MACHINE_COMMAND_IN_PROGRESS')
-  const openColumn = store.slots.some(candidate => candidate.machineId === machine.id && candidate.columnOpen)
-  if (task.type === 'EMPTY_COLUMN' && slot.columnOpen) return { operations: ['CLOSE_COLUMN'], blocked: null }
-  if (openColumn) return none('COLUMN_OPEN')
-  if (task.type === 'GATE_SERVICE') return { operations: [slot.refillGateOpen ? 'CLOSE_REFILL' : 'OPEN_REFILL'], blocked: null }
-  if (slot.refillGateOpen) return none('REFILL_GATE_OPEN')
-  const present = presentItems(store, slot.id!)
-  if (present.some(item => item.status === 'RESERVED')) return none('SLOT_HAS_RESERVED_ITEM')
-  if (!present.length) return none('SLOT_EMPTY')
-  if (task.type === 'EMPTY_COLUMN') return { operations: ['EMPTY_COLUMN'], blocked: null }
-  const head = headOf(store, slot.id!)!
-  return inScope(task.type, head, now) ? { operations: ['REMOVE_ITEM'], blocked: null } : none('HEAD_NOT_IN_SCOPE')
+  // Đợt 4 (luồng staff): the six gate buttons are free on the task's column; only the machine and a bowl held for an
+  // order stop them. What was taken out is typed once afterwards (POST .../result).
+  if (presentItems(store, slot.id!).some(item => item.status === 'RESERVED')) return none('SLOT_HAS_RESERVED_ITEM')
+  if (task.type === 'REMOVE_DAMAGED' && typeof task.inspectedCount !== 'number') return none('INSPECTION_REQUIRED')
+  return { operations: ['REMOVE_ITEM', 'EMPTY_COLUMN', 'OPEN_REFILL'], blocked: null }
 }
+/** Bowls of the column the system expects the task to take out now: expired ones, all of them, or what the inspection found. */
+function expectedOf(store: MockStore, task: MockTask, slot: Slot | undefined, now: number): number | null {
+  if (!slot) return null
+  const present = presentItems(store, slot.id!).filter(item => item.status !== 'RESERVED')
+  if (task.type === 'REMOVE_EXPIRED') return present.filter(item => expired(item, now)).length
+  if (task.type === 'EMPTY_COLUMN') return present.length
+  if (task.type === 'REMOVE_DAMAGED') return typeof task.inspectedCount === 'number' ? task.inspectedCount : null
+  return null
+}
+/** Types finished by the count typed after the gates (POST .../result), not by "Đánh dấu xong". */
+export const RESULT_TYPES: readonly TaskType[] = ['REMOVE_EXPIRED', 'REMOVE_DAMAGED', 'EMPTY_COLUMN']
 
 export function taskView(store: MockStore, task: MockTask, now: number) {
   const order = store.workOrders.find(candidate => candidate.id === task.workOrderId)!
@@ -106,6 +115,9 @@ export function taskView(store: MockStore, task: MockTask, now: number) {
     commands: store.maintenanceCommands.filter(command => command.taskId === task.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
       .map(command => ({ id: command.id, commandCode: command.commandCode, operation: command.operation, status: command.status, removedCount: command.removedCount, finishedAt: command.finishedAt })),
     skipReason: task.skipReason, doneAt: task.doneAt, doneBy: person(store, task.doneById), createdBy: person(store, task.createdById), version: task.version, createdAt: task.createdAt,
+    inspectedCount: task.inspectedCount ?? null, inspectionNote: task.inspectionNote ?? null,
+    expectedCount: task.status === 'OPEN' ? expectedOf(store, task, slot, now) : (task.expectedCount ?? null),
+    reportedCount: task.reportedCount ?? null, resultNote: task.resultNote ?? null, needsResult: RESULT_TYPES.includes(task.type),
   }
 }
 
@@ -126,7 +138,9 @@ export function taskFields(store: MockStore, order: MockWorkOrder) {
 export function settleTasks(store: MockStore, slotId: string, now: number) {
   const slot = store.slots.find(candidate => candidate.id === slotId)
   for (const task of store.workOrderTasks) {
-    if (task.slotId !== slotId || task.status !== 'OPEN' || task.type === 'REMOVE_DAMAGED' || task.type === 'GATE_SERVICE') continue
+    // Đợt 4: only a stuck bowl finishes by itself (handed over or thrown away at the close); the other removals finish
+    // with the count typed after the gates.
+    if (task.slotId !== slotId || task.status !== 'OPEN' || task.type !== 'REMOVE_JAMMED') continue
     const order = store.workOrders.find(candidate => candidate.id === task.workOrderId)
     if (order?.status !== 'IN_PROGRESS' || !conditionMet(store, task, slot, now)) continue
     Object.assign(task, { status: 'DONE', doneAt: iso(now), doneById: null, manualDone: false, version: task.version + 1 })
@@ -281,11 +295,66 @@ export const workOrderTaskRoutes: Route[] = [
     assigneeOnly(ctx, order)
     const task = findTask(ctx, order)
     if (task.status !== 'OPEN') throw conflict('TASK_CONDITION_NOT_MET: the task is not open')
+    if (RESULT_TYPES.includes(task.type)) throw conflict('RESULT_REQUIRED: type the bowls taken out (POST .../result) to finish this task')
     const slot = ctx.store.slots.find(candidate => candidate.id === task.slotId)
-    if (task.type !== 'REMOVE_DAMAGED' && !conditionMet(ctx.store, task, slot, ctx.now)) throw conflict('TASK_CONDITION_NOT_MET: the column still needs work')
+    if (!conditionMet(ctx.store, task, slot, ctx.now)) throw conflict('TASK_CONDITION_NOT_MET: the column still needs work')
     Object.assign(task, { status: 'DONE', doneAt: iso(ctx.now), doneById: ctx.user!.id, manualDone: true, version: task.version + 1 })
     recordEvent(ctx.store, order, 'TASK_DONE', ctx.user!.id, ctx.now, { details: eventDetails(ctx.store, task) })
     return ok(taskView(ctx.store, task, ctx.now))
+  }),
+  // Đợt 4 (luồng staff) REMOVE_DAMAGED: check every bowl of the column first, say how many must go and what is wrong.
+  route('POST', '/work-orders/:id/tasks/:taskId/inspection', { permission: 'WORK_ORDER_EXECUTE' }, ctx => {
+    const order = findWorkOrder(ctx)
+    assigneeOnly(ctx, order)
+    const task = findTask(ctx, order)
+    const form = new Form(ctx.body, ['count', 'note'])
+    const count = form.integer('count', 0, 999)
+    const note = form.text('note', 500)
+    form.done()
+    if (task.status !== 'OPEN') throw conflict('TASK_CONDITION_NOT_MET: the task is not open')
+    if (task.type !== 'REMOVE_DAMAGED') throw conflict('INSPECTION_NOT_NEEDED: only a damaged-bowls task is inspected first')
+    const slot = ctx.store.slots.find(candidate => candidate.id === task.slotId)
+    const present = slot ? presentItems(ctx.store, slot.id!).filter(item => item.status !== 'RESERVED').length : 0
+    if (count > present) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { count: `The column holds ${present} bowl(s)` })
+    Object.assign(task, { inspectedCount: count, inspectionNote: note, version: task.version + 1 })
+    recordEvent(ctx.store, order, 'NOTE', ctx.user!.id, ctx.now, { note: `Kiểm tra ngăn ${slot?.slotCode ?? ''}: ${count} hộp hỏng cần bỏ. ${note}`, details: eventDetails(ctx.store, task) })
+    return ok(taskView(ctx.store, task, ctx.now))
+  }),
+  // Đợt 4 (luồng staff): after working the gates freely, the Staff types how many bowls came out; it is compared with
+  // what the system expects (a difference needs a note), the bowls are written REMOVED from the column and the task is done.
+  route('POST', '/work-orders/:id/tasks/:taskId/result', { permission: 'WORK_ORDER_EXECUTE' }, ctx => {
+    const { store, now } = ctx
+    const order = findWorkOrder(ctx)
+    assigneeOnly(ctx, order)
+    const task = findTask(ctx, order)
+    const form = new Form(ctx.body, ['count', 'note'])
+    const count = form.integer('count', 0, 999)
+    const note = form.optionalText('note', 500)
+    form.done()
+    if (task.status !== 'OPEN') throw conflict('TASK_CONDITION_NOT_MET: the task is not open')
+    if (!RESULT_TYPES.includes(task.type)) throw conflict('RESULT_NOT_NEEDED: this task is finished with "done"')
+    const slot = store.slots.find(candidate => candidate.id === task.slotId)!
+    if (task.type === 'REMOVE_DAMAGED' && typeof task.inspectedCount !== 'number') throw conflict('INSPECTION_REQUIRED: check the column and say how many bowls must go first')
+    if (slot.lowerOpen || slot.upperOpen || slot.columnOpen || slot.refillGateOpen) throw conflict(`COLUMN_OPEN: close every gate of slot ${slot.slotCode} first`)
+    const removable = presentItems(store, slot.id!).filter(item => item.status !== 'RESERVED')
+    if (count > removable.length) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { count: `The column holds ${removable.length} bowl(s)` })
+    const expected = expectedOf(store, task, slot, now) ?? count
+    if (count !== expected && !note) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { note: 'A note is required when the count differs from what was expected' })
+    // Expired bowls come out first for an expiry task; otherwise from the head of the column.
+    const ordered = task.type === 'REMOVE_EXPIRED' ? [...removable.filter(item => expired(item, now)), ...removable.filter(item => !expired(item, now))] : removable
+    const reason = taskReason(task.type, order) ?? 'OTHER'
+    for (const item of ordered.slice(0, count)) {
+      const before = item.status
+      setItemStatus(item, 'REMOVED', now)
+      item.removedAt = iso(now)
+      history(store, item, 'REMOVE', now, { referenceId: task.id, performedBy: ctx.user!.id, reason: `${reason} (${order.code})`, statusBefore: before, statusAfter: 'REMOVED' })
+    }
+    Object.assign(task, {
+      status: 'DONE', doneAt: iso(now), doneById: ctx.user!.id, manualDone: true, version: task.version + 1, removedCount: task.removedCount + count,
+      reportedCount: count, expectedCount: expected, resultNote: note ?? null,
+    })
+    recordEvent(store, order, 'TASK_DONE', ctx.user!.id, now, { note: note ?? undefined, details: { ...eventDetails(store, task), reportedCount: count, expectedCount: expected } })
+    return ok(taskView(store, task, now))
   }),
   route('POST', '/work-orders/:id/tasks/:taskId/skip', { permission: 'WORK_ORDER_EXECUTE' }, ctx => {
     const order = findWorkOrder(ctx)
@@ -304,6 +373,8 @@ export const workOrderTaskRoutes: Route[] = [
     assigneeOnly(ctx, order)
     const task = findTask(ctx, order)
     if (task.status === 'OPEN' || (task.status === 'DONE' && !task.manualDone)) throw conflict('TASK_NOT_REOPENABLE: the task was met automatically')
+    // Đợt 4: the bowls of a typed result are already written REMOVED; it is not undone.
+    if (task.status === 'DONE' && typeof task.reportedCount === 'number') throw conflict('TASK_NOT_REOPENABLE: the bowls taken out were already recorded')
     Object.assign(task, { status: 'OPEN', skipReason: null, doneAt: null, doneById: null, manualDone: false, version: task.version + 1 })
     recordEvent(ctx.store, order, 'TASK_REOPENED', ctx.user!.id, ctx.now, { details: eventDetails(ctx.store, task) })
     return ok(taskView(ctx.store, task, ctx.now))

@@ -28,8 +28,8 @@ import type { GateOperation } from '../api/resources.ts'
 const LOCKED = 'cursor-not-allowed border-dashed bg-card text-muted-foreground shadow-none hover:bg-card hover:text-muted-foreground'
 const PAIRS: readonly { gate: Gate; open: GateOperation; close: GateOperation; title: string }[] = [
   { gate: 'UPPER', open: 'OPEN_UPPER', close: 'CLOSE_UPPER', title: 'Ngăn trên' },
-  { gate: 'ALL', open: 'OPEN_ALL', close: 'CLOSE_ALL', title: 'Cả cột' },
   { gate: 'LOWER', open: 'OPEN_LOWER', close: 'CLOSE_LOWER', title: 'Ngăn dưới' },
+  { gate: 'ALL', open: 'OPEN_ALL', close: 'CLOSE_ALL', title: 'Cả cột' },
 ]
 
 export interface SlotControlProps {
@@ -49,14 +49,19 @@ export interface SlotControlProps {
   /** Restock lines of this column: "Đóng ngăn trên" asks the bowls loaded per line. */
   lines?: readonly RestockLine[]
   readOnly?: boolean
-  /** Which pairs to show (all three by default): the restock steps show only theirs. */
+  /** Which pairs to show (all three by default). */
   pairs?: readonly Gate[]
+  /**
+   * Đợt 4 (luồng staff): a close is sent at once, nothing is asked; what was done is typed once afterwards (task result,
+   * bowls loaded per line). Only a stuck bowl under a REMOVE_JAMMED task still asks who got it at "Đóng ngăn dưới".
+   */
+  freeClose?: boolean
   sent: (command: MaintenanceCommand) => void
   failed: (error: unknown) => void
 }
 
 /** Six buttons of one column, with the state of its gates and what each pair is for. */
-export function SlotControl({ machineId, slot, summary, workOrderId, scopeOf, lock, lockId, onLocked, attempts, lines, readOnly, pairs, sent, failed }: SlotControlProps) {
+export function SlotControl({ machineId, slot, summary, workOrderId, scopeOf, lock, lockId, onLocked, attempts, lines, readOnly, pairs, freeClose, sent, failed }: SlotControlProps) {
   const gates = gatesOf(slot)
   const [busy, setBusy] = useState<GateOperation | null>(null)
   const [closing, setClosing] = useState<GateOperation | null>(null)
@@ -64,14 +69,18 @@ export function SlotControl({ machineId, slot, summary, workOrderId, scopeOf, lo
     const scope = scopeOf?.(isOpening(operation) ? operation : (operation.replace('CLOSE_', 'OPEN_') as GateOperation))
     return { workOrderId, taskId: scope?.task?.id, reason: scope?.reason }
   }
-  async function open(operation: GateOperation) {
+  async function send(operation: GateOperation) {
     if (busy) return
     setBusy(operation)
     try { sent(await sendGateCommand(attempts, machineId, slot.id!, gateCommandBody(operation, context(operation)))) } catch (error) { failed(error) } finally { setBusy(null) }
   }
+  const asksAtClose = (operation: GateOperation) => {
+    if (!freeClose) return true
+    return operation === 'CLOSE_LOWER' && scopeOf?.('OPEN_LOWER')?.task?.type === 'REMOVE_JAMMED'
+  }
   const press = (operation: GateOperation) => {
     if (lock) { onLocked?.(); return }
-    if (isOpening(operation)) void open(operation)
+    if (isOpening(operation) || !asksAtClose(operation)) void send(operation)
     else setClosing(operation)
   }
   const blockedOf = (operation: GateOperation): string | undefined => {

@@ -232,7 +232,7 @@ export function nextStepText(ticket: WorkOrder, viewer: TicketViewer): string {
   const who = person(ticket.assignee)
   const instead = mine ? '' : ` Bạn đang làm thay ${who}.`
   if (isRestock(ticket) && executes && !isClosed(ticket) && ticket.assignee) {
-    if (ticket.status === 'ACCEPTED') return `Khi tới máy, mở “Thực hiện nạp hàng” và làm theo từng bước: check-in (chụp ảnh máy), rút hộp cũ, nạp theo dòng, đóng cổng nạp, check-out (chụp ảnh).${instead}`
+    if (ticket.status === 'ACCEPTED') return `Khi tới máy, mở “Thực hiện nạp hàng” và làm theo từng bước: check-in (chụp ảnh máy), thao tác 6 nút của ngăn, nhập số tô đã nạp, đối chiếu và check-out (chụp ảnh).${instead}`
     if (ticket.status === 'IN_PROGRESS') return 'Tiếp tục ở “Thực hiện nạp hàng”: chỉ check-out được khi mọi cổng nạp đã đóng và dòng lệch kế hoạch có lý do.'
   }
   switch (ticket.status) {

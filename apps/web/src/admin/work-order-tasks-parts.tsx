@@ -1,9 +1,11 @@
 // "Việc theo cột" of a work order (backend #93, docs/work-orders.md): which job may be done on which column. The Admin
 // (WORK_ORDER_MANAGE) adds a task (column, type, instructions), edits its instructions and takes out one nothing was done
 // for, until the work order is sent for review; the STAFF assignee of an IN_PROGRESS work order does the work right here:
-// Đợt 4 (ĐX-5) each OPEN task shows the gate buttons it needs (./task-gates-parts.tsx), marks a task done (REMOVE_DAMAGED, GATE_SERVICE, or once its condition holds),
-// skips it with a reason the reviewer sees, or reopens one closed by hand. Most tasks complete by themselves when the column
-// is in order. A work order started before tasks existed (legacyColumnScope) has none. Rules: ./work-order-tasks.ts.
+// Đợt 4 (luồng staff) every column with an OPEN task shows all six gate buttons (./task-gates-parts.tsx), pressed freely
+// and closed without any form. Taking bowls out (expired, damaged, empty the column): a damaged-bowls task first asks how
+// many bowls must go, then the gates, then "Sang bước tiếp theo" (every gate of the column closed) asks how many came
+// out, compares it with the system and finishes the task. A stuck bowl still asks who got it at "Đóng ngăn dưới"; a gate
+// check is marked done. Any task can be skipped with a reason the reviewer sees. Rules: ./work-order-tasks.ts.
 import { useState } from 'react'
 import { Columns3 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -16,12 +18,15 @@ import { cn } from '../lib/cn.ts'
 import { formatDateTime } from '../lib/format.ts'
 import { ConfirmDialog, ErrorState, FormSheet, Loading, useForm } from './kit.tsx'
 import { TicketGatesState, pairsOfTask, useTicketGates } from './task-gates-parts.tsx'
+import type { TicketGates } from './task-gates-parts.tsx'
+import { anyOpen, gatesOf } from './slot-control.ts'
+import { Input } from '../components/ui/input.tsx'
 import { HEADING, HINT, PANEL } from './payment-parts.tsx'
 import type { TicketViewer } from './tickets.ts'
 import { errorMessage, useApi } from './useApi.ts'
 import {
-  TASK_LIMIT, TASK_TEXT_MAX, TASK_TYPES, TASK_TYPE_HELP, TASK_TYPE_LABELS, blockedText, describeTaskError, duplicateTask, isLegacy, operateWarning,
-  taskInputBody, taskProgressText, taskStatusLabel, taskSummaryText, taskTypeLabel,
+  TASK_LIMIT, TASK_TEXT_MAX, TASK_TYPES, TASK_TYPE_HELP, TASK_TYPE_LABELS, blockedText, describeTaskError, duplicateTask, inspectionBody, isLegacy,
+  needsInspection, needsResult, operateWarning, resultBody, resultCompareText, taskInputBody, taskProgressText, taskStatusLabel, taskSummaryText, taskTypeLabel,
 } from './work-order-tasks.ts'
 
 const TOUCH = 'max-sm:h-11'
@@ -76,7 +81,7 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
     </h2>
     {warning && <p role="alert" className={WARN_BOX}>{warning}</p>}
     <p className={HINT}>{working
-      ? 'Làm từng việc ngay tại đây bằng các nút cổng của ngăn: lấy tô ra thì Mở tất cả → lấy tô → Đóng tất cả; tô kẹt thì Mở ngăn dưới → lấy tô → Đóng ngăn dưới. Khi đóng, ghi lại đã làm gì. Phần lớn việc tự xong khi ngăn đã ổn; việc rút hộp hỏng và kiểm tra cổng thì bấm “Đánh dấu xong”. Check-out cần mọi việc xong hoặc bỏ qua và mọi cổng đã đóng.'
+      ? 'Mỗi ngăn có đủ 6 nút: mở/đóng ngăn trên, mở/đóng ngăn dưới, mở/đóng tất cả, bấm bao nhiêu lần cũng được. Làm xong và đóng hết cổng thì bấm “Sang bước tiếp theo”, nhập số tô đã lấy ra và đối chiếu. Việc rút tô hỏng cần kiểm tra cả ngăn và ghi số tô cần bỏ trước. Check-out cần mọi việc xong hoặc bỏ qua và mọi cổng đã đóng.'
       : 'Mỗi việc nói rõ nhân viên được làm gì trên ngăn nào (rút hộp hết hạn / kẹt / hỏng, xả cả cột, kiểm tra cổng nạp). Ngoài các việc này nhân viên chỉ được đóng cột và đóng cổng nạp.'}</p>
     {planning && <div className="mb-3 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className={TOUCH} data-focus-key={`ticket-task-add-${ticket.id}`}
@@ -104,15 +109,15 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
           {task.status === 'OPEN' && working && task.blockedReason && <p className="text-[13px] text-muted-foreground">Chưa thao tác được: {blockedText(task.blockedReason)}</p>}
           {task.status === 'SKIPPED' && <p className="text-[13px]">Lý do bỏ qua: {task.skipReason || '—'}</p>}
           {task.status === 'DONE' && <p className="text-xs text-muted-foreground">{task.doneBy?.fullName ? `Xong bởi ${task.doneBy.fullName}` : 'Hệ thống tự đánh dấu xong khi ngăn đã ổn'} · {formatDateTime(task.doneAt)}</p>}
-          {working && task.status === 'OPEN' && gates.control(task.slotId, pairsOfTask(task.type))}
+          {working && task.status === 'OPEN' && <TaskWork ticket={ticket} task={task} gates={gates} showGates={firstOfColumn(list, task)} changed={refresh} />}
           <div className="flex flex-wrap gap-1.5 empty:hidden">
             {working && task.status === 'OPEN' && <>
-              <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Đánh dấu xong việc ${taskTypeLabel(task.type).toLowerCase()} ngăn ${task.slotCode}`}
-                disabled={!!busy} onClick={() => void run(task, 'done')}>{busy === `done|${task.id}` ? 'Đang lưu…' : 'Đánh dấu xong'}</Button>
+              {!needsResult(task) && <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Đánh dấu xong việc ${taskTypeLabel(task.type).toLowerCase()} ngăn ${task.slotCode}`}
+                disabled={!!busy} onClick={() => void run(task, 'done')}>{busy === `done|${task.id}` ? 'Đang lưu…' : 'Đánh dấu xong'}</Button>}
               <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Bỏ qua việc ${taskTypeLabel(task.type).toLowerCase()} ngăn ${task.slotCode}`}
                 onClick={() => setDialog({ kind: 'skip', task })}>Bỏ qua</Button>
             </>}
-            {working && (task.status === 'SKIPPED' || (task.status === 'DONE' && task.doneBy?.id)) && <Button type="button" size="sm" variant="outline" className={TOUCH}
+            {working && (task.status === 'SKIPPED' || (task.status === 'DONE' && task.doneBy?.id && typeof task.reportedCount !== 'number')) && <Button type="button" size="sm" variant="outline" className={TOUCH}
               disabled={!!busy} onClick={() => void run(task, 'reopen')}>{busy === `reopen|${task.id}` ? 'Đang mở lại…' : 'Mở lại'}</Button>}
             {planning && <Button type="button" size="sm" variant="outline" className={TOUCH} aria-label={`Sửa hướng dẫn việc ngăn ${task.slotCode}`}
               onClick={() => setDialog({ kind: 'edit', task })}>Sửa hướng dẫn</Button>}
@@ -132,6 +137,107 @@ export function TasksPanel({ ticket, viewer, changed }: { ticket: WorkOrder; vie
         refresh()
       }} />}
   </section>
+}
+
+/** The six buttons of a column are shown once, under its first OPEN task that is past its inspection. */
+const firstOfColumn = (list: readonly WorkOrderTask[], task: WorkOrderTask) =>
+  list.find(candidate => candidate.slotId === task.slotId && candidate.status === 'OPEN' && !needsInspection(candidate))?.id === task.id
+
+/**
+ * The work of one OPEN task at the machine: the inspection of a damaged-bowls task, the six buttons, then "Sang bước tiếp
+ * theo" (every gate of the column closed, no command running) and the count taken out, compared with the system.
+ */
+function TaskWork({ ticket, task, gates, showGates, changed }: { ticket: WorkOrder; task: WorkOrderTask; gates: TicketGates; showGates: boolean; changed: () => void }) {
+  const [step, setStep] = useState<'gates' | 'result'>('gates')
+  if (needsInspection(task)) return <InspectForm ticket={ticket} task={task} changed={changed} />
+  const slot = gates.slotOf(task.slotId)
+  const open = slot ? anyOpen(gatesOf(slot)) : false
+  if (step === 'result' && needsResult(task)) return <ResultForm ticket={ticket} task={task} present={gates.summaryOf(task.slotId)?.occupiedCount}
+    back={() => setStep('gates')} changed={changed} />
+  return <div className="grid gap-2">
+    {showGates && gates.control(task.slotId, pairsOfTask(task.type))}
+    {needsResult(task) && <div className="grid gap-1">
+      <Button type="button" className={cn(TOUCH, 'w-fit')} aria-disabled={open || !!gates.running || undefined}
+        onClick={() => { if (!open && !gates.running) setStep('result') }}>Sang bước tiếp theo</Button>
+      {open && <span className="text-[13px] text-muted-foreground">Đóng hết cổng của ngăn {task.slotCode} trước khi sang bước tiếp theo.</span>}
+      {!open && gates.running && <span className="text-[13px] text-muted-foreground">Chờ máy làm xong lệnh đang chạy.</span>}
+    </div>}
+  </div>
+}
+
+/** REMOVE_DAMAGED, before the gates: check every bowl of the column and say how many must go and what is wrong. */
+function InspectForm({ ticket, task, changed }: { ticket: WorkOrder; task: WorkOrderTask; changed: () => void }) {
+  const [values, setValues] = useState({ count: '', note: '' })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState('')
+  const [pending, setPending] = useState(false)
+  async function save() {
+    if (pending) return
+    const { body, errors: problems } = inspectionBody(values)
+    if (!body) { setErrors(problems ?? {}); return }
+    setPending(true); setFailure(''); setErrors({})
+    try {
+      await workOrderTasksApi.inspect(ticket.id!, task.id!, body)
+      toast.success('Đã ghi kết quả kiểm tra', { description: `Ngăn ${task.slotCode}: ${body.count} tô hỏng cần bỏ.` })
+      changed()
+    } catch (error) {
+      setFailure(errorMessage(describeTaskError(error)))
+      changed()
+    } finally { setPending(false) }
+  }
+  return <div className="grid gap-3 rounded-lg border border-dashed px-3 py-3">
+    <p className="text-[13px] font-medium">Bước 1: kiểm tra toàn bộ tô trong ngăn {task.slotCode}</p>
+    <FormField label="Số tô hỏng cần bỏ" required error={errors.count || undefined} hint="Nhập 0 nếu không có tô nào hỏng.">
+      <Input value={values.count} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { const count = event.target.value; setValues(previous => ({ ...previous, count })); setErrors(previous => ({ ...previous, count: '' })) }} />
+    </FormField>
+    <FormField label="Tô hỏng thế nào" required error={errors.note || undefined} hint={`Ví dụ “móp nắp, rỉ nước”. ${values.note.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+      <Textarea value={values.note} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => { const note = event.target.value; setValues(previous => ({ ...previous, note })); setErrors(previous => ({ ...previous, note: '' })) }} />
+    </FormField>
+    {failure && <p role="alert" className="text-[13px] text-destructive">{failure}</p>}
+    <Button type="button" className={cn(TOUCH, 'w-fit')} disabled={pending} onClick={save}>{pending ? 'Đang lưu…' : 'Lưu và mở cổng'}</Button>
+  </div>
+}
+
+/** After the gates: how many bowls came out, compared with what the system expects; a difference needs a reason. */
+function ResultForm({ ticket, task, present, back, changed }: { ticket: WorkOrder; task: WorkOrderTask; present?: number; back: () => void; changed: () => void }) {
+  const [values, setValues] = useState({ count: '', note: '' })
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState('')
+  const [pending, setPending] = useState(false)
+  const expected = task.expectedCount
+  const typed = /^\d{1,3}$/.test(values.count.trim()) ? Number(values.count.trim()) : null
+  const compare = typed === null ? '' : resultCompareText(typed, expected)
+  const differs = typed !== null && typeof expected === 'number' && typed !== expected
+  async function save() {
+    if (pending) return
+    const { body, errors: problems } = resultBody(values, expected, present)
+    if (!body) { setErrors(problems ?? {}); return }
+    setPending(true); setFailure(''); setErrors({})
+    try {
+      await workOrderTasksApi.result(ticket.id!, task.id!, body)
+      toast.success('Đã đối chiếu, việc đã xong', { description: `Ngăn ${task.slotCode}: lấy ra ${body.count} tô.` })
+      changed()
+    } catch (error) {
+      setFailure(errorMessage(describeTaskError(error)))
+      changed()
+    } finally { setPending(false) }
+  }
+  const what = task.type === 'REMOVE_EXPIRED' ? 'tô hết hạn' : task.type === 'REMOVE_DAMAGED' ? 'tô hỏng cần bỏ (theo lúc kiểm tra)' : 'tô trong ngăn'
+  return <div className="grid gap-3 rounded-lg border border-dashed px-3 py-3">
+    <p className="text-[13px] font-medium">Nhập số tô đã lấy ra và đối chiếu</p>
+    {typeof expected === 'number' && <p className="text-[13px]">Hệ thống ghi nhận <strong className="font-semibold">{expected}</strong> {what}.</p>}
+    <FormField label="Số tô đã lấy ra" required error={errors.count || undefined} hint={compare || 'Nhập 0 nếu không lấy tô nào.'}>
+      <Input value={values.count} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { const count = event.target.value; setValues(previous => ({ ...previous, count })); setErrors(previous => ({ ...previous, count: '' })) }} />
+    </FormField>
+    {differs && <FormField label="Lý do lệch" required error={errors.note || undefined} hint={`${values.note.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+      <Textarea value={values.note} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => { const note = event.target.value; setValues(previous => ({ ...previous, note })); setErrors(previous => ({ ...previous, note: '' })) }} />
+    </FormField>}
+    {failure && <p role="alert" className="text-[13px] text-destructive">{failure}</p>}
+    <div className="flex flex-wrap gap-2">
+      <Button type="button" className={TOUCH} disabled={pending} onClick={save}>{pending ? 'Đang lưu…' : 'Xác nhận đối chiếu'}</Button>
+      <Button type="button" variant="outline" className={TOUCH} disabled={pending} onClick={back}>Quay lại thao tác cổng</Button>
+    </div>
+  </div>
 }
 
 /** Column, type (with what it allows) and instructions; a column that already has that type is refused before sending. */

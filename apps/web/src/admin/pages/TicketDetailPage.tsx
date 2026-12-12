@@ -149,7 +149,7 @@ function RestockEntry({ ticket, viewer }: { ticket: WorkOrder; viewer: TicketVie
     <p>{summary?.lines
       ? `Phiếu nạp ${summary.lines} dòng, kế hoạch ${summary.plannedTotal ?? 0} hộp, đã nạp ${summary.loadedTotal ?? 0} hộp${summary.varianceLines ? `, ${summary.varianceLines} dòng lệch kế hoạch` : ''}.`
       : 'Phiếu chưa có dòng nạp (ngăn, sản phẩm, số hộp): chưa check-in được cho tới khi quản trị viên lập kế hoạch.'}
-      {executes && !closed ? ' Màn nạp hàng dẫn bạn qua từng bước: check-in, rút hộp cũ, nạp theo dòng, đóng cổng nạp, check-out.' : ''}</p>
+      {executes && !closed ? ' Màn nạp hàng dẫn bạn qua từng bước: check-in, thao tác 6 nút của ngăn, nhập số tô đã nạp, đối chiếu và check-out.' : ''}</p>
     <p><Button asChild variant={executes && !closed ? 'default' : 'outline'} className="h-11 max-sm:w-full"><Link to={restockPath(ticket.id!)}>{label}</Link></Button></p>
   </div>
 }

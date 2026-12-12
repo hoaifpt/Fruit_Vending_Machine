@@ -1,6 +1,6 @@
 // Đợt 4 (ĐX-5): the six gate buttons inside the work order the worker is doing ("Việc theo cột" of the ticket page), so
-// the work is done from one place: each OPEN task of a column shows the pair it needs (take out → Mở/Đóng tất cả, stuck
-// bowl → Mở/Đóng ngăn dưới, gate check → all three), and a column whose gate is still open always shows its close.
+// the work is done from one place: every column with an OPEN task shows all six (luồng staff: pressed freely, a close
+// asks nothing), and a column whose gate is still open always shows its close.
 // What locks the buttons (machine not in Bảo trì, OFFLINE, a command running, no permission) is said once above them.
 // Rules: ./slot-control.ts, ./maintenance-commands.ts.
 import { useEffect, useRef, useState } from 'react'
@@ -86,7 +86,7 @@ export function useTicketGates(ticket: WorkOrder, tasks: readonly WorkOrderTask[
     if (!enabled || !slot) return null
     return <SlotControl machineId={machineId} slot={slot} summary={summaryOf(slotId)} workOrderId={ticket.id} attempts={attempts}
       scopeOf={(operation: GateOperation) => commandScope(ticket, tasks, slot.id, operation)}
-      lock={lock} onLocked={() => (lockRef as { current: HTMLDivElement | null }).current?.focus()} pairs={pairs}
+      lock={lock} onLocked={() => (lockRef as { current: HTMLDivElement | null }).current?.focus()} pairs={pairs} freeClose
       sent={command => {
         setFailure(''); setSent(command); commands.reload()
         toast.success(`Đã gửi lệnh “${commandLabel(command.operation)}”`, { description: `Ngăn ${command.slotCode ?? ''}. Chờ máy báo xong.` })

@@ -1,8 +1,8 @@
-// O4 Thực hiện phiếu nạp hàng (FE 7.2), made for a phone at the machine (390 px): one step per block with a progress bar:
-// (1) check in with a photo of the machine (the machine goes MAINTENANCE), (2) take the old bowls out with maintenance commands linked to
-// the work order (REMOVE_ITEM / EMPTY_COLUMN with a reason), (3) load each planned line from one batch (opening the refill
-// gate of the column when needed), (4) close every refill gate (CLOSE_REFILL), (5) compare plan and result, give a reason
-// for every line loaded ≠ planned, and check out with photos (V33; the machine is back on sale). Route /admin/tickets/:id/restock.
+// O4 Thực hiện phiếu nạp hàng (FE 7.2), made for a phone at the machine (390 px): one step per block with a progress bar.
+// Đợt 4 (luồng staff): (1) check in with a photo of the machine (the machine goes MAINTENANCE), (2) the six buttons of every
+// planned column, pressed freely, nothing asked at a close, (3) "Sang bước tiếp theo" once every gate is closed: the bowls
+// loaded per line, from the batch the Admin set on the line, (4) compare plan and result, a reason for every line loaded ≠
+// planned, and check out with photos (V33; the machine is back on sale). Route /admin/tickets/:id/restock.
 // API (api-contract/api.yaml, backend #64/#66/#68): GET /work-orders/{id}/restock (lines, loads, linked commands, bowls
 // removed by reason), POST .../restock-lines/{lineId}/loads (RESTOCK_EXECUTE, IN_PROGRESS, the assignee or an Admin),
 // POST /machines/{machineId}/slots/{slotId}/maintenance-commands with workOrderId and an Idempotency-Key, POST /check-out
@@ -11,9 +11,7 @@
 // reload lands on the right step. Nothing is deleted: bowls taken out stay in the history as REMOVED.
 // Backend #89/#93: commands go under this work order by its assignee; a work order with tasks allows only the
 // operations of its OPEN tasks, with the task's reason (a legacy one keeps the reason picker).
-// Đợt 4 (ĐX-5): the six gate buttons of ../slot-control-parts.tsx. Taking out: "Mở tất cả" → take bowls → "Đóng tất cả"
-// with the count and the reason. Loading: "Mở ngăn trên" → put bowls in → "Đóng ngăn trên" with the bowls of each line by
-// batch (the close records the loads). Every gate must be closed before the check-out.
+// Old bowls (expired, damaged) are taken out under their own work order (Việc theo cột of the ticket page).
 // V33 (ĐX-3): accepting happens on the detail page; check-in needs a photo of the machine and check-out at least one photo
 // of the result. No review step; the checklist (if any) sits under the steps while IN_PROGRESS.
 import { useEffect, useId, useRef, useState } from 'react'
@@ -22,7 +20,7 @@ import { Check, Lock as LockIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { ApiError } from '../../api/client.ts'
 import { machinesApi, maintenanceCommandsApi, restockApi, slotsApi, workOrderTasksApi, workOrdersApi } from '../../api/resources.ts'
-import type { GateOperation, InventorySummary, LinkedMaintenanceCommand, Machine, MaintenanceCommand, RestockLine, RestockView, Slot, WorkOrder, WorkOrderTask } from '../../api/resources.ts'
+import type { GateOperation, InventorySummary, LinkedMaintenanceCommand, Machine, MaintenanceCommand, RestockLine, RestockView, Slot, WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../../components/ui/input.tsx'
@@ -37,19 +35,19 @@ import {
   isMaintenanceMissing, machineLock, needsRefresh, runningCommand,
 } from '../maintenance-commands.ts'
 import type { Attempts, Lock } from '../maintenance-commands.ts'
-import { anyOpen, gateStateText, gatesOf } from '../slot-control.ts'
+import { ALL_PAIRS, anyOpen, gateStateText, gatesOf } from '../slot-control.ts'
 import type { Gate } from '../slot-control.ts'
 import { SlotControl } from '../slot-control-parts.tsx'
 import type { CommandScope } from '../work-order-tasks.ts'
-import { blockedText, commandScope, isLegacy, taskProgressText, taskTypeLabel, tasksOfSlot } from '../work-order-tasks.ts'
+import { commandScope, isLegacy } from '../work-order-tasks.ts'
 import { ReconcileDialog } from '../maintenance-parts.tsx'
 import { ChecklistPanel } from '../work-order-evidence-parts.tsx'
 import { useAttachments, useEvidenceViewer } from '../work-order-evidence-hooks.ts'
 import { PhotoPicker } from '../check-photos.tsx'
-import { useProductOptions } from '../options.ts'
+import { useBatchOptions, useProductOptions } from '../options.ts'
 import {
-  NEW_LINE, RESTOCK_STEPS, STEP_LABELS, bowls, columnState, columnText, describeCompleteError, describePlanError,
-  differenceText, leftToLoad, lineInputBody, linkedAttention, openGates, reconcile, removedText, restockCompleteBody,
+  NEW_LINE, RESTOCK_STEPS, STEP_LABELS, bowls, describeCompleteError, describeLineLoadError, describePlanError,
+  differenceText, leftToLoad, lineBatchText, lineInputBody, linkedAttention, reconcile, removedText, restockCompleteBody, typedLoad,
   restockStep, shownStep, stepProgress, stepState, updateLineBody, validateLine, varianceField,
 } from '../restock.ts'
 import type { LineValues, RestockStep, RestockStepKey } from '../restock.ts'
@@ -161,9 +159,9 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   // #93: the tasks of the work order (none for a legacy one), read again with everything else.
   const withTasks = !isLegacy(ticket)
   const tasks = useApi(signal => (withTasks ? workOrderTasksApi.list(ticketId, signal) : Promise.resolve(undefined)), `restock-tasks|${ticketId}|${withTasks}|${tick}|${ticket.version}`)
-  const gates = openGates(slots.data?.content)
-  const columnsOpen = (slots.data?.content ?? []).filter(slot => gatesOf(slot).lower).map(slot => slot.slotCode ?? '?')
-  const derived = restockStep({ status: ticket.status, lines, gatesOpen: gates.length, running, columnsOpen: columnsOpen.length })
+  const gates = (slots.data?.content ?? []).filter(slot => anyOpen(gatesOf(slot)))
+  const columnsOpen = gates.map(slot => slot.slotCode ?? '?')
+  const derived = restockStep({ status: ticket.status, lines, gatesOpen: gates.length, running })
   const [chosen, setChosen] = useState<RestockStepKey | null>(null)
   const step = shownStep(derived, chosen, gates.length)
   const executes = mayExecute(ticket, viewer) && !!ticket.assignee?.id
@@ -208,7 +206,6 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   const progress = stepProgress(step)
   const attention = linkedAttention(view.data?.maintenanceCommands)
   const commandBlock = { lock, lockRef, reloadMachine: machine.reload, running, waitRef, attention, reconcile: setReconciling, columnsOpen }
-  const scopeOf = { ticket, tasks: withTasks ? tasks.data : undefined, withTasks }
   const control: Control = {
     machineId, workOrderId: ticketId, attempts, lock: lock ?? (running ? RUNNING_LOCK : null), onLocked: () => lockRef.current?.focus(),
     scopeOf: slotId => operation => commandScope(ticket, withTasks ? tasks.data : undefined, slotId, operation),
@@ -244,13 +241,11 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
           </h2>
           {failure && <p role="alert" className={cn(ERROR_BOX, 'my-3')}>{failure}</p>}
           {step === 'start' && <StartStep ticket={ticket} viewer={viewer} lines={lines} executes={executes} busy={busy} start={start} />}
-          {step === 'remove' && <RemoveStep lines={lines} view={view.data} slots={slots.data?.content} summaries={summaries} readOnly={readOnly}
-            next={() => go('load')} block={commandBlock} scope={scopeOf} control={control} />}
-          {step === 'load' && <LoadStep lines={lines} slots={slots.data?.content} summaries={summaries} readOnly={!canLoad}
-            block={commandBlock} control={control} back={() => go('remove')} next={() => go('close')} />}
-          {step === 'close' && <CloseStep lines={lines} slots={slots.data?.content} summaries={summaries} readOnly={readOnly} block={commandBlock} control={control}
-            back={() => go('load')} next={() => go('reconcile')} />}
-          {step === 'reconcile' && <ReconcileStep ticket={ticket} lines={lines} readOnly={readOnly} back={() => go('load')}
+          {step === 'operate' && <OperateStep lines={lines} slots={slots.data?.content} summaries={summaries} readOnly={readOnly}
+            block={commandBlock} control={control} next={() => go('count')} />}
+          {step === 'count' && <CountStep ticketId={ticketId} lines={lines} readOnly={!canLoad} back={() => go('operate')}
+            saved={() => { go('reconcile'); refresh(); reloadTicket() }} />}
+          {step === 'reconcile' && <ReconcileStep ticket={ticket} lines={lines} readOnly={readOnly} back={() => go('operate')}
             completed={() => { reloadTicket(); refresh() }} stale={() => { setChosen(null); reloadTicket(); refresh() }} />}
           {step === 'done' && <DoneStep ticket={ticket} lines={lines} view={view.data} machine={machine.data} />}
         </section>}
@@ -263,16 +258,16 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
   </>
 }
 
-/** Five numbered steps with the current one marked (aria-current) and named in words, plus a bar. */
+/** The numbered steps with the current one marked (aria-current) and named in words, plus a bar. */
 function StepBar({ step, progress }: { step: RestockStep; progress: { index: number; total: number; label: string } }) {
   const percent = step === 'done' ? 100 : Math.round(((progress.index - 1) / progress.total) * 100)
   return <div role="group" aria-label="Tiến độ nạp hàng" className="grid gap-2">
     <div role="progressbar" aria-label="Tiến độ nạp hàng" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={step === 'done' ? progress.total : progress.index - 1}
-      aria-valuetext={step === 'done' ? 'Đã xong cả 5 bước' : `Bước ${progress.index}/${progress.total}: ${progress.label}`}
+      aria-valuetext={step === 'done' ? `Đã xong cả ${progress.total} bước` : `Bước ${progress.index}/${progress.total}: ${progress.label}`}
       className="h-2 overflow-hidden rounded-full bg-muted">
       <div className="h-full rounded-full bg-primary motion-safe:transition-[width]" style={{ width: `${percent}%` }} />
     </div>
-    <ol className="grid grid-cols-5 gap-1 text-center text-[11px] leading-tight sm:text-xs">
+    <ol className="grid grid-cols-4 gap-1 text-center text-[11px] leading-tight sm:text-xs">
       {RESTOCK_STEPS.map((key, index) => {
         const state = stepState(key, step)
         return <li key={key} aria-current={state === 'current' ? 'step' : undefined} className={cn('grid justify-items-center gap-1', state === 'todo' ? 'text-muted-foreground' : 'text-foreground', state === 'current' && 'font-semibold')}>
@@ -300,15 +295,13 @@ interface Control {
   sent: (command: MaintenanceCommand) => void; failed: (error: unknown) => void
 }
 const RUNNING_LOCK: Lock = { code: 'running', reason: 'Máy đang chạy một lệnh.', next: 'Chờ lệnh xong; trang tự cập nhật.' }
-function ColumnControl({ control, slot, summary, lines, readOnly, pairs }: {
-  control: Control; slot?: Slot; summary?: InventorySummary; lines?: readonly RestockLine[]; readOnly: boolean; pairs: readonly Gate[]
+function ColumnControl({ control, slot, summary, readOnly, pairs }: {
+  control: Control; slot?: Slot; summary?: InventorySummary; readOnly: boolean; pairs: readonly Gate[]
 }) {
   if (!slot || readOnly) return null
   return <SlotControl machineId={control.machineId} slot={slot} summary={summary} workOrderId={control.workOrderId} scopeOf={control.scopeOf(slot.id)}
-    lock={control.lock} onLocked={control.onLocked} attempts={control.attempts} lines={lines} pairs={pairs} sent={control.sent} failed={control.failed} />
+    lock={control.lock} onLocked={control.onLocked} attempts={control.attempts} pairs={pairs} freeClose sent={control.sent} failed={control.failed} />
 }
-/** #93: the work order and its tasks (undefined while loading; withTasks false for a legacy work order). */
-interface TaskScope { ticket: WorkOrder; tasks?: WorkOrderTask[]; withTasks: boolean }
 
 /** What blocks the commands now (lock with the next step), the command the machine is running, and a linked one in trouble. */
 function CommandState({ block, readOnly }: { block: CommandBlock; readOnly: boolean }) {
@@ -353,77 +346,83 @@ function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: W
   </div>
 }
 
-/** Step 2: per column, what is there now and "Mở tất cả" / "Đóng tất cả" to take bowls out (linked to the work order). */
-function RemoveStep({ lines, view, slots, summaries, readOnly, next, block, scope, control }: {
-  lines: readonly RestockLine[]; view: RestockView; slots?: readonly Slot[]; summaries: ApiState<Record<string, InventorySummary>>; readOnly: boolean
-  next: () => void; block: CommandBlock; scope: TaskScope; control: Control
-}) {
-  // Columns of the lines, plus those with a task (#93) and any column with an open gate.
-  const columns = unique([...lines.map(line => line.slotId ?? ''), ...(scope.tasks ?? []).map(task => task.slotId ?? ''),
-    ...(slots ?? []).filter(slot => anyOpen(gatesOf(slot))).map(slot => slot.id ?? '')]).filter(Boolean)
-  if (summaries.error && !summaries.data) return <ErrorState error={summaries.error} retry={summaries.reload} />
-  if (!summaries.data) return <Loading label="Đang đọc các tô trong ngăn…" rows={3} />
-  return <div className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Lấy tô hết hạn, hỏng hoặc nhả lỗi ra trước khi nạp: bấm “Mở tất cả”, lấy tô ra, rồi “Đóng tất cả” và ghi số tô đã lấy. Tô lấy ra không bị xóa, được ghi Đã rút kèm lý do.</p>
-    <CommandState block={block} readOnly={readOnly} />
-    {columns.map(slotId => {
-      const slot = slots?.find(candidate => candidate.id === slotId)
-      const slotCode = slot?.slotCode ?? lines.find(line => line.slotId === slotId)?.slotCode ?? ''
-      return <RemoveCard key={slotId} slotId={slotId} slotCode={slotCode} slot={slot} summary={summaries.data?.[slotId]} readOnly={readOnly} scope={scope} control={control} />
-    })}
-    <p className={NOTE_BOX}>{removedText(view.removedByReason)}</p>
-    {!readOnly && <Button type="button" className={BIG} disabled={!!block.running || block.columnsOpen.length > 0} onClick={next}>Tiếp tục: Nạp theo dòng</Button>}
-    {!readOnly && block.columnsOpen.length > 0 && <p className="text-[13px] text-muted-foreground">Đóng cổng dưới của ngăn {block.columnsOpen.join(', ')} trước khi nạp.</p>}
-  </div>
-}
-
-function RemoveCard({ slotId, slotCode, slot, summary, readOnly, scope, control }: {
-  slotId: string; slotCode: string; slot?: Slot; summary?: InventorySummary; readOnly: boolean; scope: TaskScope; control: Control
-}) {
-  const state = columnState(summary)
-  const slotTasks = tasksOfSlot(scope.tasks, slotId)
-  return <section aria-labelledby={`remove-${slotId}`} className={CARD}>
-    <h3 id={`remove-${slotId}`} tabIndex={-1} className={HEADING}>Ngăn {slotCode}</h3>
-    <p className="text-[13px] text-muted-foreground">{columnText(state)}</p>
-    {scope.withTasks && (slotTasks.length
-      ? <ul className="grid gap-1 text-[13px]" aria-label={`Việc của ngăn ${slotCode}`}>
-        {slotTasks.map(task => <li key={task.id} className="rounded-md bg-muted/40 px-2.5 py-1.5">
-          <span className="font-medium">{taskTypeLabel(task.type)}</span> · {task.status === 'OPEN' ? 'đang mở' : task.status === 'DONE' ? 'đã xong' : 'bỏ qua'}
-          {taskProgressText(task) ? <> · {taskProgressText(task)}</> : null}
-          {task.status === 'OPEN' && task.blockedReason ? <span className="block text-muted-foreground">{blockedText(task.blockedReason)}</span> : null}
-          {task.instructions ? <span className="block text-muted-foreground">Hướng dẫn: {task.instructions}</span> : null}
-        </li>)}
-      </ul>
-      : scope.tasks && <p className="text-[13px] text-muted-foreground">Phiếu không có việc lấy tô ra cho ngăn này: chỉ mở/đóng ngăn trên theo dòng nạp.</p>)}
-    <ColumnControl control={control} slot={slot} summary={summary} readOnly={readOnly} pairs={['ALL']} />
-  </section>
-}
-
-/** Step 3: per column, "Mở ngăn trên", put the bowls in, "Đóng ngăn trên" with the bowls of each line by batch. */
-function LoadStep({ lines, slots, summaries, readOnly, block, control, back, next }: {
+/** Step 2: every planned column (and any with a gate open) with its six buttons, pressed freely; then the counts. */
+function OperateStep({ lines, slots, summaries, readOnly, block, control, next }: {
   lines: readonly RestockLine[]; slots?: readonly Slot[]; summaries: ApiState<Record<string, InventorySummary>>
-  readOnly: boolean; block: CommandBlock; control: Control; back: () => void; next: () => void
+  readOnly: boolean; block: CommandBlock; control: Control; next: () => void
 }) {
-  const short = lines.reduce((total, line) => total + leftToLoad(line), 0)
-  const columns = unique(lines.map(line => line.slotId ?? '')).filter(Boolean)
+  const columns = unique([...lines.map(line => line.slotId ?? ''), ...(slots ?? []).filter(slot => anyOpen(gatesOf(slot))).map(slot => slot.id ?? '')]).filter(Boolean)
+  const open = block.columnsOpen
+  const waiting = !!block.running
   return <div className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Bấm “Mở ngăn trên”, xếp tô vào, rồi “Đóng ngăn trên” và ghi số tô đã nạp theo lô. Số mặc định là phần còn lại của kế hoạch.</p>
+    <p className="text-muted-foreground">Mỗi ngăn có đủ 6 nút: mở/đóng ngăn trên, mở/đóng ngăn dưới, mở/đóng tất cả. Bấm bao nhiêu lần cũng được để xếp tô vào. Nạp xong và đóng hết cổng thì bấm “Sang bước tiếp theo” để nhập số tô đã nạp.</p>
     <CommandState block={block} readOnly={readOnly} />
     {(summaries.error && !summaries.data) ? <ErrorState error={summaries.error} retry={summaries.reload} />
       : columns.map(slotId => {
         const slotLines = lines.filter(line => line.slotId === slotId)
         const slot = slots?.find(candidate => candidate.id === slotId)
         const summary = summaries.data?.[slotId]
-        return <section key={slotId} aria-labelledby={`load-${slotId}`} className={CARD}>
-          <h3 id={`load-${slotId}`} tabIndex={-1} className={HEADING}>Ngăn {slotLines[0]?.slotCode}</h3>
+        return <section key={slotId} aria-labelledby={`operate-${slotId}`} className={CARD}>
+          <h3 id={`operate-${slotId}`} tabIndex={-1} className={HEADING}>Ngăn {slot?.slotCode ?? slotLines[0]?.slotCode}</h3>
           {slotLines.map(line => <LineFigures key={line.id} line={line} summary={summary} />)}
-          <ColumnControl control={control} slot={slot} summary={summary} lines={slotLines} readOnly={readOnly} pairs={['UPPER']} />
+          {readOnly && slot && <p className="text-[13px] text-muted-foreground">{gateStateText(gatesOf(slot))}</p>}
+          <ColumnControl control={control} slot={slot} summary={summary} readOnly={readOnly} pairs={ALL_PAIRS} />
         </section>
       })}
-    {short > 0 && <p className={NOTE_BOX}>Còn {bowls(short)} chưa nạp theo kế hoạch. Nếu không đủ tô, vẫn tiếp tục được và ghi lý do ở bước Đối chiếu.</p>}
+    {!readOnly && <div className="grid gap-1">
+      <Button type="button" className={BIG} aria-disabled={open.length > 0 || waiting || undefined} onClick={() => { if (!open.length && !waiting) next() }}>Sang bước tiếp theo</Button>
+      {open.length > 0 && <p className="text-[13px] text-muted-foreground">Đóng hết cổng của ngăn {open.join(', ')} trước khi sang bước tiếp theo.</p>}
+      {!open.length && waiting && <p className="text-[13px] text-muted-foreground">Chờ máy làm xong lệnh đang chạy.</p>}
+    </div>}
+  </div>
+}
+
+/** Step 3: the bowls put in each line, from the line's batch (set by the Admin); saved as one load per line. */
+function CountStep({ ticketId, lines, readOnly, back, saved }: { ticketId: string; lines: readonly RestockLine[]; readOnly: boolean; back: () => void; saved: () => void }) {
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [failure, setFailure] = useState('')
+  const [pending, setPending] = useState(false)
+  async function save() {
+    if (pending) return
+    const problems: Record<string, string> = {}
+    const counts = lines.map(line => {
+      const count = typedLoad(values[line.id ?? ''] ?? '')
+      if (count === null) problems[line.id ?? ''] = 'Nhập số nguyên từ 0 đến 1000.'
+      else if (count > 0 && !line.batchId) problems[line.id ?? ''] = 'Dòng này chưa có lô: nhờ quản trị viên chọn lô trước.'
+      return { line, count: count ?? 0 }
+    })
+    if (Object.keys(problems).length) { setErrors(problems); return }
+    setPending(true); setFailure(''); setErrors({})
+    let done = 0
+    try {
+      for (const { line, count } of counts) {
+        if (!count) continue
+        await restockApi.load(ticketId, line.id!, { batchId: line.batchId!, quantity: count, acknowledgeExpiryInversion: true })
+        done += 1
+      }
+      toast.success('Đã ghi số tô đã nạp', { description: `${counts.reduce((sum, row) => sum + row.count, 0)} tô cho ${lines.length} dòng.` })
+      saved()
+    } catch (error) {
+      const at = counts.filter(row => row.count > 0)[done]
+      const shown = describeLineLoadError(error, at?.count, { slotCode: at?.line.slotCode ?? undefined, batchCode: at?.line.batchCode ?? undefined })
+      const text = shown.error instanceof ValidationError ? Object.values(shown.error.fieldErrors).join(' ') : errorMessage(shown.error)
+      if (at) setErrors({ [at.line.id ?? '']: text }); else setFailure(text)
+      if (done) setFailure(`Đã ghi ${done} dòng trước đó; dòng ngăn ${at?.line.slotCode ?? ''} chưa ghi được. Sửa rồi gửi lại (chỉ nhập phần chưa ghi).`)
+      if (done || shown.refresh) saved()
+    } finally { setPending(false) }
+  }
+  return <div className="grid gap-4 text-[14px]">
+    <p className="text-muted-foreground">Nhập số tô đã xếp vào từng ngăn. Lô do quản trị viên đặt sẵn trên phiếu.</p>
+    {lines.map(line => <FormField key={line.id} label={`Ngăn ${line.slotCode} · ${line.productName}`} required error={errors[line.id ?? ''] || undefined}
+      hint={`${lineBatchText(line)} · kế hoạch ${bowls(line.plannedQuantity ?? 0)}${(line.loadedQuantity ?? 0) > 0 ? `, đã ghi ${bowls(line.loadedQuantity ?? 0)} (nhập phần nạp thêm)` : ''}.`}>
+      <Input value={values[line.id ?? ''] ?? ''} inputMode="numeric" placeholder="0" disabled={readOnly} className="h-11 text-base sm:w-32 sm:text-sm"
+        onChange={event => { const value = event.target.value; setValues(previous => ({ ...previous, [line.id ?? '']: value })); setErrors(previous => ({ ...previous, [line.id ?? '']: '' })) }} />
+    </FormField>)}
+    {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
     {!readOnly && <div className="grid gap-2 sm:flex sm:flex-wrap">
-      <Button type="button" className={BIG} onClick={next}>Tiếp tục: Kiểm tra cổng</Button>
-      <Button type="button" variant="outline" className={BIG} onClick={back}>Quay lại: Lấy tô cũ ra</Button>
+      <Button type="button" className={BIG} disabled={pending} onClick={save}>{pending ? 'Đang ghi…' : 'Lưu và đối chiếu'}</Button>
+      <Button type="button" variant="outline" className={BIG} disabled={pending} onClick={back}>Quay lại: Thao tác ngăn</Button>
     </div>}
   </div>
 }
@@ -437,39 +436,12 @@ function LineFigures({ line, summary }: { line: RestockLine; summary?: Inventory
         {full ? <><Check aria-hidden="true" className="mr-1 inline size-4 text-primary" />Đã nạp đủ</> : `Còn ${bowls(leftToLoad(line))}`}
       </span>
     </div>
+    <p className="text-[13px] text-muted-foreground">{lineBatchText(line)}</p>
     <dl className="grid grid-cols-3 gap-2 text-center text-[13px]">
       <div className="rounded-md bg-muted/40 px-2 py-1.5"><dt className="text-muted-foreground">Kế hoạch</dt><dd className="font-semibold">{bowls(line.plannedQuantity ?? 0)}</dd></div>
       <div className="rounded-md bg-muted/40 px-2 py-1.5"><dt className="text-muted-foreground">Đã nạp</dt><dd className="font-semibold">{bowls(line.loadedQuantity ?? 0)}</dd></div>
       <div className="rounded-md bg-muted/40 px-2 py-1.5"><dt className="text-muted-foreground">Chỗ trống</dt><dd className="font-semibold">{summary ? `${summary.remainingCapacity ?? '—'}/${summary.capacity ?? '—'}` : '…'}</dd></div>
     </dl>
-    {(line.loads ?? []).length > 0 && <ul className="grid gap-1 text-[13px] text-muted-foreground" aria-label={`Các lần nạp ngăn ${line.slotCode}`}>
-      {(line.loads ?? []).map((load, index) => <li key={`${load.loadedAt}-${index}`}>{formatDateTime(load.loadedAt)} · {bowls(load.quantity ?? 0)} lô {load.batchCode}{load.actorName ? ` · ${load.actorName}` : ''}</li>)}
-    </ul>}
-  </div>
-}
-
-/** Step 4: every gate of the machine closed (the check-out is refused while one is open). */
-function CloseStep({ lines, slots, summaries, readOnly, block, control, back, next }: {
-  lines: readonly RestockLine[]; slots?: readonly Slot[]; summaries: ApiState<Record<string, InventorySummary>>; readOnly: boolean; block: CommandBlock; control: Control
-  back: () => void; next: () => void
-}) {
-  const loaded = lines.reduce((total, line) => total + (line.loadedQuantity ?? 0), 0)
-  const open = (slots ?? []).filter(slot => anyOpen(gatesOf(slot)))
-  return <div className="grid gap-3 text-[14px]">
-    <p className="text-muted-foreground">Đã nạp {bowls(loaded)} trong phiếu này. Mọi cổng phải đóng: ngăn có cổng mở không bán được và phiếu chưa check-out được.</p>
-    <CommandState block={block} readOnly={readOnly} />
-    {open.length
-      ? <ul className="grid gap-2" aria-label="Ngăn đang mở cổng">
-        {open.map(slot => <li key={slot.id} className={CARD}>
-          <ColumnControl control={control} slot={slot} summary={summaries.data?.[slot.id ?? '']} lines={lines.filter(line => line.slotId === slot.id)} readOnly={readOnly} pairs={[]} />
-          {readOnly && <span>Ngăn {slot.slotCode}: {gateStateText(gatesOf(slot))}</span>}
-        </li>)}
-      </ul>
-      : <p role="status" className={NOTE_BOX}><Check aria-hidden="true" className="mr-1 inline size-4 text-primary" />Mọi cổng của máy đã đóng.</p>}
-    {!readOnly && <div className="grid gap-2 sm:flex sm:flex-wrap">
-      {!open.length && <Button type="button" className={BIG} onClick={next}>Tiếp tục: Đối chiếu</Button>}
-      <Button type="button" variant="outline" className={BIG} onClick={back}>Quay lại: Nạp theo dòng</Button>
-    </div>}
   </div>
 }
 
@@ -534,7 +506,7 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
   }
   const differing = result.rows.filter(row => row.difference !== 0)
   return <div ref={formRef} className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Mọi cổng nạp đã đóng. So số hộp đã nạp với kế hoạch; dòng nào lệch phải có lý do để quản trị viên đối chiếu.</p>
+    <p className="text-muted-foreground">Mọi cổng đã đóng. So số tô đã nạp với kế hoạch; dòng nào lệch phải có lý do để quản trị viên đối chiếu.</p>
     <ReconcileTable lines={lines} reasons />
     {!readOnly && <>
       {differing.map(row => <FormField key={row.lineId} label={`Lý do lệch ngăn ${row.slotCode} (${row.text.toLowerCase()})`} required={!row.savedReason}
@@ -550,7 +522,7 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
       <p className="text-[13px] text-muted-foreground">Check-out xong, phiếu hoàn tất, máy tự bán lại, cảnh báo liên kết được đóng và hệ thống kiểm tra lại tồn kho của máy. Quản trị viên xem lại ở “Hồ sơ làm việc”. Phiếu đã hoàn tất không mở lại được.</p>
       <div className="grid gap-2 sm:flex sm:flex-wrap">
         <Button type="button" className={BIG} disabled={pending || !photos.length} onClick={complete}>{pending ? 'Đang gửi…' : 'Check-out'}</Button>
-        <Button type="button" variant="outline" className={BIG} disabled={pending} onClick={back}>Quay lại: Nạp thêm</Button>
+        <Button type="button" variant="outline" className={BIG} disabled={pending} onClick={back}>Quay lại: Thao tác ngăn</Button>
       </div>
     </>}
   </div>
@@ -602,7 +574,7 @@ function PlanPanel({ ticket, machineId, lines, slots, changed }: { ticket: WorkO
       <Button type="button" variant="ghost" className="max-sm:h-11" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>{open ? 'Thu gọn' : 'Sửa kế hoạch'}</Button>
     </div>
     {open && <div id={panelId} className="grid gap-3">
-      <p className="text-[13px] text-muted-foreground">Mỗi dòng là một ngăn, một sản phẩm và số hộp dự kiến. Dòng đã có hộp nạp vào thì không đổi được nữa (ghi chênh lệch ở bước Đối chiếu).</p>
+      <p className="text-[13px] text-muted-foreground">Mỗi dòng là một ngăn, một sản phẩm, lô hàng và số hộp dự kiến. Nhân viên nạp từ lô đặt ở đây (chưa chọn thì dùng lô hết hạn sớm nhất). Dòng đã có hộp nạp vào thì không đổi được nữa (ghi chênh lệch ở bước Đối chiếu).</p>
       {lines.map(line => <PlanLine key={line.id} ticketId={ticket.id!} line={line} capacity={slots?.find(slot => slot.id === line.slotId)?.capacity} changed={changed} remove={() => setRemoving(line)} />)}
       {adding
         ? <AddLine ticketId={ticket.id!} machineId={machineId} slots={slots} close={() => setAdding(false)} changed={changed} />
@@ -650,9 +622,12 @@ function PlanLine({ ticketId, line, capacity, changed, remove }: { ticketId: str
       <span className="font-medium">Ngăn {line.slotCode} · {line.productName}</span>
       {loaded
         ? <span className="text-[13px] text-muted-foreground">Kế hoạch {bowls(line.plannedQuantity ?? 0)}, đã nạp {bowls(line.loadedQuantity ?? 0)}: không đổi được nữa.</span>
-        : <FormField label="Số hộp dự kiến" error={error || undefined} hint={capacity ? `Tối đa ${bowls(capacity)} (sức chứa ngăn).` : undefined}>
-          <Input id={inputId} value={value} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { setValue(event.target.value); setError('') }} />
-        </FormField>}
+        : <>
+          <FormField label="Số hộp dự kiến" error={error || undefined} hint={capacity ? `Tối đa ${bowls(capacity)} (sức chứa ngăn).` : undefined}>
+            <Input id={inputId} value={value} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { setValue(event.target.value); setError('') }} />
+          </FormField>
+          <LineBatch ticketId={ticketId} line={line} changed={changed} />
+        </>}
     </div>
     {!loaded && <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" className="h-11" disabled={pending} onClick={save}>{pending ? 'Đang lưu…' : 'Lưu'}</Button>
@@ -661,10 +636,38 @@ function PlanLine({ ticketId, line, capacity, changed, remove }: { ticketId: str
   </div>
 }
 
+/** Đợt 4: the batch the Staff loads the line from; changing it saves at once (only while nothing was loaded). */
+function LineBatch({ ticketId, line, changed }: { ticketId: string; line: RestockLine; changed: () => void }) {
+  const batches = useBatchOptions(line.productId ?? '')
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState(false)
+  async function choose(batchId: string) {
+    if (!batchId || batchId === line.batchId || pending) return
+    setPending(true); setError('')
+    try {
+      await restockApi.updateLine(ticketId, line.id!, { batchId })
+      toast.success('Đã đổi lô của dòng', { description: `Ngăn ${line.slotCode}` })
+      changed()
+    } catch (failure) {
+      const shown = describePlanError(failure)
+      setError(errorMessage(shown.error))
+      if (shown.stale) changed()
+    } finally { setPending(false) }
+  }
+  const current = line.batchId && !batches.some(option => option.value === line.batchId) ? [{ value: line.batchId, label: line.batchCode ?? line.batchId }] : []
+  return <FormField label="Lô hàng" error={error || undefined} hint={lineBatchText(line)}>
+    <NativeSelect value={line.batchId ?? ''} disabled={pending} className="h-11 text-base sm:text-sm" onChange={event => void choose(event.target.value)}>
+      {!line.batchId && <option value="">Chọn lô…</option>}
+      {[...current, ...batches].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+    </NativeSelect>
+  </FormField>
+}
+
 function AddLine({ ticketId, machineId, slots, close, changed }: { ticketId: string; machineId: string; slots?: readonly Slot[]; close: () => void; changed: () => void }) {
   const products = useProductOptions(true)
-  const form = useForm<LineValues>({ ...NEW_LINE })
+  const form = useForm<LineValues>({ ...NEW_LINE, batchId: '' })
   const { values, errors } = form
+  const batches = useBatchOptions(values.productId)
   const [failure, setFailure] = useState('')
   const [pending, setPending] = useState(false)
   const usable = (slots ?? []).filter(slot => slot.machineId === machineId && slot.status !== 'INACTIVE')
@@ -676,7 +679,7 @@ function AddLine({ ticketId, machineId, slots, close, changed }: { ticketId: str
     if (Object.keys(problems).length) { form.setErrors(problems); return }
     setPending(true)
     try {
-      await restockApi.addLine(ticketId, lineInputBody(values))
+      await restockApi.addLine(ticketId, values.batchId ? { ...lineInputBody(values), batchId: values.batchId } : lineInputBody(values))
       toast.success('Đã thêm dòng nạp')
       changed(); close()
     } catch (error) {
@@ -687,7 +690,7 @@ function AddLine({ ticketId, machineId, slots, close, changed }: { ticketId: str
     }
   }
   return <div className="grid gap-3 rounded-lg border border-dashed px-3.5 py-3">
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2">
       <FormField label="Ngăn" required error={errors.slotId || undefined}>
         <NativeSelect value={values.slotId} className="h-11 text-base sm:text-sm" onChange={event => form.set('slotId')(event.target.value)}>
           <option value="">Chọn ngăn…</option>
@@ -698,6 +701,12 @@ function AddLine({ ticketId, machineId, slots, close, changed }: { ticketId: str
         <NativeSelect value={values.productId} className="h-11 text-base sm:text-sm" onChange={event => form.set('productId')(event.target.value)}>
           <option value="">Chọn sản phẩm…</option>
           {products.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </NativeSelect>
+      </FormField>
+      <FormField label="Lô hàng" hint="Để trống: dùng lô hết hạn sớm nhất của sản phẩm.">
+        <NativeSelect value={values.batchId} disabled={!values.productId} className="h-11 text-base sm:text-sm" onChange={event => form.set('batchId')(event.target.value)}>
+          <option value="">{values.productId ? 'Lô hết hạn sớm nhất' : 'Chọn sản phẩm trước'}</option>
+          {batches.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
       <FormField label="Số hộp dự kiến" required error={errors.plannedQuantity || undefined}>

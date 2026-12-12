@@ -26,16 +26,18 @@ export const bowls = (value: number) => `${n(value)} hộp`
 
 // ---- steps
 
-export const RESTOCK_STEPS = ['start', 'remove', 'load', 'close', 'reconcile'] as const
+// Đợt 4 (luồng staff): check-in → the six buttons of the planned columns, pressed freely → "Sang bước tiếp theo" (every
+// gate closed) → the bowls loaded per line, from the batch the Admin set → plan against result and check-out.
+export const RESTOCK_STEPS = ['start', 'operate', 'count', 'reconcile'] as const
 export type RestockStepKey = typeof RESTOCK_STEPS[number]
 /** `done`: the work order is DONE or CANCELLED, only the summary is shown. */
 export type RestockStep = RestockStepKey | 'done'
 
 export const STEP_LABELS: Readonly<Record<RestockStepKey, string>> = {
-  start: 'Check-in', remove: 'Rút hộp cũ', load: 'Nạp theo dòng', close: 'Đóng cổng nạp', reconcile: 'Đối chiếu, check-out',
+  start: 'Check-in', operate: 'Thao tác ngăn', count: 'Nhập số tô đã nạp', reconcile: 'Đối chiếu, check-out',
 }
-/** Steps the person may move between freely while the work order is IN_PROGRESS. */
-export const WORK_STEPS: readonly RestockStepKey[] = ['remove', 'load', 'close', 'reconcile']
+/** Steps the person may move between while the work order is IN_PROGRESS. */
+export const WORK_STEPS: readonly RestockStepKey[] = ['operate', 'count', 'reconcile']
 
 export function restockPath(ticketId: string): string {
   return `${TICKETS_PATH}/${encodeURIComponent(ticketId)}/restock`
@@ -45,11 +47,11 @@ export { hasRestockLines }
 export interface StepInput {
   status: WorkOrder['status']
   lines: readonly Pick<RestockLine, 'plannedQuantity' | 'loadedQuantity'>[]
-  /** Columns of the lines whose refill gate is open (slot.refillGateOpen). */
+  /** Columns of the machine with a gate open. */
   gatesOpen: number
   /** The machine's unfinished maintenance command, if any (only its operation matters). */
   running?: { operation?: MaintenanceOperation | string }
-  /** #91: columns of the machine open for emptying (EMPTY_COLUMN done, CLOSE_COLUMN not yet): the work stays on "Rút hộp cũ". */
+  /** #91: columns of the machine open for emptying (EMPTY_COLUMN done, CLOSE_COLUMN not yet): the work stays on "Thao tác ngăn". */
   columnsOpen?: number
 }
 
@@ -59,31 +61,36 @@ const plannedOf = (line: Pick<RestockLine, 'plannedQuantity'>) => line.plannedQu
 /**
  * Step to resume at, from server data only:
  * DONE / CANCELLED → done; not IN_PROGRESS → start;
- * a running REMOVE_ITEM / EMPTY_COLUMN → remove, OPEN_REFILL → load, CLOSE_REFILL → close;
- * a gate of the lines open → load, or close once every line is loaded in full;
- * all gates closed: something loaded → reconcile, nothing loaded yet → remove (old bowls come out first).
+ * a command running or a gate open → operate (the buttons are where the work is);
+ * all gates closed: something loaded → reconcile, nothing loaded yet → operate.
  */
 export function restockStep(input: StepInput): RestockStep {
   if (input.status === 'DONE' || input.status === 'CANCELLED') return 'done'
   if (input.status !== 'IN_PROGRESS') return 'start'
-  const operation = input.running?.operation
-  // Đợt 4 (ĐX-5): "Mở/Đóng tất cả" belong to taking bowls out, "Mở/Đóng ngăn trên" to loading.
-  if (operation === 'REMOVE_ITEM' || operation === 'EMPTY_COLUMN' || operation === 'CLOSE_COLUMN' || operation === 'OPEN_ALL' || operation === 'CLOSE_ALL' || (input.columnsOpen ?? 0) > 0) return 'remove'
-  if (operation === 'OPEN_REFILL' || operation === 'OPEN_UPPER' || operation === 'CLOSE_UPPER') return 'load'
-  if (operation === 'CLOSE_REFILL') return 'close'
-  const full = input.lines.length > 0 && input.lines.every(line => loadedOf(line) >= plannedOf(line))
-  if (input.gatesOpen > 0) return full ? 'close' : 'load'
-  return input.lines.some(line => loadedOf(line) > 0) ? 'reconcile' : 'remove'
+  if (input.running || input.gatesOpen > 0 || (input.columnsOpen ?? 0) > 0) return 'operate'
+  return input.lines.some(line => loadedOf(line) > 0) ? 'reconcile' : 'operate'
 }
 
 /**
  * What is shown: the person's choice among the work steps while the work order is IN_PROGRESS, otherwise the derived
- * step. "Đối chiếu" is never shown while a gate is open (completing would be refused with REFILL_GATE_OPEN).
+ * step. Typing the counts and the check-out come only once every gate is closed.
  */
 export function shownStep(derived: RestockStep, chosen: RestockStepKey | null, gatesOpen = 0): RestockStep {
   if (!chosen || derived === 'done' || derived === 'start' || !WORK_STEPS.includes(chosen)) return derived
-  if (chosen === 'reconcile' && gatesOpen > 0) return derived
+  if (chosen !== 'operate' && gatesOpen > 0) return 'operate'
   return chosen
+}
+
+/** Bowls typed for one line at "Nhập số tô đã nạp": a whole number 0..1000; '' counts as 0. */
+export function typedLoad(raw: string): number | null {
+  const text = raw.trim()
+  if (!text) return 0
+  return /^\d{1,4}$/.test(text) && Number(text) <= LOAD_MAX_PER_REQUEST ? Number(text) : null
+}
+/** "Lô B-0412 · HSD 14/12" or why there is none. */
+export function lineBatchText(line: Pick<RestockLine, 'batchCode' | 'batchChosen'>): string {
+  if (!line.batchCode) return 'Chưa có lô còn hạn cho sản phẩm này: nhờ quản trị viên chọn lô.'
+  return `Lô ${line.batchCode}${line.batchChosen === false ? ' (hết hạn sớm nhất, hệ thống chọn)' : ''}`
 }
 
 /** Position for the progress bar: 1-based, and how many steps are behind. `done` counts as after the last step. */
@@ -291,8 +298,7 @@ export function describeCompleteError(error: unknown, rows: readonly ReconcileRo
   if (code === 'RESTOCK_VARIANCE_REASON_REQUIRED') {
     return { error: new ValidationError(Object.fromEntries(rows.filter(row => row.difference !== 0 && !row.savedReason).map(row => [varianceField(row.lineId), VARIANCE_REQUIRED]))), stale: false }
   }
-  if (code === 'REFILL_GATE_OPEN') return { error: new ApiError(409, 'Còn ngăn đang mở cổng nạp. Quay lại bước “Đóng cổng nạp” rồi hoàn tất.'), stale: true }
-  if (code === 'COLUMN_OPEN') return { error: new ApiError(409, 'Một cột của máy còn đang mở để xả. Quay lại bước “Rút hộp cũ”, gửi “Đóng cột, hoàn tất xả” rồi gửi lại.'), stale: true }
+  if (code === 'REFILL_GATE_OPEN' || code === 'COLUMN_OPEN') return { error: new ApiError(409, 'Còn ngăn đang mở cổng. Quay lại bước “Thao tác ngăn”, đóng hết cổng rồi check-out.'), stale: true }
   if (code === 'TASKS_INCOMPLETE') return { error: new ApiError(409, taskErrorText('TASKS_INCOMPLETE')), stale: true }
   if (code === 'MACHINE_COMMAND_IN_PROGRESS') return { error: new ApiError(409, 'Còn lệnh bảo trì chưa xong hoặc chờ đối soát. Chờ lệnh xong (hoặc đối soát ở thẻ Bảo trì của máy) rồi hoàn tất.'), stale: true }
   if (error.status === 409) return { error: new ApiError(409, RESTOCK_STALE), stale: true }

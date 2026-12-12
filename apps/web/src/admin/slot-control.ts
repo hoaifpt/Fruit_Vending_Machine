@@ -67,17 +67,16 @@ export function gateOpenTooLong(slot: Pick<Slot, 'gateOpenedAt'> & Parameters<ty
 // ---- the buttons
 
 /** The pair of buttons each task of a work order needs (Đợt 4: shown inside the task). */
-export const TASK_PAIRS: Readonly<Record<string, readonly Gate[]>> = {
-  REMOVE_EXPIRED: ['ALL'], REMOVE_DAMAGED: ['ALL'], EMPTY_COLUMN: ['ALL'], REMOVE_JAMMED: ['LOWER'], GATE_SERVICE: ['UPPER', 'ALL', 'LOWER'],
-}
-export const pairsOfTask = (type: string | undefined): readonly Gate[] => TASK_PAIRS[type ?? ''] ?? ['UPPER', 'ALL', 'LOWER']
+/** Đợt 4 (luồng staff): every task shows all six buttons, in this order: trên, dưới, tất cả. */
+export const ALL_PAIRS: readonly Gate[] = ['UPPER', 'LOWER', 'ALL']
+export const pairsOfTask = (_type?: string): readonly Gate[] => ALL_PAIRS
 
 export interface ButtonState { blocked?: string; /** The close of an open gate: the next step. */ next?: boolean }
 type Summary = Pick<InventorySummary, 'occupiedCount' | 'reservedCount' | 'remainingCapacity'> | undefined
 /**
  * Whether one button can be pressed now, and why not. Opening needs that gate closed and no bowl held for an unfinished
- * order (the machine would drop it); "Mở tất cả" also needs a bowl to take out. A close is never blocked: it is how a
- * gate is made safe, even when the server already thinks it is closed.
+ * order (the machine would drop it). Đợt 4 (luồng staff): no limit on how often or in which order the buttons are pressed;
+ * an empty or full column does not lock them. A close is never blocked: it is how a gate is made safe.
  */
 export function buttonState(operation: GateOperation, gates: GateState, summary: Summary): ButtonState {
   const gate = GATE_OF[operation]
@@ -85,8 +84,6 @@ export function buttonState(operation: GateOperation, gates: GateState, summary:
   if (!isOpening(operation)) return { next: gate === 'ALL' ? gates.lower && gates.upper : open }
   if (open) return { blocked: gate === 'ALL' ? 'Cả hai cổng đã mở.' : `Cổng ${gate === 'LOWER' ? 'dưới' : 'trên'} đã mở.` }
   if ((summary?.reservedCount ?? 0) > 0) return { blocked: `Ngăn có ${summary!.reservedCount} tô đang giữ cho đơn chưa xong. Chờ đơn kết thúc rồi mở.` }
-  if (gate === 'ALL' && summary && (summary.occupiedCount ?? 0) === 0) return { blocked: 'Ngăn đang trống, không có tô nào để lấy ra.' }
-  if (gate === 'UPPER' && summary && summary.remainingCapacity === 0) return { blocked: 'Ngăn đã đầy, không còn chỗ nạp.' }
   return {}
 }
 

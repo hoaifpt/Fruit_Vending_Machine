@@ -18,7 +18,7 @@ import { createAttempts, sendMaintenanceCommand } from '../src/admin/maintenance
 import {
   NEW_LINE, RESTOCK_NOT_ASSIGNEE, RESTOCK_STALE, VARIANCE_REQUIRED, bowls, columnState, columnText, defaultQuantity, describeCompleteError, describeLineLoadError,
   describePlanError, differenceText, leftToLoad, lineInputBody, manualRestockLines, planConflictText, lineLoadBody, linkedAttention, openGates, reconcile, removedText, restockCompleteBody, restockPath,
-  restockStep, shownStep, stepProgress, stepState, suggestionText, updateLineBody, validateLine, varianceField,
+  restockStep, shownStep, stepProgress, stepState, suggestionText, updateLineBody, validateLine, varianceField, typedLoad, lineBatchText,
 } from '../src/admin/restock.ts'
 
 const yaml = readMonorepoFile('api-contract/api.yaml')?.replace(/\r\n/g, '\n')
@@ -67,32 +67,37 @@ test('contract: restock view, lines (POST/PATCH/DELETE), loads, suggestions, res
 
 // ---- steps from server data
 
-test('step: not started → start; a running removal → remove, OPEN_REFILL → load, CLOSE_REFILL → close; done when DONE/CANCELLED', () => {
+test('step (Đợt 4 luồng staff): not started → start; a command running or a gate open → operate; done when DONE/CANCELLED', () => {
   const lines = [line(4, 0)]
   assert.equal(restockStep({ status: 'ASSIGNED', lines, gatesOpen: 0 }), 'start')
   assert.equal(restockStep({ status: 'OPEN', lines, gatesOpen: 0 }), 'start')
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines, gatesOpen: 0, running: { operation: 'EMPTY_COLUMN' } }), 'remove')
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines, gatesOpen: 0, running: { operation: 'OPEN_REFILL' } }), 'load')
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines, gatesOpen: 1, running: { operation: 'CLOSE_REFILL' } }), 'close')
+  assert.equal(restockStep({ status: 'IN_PROGRESS', lines, gatesOpen: 0, running: { operation: 'OPEN_UPPER' } }), 'operate')
+  assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 2)], gatesOpen: 1 }), 'operate')
   assert.equal(restockStep({ status: 'DONE', lines, gatesOpen: 0 }), 'done')
   assert.equal(restockStep({ status: 'CANCELLED', lines, gatesOpen: 1 }), 'done')
 })
 
-test('step: gates closed and nothing loaded → remove; a gate open → load, or close once every line is full; loaded and closed → reconcile', () => {
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 0)], gatesOpen: 0 }), 'remove')
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 1)], gatesOpen: 1 }), 'load')
-  assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 4)], gatesOpen: 1 }), 'close')
+test('step: gates closed and nothing loaded → operate; something loaded and every gate closed → reconcile', () => {
+  assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 0)], gatesOpen: 0 }), 'operate')
   assert.equal(restockStep({ status: 'IN_PROGRESS', lines: [line(4, 2)], gatesOpen: 0 }), 'reconcile')
 })
 
-test('shown step: free moves between the work steps while IN_PROGRESS; reconcile never with a gate open', () => {
-  assert.equal(shownStep('remove', 'load'), 'load')
-  assert.equal(shownStep('load', 'reconcile', 1), 'load')
-  assert.equal(shownStep('reconcile', 'close', 0), 'close')
-  assert.equal(shownStep('start', 'load'), 'start')
-  assert.equal(shownStep('done', 'load'), 'done')
-  assert.deepEqual(stepProgress('load'), { index: 3, total: 5, label: 'Nạp theo dòng' })
-  assert.deepEqual(['start', 'remove', 'load', 'close', 'reconcile'].map(key => stepState(key, 'load')), ['done', 'done', 'current', 'todo', 'todo'])
+test('shown step: operate → count → reconcile while IN_PROGRESS; counts and check-out never with a gate open', () => {
+  assert.equal(shownStep('operate', 'count'), 'count')
+  assert.equal(shownStep('operate', 'count', 1), 'operate')
+  assert.equal(shownStep('reconcile', 'operate', 0), 'operate')
+  assert.equal(shownStep('reconcile', 'reconcile', 2), 'operate')
+  assert.equal(shownStep('start', 'count'), 'start')
+  assert.equal(shownStep('done', 'count'), 'done')
+  assert.deepEqual(stepProgress('count'), { index: 3, total: 4, label: 'Nhập số tô đã nạp' })
+  assert.deepEqual(['start', 'operate', 'count', 'reconcile'].map(key => stepState(key, 'count')), ['done', 'done', 'current', 'todo'])
+  assert.equal(typedLoad(''), 0)
+  assert.equal(typedLoad(' 6 '), 6)
+  assert.equal(typedLoad('1001'), null)
+  assert.equal(typedLoad('2,5'), null)
+  assert.equal(lineBatchText({ batchCode: 'B-1', batchChosen: true }), 'Lô B-1')
+  assert.match(lineBatchText({ batchCode: 'B-1', batchChosen: false }), /hệ thống chọn/)
+  assert.match(lineBatchText({ batchCode: null }), /quản trị viên chọn lô/)
 })
 
 // ---- columns, commands, gates
@@ -159,7 +164,7 @@ test('errors: capacity like FE 4.3, expiry inversion to confirm, wrong batch, st
   assert.equal(describeLineLoadError(new ApiError(404, 'x'), 5, room).error.message, RESTOCK_NOT_ASSIGNEE)
   const rows = reconcile([line(4, 2, { id: 'b' })]).rows
   assert.equal(describeCompleteError(new ApiError(409, 'RESTOCK_VARIANCE_REASON_REQUIRED: x'), rows).error.fieldErrors[varianceField('b')], VARIANCE_REQUIRED)
-  assert.match(describeCompleteError(new ApiError(409, 'REFILL_GATE_OPEN: x'), rows).error.message, /Đóng cổng nạp/)
+  assert.match(describeCompleteError(new ApiError(409, 'REFILL_GATE_OPEN: x'), rows).error.message, /đóng hết cổng/)
   assert.match(describeCompleteError(new ApiError(409, 'MACHINE_COMMAND_IN_PROGRESS: x'), rows).error.message, /lệnh bảo trì chưa xong/)
   assert.equal(bowls(3), '3 hộp')
 })
@@ -249,6 +254,30 @@ test('mock: planning (RESTOCK_PLAN): add, change and take out a line while nothi
   await signIn(state, 'admin')
   await rejects(restockApi.updateLine(WO_RESTOCK, LINE_A2, { plannedQuantity: 1 }), 409, error => error.message.startsWith('LINE_ALREADY_LOADED'))
   await rejects(restockApi.removeLine(WO_RESTOCK, LINE_A2), 409, error => error.message.startsWith('LINE_ALREADY_LOADED'))
+})
+
+test('mock Đợt 4 luồng staff: the line carries its batch (first to expire, or the Admin\'s); free gates; the counts load from it', async () => {
+  const { state } = setup()
+  await signIn(state, 'admin')
+  const before = (await restockApi.view(WO_RESTOCK)).lines.find(row => row.id === LINE_A2)
+  assert.deepEqual([before.batchId, before.batchChosen], [BATCH_WATERMELON, false], 'no batch set: the one that expires first')
+  const later = await batchesApi.create({ batchCode: 'WM-LATE', productId: WATERMELON, manufacturedAt: new Date(state.clock - 3_600_000).toISOString(), expiresAt: new Date(state.clock + 5 * 86_400_000).toISOString(), quantity: 10 })
+  await rejects(restockApi.updateLine(WO_RESTOCK, LINE_A2, { batchId: BATCH_MIXED }), 409, error => error.message.startsWith('BATCH_PRODUCT_MISMATCH'))
+  const chosen = await restockApi.updateLine(WO_RESTOCK, LINE_A2, { batchId: later.id })
+  assert.deepEqual([chosen.batchId, chosen.batchCode, chosen.batchChosen], [later.id, 'WM-LATE', true])
+  await signIn(state, 'staff')
+  await checkInWork(WO_RESTOCK)
+  // Any of the six buttons on a planned column, closes carry nothing.
+  const gate = async operation => {
+    const command = await maintenanceCommandsApi.gate(MACHINE_1, A2, { operation, workOrderId: WO_RESTOCK }, `restock-gate-${operation}-${state.clock}`)
+    state.clock += 4_000
+    assert.equal((await maintenanceCommandsApi.get(command.id)).status, 'COMPLETED', operation)
+  }
+  for (const operation of ['OPEN_UPPER', 'CLOSE_UPPER', 'OPEN_LOWER', 'CLOSE_LOWER', 'OPEN_UPPER', 'CLOSE_UPPER']) await gate(operation)
+  const line = (await restockApi.view(WO_RESTOCK)).lines.find(row => row.id === LINE_A2)
+  assert.equal(line.loadedQuantity, 0, 'closing records nothing')
+  const loaded = await restockApi.load(WO_RESTOCK, LINE_A2, { batchId: line.batchId, quantity: 2, acknowledgeExpiryInversion: true })
+  assert.deepEqual([loaded.line.loadedQuantity, loaded.line.loads[0].batchCode], [2, 'WM-LATE'])
 })
 
 test('mock: suggestions per slot and a RESTOCK work order from them (lines, stock alerts linked); nothing to restock is 409', async () => {

@@ -12,7 +12,7 @@ import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-sche
 import { copyPlanChecklist, planChecklistView, requireChecklist, reviewFields } from './work-order-evidence.ts'
 import { readImage } from './media.ts'
 import type { WorkLog, WorkOrderFlowEvent, WorkOrderFlowEventType, WorkOrderStatusRead } from '../drafts/work-order-flow'
-import { addTasks, alertTasks, commandTaskScope, copyPlanTasks, planTaskViews, requireOperator, requireTasksDone, settleTasks, taskFields } from './work-order-tasks.ts'
+import { addTasks, alertTasks, commandTaskScope, copyPlanTasks, planTaskViews, requireOperator, requireTasksDone, settleTasks, taskFields, taskReason, tasksOf } from './work-order-tasks.ts'
 import { refillSuggestion, settingsOf, thresholdOf } from './stock.ts'
 import { adminIds, notify, notifyWorkOrderEvent } from './notifications.ts'
 import { resolveReportsOnHandover } from './customer-reports.ts'
@@ -52,6 +52,8 @@ export type MockWorkOrderEvent = WorkOrderFlowEvent & { id: string; workOrderId:
 export interface MockRestockLine {
   id: string; workOrderId: string; slotId: string; slotCode: string; productId: string; productName: string
   plannedQuantity: number; loadedQuantity: number; varianceReason: string | null; loads: S['RestockLoad'][]
+  /** Đợt 4: the batch the Admin set for the line (null/absent: the oldest batch still in date, see lineBatch). */
+  batchId?: string | null
 }
 export interface MockMaintenanceCommand {
   id: string; commandCode: string; machineId: string; slotId: string | null; operation: Operation; status: CommandStatus
@@ -271,8 +273,10 @@ function listOrders(ctx: HandlerContext, mine: boolean): Reply {
 
 /** Lines of POST /work-orders or POST .../restock-lines: slot of the machine, slot not INACTIVE, product ACTIVE, ≤ capacity, one per (slot, product). */
 function checkLine(ctx: HandlerContext, order: Pick<MockWorkOrder, 'id' | 'machineId'>, input: unknown, existing: MockRestockLine[], field = ''): MockRestockLine {
-  const form = new Form(input, ['slotId', 'productId', 'plannedQuantity'])
+  const form = new Form(input, ['slotId', 'productId', 'plannedQuantity', 'batchId'])
   const slotId = form.text('slotId'), productId = form.text('productId'), planned = form.integer('plannedQuantity', 1, 1000)
+  const rawBatch = (input as Record<string, unknown> | null)?.batchId
+  const batchId = typeof rawBatch === 'string' && rawBatch ? rawBatch : null
   const slot = ctx.store.slots.find(candidate => candidate.id === slotId)
   if (slotId && (!slot || slot.machineId !== order.machineId)) form.reject('slotId', 'Slot does not belong to the machine of the work order')
   if (slot && planned > (slot.capacity ?? 0)) form.reject('plannedQuantity', `Must be at most the slot capacity (${slot.capacity})`)
@@ -283,9 +287,10 @@ function checkLine(ctx: HandlerContext, order: Pick<MockWorkOrder, 'id' | 'machi
   if (!product) throw notFound('Product not found')
   if (product.status !== 'ACTIVE') throw conflict(`PRODUCT_INACTIVE: product ${product.sku} is not ACTIVE`)
   if (existing.some(line => line.slotId === slotId && line.productId === productId)) throw conflict(`DUPLICATE_LINE: slot ${slot!.slotCode} already has a line for ${product.name}`)
+  if (batchId) checkLineBatch(ctx.store, product.id!, batchId, ctx.now)
   return {
     id: newId(), workOrderId: order.id, slotId: slot!.id!, slotCode: slot!.slotCode ?? '', productId: product.id!, productName: product.name ?? '',
-    plannedQuantity: planned, loadedQuantity: 0, varianceReason: null, loads: [],
+    plannedQuantity: planned, loadedQuantity: 0, varianceReason: null, loads: [], batchId,
   }
 }
 
@@ -343,7 +348,31 @@ export function workOrderFromAlert(ctx: HandlerContext, alert: MockAlert): Reply
 
 // ---- restock
 
-function restockView(store: MockStore, order: MockWorkOrder) {
+/**
+ * Đợt 4: the batch the line is loaded from, set by the Admin; a line without one gets the batch of its product that
+ * expires first and still has bowls left (first expired, first out), so the Staff only types how many bowls went in.
+ */
+export function lineBatch(store: MockStore, line: Pick<MockRestockLine, 'batchId' | 'productId'>, now: number): MockStore['batches'][number] | undefined {
+  if (line.batchId) return store.batches.find(batch => batch.id === line.batchId)
+  return store.batches
+    .filter(batch => batch.productId === line.productId && Date.parse(batch.expiresAt) > now + HOLD_MS
+      && store.items.filter(item => item.batchId === batch.id).length < batch.quantity && (batch as { saleStopped?: boolean }).saleStopped !== true)
+    .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt))[0]
+}
+function lineView(store: MockStore, line: MockRestockLine, now: number) {
+  const { loads, batchId: _set, ...rest } = line
+  const batch = lineBatch(store, line, now)
+  return { ...rest, loads: loads.map(load => ({ ...load })), batchId: batch?.id ?? null, batchCode: batch?.batchCode ?? null, batchExpiresAt: batch?.expiresAt ?? null, batchChosen: !!line.batchId }
+}
+/** PATCH / POST of a line: the batch must be of the line's product and still in date. */
+function checkLineBatch(store: MockStore, productId: string, batchId: string, now: number) {
+  const batch = store.batches.find(candidate => candidate.id === batchId)
+  if (!batch) throw notFound('Batch not found')
+  if (batch.productId !== productId) throw conflict('BATCH_PRODUCT_MISMATCH: the batch is not the product of the line')
+  if (Date.parse(batch.expiresAt) <= now + HOLD_MS) throw conflict(`BATCH_EXPIRED: batch ${batch.batchCode} expires within the reservation hold`)
+}
+
+function restockView(store: MockStore, order: MockWorkOrder, now: number) {
   const lines = store.restockLines.filter(line => line.workOrderId === order.id)
   const commands = store.maintenanceCommands.filter(command => command.workOrderId === order.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const removedByReason: Record<string, number> = {}
@@ -353,7 +382,7 @@ function restockView(store: MockStore, order: MockWorkOrder) {
   }
   return {
     workOrderId: order.id, workOrderCode: order.code, status: order.status,
-    lines: lines.map(({ loads, ...line }) => ({ ...line, loads: loads.map(load => ({ ...load })) })),
+    lines: lines.map(line => lineView(store, line, now)),
     plannedTotal: lines.reduce((sum, line) => sum + line.plannedQuantity, 0), loadedTotal: lines.reduce((sum, line) => sum + line.loadedQuantity, 0),
     maintenanceCommands: commands.map(command => ({
       id: command.id, commandCode: command.commandCode, operation: command.operation, status: command.status, reason: command.reason,
@@ -439,8 +468,7 @@ function loadLine(ctx: HandlerContext): Reply {
   line.loads.push({ batchId: batch.id, batchCode: batch.batchCode, quantity, loadedAt: iso(now), actorId: ctx.user!.id, actorName: ctx.user!.fullName })
   recordEvent(store, order, 'NOTE', ctx.user!.id, now, { before: order.status, note: `Loaded ${quantity} bowl(s) of ${batch.batchCode} into slot ${slot.slotCode}` })
   order.updatedAt = iso(now)
-  const { loads, ...rest } = line
-  return ok({ line: { ...rest, loads: loads.map(load => ({ ...load })) }, loaded: quantity, inventoryItemIds: ids })
+  return ok({ line: lineView(store, line, now), loaded: quantity, inventoryItemIds: ids })
 }
 
 /** Accept / decline: only the assignee themselves (a manager cannot accept for someone else). */
@@ -865,7 +893,6 @@ function createGateCommand(ctx: HandlerContext): Reply {
     if (operation === 'OPEN_LOWER' && lowerOf(slot)) throw conflict(`GATE_ALREADY_OPEN: the lower gate of slot ${slot.slotCode} is open`)
     if (operation === 'OPEN_UPPER' && upperOf(slot)) throw conflict(`GATE_ALREADY_OPEN: the upper gate of slot ${slot.slotCode} is open`)
     if (operation === 'OPEN_ALL' && lowerOf(slot) && upperOf(slot)) throw conflict(`GATE_ALREADY_OPEN: both gates of slot ${slot.slotCode} are open`)
-    if (operation === 'OPEN_ALL' && !present.length) throw conflict(`SLOT_EMPTY: slot ${slot.slotCode} is empty`)
     const scope = gateTaskScope(ctx, order, slot, operation, taskId)
     task = scope.task?.id ?? null
     reason = scope.reason ?? null
@@ -902,12 +929,16 @@ function createGateCommand(ctx: HandlerContext): Reply {
 /** #93 for an opening: a legacy work order allows everything; a RESTOCK line opens the upper gate; else an OPEN task of the column fits. */
 function gateTaskScope(ctx: HandlerContext, order: MockWorkOrder, slot: MockStore['slots'][number], operation: GateOperation, taskId: string | null): Partial<ReturnType<typeof commandTaskScope>> {
   if (order.legacyColumnScope) return {}
-  if (operation === 'OPEN_UPPER' && ctx.store.restockLines.some(line => line.workOrderId === order.id && line.slotId === slot.id)) return {}
-  const legacy: readonly LegacyOperation[] = operation === 'OPEN_ALL' ? ['EMPTY_COLUMN', 'REMOVE_ITEM'] : operation === 'OPEN_LOWER' ? ['REMOVE_ITEM'] : ['OPEN_REFILL']
-  for (const candidate of legacy) {
-    try { return commandTaskScope(ctx, order, slot, candidate, taskId) } catch (error) { if (candidate === legacy[legacy.length - 1]) throw error }
-  }
-  return {}
+  // Đợt 4 (luồng staff): the six buttons are free on a column the work order covers (an OPEN task or a restock line);
+  // what was done is typed once afterwards (task result, bowls loaded per line), not at each close.
+  const all = tasksOf(ctx.store, order.id).filter(task => task.slotId === slot.id && task.status === 'OPEN' && (!taskId || task.id === taskId))
+  // A damaged-bowls task opens the gates only after its inspection.
+  const open = all.filter(task => task.type !== 'REMOVE_DAMAGED' || typeof task.inspectedCount === 'number')
+  if (all.length && !open.length) throw conflict(`INSPECTION_REQUIRED: check slot ${slot.slotCode} and say how many bowls must go first`)
+  const task = (operation === 'OPEN_LOWER' ? open.find(candidate => candidate.type === 'REMOVE_JAMMED') : undefined) ?? open[0]
+  if (task) return { task, reason: taskReason(task.type, order) ?? undefined, noteRequired: false }
+  if (ctx.store.restockLines.some(line => line.workOrderId === order.id && line.slotId === slot.id)) return {}
+  throw conflict(`OPERATION_NOT_IN_TASKS: slot ${slot.slotCode} has no open task or restock line in work order ${order.code}`)
 }
 
 /** Effect of a gate command the machine reports done: the gates move, then what the close recorded is applied. */
@@ -1364,20 +1395,21 @@ export const workOrderRoutes: Route[] = [
     }
     return created(workOrderView(store, order, now))
   }),
-  route('GET', '/work-orders/:id/restock', { permission: 'WORK_ORDER_READ_ASSIGNED' }, ctx => ok(restockView(ctx.store, findWorkOrder(ctx)))),
+  route('GET', '/work-orders/:id/restock', { permission: 'WORK_ORDER_READ_ASSIGNED' }, ctx => ok(restockView(ctx.store, findWorkOrder(ctx), ctx.now))),
   route('POST', '/work-orders/:id/restock-lines', { permission: 'RESTOCK_PLAN' }, ctx => {
     const order = findWorkOrder(ctx)
     plannable(order)
     const line = checkLine(ctx, order, ctx.body, ctx.store.restockLines.filter(candidate => candidate.workOrderId === order.id))
     ctx.store.restockLines.push(line)
     order.updatedAt = iso(ctx.now)
-    return created({ ...line, loads: [] })
+    return created(lineView(ctx.store, line, ctx.now))
   }),
   route('PATCH', '/work-orders/:id/restock-lines/:lineId', { permission: 'RESTOCK_PLAN' }, ctx => {
     const data = ctx.body as Record<string, unknown>
-    const form = new Form(ctx.body, ['plannedQuantity', 'productId'])
+    const form = new Form(ctx.body, ['plannedQuantity', 'productId', 'batchId'])
     const planned = Object.hasOwn(data, 'plannedQuantity') && data.plannedQuantity !== null ? form.integer('plannedQuantity', 1, 1000) : undefined
     const productId = Object.hasOwn(data, 'productId') && data.productId !== null ? form.text('productId') : undefined
+    const batchId = Object.hasOwn(data, 'batchId') && data.batchId !== null ? form.text('batchId') : undefined
     form.done()
     const order = findWorkOrder(ctx)
     plannable(order)
@@ -1390,10 +1422,11 @@ export const workOrderRoutes: Route[] = [
       if (!product) throw notFound('Product not found')
       if (product.status !== 'ACTIVE') throw conflict(`PRODUCT_INACTIVE: product ${product.sku} is not ACTIVE`)
       if (ctx.store.restockLines.some(other => other.workOrderId === order.id && other.id !== line.id && other.slotId === line.slotId && other.productId === productId)) throw conflict('DUPLICATE_LINE: the slot already has a line for this product')
-      Object.assign(line, { productId, productName: product.name ?? '' })
+      Object.assign(line, { productId, productName: product.name ?? '', batchId: null })
     }
+    if (batchId !== undefined) { checkLineBatch(ctx.store, line.productId, batchId, ctx.now); line.batchId = batchId }
     if (planned !== undefined) line.plannedQuantity = planned
-    return ok({ ...line, loads: [] })
+    return ok(lineView(ctx.store, line, ctx.now))
   }),
   route('DELETE', '/work-orders/:id/restock-lines/:lineId', { permission: 'RESTOCK_PLAN' }, ctx => {
     const order = findWorkOrder(ctx)
