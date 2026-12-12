@@ -110,6 +110,10 @@ public class MaintenanceCommand extends UpdatedEntity {
     @Column(name = "task_id")
     private UUID taskId;
 
+    /** Issue #116: REMOVE_ITEM only, the order whose customer gets the bowl. */
+    @Column(name = "handed_to_order_id", updatable = false)
+    private UUID handedToOrderId;
+
     /** Issue #91: CLOSE_COLUMN only, bowls the machine's sensor counted while the column was open (informational). */
     @Column(name = "bowl_count")
     private Integer bowlCount;

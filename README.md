@@ -219,6 +219,11 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận
 mã giao dịch; payment (và order khi phù hợp) thành `REFUNDED`, có audit, danh sách và tổng hợp cho báo cáo. Xem [docs/refunds.md](docs/refunds.md).
 
+## Giao tay tô bị kẹt cho khách — Issue #116
+
+Máy nhả lỗi nhưng khách còn ở đó: Staff lấy tô kẹt ra (lệnh REMOVE_ITEM hoặc gỡ bằng tay) kèm `handedToCustomer: {orderId}`. Đơn thành `COMPLETED`
+(đã giao tay), rời danh sách cần hoàn tiền, phản ánh của đơn tự đóng. Không gửi trường này thì tô bị bỏ và đơn chờ hoàn tiền như trước.
+
 ## Phản ánh sự cố của khách — Issue #74
 
 Hai form công khai, không cần tài khoản (issue #113, #114):

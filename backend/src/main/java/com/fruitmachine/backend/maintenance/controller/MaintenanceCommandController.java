@@ -59,6 +59,7 @@ public class MaintenanceCommandController {
                     + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task "
                     + "of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; "
                     + "GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; "
+                    + "REMOVE_ITEM of a jammed head may hand the bowl to its customer (handedToCustomer, issue #116; else 409 HAND_OVER_NOT_ALLOWED); "
                     + "the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the "
                     + "previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, "
                     + "no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. "

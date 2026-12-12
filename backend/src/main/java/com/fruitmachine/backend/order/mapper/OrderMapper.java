@@ -32,7 +32,12 @@ public class OrderMapper {
     public OrderSummaryResponse summary(Order order, long lines, long bowls) {
         return new OrderSummaryResponse(order.getId(), order.getOrderCode(), order.getMachine().getId(), order.getMachine().getCode(),
                 order.getStatus(), lines, bowls, order.getDiscountAmount(), order.getTotalAmount(), order.getCreatedAt(), order.getExpiresAt(),
-                order.getCancelledAt());
+                order.getCancelledAt(), order.isDeliveredManually(), order.getDeliveredManuallyAt(), handedOverBy(order));
+    }
+
+    private static OrderActorResponse handedOverBy(Order order) {
+        var by = order.getDeliveredManuallyBy();
+        return by == null ? null : new OrderActorResponse(by.getId(), by.getFullName());
     }
 
     public OrderDetailResponse detail(Order order, Map<UUID, List<OrderItemAllocation>> allocations, List<PaymentSummaryResponse> payments,
@@ -45,7 +50,8 @@ public class OrderMapper {
                 .toList();
         return new OrderDetailResponse(order.getId(), order.getOrderCode(), order.getMachine().getId(), order.getMachine().getCode(),
                 order.getStatus(), order.getSubtotal(), order.getDiscountAmount(), order.getTotalAmount(), order.getCreatedAt(), order.getExpiresAt(),
-                order.getPaidAt(), order.getCompletedAt(), order.getCancelledAt(), order.getRefundedAt(), lines, payments, refunds);
+                order.getPaidAt(), order.getCompletedAt(), order.getCancelledAt(), order.getRefundedAt(), lines, payments, refunds,
+                order.isDeliveredManually(), order.getDeliveredManuallyAt(), handedOverBy(order));
     }
 
     private OrderAllocationResponse allocation(OrderItemAllocation allocation) {

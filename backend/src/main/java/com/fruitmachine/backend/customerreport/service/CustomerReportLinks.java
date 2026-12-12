@@ -34,6 +34,12 @@ public class CustomerReportLinks implements WorkOrderSummaryProvider {
                         r.getVerdict(), r.getStatus()), Collectors.toList())));
     }
 
+    /** Issue #116. */
+    @EventListener
+    public void onHandOver(com.fruitmachine.backend.order.event.OrderHandedOverEvent event) {
+        admin.closeForHandOver(event.orderId(), users.getReferenceById(event.actorId()));
+    }
+
     @EventListener
     public void onRefund(PaymentRefundedEvent event) {
         admin.closeForRefund(event.orderId(), users.getReferenceById(event.actorId()),

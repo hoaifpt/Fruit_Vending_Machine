@@ -16,5 +16,8 @@ public record OrderDetailResponse(UUID id, String orderCode, UUID machineId, Str
         Instant completedAt, Instant cancelledAt,
         @Schema(description = "Set when the order itself was refunded (status REFUNDED, issue #72).") Instant refundedAt,
         List<OrderItemDetailResponse> items, List<PaymentSummaryResponse> payments,
-        @Schema(description = "Refunded payments of the order with transfer reference; empty unless the caller holds REFUND_READ.") List<OrderRefundResponse> refunds) {
+        @Schema(description = "Refunded payments of the order with transfer reference; empty unless the caller holds REFUND_READ.") List<OrderRefundResponse> refunds,
+        @Schema(description = "Issue #116: Staff handed the jammed bowl to the customer (shown as \"Đã giao tay\").") boolean deliveredManually,
+        @Schema(nullable = true) Instant deliveredManuallyAt,
+        @Schema(nullable = true, description = "Who handed it over.") OrderActorResponse deliveredManuallyBy) {
 }

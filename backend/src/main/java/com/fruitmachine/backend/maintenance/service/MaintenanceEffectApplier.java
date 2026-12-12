@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenance.service;
 
+import com.fruitmachine.backend.order.entity.Order;
+import com.fruitmachine.backend.order.service.ManualDeliveryService;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.entity.InventoryTransaction;
 import com.fruitmachine.backend.inventory.enums.InventoryStatus;
@@ -22,7 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * What a COMPLETED (or reconciled DONE) command did to the column (issue #64 §4). Lock order Slot, then InventoryItems in id order.
  * Bowls become REMOVED with one REMOVE history row each (reference = command id, actor = requester); items are never deleted,
- * batch quantities never change, machine and slot status never change.
+ * batch quantities never change, machine and slot status never change. Issue #116: the jammed bowl of a REMOVE_ITEM with an order is
+ * SOLD to its customer instead (ManualDeliveryService).
  */
 @Component
 @RequiredArgsConstructor
@@ -32,13 +35,15 @@ public class MaintenanceEffectApplier {
     static final Set<InventoryStatus> PHYSICAL = EnumSet.of(InventoryStatus.AVAILABLE, InventoryStatus.RESERVED, InventoryStatus.EXPIRED,
             InventoryStatus.DISPENSE_FAILED);
 
-    public enum Result { APPLIED, HEAD_CHANGED }
+    /** HAND_OVER_REFUSED (issue #116) and HEAD_CHANGED changed nothing. */
+    public enum Result { APPLIED, HEAD_CHANGED, HAND_OVER_REFUSED }
 
     private final MachineSlotRepository slots;
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
     private final com.fruitmachine.backend.maintenance.repository.MaintenanceCommandRepository commands;
     private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
+    private final ManualDeliveryService handOver;
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Result apply(MaintenanceCommand command, Instant now) {
@@ -53,7 +58,11 @@ public class MaintenanceEffectApplier {
 
     private Result effect(MaintenanceCommand command, Instant now) {
         return switch (command.getOperation()) {
-            case REMOVE_ITEM -> removeHead(command, lockSlot(command), now);
+            case REMOVE_ITEM -> {
+                // Issue #116: the order before the slot.
+                Order order = command.getHandedToOrderId() == null ? null : handOver.lock(command.getHandedToOrderId()).orElseThrow();
+                yield removeHead(command, lockSlot(command), order, now);
+            }
             case EMPTY_COLUMN -> openColumn(command, lockSlot(command), now);
             case CLOSE_COLUMN -> closeColumn(command, lockSlot(command), now);
             case OPEN_REFILL -> gate(lockSlot(command), true);
@@ -67,12 +76,17 @@ public class MaintenanceEffectApplier {
     }
 
     /** Only the bowl that was the head when the command was created, and only if it still is the head and removable. */
-    private Result removeHead(MaintenanceCommand command, MachineSlot slot, Instant now) {
+    private Result removeHead(MaintenanceCommand command, MachineSlot slot, Order order, Instant now) {
         List<InventoryItem> heads = items.findHeadCandidates(slot.getId(), PHYSICAL, PageRequest.of(0, 1));
         if (heads.isEmpty() || !heads.getFirst().getId().equals(command.getTargetInventoryItemId())) return Result.HEAD_CHANGED;
         InventoryItem head = items.findForUpdateById(command.getTargetInventoryItemId()).orElseThrow();
         if (!REMOVABLE.contains(head.getStatus())) return Result.HEAD_CHANGED;
-        remove(command, slot, head, now);
+        if (order != null) {
+            if (!handOver.allowed(order, head)) return Result.HAND_OVER_REFUSED;
+            handOver.deliver(order, head, command.getMachineId(), command.getId(), command.getRequestedBy(), now);
+        } else {
+            remove(command, slot, head, now);
+        }
         command.setRemovedCount(1);
         flush();
         return Result.APPLIED;

@@ -28,15 +28,16 @@ public class WorkLogQueries {
     }
 
     /**
-     * Loads refer to a restock line; removals to the command, the task or (before tasks existed) the work order itself. The sensor count
+     * Loads refer to a restock line; removals and hand-overs (issue #116) to the command, the task or (before tasks existed) the work order itself. The sensor count
      * is what the machine reported for this work order's commands.
      */
     public List<WorkLogStock> stock(UUID workOrderId) {
         return jdbc.query("""
                 WITH moved AS (
-                    SELECT t.slot_id, count(*) FILTER (WHERE t.type = 'LOAD') AS loaded, count(*) FILTER (WHERE t.type = 'REMOVE') AS removed
+                    SELECT t.slot_id, count(*) FILTER (WHERE t.type = 'LOAD') AS loaded, count(*) FILTER (WHERE t.type = 'REMOVE') AS removed,
+                           count(*) FILTER (WHERE t.type = 'SALE') AS handed_over
                     FROM inventory_transactions t
-                    WHERE t.type IN ('LOAD', 'REMOVE') AND t.slot_id IS NOT NULL AND t.reference_id IN (
+                    WHERE (t.type IN ('LOAD', 'REMOVE') OR (t.type = 'SALE' AND t.reason = 'HANDED_OVER')) AND t.slot_id IS NOT NULL AND t.reference_id IN (
                         SELECT CAST(? AS uuid)
                         UNION ALL SELECT id FROM restock_lines WHERE work_order_id = ?
                         UNION ALL SELECT id FROM work_order_tasks WHERE work_order_id = ?
@@ -46,12 +47,13 @@ public class WorkLogQueries {
                     SELECT slot_id, sum(bowl_count) AS bowls FROM maintenance_commands
                     WHERE work_order_id = ? AND bowl_count IS NOT NULL AND slot_id IS NOT NULL GROUP BY slot_id
                 )
-                SELECT s.slot_code, coalesce(m.loaded, 0), coalesce(m.removed, 0), c.bowls
+                SELECT s.slot_code, coalesce(m.loaded, 0), coalesce(m.removed, 0), coalesce(m.handed_over, 0), c.bowls
                 FROM machine_slots s LEFT JOIN moved m ON m.slot_id = s.id LEFT JOIN counted c ON c.slot_id = s.id
                 WHERE m.slot_id IS NOT NULL OR c.slot_id IS NOT NULL ORDER BY s.slot_code""",
                 (rs, row) -> {
-                    long counted = rs.getLong(4);
-                    return new WorkLogStock(rs.getString(1), rs.getLong(2), rs.getLong(3), 0, rs.wasNull() ? null : counted);
+                    long handedOver = rs.getLong(4), counted = rs.getLong(5);
+                    boolean notCounted = rs.wasNull();
+                    return new WorkLogStock(rs.getString(1), rs.getLong(2), rs.getLong(3), handedOver, notCounted ? null : counted);
                 }, workOrderId, workOrderId, workOrderId, workOrderId, workOrderId);
     }
 }

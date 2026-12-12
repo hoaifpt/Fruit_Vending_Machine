@@ -645,3 +645,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `product_batches.sale_blocked` with `_at`, `_by`, `sale_block_reason` (CHECK: set together). **Every query that decides what is sellable or
   loadable must exclude sale_blocked batches**; at the head of a column such a bowl blocks it like an expired one.
 - `payments.refund_reason` gains WRONG_ITEM and SPOILED_FRUIT (both count as refunds of delivered orders in the reports).
+
+## 43. Issue #116 — V40 manual delivery
+
+- `orders.delivered_manually` with `_at`, `_by` (CHECK: set together, only COMPLETED or REFUNDED). `completed_at` is the hand-over, so it is a
+  sale of that day in every report.
+- `maintenance_commands.handed_to_order_id` (CHECK: REMOVE_ITEM only): applied when the command takes effect.
+- Hand-over history: `inventory_transactions` type SALE, reason `HANDED_OVER`, performed_by = who did it, reference_id = the command, task or work
+  order (as for a removal, so the work log finds it), not the order.
+- `customer_reports.resolution` gains DELIVERED_MANUALLY (written by the system only).

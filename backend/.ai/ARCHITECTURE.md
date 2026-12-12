@@ -750,3 +750,12 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
   Loading and blocking both lock the batch row. A bowl reserved before the block is still delivered.
 - BATCH_SPOILAGE_SUSPECTED: at least 2 orders with SPOILED_FRUIT reports (not rejected) about a batch within 24 hours, once per batch and 24
   hours, written in the submission's transaction under an advisory lock. Nothing is blocked automatically.
+
+## 29. Handing a jammed bowl over — Issue #116
+
+- `ManualDeliveryService` is the only place that delivers an order by hand. Its two callers take the bowl out: `MaintenanceEffectApplier.removeHead`
+  (REMOVE_ITEM COMPLETED or reconciled DONE) and `InventoryService.removeInventoryItem`.
+- Lock order: Order first (as refunds and dispense results), then Slot, InventoryItem. A refund and a hand-over of one order therefore exclude each other.
+- Checked at the request and again at the effect. Refused at the effect (e.g. refunded meanwhile): the command becomes NEEDS_RECONCILIATION with
+  HAND_OVER_NOT_ALLOWED; Staff reconciles NOT_DONE and removes the bowl without an order.
+- `OrderHandedOverEvent` closes the open customer reports in the same transaction. A late DISPENSE_COMPLETED is ignored and audited as before.

@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenance.service;
 
+import com.fruitmachine.backend.order.service.ManualDeliveryService;
+import com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.notification.service.NotificationPublisher;
 import com.fruitmachine.backend.notification.service.NotificationRequest;
@@ -150,6 +152,7 @@ public class MaintenanceCommandService {
     private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
     private final com.fruitmachine.backend.machine.service.MachineEventRecorder machineEvents;
     private final NotificationPublisher publisher;
+    private final ManualDeliveryService handOver;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     /** Last delivery attempt per unfinished command, so the dispatcher re-sends only after resend-interval (single instance). */
     private final Map<UUID, Instant> lastAttempt = new ConcurrentHashMap<>();
@@ -166,19 +169,21 @@ public class MaintenanceCommandService {
             throw new BadRequestException("reason is only used when bowls are removed");
         if (request.operation() != MaintenanceOperation.REMOVE_ITEM && request.inventoryItemId() != null)
             throw new BadRequestException("inventoryItemId is only used with REMOVE_ITEM");
+        if (request.operation() != MaintenanceOperation.REMOVE_ITEM && request.handedToCustomer() != null)
+            throw new BadRequestException("handedToCustomer is only used with REMOVE_ITEM");
         if (request.reason() == MaintenanceReason.OTHER && request.note() == null) throw new BadRequestException("note is required when reason is OTHER");
         return createCommand(machineId, slotId, idempotencyKey, request.operation(), request.reason(), request.note(), request.inventoryItemId(), request.workOrderId(),
-                request.taskId());
+                request.taskId(), request.handedToCustomer() == null ? null : request.handedToCustomer().orderId());
     }
 
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_RESET)
     public Created reset(UUID machineId, String idempotencyKey, @Valid ResetMachineRequest request) {
-        return createCommand(machineId, null, idempotencyKey, MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null);
+        return createCommand(machineId, null, idempotencyKey, MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null, null);
     }
 
     private Created createCommand(UUID machineId, UUID slotId, String idempotencyKey, MaintenanceOperation operation, MaintenanceReason reason,
-            String note, UUID inventoryItemId, UUID workOrderId, UUID taskId) {
+            String note, UUID inventoryItemId, UUID workOrderId, UUID taskId, UUID handedToOrderId) {
         if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches())
             throw new BadRequestException("Idempotency-Key header is required: 8 to 64 characters of A-Z, a-z, 0-9, _ or -");
         User actor = actor();
@@ -195,7 +200,7 @@ public class MaintenanceCommandService {
                         : command.getReason() == reason && Objects.equals(command.getNote(), note))
                     && (taskId == null || taskId.equals(command.getTaskId()))
                     && (inventoryItemId == null || inventoryItemId.equals(command.getTargetInventoryItemId()))
-                    && Objects.equals(command.getWorkOrderId(), workOrderId);
+                    && Objects.equals(command.getWorkOrderId(), workOrderId) && Objects.equals(command.getHandedToOrderId(), handedToOrderId);
             if (!same) throw conflict(IDEMPOTENCY_KEY_REUSED, "this Idempotency-Key was already used for a different command");
             return new Created(response(commands.findDetailsById(command.getId()).orElseThrow()), false);
         }
@@ -265,14 +270,19 @@ public class MaintenanceCommandService {
         if (workOrder != null) {
             if (workOrder.isLegacyColumnScope()) {
                 if (taskId != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
+                if (handedToOrderId != null) throw ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, which this older work order does not have");
                 if (operation.needsReason() && reason == null) throw new BadRequestException("reason is required for " + operation);
             } else {
                 var decision = taskScope.forCommand(workOrder, slot, operation, target, parent, taskId,
                         operation == MaintenanceOperation.CLOSE_COLUMN ? null : reason, note);
                 task = decision.task() == null ? null : decision.task().getId();
                 if (operation.needsReason()) reason = decision.reason();
+                if (handedToOrderId != null && decision.task().getType() != WorkOrderTaskType.REMOVE_JAMMED)
+                    throw ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, not " + decision.task().getType());
             }
         }
+        // Issue #116: checked again when the bowl is out.
+        if (handedToOrderId != null) handOver.requireAllowed(handedToOrderId, target, now());
 
         var command = new MaintenanceCommand();
         command.setCommandCode(newCode());
@@ -287,6 +297,7 @@ public class MaintenanceCommandService {
         command.setWorkOrderId(workOrderId);
         command.setParentCommandId(parent == null ? null : parent.getId());
         command.setTaskId(task);
+        command.setHandedToOrderId(handedToOrderId);
         commands.saveAndFlush(command);
         // The read-only machine/slot/target associations of a new entity are only populated by a reload.
         entityManager.refresh(command);
@@ -455,7 +466,14 @@ public class MaintenanceCommandService {
         if (command.getOperation() == MaintenanceOperation.CLOSE_COLUMN) command.setBowlCount(report.bowlCount());
         if (command.getSentAt() == null) command.setSentAt(notBefore(now, command.getCreatedAt()));
         if (command.getAcceptedAt() == null) command.setAcceptedAt(notBefore(now, command.getSentAt()));
-        if (effects.apply(command, now) == MaintenanceEffectApplier.Result.HEAD_CHANGED) {
+        var effect = effects.apply(command, now);
+        if (effect == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED) {
+            // Issue #116: e.g. refunded while the command ran. Whether the bowl was discarded is for the Staff to say.
+            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, ManualDeliveryService.HAND_OVER_NOT_ALLOWED, now);
+            log.warn("Maintenance command {} completed but its order can no longer be delivered by hand: needs reconciliation", command.getCommandCode());
+            return Outcome.APPLIED;
+        }
+        if (effect == MaintenanceEffectApplier.Result.HEAD_CHANGED) {
             finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, HEAD_CHANGED, now);
             log.warn("Maintenance command {} completed but the head bowl changed meanwhile: nothing removed, needs reconciliation", command.getCommandCode());
             return Outcome.APPLIED;
@@ -537,8 +555,10 @@ public class MaintenanceCommandService {
             throw conflict(NOT_RECONCILABLE, "only a NEEDS_RECONCILIATION command can be reconciled (status " + command.getStatus() + ")");
         Instant now = now();
         String before = command.getStatus().name();
-        if (request.outcome() == ReconciliationOutcome.DONE
-                && effects.apply(command, now) == MaintenanceEffectApplier.Result.HEAD_CHANGED)
+        var effect = request.outcome() == ReconciliationOutcome.DONE ? effects.apply(command, now) : MaintenanceEffectApplier.Result.APPLIED;
+        if (effect == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED)
+            throw ManualDeliveryService.notAllowed("the order can no longer be delivered by hand; reconcile NOT_DONE and remove the bowl without handedToCustomer");
+        if (effect == MaintenanceEffectApplier.Result.HEAD_CHANGED)
             throw conflict(EFFECT_NOT_POSSIBLE, "the head bowl is no longer the one this command was created for; reconcile NOT_DONE and remove it again");
         command.setStatus(MaintenanceCommandStatus.RECONCILED);
         command.setReconciliationOutcome(request.outcome());
@@ -656,7 +676,8 @@ public class MaintenanceCommandService {
                 c.getSlot() == null ? null : c.getSlot().getSlotCode(), c.getOperation(), c.getStatus(), c.getReason(), c.getNote(), target,
                 actor(c.getRequestedBy()), c.getWorkOrderId(), c.getAttemptCount(), c.getCreatedAt(), c.getSentAt(), c.getAcceptedAt(), c.getFinishedAt(),
                 c.getFailureReason(), c.getRemovedCount(), c.getReconciliationOutcome(), actor(c.getReconciledBy()), c.getReconciledAt(),
-                c.getTaskId(), c.getParentCommandId(), c.getBowlCount(), c.getBowlCount() != null && c.getRemovedCount() != null && !c.getBowlCount().equals(c.getRemovedCount()));
+                c.getTaskId(), c.getParentCommandId(), c.getBowlCount(), c.getBowlCount() != null && c.getRemovedCount() != null && !c.getBowlCount().equals(c.getRemovedCount()),
+                c.getHandedToOrderId());
     }
 
     private static MaintenanceCommandResponse.MaintenanceActor actor(User user) {
