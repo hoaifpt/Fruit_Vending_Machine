@@ -137,7 +137,7 @@ public class MaintenanceCommandController {
     @PreAuthorize(Permissions.HAS_MAINTENANCE_COMMAND_EXECUTE)
     @Operation(operationId = "reconcileMaintenanceCommand", summary = "Reconcile an uncertain maintenance command",
             description = "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin). Issues #89, #104: a command made under a work order is reconciled by "
-                    + "that work order's assignee or a manager (WORK_ORDER_MANAGE) while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 "
+                    + "that work order's assignee or a manager (WORK_ORDER_MANAGE) while it is IN_PROGRESS (another user: 404; other status: 409 "
                     + "WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the "
                     + "permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect "
                     + "(409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an "

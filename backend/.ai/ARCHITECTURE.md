@@ -707,3 +707,15 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `NotificationPaths` computes `actionPath` on every read for the reader's role: WORK_ORDER_MANAGE → `/admin/tickets/...` and the other
   Admin pages, anyone else → `/admin/my-work/...` or null.
 - A new type: add it to `NotificationType`, publish it; a new target type also needs the CHECK and a case in `NotificationPaths`.
+
+## 25. Work order check-in / check-out — Issue #109
+
+- `CheckInOutService` (evidence package) owns the multipart part: it decodes the photo before any lock, then calls `WorkOrderService.checkIn` /
+  `checkOut` in its transaction. The photo is stored by a callback after every check passed, so a refused request stores nothing.
+- Lock order: machine command advisory lock, Machine row, Alert rows (by id), WorkOrder row.
+- Check-in stops an ACTIVE machine (`MachineService.enterMaintenanceBySystem`) for every type. `WorkOrderService.finish` is the one place with
+  the effects of finished work: alerts resolved, typed summaries, the machine back to ACTIVE (`activateBySystem`) unless another work order of
+  it is IN_PROGRESS or a column / refill gate is open, then `WorkOrderCompletedEvent`.
+- `accept`, `decline`, `checkIn` and `checkOut` are for the assignee only; a manager takes the work first (`selfAssign: true` on creation, or assign).
+- `WorkLogService` / `WorkLogQueries` build `GET /work-orders/{id}/work-log` from the existing tables; nothing is stored for it.
+- A status that means "unfinished" belongs in `WorkOrderStatus.UNFINISHED` and in the native SQL lists.

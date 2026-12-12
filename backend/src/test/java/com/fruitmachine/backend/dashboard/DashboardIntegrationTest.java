@@ -60,9 +60,9 @@ class DashboardIntegrationTest extends AbstractOrderIntegrationTest {
         UUID assigned = workOrder(a);
         assign(assigned);
         jdbc.update("UPDATE work_orders SET due_at=? WHERE id=?", Timestamp.from(now.minusSeconds(3600)), assigned);
-        UUID started = workOrder(a);
+        UUID started = workOrder(b); // B is already in MAINTENANCE: the check-in changes no machine count
         assign(started);
-        fixtures.api("POST", "/api/v1/work-orders/" + started + "/start", Map.of(), staff.token(), 200);
+        fixtures.startWork(started, staff.token());
 
         // Money: one sale today and one yesterday on A (business days), one failed paid order (refund candidate).
         sale(a, product, 35000, now.minusSeconds(60));

@@ -131,8 +131,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
 
     JsonNode act(JsonNode order, String action, Map<String, Object> more, TestDataFactory.Account as) throws Exception {
         var body = new HashMap<>(more);
-        if (!action.equals("start") && !action.equals("complete"))
-            body.put("version", jdbc.queryForObject("SELECT version FROM work_orders WHERE id = ?", Long.class, id(order)));
+        body.put("version", jdbc.queryForObject("SELECT version FROM work_orders WHERE id = ?", Long.class, id(order)));
         return fixtures.api("POST", WORK_ORDERS + "/" + id(order) + "/" + action, body.isEmpty() ? null : body, as.token(), 200);
     }
 
@@ -336,29 +335,36 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     }
 
     @Test
-    void reviewSystemAndTaskNoticesHaveTheirTypeTargetAndPath() throws Exception {
+    void acceptDeclineDoneSystemAndTaskNoticesHaveTheirTypeTargetAndPath() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 5);
         var order = workOrder(machine, staff.id());
         UUID id = id(order);
         String staffPath = "/admin/my-work/" + id, adminPath = "/admin/tickets/" + id;
-        act(order, "start", Map.of(), staff);
+        fixtures.accept(id, staff.token());
+        var accepted = only(admin, NotificationType.WORK_ORDER_ACCEPTED);
+        assertNotification(accepted, NotificationTargetType.WORK_ORDER, id, adminPath);
+        assertThat(accepted.path("title").asText()).isEqualTo("Core test staff đã nhận " + order.path("code").asText());
+        assertThat(mine(boss, NotificationType.WORK_ORDER_ACCEPTED)).as("the creator only").isEmpty();
+        fixtures.checkIn(id, staff.token(), 200);
         fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "GATE_SERVICE"), admin.token(), 201);
         assertNotification(only(staff, NotificationType.WORK_ORDER_TASK_ADDED), NotificationTargetType.WORK_ORDER, id, staffPath);
         jdbc.update("UPDATE work_order_tasks SET status = 'DONE', done_at = now() WHERE work_order_id = ?", id);
-        act(order, "complete", Map.of("resultNote", "Xong"), staff);
-        assertNotification(only(admin, NotificationType.WORK_ORDER_SUBMITTED), NotificationTargetType.WORK_ORDER, id, adminPath);
-        jdbc.update("UPDATE work_orders SET submitted_at = submitted_at - interval '25 hours', started_at = started_at - interval '26 hours', "
-                + "created_at = created_at - interval '27 hours' WHERE id = ?", id);
-        overdueJob.remindReviews(clock.instant());
-        assertNotification(only(admin, NotificationType.WORK_ORDER_REVIEW_REMINDER), NotificationTargetType.WORK_ORDER, id, adminPath);
-        act(order, "reject", Map.of("reason", "Thiếu ảnh"), admin);
-        assertNotification(only(staff, NotificationType.WORK_ORDER_REJECTED), NotificationTargetType.WORK_ORDER, id, staffPath);
-        act(order, "complete", Map.of("resultNote", "Xong lần hai"), staff);
-        // The creator hears about an approval by someone else.
-        act(order, "approve", Map.of(), boss);
-        assertNotification(only(staff, NotificationType.WORK_ORDER_APPROVED), NotificationTargetType.WORK_ORDER, id, staffPath);
-        assertNotification(only(admin, NotificationType.WORK_ORDER_APPROVED), NotificationTargetType.WORK_ORDER, id, adminPath);
+        fixtures.finishWork(id, "Xong", staff.token());
+        assertNotification(only(admin, NotificationType.WORK_ORDER_DONE), NotificationTargetType.WORK_ORDER, id, adminPath);
+        assertNotification(only(boss, NotificationType.WORK_ORDER_DONE), NotificationTargetType.WORK_ORDER, id, adminPath);
+        assertThat(mine(staff, NotificationType.WORK_ORDER_DONE)).as("their own action").isEmpty();
+
+        // Declined: every manager, with who and why.
+        var declined = workOrder(machine, staff.id());
+        fixtures.api("POST", WORK_ORDERS + "/" + id(declined) + "/decline", Map.of("reason", "Xe hỏng"), staff.token(), 200);
+        for (var manager : List.of(admin, boss)) {
+            var n = only(manager, NotificationType.WORK_ORDER_DECLINED);
+            assertNotification(n, NotificationTargetType.WORK_ORDER, id(declined), "/admin/tickets/" + id(declined));
+            assertThat(n.path("title").asText()).isEqualTo("Core test staff từ chối " + declined.path("code").asText());
+            assertThat(n.path("message").asText()).contains("Xe hỏng");
+        }
+        assertThat(mine(staff, NotificationType.WORK_ORDER_DECLINED)).isEmpty();
 
         var system = transactions.execute(s -> workOrderService.createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.CUSTOMER_REPORT, machine, "Hệ thống",
                 null, WorkOrderPriority.LOW, null, List.of()));

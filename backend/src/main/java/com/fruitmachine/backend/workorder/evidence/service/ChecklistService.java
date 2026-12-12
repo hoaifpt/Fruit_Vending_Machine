@@ -31,7 +31,7 @@ import org.springframework.validation.annotation.Validated;
 
 /**
  * Issue #82 §4: checklists. An Admin sets a work order's checklist before the work starts; maintenance plans carry a template copied
- * into each generated work order; the executor ticks items while IN_PROGRESS (unticking allowed until the submission).
+ * into each generated work order; the executor ticks items while IN_PROGRESS (unticking allowed until the check-out).
  */
 @Service
 @Validated

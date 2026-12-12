@@ -17,7 +17,8 @@ public record CreateWorkOrderFromAlertRequest(
         @Size(max = 2000) @Schema(types = {"string", "null"}, maxLength = 2000) String description,
         @Schema(types = {"string", "null"}) WorkOrderPriority priority,
         @Schema(types = {"string", "null"}, format = "uuid") UUID assigneeId,
-        @Schema(types = {"string", "null"}, format = "date-time") Instant dueAt) {
+        @Schema(types = {"string", "null"}, format = "date-time") Instant dueAt,
+        @Schema(types = {"boolean", "null"}, description = "Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId.") Boolean selfAssign) {
     public CreateWorkOrderFromAlertRequest {
         title = title == null || title.isBlank() ? null : title.strip();
         description = description == null || description.isBlank() ? null : description.strip();

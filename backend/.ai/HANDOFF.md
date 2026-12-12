@@ -1,3 +1,14 @@
+# Chat handoff - Issue #109, 2026-12-12
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-109 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/109, check-in / check-out with photos, no review.
+Branch feature/109-check-in-out from origin/dev 441a9bb. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-12: 989 tests, 0 failures, BUILD SUCCESS. All 17 checkboxes of #109 ticked.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #107, 2026-12-12
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-107 (git worktree of the backend repository), Spring module backend/.

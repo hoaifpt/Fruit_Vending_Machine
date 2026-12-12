@@ -36,6 +36,10 @@ public interface MachineSlotRepository extends JpaRepository<MachineSlot, UUID> 
     @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId and s.columnOpen = true order by s.slotCode")
     List<String> findOpenColumnCodes(@Param("machineId") UUID machineId);
 
+    /** Issue #109: codes of the machine's slots whose refill gate is open, in slot-code order. */
+    @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId and s.refillGateOpen = true order by s.slotCode")
+    List<String> findOpenRefillGateCodes(@Param("machineId") UUID machineId);
+
     boolean existsByMachineIdAndColumnOpenTrue(UUID machineId);
 
     /** Issue #91: slots of the machine locked in id order (BOOT reconciliation). */

@@ -1,6 +1,6 @@
 package com.fruitmachine.backend.workorder.evidence.enums;
 
-/** Issue #82: when a work order photo was taken. AT_MACHINE = on-site proof (the machine with its code sticker / screen). */
+/** When a work order photo was taken. CHECK_IN and CHECK_OUT (issue #109) come only with a check-in / check-out; the others are optional. */
 public enum AttachmentPhase {
-    AT_MACHINE, BEFORE, AFTER, CHECKLIST
+    AT_MACHINE, BEFORE, AFTER, CHECKLIST, CHECK_IN, CHECK_OUT
 }

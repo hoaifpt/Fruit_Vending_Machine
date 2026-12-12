@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.machine.service;
 
+import com.fruitmachine.backend.machine.event.MachineActivatedEvent;
 import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.entity.AuditLog;
@@ -42,6 +43,7 @@ import org.springframework.web.multipart.MultipartFile;
 public class MachineService {
     private static final Set<String> SORT_FIELDS = Set.of("id", "code", "name", "location", "status", "createdAt", "updatedAt");
     public static final String AUDIT_MAINTENANCE_AUTO = "MACHINE_MAINTENANCE_AUTO";
+    public static final String AUDIT_ACTIVATED_AUTO = "MACHINE_ACTIVATED_AUTO";
     public static final String AUDIT_IMAGE_UPDATED = "MACHINE_IMAGE_UPDATED";
     public static final String AUDIT_IMAGE_REMOVED = "MACHINE_IMAGE_REMOVED";
     private final MachineRepository machines;
@@ -128,11 +130,10 @@ public class MachineService {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse updateStatus(UUID id, @Valid UpdateMachineStatusRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
-        // Issue #66: the machine is being worked on; the Admin reactivates it after the work order is DONE or CANCELLED.
+        // Issue #66: the machine is being worked on; the check-out reactivates it (issue #109), or the Admin after a cancellation.
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE
-                && workOrders.existsByMachineIdAndStatusIn(id, java.util.EnumSet.of(com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS,
-                        com.fruitmachine.backend.workorder.enums.WorkOrderStatus.PENDING_REVIEW)))
-            throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS or PENDING_REVIEW; finish (approve) or cancel it first");
+                && workOrders.existsByMachineIdAndStatusIn(id, java.util.EnumSet.of(com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS)))
+            throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS; check out of it or cancel it first");
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE) {
             // Issue #91: a column left open must be closed (CLOSE_COLUMN) before the machine sells again.
             var open = slots.findOpenColumnCodes(id);
@@ -174,8 +175,8 @@ public class MachineService {
     }
 
     /**
-     * Protects customers after a hardware problem: an ACTIVE machine stops selling until an administrator has checked it and
-     * sets it ACTIVE again (status endpoint, MACHINE_WRITE). Idempotent: MAINTENANCE and INACTIVE machines are left as they are.
+     * Protects customers after a hardware problem: an ACTIVE machine stops selling until the work order about it is checked
+     * out (activateBySystem) or an administrator sets it ACTIVE again (status endpoint, MACHINE_WRITE). Idempotent: MAINTENANCE and INACTIVE machines are left as they are.
      * Called by the system, not by a user, inside the caller's transaction; the caller should already hold the Machine row lock
      * when it holds Order or InventoryItem locks (lock order: Machine first).
      *
@@ -196,6 +197,30 @@ public class MachineService {
         row.setNewValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()).put("reason", reason));
         audits.save(row);
         events.publishEvent(new MachineMaintenanceEnteredEvent(machineId, machine.getCode(), reason));
+        return true;
+    }
+
+    /**
+     * Issue #109: the work at the machine is finished, so a MAINTENANCE machine sells again. ACTIVE and INACTIVE machines are left as they
+     * are. The caller holds the Machine row lock and has checked that nobody else works on it and that its columns are closed.
+     *
+     * @return true when the status changed
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean activateBySystem(UUID machineId, String reason) {
+        Machine machine = machines.findForUpdateById(machineId).orElseThrow(this::notFound);
+        if (machine.getStatus() != MachineStatus.MAINTENANCE) return false;
+        machine.setStatus(MachineStatus.ACTIVE);
+        machines.flush();
+        var row = new AuditLog();
+        // user stays NULL: the system made this change.
+        row.setAction(AUDIT_ACTIVATED_AUTO);
+        row.setEntityType("Machine");
+        row.setEntityId(machineId);
+        row.setOldValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()));
+        row.setNewValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()).put("reason", reason));
+        audits.save(row);
+        events.publishEvent(new MachineActivatedEvent(machineId, machine.getCode(), reason));
         return true;
     }
 

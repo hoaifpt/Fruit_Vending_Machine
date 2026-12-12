@@ -38,11 +38,9 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMachineIdAndStatusIn(UUID machineId, Collection<WorkOrderStatus> statuses);
 
-    /** Issue #82: reviews pending since before {@code submittedBefore} whose reviewers were not reminded yet. */
-    @Query("""
-            select w.id from WorkOrder w where w.status = com.fruitmachine.backend.workorder.enums.WorkOrderStatus.PENDING_REVIEW
-            and w.submittedAt < :submittedBefore and w.reviewRemindedAt is null order by w.submittedAt, w.id""")
-    List<UUID> findReviewReminderIds(@Param("submittedBefore") Instant submittedBefore, Pageable limit);
+    /** Issue #109: work orders still waiting for a review when the review step was removed. */
+    @Query("select w.id from WorkOrder w where w.status = :status order by w.createdAt, w.id")
+    List<UUID> findIdsByStatus(@Param("status") WorkOrderStatus status);
 
     /** Priority first (URGENT, HIGH, NORMAL, LOW), then due time (none last), then oldest first; every filter optional. */
     @Query(value = """
@@ -86,7 +84,7 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     @Query(value = """
             SELECT maintenance_plan_id AS "planId", id AS "id", code AS "code", status AS "status" FROM work_orders
-            WHERE maintenance_plan_id IN (:planIds) AND status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW')""", nativeQuery = true)
+            WHERE maintenance_plan_id IN (:planIds) AND status IN ('OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PENDING_REVIEW')""", nativeQuery = true)
     List<PlanWorkOrder> findUnfinishedByPlanIds(@Param("planIds") Collection<UUID> planIds);
 
     boolean existsByMaintenancePlanIdAndStatusIn(UUID maintenancePlanId, Collection<WorkOrderStatus> statuses);

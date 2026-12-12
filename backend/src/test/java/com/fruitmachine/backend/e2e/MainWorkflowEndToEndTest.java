@@ -173,7 +173,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
     // ---- TC-WF03: Restock and expiry control ----
 
     @Test
-    void wf03ARestockWorkOrderEmptiesTheExpiredColumnLoadsBothColumnsAndIsApproved() throws Exception {
+    void wf03ARestockWorkOrderEmptiesTheExpiredColumnLoadsBothColumnsAndGivesTheMachineBack() throws Exception {
         device.closeColumnBowlCount = 2;
         UUID product = createProduct("E2E Ổi", "35000");
         UUID slotA = createSlot(machine, "A", 6), slotB = createSlot(machine, "B", 6);
@@ -205,8 +205,9 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
             assertThat(t.path("type").asText()).isEqualTo("EMPTY_COLUMN");
         });
 
-        // Staff: start (the machine stops selling), empty column A through the machine, register a batch, load both lines.
-        fixtures.api("POST", wo + "/start", null, staff.token(), 200);
+        // Staff: accept and check in with a photo (the machine stops selling), empty column A through the machine, register a batch, load both lines.
+        String workOrderId = order.path("id").asText();
+        assertThat(fixtures.startWork(workOrderId, staff.token()).path("status").asText()).isEqualTo("IN_PROGRESS");
         assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("MAINTENANCE");
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isFalse();
 
@@ -224,15 +225,25 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         fixtures.api("POST", wo + "/restock-lines/" + lineA.path("id").asText() + "/loads", Map.of("batchId", batch, "quantity", 6), staff.token(), 201);
         fixtures.api("POST", wo + "/restock-lines/" + lineB.path("id").asText() + "/loads", Map.of("batchId", batch, "quantity", 5), staff.token(), 201);
 
-        // Staff submits, Admin approves: the plan is met, the stock alerts close, the Admin reactivates the machine.
-        JsonNode submitted = fixtures.api("POST", wo + "/complete", Map.of("resultNote", "Đã nạp đủ hai cột"), staff.token(), 200);
-        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
-        JsonNode done = fixtures.api("POST", wo + "/approve", Map.of("version", submitted.path("version").asLong()), admin.token(), 200);
+        // Staff checks out with a photo: done at once, the stock alerts close and the machine sells again without an Admin.
+        JsonNode done = fixtures.finishWork(workOrderId, "Đã nạp đủ hai cột", staff.token());
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("restockSummary").path("varianceLines").asInt()).isZero();
         assertThat(openAlertTypes(slotA)).doesNotContain("PRODUCT_EXPIRED", "LOW_STOCK");
         assertThat(openAlertTypes(slotB)).doesNotContain("LOW_STOCK");
-        fixtures.api("PATCH", "/api/v1/machines/" + machine + "/status", Map.of("status", "ACTIVE"), admin.token(), 200);
+        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("ACTIVE");
+
+        // The Admin reads what was done.
+        JsonNode log = fixtures.api("GET", wo + "/work-log", null, admin.token(), 200);
+        assertThat(log.path("worker").path("id").asText()).isEqualTo(staff.id().toString());
+        assertThat(log.path("checkInPhoto").path("url").asText()).isNotBlank();
+        assertThat(log.path("checkOutPhoto").path("url").asText()).isNotBlank();
+        assertThat(log.path("stock")).anySatisfy(column -> {
+            assertThat(column.path("slotCode").asText()).isEqualTo("A");
+            assertThat(column.path("loaded").asInt()).isEqualTo(6);
+            assertThat(column.path("removed").asInt()).isEqualTo(2);
+            assertThat(column.path("sensorCount").asInt()).isEqualTo(2);
+        });
 
         JsonNode catalog = kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200);
         assertThat(catalog.path("acceptingOrders").asBoolean()).isTrue();

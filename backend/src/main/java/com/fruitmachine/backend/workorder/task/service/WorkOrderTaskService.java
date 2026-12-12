@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.task.service;
 
+import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.alert.entity.Alert;
@@ -29,7 +30,6 @@ import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
 import com.fruitmachine.backend.user.entity.User;
 import com.fruitmachine.backend.user.repository.UserRepository;
-import com.fruitmachine.backend.workorder.dto.CompleteWorkOrderRequest;
 import com.fruitmachine.backend.workorder.dto.CreateWorkOrderRequest;
 import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.enums.WorkOrderEventType;
@@ -77,7 +77,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Issue #93: tasks of a work order. Admin (WORK_ORDER_MANAGE) plans them while the work order is not finished and not waiting for review;
+ * Issue #93: tasks of a work order. Admin (WORK_ORDER_MANAGE) plans them while the work order is not finished;
  * the assignee marks them done / skipped / reopened while it is IN_PROGRESS; the system adds defaults (alerts, restock suggestions,
  * plans) and completes them when their condition holds (TaskProgress). Submitting needs every task DONE or SKIPPED.
  * 409 / 400 messages start with a code: TASK_DUPLICATE, TASK_IN_USE, TASK_NOT_OPEN, TASK_NOT_REOPENABLE, TASK_CONDITION_NOT_MET,
@@ -237,12 +237,6 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         return view(order, tasks.findByWorkOrder(order.getId()));
     }
 
-    /** The task list of a work order for internal views (review), without a visibility check. */
-    @Transactional(readOnly = true)
-    public List<WorkOrderTaskResponse> listFor(WorkOrder order) {
-        return view(order, tasks.findByWorkOrder(order.getId()));
-    }
-
     // ---- hooks of the work order lifecycle ----
 
     @Override
@@ -257,9 +251,9 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         return true;
     }
 
-    /** Submission (issue #82): every task DONE or SKIPPED (the skip reason is the variance the reviewer reads). */
+    /** Check-out (issue #109): every task DONE or SKIPPED. */
     @Override
-    public void check(WorkOrder order, CompleteWorkOrderRequest request) {
+    public void check(WorkOrder order, CheckOutRequest request) {
         Instant now = now();
         List<String> open = new ArrayList<>();
         for (WorkOrderTask task : tasks.findByWorkOrder(order.getId())) {

@@ -194,7 +194,7 @@ báo COMPLETED (hoặc Staff đối soát DONE). Xem [docs/maintenance-commands.
 
 ## Work order — Issue #66
 
-Việc nạp hàng, bảo trì, sự cố tại máy: Admin tạo/giao (hoặc tạo từ cảnh báo), Staff bắt đầu (máy dừng bán) và hoàn thành với kết quả,
+Việc nạp hàng, bảo trì, sự cố tại máy: Admin tạo/giao (hoặc tạo từ cảnh báo, hoặc tự làm), Staff nhận việc, check-in kèm ảnh (máy dừng bán) và check-out kèm ảnh (xong, máy bán lại),
 cảnh báo liên kết được đóng, lịch sử đầy đủ và thông báo trên portal. Xem [docs/work-orders.md](docs/work-orders.md).
 
 ## Nạp hàng — Issue #68
@@ -203,12 +203,11 @@ Admin xem gợi ý nạp từng cột và lập work order RESTOCK có dòng; St
 hạn dùng) rồi hoàn thành với đối soát planned/loaded; cảnh báo tồn kho đóng ngay. Nạp trực tiếp chỉ còn cho ADMIN.
 Xem [docs/restock.md](docs/restock.md).
 
-## Bằng chứng hoàn thành và duyệt work order — Issue #82
+## Check-in / check-out và hồ sơ công việc — Issue #82, #109
 
-Staff chụp ảnh máy tại chỗ, ảnh trước / sau và tick checklist rồi gửi duyệt; thiếu bằng chứng thì 409 `EVIDENCE_INCOMPLETE` liệt kê đủ.
-Admin xem ảnh (URL ký, Azure private), checklist, hoạt động của máy rồi duyệt (DONE, mọi tác dụng hoàn thành) hoặc trả lại có lý do.
-Ảnh dùng lại / thiếu giờ chụp được gắn cờ cho người duyệt. Lịch bảo trì có checklist mẫu. Xem
-[docs/work-order-evidence.md](docs/work-order-evidence.md).
+Không còn bước Admin duyệt. Staff nhận hoặc từ chối việc (có lý do), check-in và check-out đều bắt buộc có ảnh chụp tại máy; check-out xong là
+DONE, cảnh báo liên kết được đóng và máy bán lại nếu không còn ai đang làm. Checklist chỉ bắt buộc với việc sinh từ lịch bảo trì. Admin xem lại
+bằng `GET /api/v1/work-orders/{id}/work-log`: giờ giấc, ảnh (URL ký, Azure private, kèm cờ cảnh báo), lệnh máy, số tô nạp / gỡ, ghi chú.
 
 ## Lịch bảo trì định kỳ — Issue #70
 

@@ -157,21 +157,11 @@ app:
       interval: ${WORK_ORDER_OVERDUE_INTERVAL:PT5M}
     # Issue #106: the assignee is told once when a work order is due within this time (same tick as overdue).
     due-soon-before: ${WORK_ORDER_DUE_SOON_BEFORE:PT2H}
-    # Issue #82: what a submission for review must carry, and the reminder about long reviews (same tick as overdue).
+    # Issue #82: photos of a work order.
     evidence:
-      at-machine-min: ${WO_EVIDENCE_AT_MACHINE_MIN:1}
-      before-min:
-        RESTOCK: ${WO_EVIDENCE_BEFORE_MIN_RESTOCK:0}
-        MAINTENANCE: ${WO_EVIDENCE_BEFORE_MIN_MAINTENANCE:1}
-        INCIDENT: ${WO_EVIDENCE_BEFORE_MIN_INCIDENT:0}
-      after-min:
-        RESTOCK: ${WO_EVIDENCE_AFTER_MIN_RESTOCK:1}
-        MAINTENANCE: ${WO_EVIDENCE_AFTER_MIN_MAINTENANCE:1}
-        INCIDENT: ${WO_EVIDENCE_AFTER_MIN_INCIDENT:1}
       max-attachments: ${WO_EVIDENCE_MAX:15}
       uploads-per-minute: ${WO_EVIDENCE_UPLOADS_PER_MINUTE:30}
       capture-time-tolerance: ${WO_EVIDENCE_CAPTURE_TOLERANCE:PT30M}
-      review-reminder-after: ${WO_REVIEW_REMINDER_AFTER:PT24H}
   # Issue #64: maintenance commands (re-send, accept and completion timeouts, dispatcher tick).
   maintenance-command:
     resend-interval: ${MAINT_CMD_RESEND:PT5S}

@@ -93,10 +93,10 @@ public class DashboardService {
 
         // 4. work orders
         WorkOrders workOrders = jdbc.queryForObject("""
-                SELECT count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED')),
+                SELECT count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED', 'ACCEPTED')),
                        count(*) FILTER (WHERE status = 'IN_PROGRESS'),
-                       count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS') AND due_at < ?),
-                       count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED', 'IN_PROGRESS', 'PENDING_REVIEW') AND assignee_id = ?),
+                       count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS') AND due_at < ?),
+                       count(*) FILTER (WHERE status IN ('OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PENDING_REVIEW') AND assignee_id = ?),
                        count(*) FILTER (WHERE status = 'PENDING_REVIEW')
                 FROM work_orders""",
                 (rs, row) -> new WorkOrders(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4), rs.getLong(5)), Timestamp.from(now), me);

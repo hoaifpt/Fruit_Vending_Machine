@@ -296,7 +296,7 @@ public class MaintenanceCommandService {
     }
 
     /**
-     * Issue #89: the assignee of the command's work order or a manager (WORK_ORDER_MANAGE, #104) reconciles it, while that work order is IN_PROGRESS or PENDING_REVIEW
+     * Issue #89: the assignee of the command's work order or a manager (WORK_ORDER_MANAGE, #104) reconciles it, while that work order is IN_PROGRESS
      * (another user: 404). A command without work order (legacy) or whose work order ended (DONE, CANCELLED) follows the legacy rule:
      * any MAINTENANCE_COMMAND_EXECUTE holder.
      */
@@ -305,8 +305,8 @@ public class MaintenanceCommandService {
         var order = workOrders.findById(command.getWorkOrderId()).orElse(null);
         if (order == null || order.getStatus() == WorkOrderStatus.DONE || order.getStatus() == WorkOrderStatus.CANCELLED) return;
         if (!ColumnOperationGuard.mayOperate(order, actor.getId())) throw new ResourceNotFoundException("Maintenance command not found");
-        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS && order.getStatus() != WorkOrderStatus.PENDING_REVIEW)
-            throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS or PENDING_REVIEW");
+        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
+            throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS");
     }
 
     private static void requireGateClosed(MachineSlot slot) {

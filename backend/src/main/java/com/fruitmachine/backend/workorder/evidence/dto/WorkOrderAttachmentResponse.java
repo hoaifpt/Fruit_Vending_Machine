@@ -19,7 +19,7 @@ public record WorkOrderAttachmentResponse(
         @Schema(nullable = true, description = "EXIF capture time read before the metadata was removed; null when the photo had none.") Instant capturedAt,
         @Schema(example = "image/jpeg") String contentType,
         int width, int height,
-        @Schema(description = "Signals for the reviewer; never block a submission.") List<EvidenceFlag> flags,
+        @Schema(description = "Signals about the photo; they never block anything.") List<EvidenceFlag> flags,
         @Schema(nullable = true, description = "The attachment of another work order with the same image (flag DUPLICATE_PHOTO).") DuplicateOf duplicateOf,
         @Schema(example = "https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f.jpg?sv=...&sig=...") String url,
         @Schema(example = "https://stfreshvendstg.blob.core.windows.net/private/work-orders/7c1e/9b2f-thumb.jpg?sv=...&sig=...") String thumbnailUrl) {

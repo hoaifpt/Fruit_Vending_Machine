@@ -39,12 +39,6 @@ app:
     overdue:
       # Tests call WorkOrderOverdueJob.runOnce directly with a controlled time.
       enabled: false
-    # Issue #82: suites that only test other work order behavior submit without photos; MediaIntegration-style evidence suites
-    # (WorkOrderEvidenceIntegrationTest) set the production minimums back with @TestPropertySource.
-    evidence:
-      at-machine-min: 0
-      before-min: { RESTOCK: 0, MAINTENANCE: 0, INCIDENT: 0 }
-      after-min: { RESTOCK: 0, MAINTENANCE: 0, INCIDENT: 0 }
   maintenance-command:
     dispatcher:
       # Tests call MaintenanceCommandService.expireOrResend directly with a controlled clock.

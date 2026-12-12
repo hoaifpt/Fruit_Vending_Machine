@@ -68,9 +68,6 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
             ORDER BY i.loaded_at, i.id""", nativeQuery = true)
     List<Blocking> laterExpiring(@Param("slotId") UUID slotId, @Param("expiresAt") Instant expiresAt);
 
-    @Query(value = "SELECT slot_code FROM machine_slots WHERE machine_id = :machineId AND refill_gate_open ORDER BY slot_code", nativeQuery = true)
-    List<String> openRefillGates(@Param("machineId") UUID machineId);
-
     /** Maintenance commands linked to the work order (#64), for the restock view and the completion summary. */
     interface LinkedCommand {
         UUID getId(); String getCommandCode(); String getOperation(); String getStatus(); String getReason(); Integer getRemovedCount();

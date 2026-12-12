@@ -29,12 +29,11 @@ class WorkOrderDocumentationTest {
     @Container static final PostgreSQLContainer<?> POSTGRES = com.fruitmachine.backend.support.TestPostgres.create();
     static final String KEY = "dGVzdC1vbmx5LXdvcmstb3JkZXItZG9jcy1qd3Qtc2VjcmV0LWtleS1sb25nZXIh";
     static final List<String> PATHS = List.of("/api/v1/work-orders", "/api/v1/work-orders/me", "/api/v1/work-orders/{id}",
-            "/api/v1/work-orders/{id}/events", "/api/v1/work-orders/{id}/assign", "/api/v1/work-orders/{id}/unassign", "/api/v1/work-orders/{id}/start",
-            "/api/v1/work-orders/{id}/notes", "/api/v1/work-orders/{id}/complete", "/api/v1/work-orders/{id}/cancel", "/api/v1/work-orders/{id}/alerts",
+            "/api/v1/work-orders/{id}/events", "/api/v1/work-orders/{id}/assign", "/api/v1/work-orders/{id}/unassign", "/api/v1/work-orders/{id}/accept",
+            "/api/v1/work-orders/{id}/notes", "/api/v1/work-orders/{id}/decline", "/api/v1/work-orders/{id}/check-in", "/api/v1/work-orders/{id}/check-out", "/api/v1/work-orders/{id}/cancel", "/api/v1/work-orders/{id}/alerts",
             "/api/v1/work-orders/{id}/alerts/{alertId}", "/api/v1/alerts/{alertId}/work-orders", "/api/v1/alerts/{id}", "/api/v1/notifications/me",
             "/api/v1/work-orders/{id}/attachments", "/api/v1/work-orders/{id}/attachments/{attachmentId}", "/api/v1/work-orders/{id}/checklist",
-            "/api/v1/work-orders/{id}/checklist/{itemId}/check", "/api/v1/work-orders/{id}/approve", "/api/v1/work-orders/{id}/reject",
-            "/api/v1/work-orders/{id}/review");
+            "/api/v1/work-orders/{id}/checklist/{itemId}/check", "/api/v1/work-orders/{id}/work-log");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -65,7 +64,7 @@ class WorkOrderDocumentationTest {
         List<String> schemas = new ArrayList<>();
         PATHS.forEach(path -> collect(actual, actual.path("paths").path(path), schemas));
         assertThat(schemas).contains("WorkOrderResponse", "WorkOrderPageResponse", "WorkOrderEventResponse", "CreateWorkOrderRequest",
-                "CreateWorkOrderFromAlertRequest", "CompleteWorkOrderRequest", "AlertResponse", "NotificationResponse");
+                "CreateWorkOrderFromAlertRequest", "CheckOutRequest", "DeclineWorkOrderRequest", "WorkLogResponse", "AlertResponse", "NotificationResponse");
         for (String schema : schemas) {
             if (schema.equals("ApiErrorResponse")) continue;
             assertThat(canonical(actual.at("/components/schemas/" + schema))).as("schema %s", schema).isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
@@ -73,7 +72,7 @@ class WorkOrderDocumentationTest {
         assertThat(actual.at("/paths/~1api~1v1~1work-orders/post/x-required-permission").asText()).isEqualTo("WORK_ORDER_MANAGE");
         assertThat(actual.at("/paths/~1api~1v1~1work-orders/get/x-required-permission").asText()).isEqualTo("WORK_ORDER_READ_ALL");
         assertThat(actual.at("/paths/~1api~1v1~1work-orders~1me/get/x-required-permission").asText()).isEqualTo("WORK_ORDER_READ_ASSIGNED");
-        assertThat(actual.at("/paths/~1api~1v1~1work-orders~1{id}~1start/post/x-required-permission").asText()).isEqualTo("WORK_ORDER_EXECUTE");
+        assertThat(actual.at("/paths/~1api~1v1~1work-orders~1{id}~1check-in/post/x-required-permission").asText()).isEqualTo("WORK_ORDER_EXECUTE");
         assertThat(actual.at("/paths/~1api~1v1~1alerts~1{alertId}~1work-orders/post/x-required-permission").asText()).isEqualTo("WORK_ORDER_MANAGE");
         assertThat(actual.at("/components/schemas/AlertResponse/properties").has("workOrderCode")).isTrue();
         assertThat(actual.at("/components/schemas/NotificationResponse/properties").has("workOrderId")).isTrue();

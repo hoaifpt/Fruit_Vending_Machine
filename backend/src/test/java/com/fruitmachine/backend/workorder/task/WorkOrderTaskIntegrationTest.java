@@ -353,7 +353,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         var body = new HashMap<String, Object>(Map.of("type", "RESTOCK", "machineId", rig.machine(), "title", "Nạp A", "assigneeId", staff.id(),
                 "restockLines", List.of(Map.of("slotId", rig.a(), "productId", rig.product(), "plannedQuantity", 2))));
         UUID restock = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
-        fixtures.api("POST", wo(restock, "start"), null, staff.token(), 200);
+        fixtures.startWork(restock, staff.token());
         online(rig.machine());
         var restockRig = new Rig(rig.machine(), rig.code(), rig.a(), rig.b(), rig.product(), restock);
         var open = command(restockRig, rig.a(), op("OPEN_REFILL"), 201);
@@ -416,21 +416,19 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     // ---- completion, assignment, defaults ----
 
     @Test
-    void aWorkOrderIsSubmittedOnlyWithEveryTaskDoneOrSkipped() throws Exception {
+    void aWorkOrderIsCheckedOutOnlyWithEveryTaskDoneOrSkipped() throws Exception {
         var rig = rig(1, 0);
         UUID taskId = UUID.fromString(addTask(rig.workOrder(), rig.a(), "REMOVE_DAMAGED").path("task").path("id").asText());
-        var refused = fixtures.response("POST", wo(rig.workOrder(), "complete"), Map.of("resultNote", "Xong"), staff.token(), 409);
+        var refused = fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409);
         assertThat(code(refused)).isEqualTo("TASKS_INCOMPLETE");
         assertThat(refused.path("message").asText()).contains("A REMOVE_DAMAGED");
         fixtures.api("POST", wo(rig.workOrder(), "tasks/" + taskId + "/skip"), Map.of("reason", "Không thấy tô hỏng"), staff.token(), 200);
-        var submitted = fixtures.api("POST", wo(rig.workOrder(), "complete"), Map.of("resultNote", "Xong"), staff.token(), 200);
-        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
-        assertThat(submitted.path("taskSummary").path("skipped").asLong()).isEqualTo(1);
-        assertThat(submitted.path("legacyColumnScope").asBoolean()).isFalse();
-        var review = fixtures.api("GET", wo(rig.workOrder(), "review"), null, admin.token(), 200);
-        assertThat(review.path("tasks")).hasSize(1);
-        assertThat(review.path("tasks").get(0).path("skipReason").asText()).isEqualTo("Không thấy tô hỏng");
-        // Waiting for review: no more planning.
+        var done = fixtures.finishWork(rig.workOrder(), "Xong", staff.token());
+        assertThat(done.path("status").asText()).isEqualTo("DONE");
+        assertThat(done.path("taskSummary").path("skipped").asLong()).isEqualTo(1);
+        assertThat(done.path("legacyColumnScope").asBoolean()).isFalse();
+        assertThat(fixtures.api("GET", wo(rig.workOrder(), "tasks"), null, admin.token(), 200).get(0).path("skipReason").asText()).isEqualTo("Không thấy tô hỏng");
+        // Finished: no more planning.
         fixtures.response("POST", wo(rig.workOrder(), "tasks"), Map.of("slotId", rig.a(), "type", "GATE_SERVICE"), admin.token(), 409);
     }
 

@@ -13,7 +13,6 @@ import com.fruitmachine.backend.media.MediaFixtures;
 import com.fruitmachine.backend.media.storage.InMemoryMediaStorage;
 import com.fruitmachine.backend.media.storage.MediaStorage;
 import com.fruitmachine.backend.support.AbstractOrderIntegrationTest;
-import com.fruitmachine.backend.workorder.job.WorkOrderOverdueJob;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.ZoneId;
@@ -39,15 +38,11 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * Issue #82: photo evidence, checklists, evidence rules on submit, Admin review (approve / reject), self-approval, flags, pending
- * reviews as unfinished work, plan checklist templates and the review reminder. The production minimums are set back here (the
- * test profile turns them off for suites about other behaviour); small limits keep the limit tests short.
+ * Issues #82, #109: photo evidence while working, checklists and when they hold back the check-out, flags, plan checklist
+ * templates. Small limits keep the limit tests short.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @TestPropertySource(properties = {
-    "app.work-order.evidence.at-machine-min=1",
-    "app.work-order.evidence.before-min.RESTOCK=0", "app.work-order.evidence.before-min.MAINTENANCE=1", "app.work-order.evidence.before-min.INCIDENT=0",
-    "app.work-order.evidence.after-min.RESTOCK=1", "app.work-order.evidence.after-min.MAINTENANCE=1", "app.work-order.evidence.after-min.INCIDENT=1",
     "app.work-order.evidence.max-attachments=7",
     "app.work-order.evidence.uploads-per-minute=9"
 })
@@ -57,7 +52,6 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
 
     @Autowired MediaStorage mediaStorage;
     @Autowired SlidingWindowRateLimiter limiter;
-    @Autowired WorkOrderOverdueJob overdueJob;
     @Autowired AlertService alertService;
     @Autowired TransactionTemplate transactions;
 
@@ -125,8 +119,12 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
                 .andReturn().getResponse().getStatus();
     }
 
-    JsonNode submit(JsonNode order, String token, int expected) throws Exception {
-        return fixtures.response("POST", path(order, "complete"), Map.of("resultNote", "Đã xong"), token, expected);
+    JsonNode checkOut(JsonNode order, String token, int expected) throws Exception {
+        return fixtures.checkOut(order.path("id").asText(), Map.of("resultNote", "Đã xong"), token, expected);
+    }
+
+    void start(JsonNode order, String token) throws Exception {
+        fixtures.startWork(order.path("id").asText(), token);
     }
 
     static String code(JsonNode error) {
@@ -157,13 +155,6 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
                 UUID.fromString(order.path("id").asText()));
     }
 
-    /** Everything a MAINTENANCE submission needs: the on-site photo, one BEFORE and one AFTER photo. */
-    void fullEvidence(JsonNode order, String token) throws Exception {
-        upload(order, "AT_MACHINE", token);
-        upload(order, "BEFORE", token);
-        upload(order, "AFTER", token);
-    }
-
     JsonNode checklist(JsonNode order, List<Map<String, Object>> items) throws Exception {
         return fixtures.api("PUT", path(order, "checklist"), Map.of("version", reload(order).path("version").asLong(), "items", items), admin.token(), 200);
     }
@@ -176,7 +167,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         var other = fixtures.staff(admin.token(), PASSWORD);
         var order = create("MAINTENANCE", machine(), worker.id());
         assertThat(code(upload(order, "AT_MACHINE", null, photo(), worker.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        fixtures.api("POST", path(order, "start"), null, worker.token(), 200);
+        start(order, worker.token());
 
         // Someone else's work order does not exist for a Staff.
         upload(order, "AT_MACHINE", null, photo(), other.token(), 404);
@@ -203,14 +194,14 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         upload(order, "CHECKLIST", UUID.randomUUID().toString(), photo(), worker.token(), 404);
 
         var list = fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200).path("content");
-        assertThat(list).hasSize(1);
-        assertThat(fixtures.api("GET", path(order, "attachments"), null, admin.token(), 200).path("content")).hasSize(1);
+        assertThat(list).extracting(a -> a.path("phase").asText()).containsExactly("CHECK_IN", "AT_MACHINE");
+        assertThat(fixtures.api("GET", path(order, "attachments"), null, admin.token(), 200).path("content")).hasSize(2);
 
         // Issue #107: the list convention.
         var page = fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200);
         assertThat(page.path("page").asInt()).isZero();
         assertThat(page.path("size").asInt()).isEqualTo(20);
-        assertThat(page.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(page.path("totalElements").asLong()).isEqualTo(2);
         assertThat(page.path("totalPages").asInt()).isEqualTo(1);
         for (String ok : List.of("sort=uploadedAt,desc", "sort=phase", "size=100", "page=1"))
             fixtures.api("GET", path(order, "attachments") + "?" + ok, null, worker.token(), 200);
@@ -223,17 +214,21 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(delete(order, UUID.randomUUID().toString(), worker.token())).isEqualTo(404);
         assertThat(delete(order, attachment, worker.token())).isEqualTo(204);
         assertThat(delete(order, attachment, worker.token())).isEqualTo(204);
-        assertThat(fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200).path("content")).isEmpty();
+        assertThat(fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200).path("content")).hasSize(1);
+        // Issue #109: the check-in photo stays, and nobody adds one here.
+        assertThat(delete(order, list.get(0).path("id").asText(), worker.token())).isEqualTo(409);
+        for (String phase : List.of("CHECK_IN", "CHECK_OUT")) upload(order, phase, null, photo(), worker.token(), 400);
         assertThat(jdbc.queryForObject("SELECT deleted_by FROM work_order_attachments WHERE id = ?", UUID.class, UUID.fromString(attachment))).isEqualTo(worker.id());
         assertThat(((InMemoryMediaStorage) mediaStorage).contains("private", (String) media.get("blob_name"))).isTrue();
-        assertThat(events(order)).containsSubsequence("STARTED", "ATTACHMENT_ADDED", "ATTACHMENT_REMOVED");
+        assertThat(events(order)).containsSubsequence("CHECKED_IN", "ATTACHMENT_ADDED", "ATTACHMENT_REMOVED");
 
-        // Storage down: 503 and no row.
+        // Storage down: 503 and no row (a new minute: every attempt above counted for the upload limit).
+        clock.advance(Duration.ofMinutes(2));
         ((InMemoryMediaStorage) mediaStorage).setAvailable(false);
         assertThat(upload(order, "BEFORE", null, photo(), worker.token(), 503).path("message").asText()).startsWith("MEDIA_STORAGE_UNAVAILABLE");
         ((InMemoryMediaStorage) mediaStorage).setAvailable(true);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_attachments WHERE work_order_id = ?", Long.class,
-                UUID.fromString(order.path("id").asText()))).isEqualTo(1);
+                UUID.fromString(order.path("id").asText()))).isEqualTo(2);
         // Signed URLs never reach the log.
         assertThat(output.getAll()).doesNotContain("sig=");
     }
@@ -242,8 +237,9 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
     void attachmentsAreLimitedPerWorkOrderAndUploadsPerMinute() throws Exception {
         var worker = fixtures.staff(admin.token(), PASSWORD);
         var order = create("INCIDENT", machine(), worker.id());
-        fixtures.api("POST", path(order, "start"), null, worker.token(), 200);
-        for (int i = 0; i < 7; i++) upload(order, "AFTER", worker.token());
+        start(order, worker.token());
+        // The check-in photo counts as one of the seven photos, and as one upload of this minute.
+        for (int i = 0; i < 6; i++) upload(order, "AFTER", worker.token());
         assertThat(code(upload(order, "AFTER", null, photo(), worker.token(), 409))).isEqualTo("EVIDENCE_LIMIT_REACHED");
         assertThat(code(upload(order, "AFTER", null, photo(), worker.token(), 409))).isEqualTo("EVIDENCE_LIMIT_REACHED");
         // 9 uploads in this minute: the 10th is refused with Retry-After.
@@ -252,6 +248,8 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(limited.getResponse().getHeader("Retry-After")).isNotBlank();
         clock.advance(Duration.ofMinutes(2));
         assertThat(code(upload(order, "AFTER", null, photo(), worker.token(), 409))).isEqualTo("EVIDENCE_LIMIT_REACHED");
+        // The limit never holds back the check-out.
+        assertThat(checkOut(order, worker.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
     }
 
     // ---- checklist ----
@@ -275,7 +273,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(code(fixtures.response("POST", path(order, "checklist/" + item + "/check"), Map.of("checked", true), worker.token(), 409)))
                 .isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
 
-        fixtures.api("POST", path(order, "start"), null, worker.token(), 200);
+        start(order, worker.token());
         assertThat(code(fixtures.response("PUT", path(order, "checklist"), Map.of("version", reload(order).path("version").asLong(), "items", List.of()), admin.token(), 409)))
                 .isEqualTo("INVALID_WORK_ORDER_TRANSITION");
         var ticked = fixtures.api("POST", path(order, "checklist/" + item + "/check"), Map.of("checked", true, "note", "Servo êm"), worker.token(), 200);
@@ -287,144 +285,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(unticked.at("/checklist/1/checkedAt").isNull()).isTrue();
         fixtures.response("POST", path(order, "checklist/" + UUID.randomUUID() + "/check"), Map.of("checked", true), worker.token(), 404);
         fixtures.response("POST", path(order, "checklist/" + item + "/check"), Map.of(), worker.token(), 400);
-        assertThat(events(order)).containsSubsequence("UPDATED", "UPDATED", "STARTED", "CHECKLIST_CHECKED", "CHECKLIST_UNCHECKED");
-    }
-
-    // ---- submit rules ----
-
-    @Test
-    void submitListsEveryMissingItemUntilTheEvidenceIsComplete() throws Exception {
-        var worker = fixtures.staff(admin.token(), PASSWORD);
-        UUID machine = machine();
-        var order = create("MAINTENANCE", machine, worker.id());
-        var set = checklist(order, List.of(Map.of("label", "Vệ sinh khay A", "photoRequired", true), Map.of("label", "Kiểm tra servo"),
-                Map.of("label", "Tùy chọn", "required", false)));
-        String photoItem = set.at("/checklist/0/id").asText(), plainItem = set.at("/checklist/1/id").asText();
-        UUID alert = raise(machine, AlertType.HARDWARE_FAULT);
-        fixtures.api("POST", path(order, "alerts"), Map.of("alertId", alert), admin.token(), 200);
-        fixtures.api("POST", path(order, "start"), null, worker.token(), 200);
-
-        var everything = submit(order, worker.token(), 409);
-        assertThat(code(everything)).isEqualTo("EVIDENCE_INCOMPLETE");
-        assertThat(keys(everything.path("fieldErrors"))).containsExactlyInAnyOrder("AT_MACHINE_PHOTO_REQUIRED", "BEFORE_PHOTO_REQUIRED", "AFTER_PHOTO_REQUIRED",
-                "CHECKLIST_INCOMPLETE", "CHECKLIST_PHOTO_REQUIRED");
-        assertThat(everything.path("message").asText()).containsSubsequence("AT_MACHINE", "BEFORE", "AFTER", "checklist items not checked", "without their CHECKLIST photo");
-        assertThat(everything.path("fieldErrors").path("CHECKLIST_INCOMPLETE").asText()).contains("Vệ sinh khay A", "Kiểm tra servo").doesNotContain("Tùy chọn");
-
-        // An on-site photo from before the start of this attempt, or one the Admin uploaded, does not count.
-        var early = upload(order, "AT_MACHINE", worker.token());
-        jdbc.update("UPDATE work_order_attachments SET uploaded_at = uploaded_at - interval '1 hour' WHERE id = ?", UUID.fromString(early.path("id").asText()));
-        upload(order, "AT_MACHINE", admin.token());
-        upload(order, "BEFORE", worker.token());
-        upload(order, "AFTER", worker.token());
-        fixtures.api("POST", path(order, "checklist/" + photoItem + "/check"), Map.of("checked", true), worker.token(), 200);
-        fixtures.api("POST", path(order, "checklist/" + plainItem + "/check"), Map.of("checked", true), worker.token(), 200);
-        assertThat(keys(submit(order, worker.token(), 409).path("fieldErrors"))).containsExactlyInAnyOrder("AT_MACHINE_PHOTO_REQUIRED", "CHECKLIST_PHOTO_REQUIRED");
-
-        upload(order, "AT_MACHINE", worker.token());
-        upload(order, "CHECKLIST", photoItem, photo(), worker.token(), 201);
-        // A removed photo does not count.
-        var removed = upload(order, "AFTER", worker.token());
-        assertThat(delete(order, removed.path("id").asText(), worker.token())).isEqualTo(204);
-
-        var submitted = submit(order, worker.token(), 200).path("data");
-        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
-        assertThat(submitted.at("/checklist/0/photoCount").asLong()).isEqualTo(1);
-        // Reviewers are told; nothing of the completion has happened yet.
-        assertThat(notifications(admin.id(), order)).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, alert)).isNotEqualTo("RESOLVED");
-        assertThat(submitted.path("completedAt").isNull()).isTrue();
-        // Nothing more to add while waiting for review.
-        assertThat(code(upload(order, "AFTER", null, photo(), worker.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        assertThat(code(fixtures.response("POST", path(order, "checklist/" + plainItem + "/check"), Map.of("checked", false), worker.token(), 409)))
-                .isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        assertThat(fixtures.api("GET", "/api/v1/work-orders?status=PENDING_REVIEW&machineId=" + machine, null, admin.token(), 200).path("content")).hasSize(1);
-        assertThat(fixtures.api("GET", "/api/v1/dashboard/overview", null, admin.token(), 200).at("/workOrders/pendingReview").asLong()).isPositive();
-    }
-
-    @Test
-    void theMinimumsDependOnTheType() throws Exception {
-        UUID machine = machine();
-        var restock = create("RESTOCK", machine, staff.id());
-        var incident = create("INCIDENT", machine, staff.id());
-        var maintenance = create("MAINTENANCE", machine, staff.id());
-        fixtures.api("POST", path(incident, "start"), null, staff.token(), 200);
-        assertThat(keys(submit(incident, staff.token(), 409).path("fieldErrors"))).containsExactlyInAnyOrder("AT_MACHINE_PHOTO_REQUIRED", "AFTER_PHOTO_REQUIRED");
-        // The review view shows the same rules before the work starts (a RESTOCK work order needs restock lines to start).
-        assertThat(keys(fixtures.api("GET", path(restock, "review"), null, admin.token(), 200).path("missingEvidence")))
-                .containsExactly("AT_MACHINE_PHOTO_REQUIRED", "AFTER_PHOTO_REQUIRED");
-        assertThat(keys(fixtures.api("GET", path(maintenance, "review"), null, admin.token(), 200).path("missingEvidence")))
-                .containsExactly("AT_MACHINE_PHOTO_REQUIRED", "BEFORE_PHOTO_REQUIRED", "AFTER_PHOTO_REQUIRED");
-        // RESTOCK work orders get no default checklist.
-        assertThat(restock.path("checklist")).isEmpty();
-    }
-
-    // ---- review ----
-
-    @Test
-    void theAdminApprovesOrRejectsWithAReasonAndARejectionNeedsANewOnSitePhoto() throws Exception {
-        var worker = fixtures.staff(admin.token(), PASSWORD);
-        UUID machine = machine();
-        var order = create("MAINTENANCE", machine, worker.id());
-        UUID alert = raise(machine, AlertType.HIGH_TEMPERATURE);
-        fixtures.api("POST", path(order, "alerts"), Map.of("alertId", alert), admin.token(), 200);
-        fixtures.api("POST", path(order, "start"), null, worker.token(), 200);
-        fullEvidence(order, worker.token());
-        long version = submit(order, worker.token(), 200).at("/data/version").asLong();
-
-        // Only reviewers decide; a reason is required to reject.
-        fixtures.response("POST", path(order, "reject"), Map.of("version", version, "reason", "x"), worker.token(), 403);
-        fixtures.response("POST", path(order, "approve"), Map.of("version", version), worker.token(), 403);
-        fixtures.response("GET", path(order, "review"), null, worker.token(), 403);
-        fixtures.response("POST", path(order, "reject"), Map.of("version", version, "reason", " "), admin.token(), 400);
-        fixtures.response("POST", path(order, "reject"), Map.of("reason", "x"), admin.token(), 400);
-        var rejected = fixtures.api("POST", path(order, "reject"), Map.of("version", version, "reason", "Ảnh tại máy không thấy mã máy"), admin.token(), 200);
-        assertThat(rejected.path("status").asText()).isEqualTo("IN_PROGRESS");
-        assertThat(rejected.path("rejectionCount").asInt()).isEqualTo(1);
-        assertThat(rejected.path("reviewNote").asText()).isEqualTo("Ảnh tại máy không thấy mã máy");
-        assertThat(rejected.path("reviewedBy").path("id").asText()).isEqualTo(admin.id().toString());
-        assertThat(notifications(worker.id(), order)).isEqualTo(2);
-        assertThat(code(fixtures.response("POST", path(order, "approve"), Map.of("version", rejected.path("version").asLong()), admin.token(), 409)))
-                .isEqualTo("INVALID_WORK_ORDER_TRANSITION");
-
-        // The old on-site photo belongs to the previous attempt.
-        assertThat(keys(submit(order, worker.token(), 409).path("fieldErrors"))).containsExactlyInAnyOrder("AT_MACHINE_PHOTO_REQUIRED");
-        upload(order, "AT_MACHINE", worker.token());
-        long second = submit(order, worker.token(), 200).at("/data/version").asLong();
-        var review = fixtures.api("GET", path(order, "review"), null, admin.token(), 200);
-        assertThat(review.path("previousRejections")).hasSize(1);
-        assertThat(review.at("/previousRejections/0/reason").asText()).isEqualTo("Ảnh tại máy không thấy mã máy");
-        assertThat(review.at("/attachments/atMachine")).hasSize(2);
-        assertThat(review.at("/attachments/before")).hasSize(1);
-        assertThat(review.at("/attachments/after")).hasSize(1);
-        assertThat(review.path("missingEvidence")).isEmpty();
-        assertThat(review.at("/workOrder/status").asText()).isEqualTo("PENDING_REVIEW");
-        assertThat(review.at("/workOrder/linkedAlerts/0/status").asText()).isEqualTo("OPEN");
-
-        var done = fixtures.api("POST", path(order, "approve"), Map.of("version", second, "note", "Đạt"), admin.token(), 200);
-        assertThat(done.path("status").asText()).isEqualTo("DONE");
-        assertThat(done.path("completedBy").path("id").asText()).isEqualTo(worker.id().toString());
-        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, alert)).isEqualTo("RESOLVED");
-        assertThat(notifications(worker.id(), order)).isEqualTo(3);
-        assertThat(events(order)).containsSubsequence("SUBMITTED", "REJECTED", "ATTACHMENT_ADDED", "SUBMITTED", "APPROVED");
-    }
-
-    @Test
-    void anAdminWorkingTheirOwnWorkOrderIsApprovedAtOnce() throws Exception {
-        var order = create("MAINTENANCE", machine(), admin.id());
-        fixtures.api("POST", path(order, "start"), null, admin.token(), 200);
-        assertThat(code(submit(order, admin.token(), 409))).isEqualTo("EVIDENCE_INCOMPLETE");
-        fullEvidence(order, admin.token());
-        var done = submit(order, admin.token(), 200);
-        assertThat(done.path("message").asText()).isEqualTo("Work order completed");
-        assertThat(done.at("/data/status").asText()).isEqualTo("DONE");
-        assertThat(done.at("/data/reviewedBy/id").asText()).isEqualTo(admin.id().toString());
-        // SUBMITTED and APPROVED are written in one transaction (same created_at).
-        JsonNode approved = null;
-        for (JsonNode event : fixtures.api("GET", path(order, "events") + "?size=100", null, admin.token(), 200).path("content")) if (event.path("type").asText().equals("APPROVED")) approved = event;
-        assertThat(events(order)).contains("SUBMITTED", "APPROVED");
-        assertThat(approved.at("/details/selfApproved").asBoolean()).isTrue();
-        assertThat(approved.at("/actor/id").asText()).isEqualTo(admin.id().toString());
+        assertThat(events(order)).containsSubsequence("UPDATED", "UPDATED", "CHECKED_IN", "CHECKLIST_CHECKED", "CHECKLIST_UNCHECKED");
     }
 
     // ---- flags ----
@@ -434,8 +295,8 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         UUID machine = machine();
         var first = create("INCIDENT", machine, staff.id());
         var second = create("INCIDENT", machine, staff.id());
-        fixtures.api("POST", path(first, "start"), null, staff.token(), 200);
-        fixtures.api("POST", path(second, "start"), null, staff.token(), 200);
+        start(first, staff.token());
+        start(second, staff.token());
         byte[] same = MediaFixtures.image("png", 333, 222);
         var original = upload(first, "AFTER", null, same, staff.token(), 201).path("data");
         assertThat(original.path("flags")).extracting(JsonNode::asText).containsExactly("CAPTURE_TIME_MISSING");
@@ -451,14 +312,17 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         var old = upload(second, "AFTER", null, cameraPhoto(Duration.ofHours(3)), staff.token(), 201).path("data");
         assertThat(old.path("flags")).extracting(JsonNode::asText).containsExactly("CAPTURE_TIME_MISMATCH");
 
-        // Flags are for the reviewer only.
-        assertThat(submit(second, staff.token(), 200).at("/data/status").asText()).isEqualTo("PENDING_REVIEW");
+        // Flags never hold back the check-out; the work log shows them.
+        assertThat(checkOut(second, staff.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
+        var log = fixtures.api("GET", path(second, "work-log"), null, admin.token(), 200);
+        assertThat(log.path("otherPhotos").get(0).path("flags")).extracting(JsonNode::asText).containsExactly("CAPTURE_TIME_MISSING", "DUPLICATE_PHOTO");
+        assertThat(log.path("otherPhotos")).hasSize(3);
     }
 
-    // ---- pending review is unfinished work; plans; reminder ----
+    // ---- checklist of planned work ----
 
     @Test
-    void aPendingReviewKeepsThePlanBusyAndPlansCopyTheirChecklist() throws Exception {
+    void plansCopyTheirChecklistAndOnlyTheirWorkOrdersNeedItToCheckOut() throws Exception {
         UUID machine = machine();
         var plan = fixtures.api("POST", "/api/v1/maintenance-plans", Map.of("machineId", machine, "title", "Vệ sinh tuần", "intervalDays", 7,
                 "defaultAssigneeId", staff.id()), admin.token(), 201);
@@ -479,48 +343,26 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.api("PUT", planPath + "/checklist", Map.of("items", List.of()), admin.token(), 200);
         assertThat(reload(order).path("checklist")).hasSize(2);
 
-        fixtures.api("POST", path(order, "start"), null, staff.token(), 200);
-        fullEvidence(order, staff.token());
-        upload(order, "CHECKLIST", order.at("/checklist/0/id").asText(), photo(), staff.token(), 201);
-        fixtures.api("POST", path(order, "checklist/" + order.at("/checklist/0/id").asText() + "/check"), Map.of("checked", true), staff.token(), 200);
-        var submitted = submit(order, staff.token(), 200).path("data");
-        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
+        // An accepted work order is unfinished: the plan makes no second one.
+        fixtures.accept(order.path("id").asText(), staff.token());
         assertThat(code(fixtures.response("POST", planPath + "/generate-now", null, admin.token(), 409))).isEqualTo("PLAN_HAS_OPEN_WORK_ORDER");
-        assertThat(fixtures.api("GET", planPath, null, admin.token(), 200).at("/currentWorkOrder/status").asText()).isEqualTo("PENDING_REVIEW");
+        assertThat(fixtures.api("GET", planPath, null, admin.token(), 200).at("/currentWorkOrder/status").asText()).isEqualTo("ACCEPTED");
+        fixtures.checkIn(order.path("id").asText(), staff.token(), 200);
+        var missing = checkOut(order, staff.token(), 409);
+        assertThat(code(missing)).isEqualTo("EVIDENCE_INCOMPLETE");
+        assertThat(keys(missing.path("fieldErrors"))).containsExactlyInAnyOrder("CHECKLIST_INCOMPLETE", "CHECKLIST_PHOTO_REQUIRED");
+        assertThat(missing.at("/fieldErrors/CHECKLIST_INCOMPLETE").asText()).contains("Lau kính").doesNotContain("Kiểm tra cảm biến");
+        fixtures.api("POST", path(order, "checklist/" + order.at("/checklist/0/id").asText() + "/check"), Map.of("checked", true), staff.token(), 200);
+        assertThat(keys(checkOut(order, staff.token(), 409).path("fieldErrors"))).containsExactly("CHECKLIST_PHOTO_REQUIRED");
+        upload(order, "CHECKLIST", order.at("/checklist/0/id").asText(), photo(), staff.token(), 201);
+        assertThat(checkOut(order, staff.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject("SELECT next_due_date > current_date + 5 AND last_completed_at IS NOT NULL FROM maintenance_plans WHERE id = ?", Boolean.class,
+                UUID.fromString(plan.path("id").asText()))).isTrue();
 
-        // One reminder to the reviewers once the review waits more than 24 h.
-        long before = notifications(admin.id(), order);
-        overdueJob.remindReviews(clock.instant());
-        assertThat(events(order)).doesNotContain("REVIEW_REMINDER");
-        // Submitted 25 hours ago (the clock stays: the test's login tokens must not expire).
-        jdbc.update("UPDATE work_orders SET submitted_at = submitted_at - interval '25 hours' WHERE id = ?", UUID.fromString(order.path("id").asText()));
-        assertThat(overdueJob.remindReviews(clock.instant())).isEqualTo(1);
-        assertThat(overdueJob.remindReviews(clock.instant())).isZero();
-        assertThat(notifications(admin.id(), order)).isEqualTo(before + 1);
-        assertThat(events(order)).contains("REVIEW_REMINDER");
-
-        // A pending review can still be cancelled; the plan then skips the occurrence.
-        var cancelled = fixtures.api("POST", path(order, "cancel"), Map.of("reason", "Máy thay mới", "version", reload(order).path("version").asLong()),
-                admin.token(), 200);
-        assertThat(cancelled.path("status").asText()).isEqualTo("CANCELLED");
-    }
-
-    @Test
-    void theReviewShowsWhatTheMachineDidWhileTheWorkWasDone() throws Exception {
-        var order = create("MAINTENANCE", machine(), staff.id());
-        UUID machine = UUID.fromString(order.path("machineId").asText());
-        UUID slot = fixtures.slot(machine, 6, admin.token());
-        fixtures.api("POST", path(order, "start"), null, staff.token(), 200);
-        jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, requested_by, idempotency_key, finished_at) "
-                + "VALUES (?, ?, ?, 'OPEN_REFILL', 'COMPLETED', ?, ?, now())", "MC-ev" + UUID.randomUUID().toString().substring(0, 8), machine, slot, staff.id(),
-                "ev-" + UUID.randomUUID().toString().substring(0, 12));
-        jdbc.update("INSERT INTO machine_events (machine_id, event_type, source) VALUES (?, 'REFILL_GATE_OPENED', 'BACKEND')", machine);
-        fullEvidence(order, staff.token());
-        submit(order, staff.token(), 200);
-        var review = fixtures.api("GET", path(order, "review"), null, admin.token(), 200);
-        assertThat(review.at("/machineActivity/maintenanceCommands/0/operation").asText()).isEqualTo("OPEN_REFILL");
-        assertThat(review.at("/machineActivity/maintenanceCommands/0/status").asText()).isEqualTo("COMPLETED");
-        assertThat(review.at("/machineActivity/machineEvents").findValuesAsText("eventType")).contains("REFILL_GATE_OPENED");
-        assertThat(review.at("/attachments/atMachine/0/url").asText()).contains("sig=");
+        // A work order an Admin made by hand may carry a checklist; it does not hold back the check-out.
+        var manual = create("MAINTENANCE", machine, staff.id());
+        checklist(manual, List.of(Map.of("label", "Kiểm tra servo", "photoRequired", true)));
+        start(manual, staff.token());
+        assertThat(checkOut(manual, staff.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
     }
 }

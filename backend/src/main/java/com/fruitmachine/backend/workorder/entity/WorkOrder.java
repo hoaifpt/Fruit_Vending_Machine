@@ -76,6 +76,17 @@ public class WorkOrder extends UpdatedEntity {
     @Column(name = "started_at", columnDefinition = "timestamptz")
     private Instant startedAt;
 
+    /** Issue #109: the current assignee accepted the work (cleared when it goes to someone else before the check-in). */
+    @Column(name = "accepted_at", columnDefinition = "timestamptz")
+    private Instant acceptedAt;
+
+    /** Issue #109: = startedAt; NULL on work orders started before check-in existed. */
+    @Column(name = "checked_in_at", columnDefinition = "timestamptz")
+    private Instant checkedInAt;
+
+    @Column(name = "checked_out_at", columnDefinition = "timestamptz")
+    private Instant checkedOutAt;
+
     @Column(name = "completed_at", columnDefinition = "timestamptz")
     private Instant completedAt;
 
@@ -112,7 +123,7 @@ public class WorkOrder extends UpdatedEntity {
     @Column(name = "overdue_notified_at", columnDefinition = "timestamptz")
     private Instant overdueNotifiedAt;
 
-    /** Issue #82: the last submission for review (IN_PROGRESS -> PENDING_REVIEW). */
+    /** Issue #82, history only since #109 (no review step): the last submission for review, its review and reminder. */
     @Column(name = "submitted_at", columnDefinition = "timestamptz")
     private Instant submittedAt;
 
@@ -120,7 +131,6 @@ public class WorkOrder extends UpdatedEntity {
     @JoinColumn(name = "submitted_by")
     private User submittedBy;
 
-    /** Issue #82: the last approval or rejection. */
     @Column(name = "reviewed_at", columnDefinition = "timestamptz")
     private Instant reviewedAt;
 

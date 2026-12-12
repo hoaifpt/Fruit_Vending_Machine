@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.workorder.service;
 
+import java.util.function.Function;
+import com.fruitmachine.backend.workorder.dto.DeclineWorkOrderRequest;
+import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import org.springframework.data.domain.Sort;
 import com.fruitmachine.backend.common.request.PageQuery;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -61,11 +64,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Work order lifecycle (issue #66). Lock order: machine command advisory lock and Machine row (start only), Alert rows, WorkOrder
- * row. Every action writes exactly one work_order_events row; notifications are created after the commit (WorkOrderNotifier) and
+ * Work order lifecycle (issue #66). Lock order: machine command advisory lock and Machine row (check-in, check-out), Alert rows,
+ * WorkOrder row. Every action writes exactly one work_order_events row; notifications are created after the commit (WorkOrderNotifier) and
  * never roll a work order back. STAFF sees only work orders assigned to them: anything else is 404, never 403. 409 messages
- * start with a code, e.g. {@code INVALID_WORK_ORDER_TRANSITION: ...}. Issue #82: completing is a submission for review (PENDING_REVIEW) once the
- * evidence rules hold; a WORK_ORDER_REVIEW holder approves (DONE, every completion side effect) or rejects (back to IN_PROGRESS).
+ * start with a code, e.g. {@code INVALID_WORK_ORDER_TRANSITION: ...}. Issue #109: the assignee accepts or declines, checks in (the machine
+ * goes to MAINTENANCE) and checks out (DONE at once: linked alerts resolved, the machine back to ACTIVE unless someone else still works on
+ * it). The photos of both belong to CheckInOutService.
  */
 @Slf4j
 @Service
@@ -79,12 +83,16 @@ public class WorkOrderService {
     public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
     /** Issue #91: a column of the machine is open (EMPTY_COLUMN done, CLOSE_COLUMN not). */
     public static final String COLUMN_OPEN = "COLUMN_OPEN";
+    /** Issue #109: the refill gate of a column is open. */
+    public static final String REFILL_GATE_OPEN = "REFILL_GATE_OPEN";
     public static final String ALERT_ALREADY_HANDLED = "ALERT_ALREADY_HANDLED";
     public static final String ALERT_RESOLVED = "ALERT_RESOLVED";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
     static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_CODE_ATTEMPTS = 5;
     private static final Set<OrderStatus> ACTIVE_ORDERS = EnumSet.of(OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.DISPENSING);
+    /** Assigned, not yet at the machine: the work can still be given back. */
+    private static final Set<WorkOrderStatus> BEFORE_CHECK_IN = EnumSet.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED);
     private static final Set<DispenseStatus> OPEN_DISPENSE = EnumSet.of(DispenseStatus.PENDING, DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
     private static final Set<AlertType> RESTOCK_ALERTS = EnumSet.of(AlertType.LOW_STOCK, AlertType.PRODUCT_EXPIRING, AlertType.PRODUCT_EXPIRED);
 
@@ -125,12 +133,14 @@ public class WorkOrderService {
         if (machine.getStatus() == MachineStatus.INACTIVE) throw conflict(MACHINE_INACTIVE, "work orders need an ACTIVE or MAINTENANCE machine");
         Instant now = now();
         requireFuture(request.dueAt(), now);
+        boolean selfAssign = selfAssign(request.selfAssign(), request.assigneeId());
         User assignee = request.assigneeId() == null ? null : assignee(request.assigneeId());
         if (request.restockLines() != null && !request.restockLines().isEmpty() && request.type() != WorkOrderType.RESTOCK)
             throw new BadRequestException("restockLines are only for RESTOCK work orders");
         WorkOrder order = newWorkOrder(request.type(), WorkOrderSource.MANUAL, machine.getId(), request.title(), request.description(),
                 request.priority(), request.dueAt(), actor, assignee);
         creationExtensions.orderedStream().forEach(extension -> extension.afterCreate(order, request));
+        if (selfAssign) takeOver(order, actor);
         return response(order.getId());
     }
 
@@ -139,12 +149,13 @@ public class WorkOrderService {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     public WorkOrderResponse createFromAlert(UUID alertId, @Valid CreateWorkOrderFromAlertRequest request) {
         User actor = actor();
-        CreateWorkOrderFromAlertRequest body = request == null ? new CreateWorkOrderFromAlertRequest(null, null, null, null, null, null) : request;
+        CreateWorkOrderFromAlertRequest body = request == null ? new CreateWorkOrderFromAlertRequest(null, null, null, null, null, null, null) : request;
         Alert alert = alerts.findForUpdateById(alertId).orElseThrow(() -> new ResourceNotFoundException("Alert not found"));
         if (alert.getStatus() == AlertStatus.RESOLVED) throw conflict(ALERT_RESOLVED, "the alert is already resolved");
         requireNotHandled(alert.getId(), null);
         Instant now = now();
         requireFuture(body.dueAt(), now);
+        boolean selfAssign = selfAssign(body.selfAssign(), body.assigneeId());
         User assignee = body.assigneeId() == null ? null : assignee(body.assigneeId());
         WorkOrderType type = body.type() != null ? body.type() : RESTOCK_ALERTS.contains(alert.getType()) ? WorkOrderType.RESTOCK : WorkOrderType.MAINTENANCE;
         String title = body.title() != null ? body.title() : truncate(alert.getTitle(), 200);
@@ -159,7 +170,27 @@ public class WorkOrderService {
             alert.setAcknowledgedBy(actor);
         }
         alerts.flush();
+        if (selfAssign) takeOver(order, actor);
         return response(order.getId());
+    }
+
+    /** Issue #109 ("Tự làm"): the caller does the work themself; naming someone else at the same time is a contradiction. */
+    private static boolean selfAssign(Boolean requested, UUID assigneeId) {
+        if (!Boolean.TRUE.equals(requested)) return false;
+        if (assigneeId != null) throw new BadRequestException("Send either selfAssign or assigneeId");
+        return true;
+    }
+
+    /** A new OPEN work order goes to its creator, already accepted: ASSIGNED and ACCEPTED in the history. */
+    private void takeOver(WorkOrder order, User actor) {
+        User assignee = assignee(actor.getId());
+        requireOperator(order, assignee);
+        order.setAssignee(assignee);
+        order.setStatus(WorkOrderStatus.ASSIGNED);
+        workOrders.flush();
+        record(order, WorkOrderEventType.ASSIGNED, WorkOrderStatus.OPEN, WorkOrderStatus.ASSIGNED, actor, null,
+                JsonNodeFactory.instance.objectNode().put("assigneeId", actor.getId().toString()));
+        accept(order, actor);
     }
 
     /**
@@ -185,8 +216,8 @@ public class WorkOrderService {
 
     /**
      * A new alert whose problem put the machine in MAINTENANCE (e.g. a bowl stuck after NO_BOWL_DETECTED) gets a work order without
-     * waiting for an Admin. It joins the machine's open ALERT maintenance work order (OPEN, ASSIGNED, IN_PROGRESS; not one waiting for
-     * review, whose approval would close an alert nobody worked on) with a system note; otherwise a new one is created by the system
+     * waiting for an Admin. It joins the machine's open ALERT maintenance work order (OPEN, ASSIGNED, ACCEPTED,
+     * IN_PROGRESS) with a system note; otherwise a new one is created by the system
      * (created_by NULL, unassigned, priority from the severity, announced to every WORK_ORDER_MANAGE holder). The alert stays OPEN.
      * Runs after the alert committed, in its own transaction; the Machine row lock serialises alerts of one machine.
      *
@@ -314,17 +345,14 @@ public class WorkOrderService {
         requireVersion(order, request.version());
         requireUnfinished(order, "assign");
         User assignee = assignee(request.assigneeId());
-        // Issue #93: tasks are column work; only someone who may operate the columns can take them.
-        if (taskHooks.getObject().hasTasks(order.getId())
-                && workOrders.findUsersHolding(List.of(assignee.getId()), Permissions.MAINTENANCE_COMMAND_EXECUTE).isEmpty())
-            throw new BadRequestException("ASSIGNEE_CANNOT_OPERATE: this work order has tasks; assign a user who may operate machine columns "
-                    + "(MAINTENANCE_COMMAND_EXECUTE)");
+        requireOperator(order, assignee);
         User previous = order.getAssignee();
         if (previous != null && previous.getId().equals(assignee.getId())) return response(id);
         WorkOrderStatus before = order.getStatus();
         order.setAssignee(assignee);
-        // IN_PROGRESS stays IN_PROGRESS when the work is handed over.
-        if (before == WorkOrderStatus.OPEN) order.setStatus(WorkOrderStatus.ASSIGNED);
+        // IN_PROGRESS stays IN_PROGRESS when the work is handed over; before the check-in the new assignee has to accept it.
+        if (before == WorkOrderStatus.OPEN || before == WorkOrderStatus.ACCEPTED) order.setStatus(WorkOrderStatus.ASSIGNED);
+        if (before == WorkOrderStatus.ACCEPTED) order.setAcceptedAt(null);
         workOrders.flush();
         ObjectNode details = JsonNodeFactory.instance.objectNode().put("assigneeId", assignee.getId().toString());
         if (previous != null) details.put("previousAssigneeId", previous.getId().toString());
@@ -335,21 +363,38 @@ public class WorkOrderService {
         return response(id);
     }
 
+    /** Issue #93: tasks are column work; only someone who may operate the columns can take them. */
+    private void requireOperator(WorkOrder order, User assignee) {
+        if (taskHooks.getObject().hasTasks(order.getId())
+                && workOrders.findUsersHolding(List.of(assignee.getId()), Permissions.MAINTENANCE_COMMAND_EXECUTE).isEmpty())
+            throw new BadRequestException("ASSIGNEE_CANNOT_OPERATE: this work order has tasks; assign a user who may operate machine columns "
+                    + "(MAINTENANCE_COMMAND_EXECUTE)");
+    }
+
+    /** Before the check-in only: ASSIGNED or ACCEPTED -> OPEN. */
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     public WorkOrderResponse unassign(UUID id, @Valid VersionRequest request) {
         User actor = actor();
         WorkOrder order = lock(id);
         requireVersion(order, request.version());
-        if (order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "unassign");
-        UUID previous = order.getAssignee().getId();
-        order.setAssignee(null);
-        order.setStatus(WorkOrderStatus.OPEN);
-        workOrders.flush();
-        record(order, WorkOrderEventType.UNASSIGNED, WorkOrderStatus.ASSIGNED, WorkOrderStatus.OPEN, actor, null,
+        if (!BEFORE_CHECK_IN.contains(order.getStatus())) throw transition(order, "unassign");
+        WorkOrderStatus before = order.getStatus();
+        UUID previous = release(order);
+        record(order, WorkOrderEventType.UNASSIGNED, before, WorkOrderStatus.OPEN, actor, null,
                 JsonNodeFactory.instance.objectNode().put("previousAssigneeId", previous.toString()));
         unassignedNotice(order, actor, previous);
         return response(id);
+    }
+
+    /** The work order is nobody's again. @return the assignee who lost it */
+    private UUID release(WorkOrder order) {
+        UUID previous = order.getAssignee().getId();
+        order.setAssignee(null);
+        order.setAcceptedAt(null);
+        order.setStatus(WorkOrderStatus.OPEN);
+        workOrders.flush();
+        return previous;
     }
 
     /** Links stay as history; a cancelled work order no longer handles its alerts. The machine status is not changed. */
@@ -408,38 +453,69 @@ public class WorkOrderService {
 
     // ---- execution ----
 
-    /**
-     * ASSIGNED -> IN_PROGRESS by the assignee (or a manager). RESTOCK and MAINTENANCE, and INCIDENT with stopMachine, put an ACTIVE
-     * machine in MAINTENANCE first; that needs no active order and no unfinished dispense command. Starting again is a no-op.
-     */
+    /** Issue #109: the assignee takes the work: ASSIGNED -> ACCEPTED; again: unchanged. */
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    public WorkOrderResponse start(UUID id, StartWorkOrderRequest request) {
+    public WorkOrderResponse accept(UUID id) {
         User actor = actor();
-        UUID machineId = workOrders.findMachineIdById(id).orElseThrow(WorkOrderService::missing);
-        // Machine before WorkOrder, the same order as order creation (which reads the machine with a share lock).
-        machineLock.acquire(machineId);
-        Machine machine = machines.findForUpdateById(machineId).orElseThrow();
-        WorkOrder order = lock(id);
-        requireExecutor(order, actor);
-        if (order.getStatus() == WorkOrderStatus.IN_PROGRESS) return response(id);
-        if (order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "start");
+        WorkOrder order = lockAsAssignee(id, actor);
+        if (order.getStatus() == WorkOrderStatus.ACCEPTED) return response(id);
+        if (order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "accept");
+        accept(order, actor);
+        return response(id);
+    }
+
+    private void accept(WorkOrder order, User actor) {
+        order.setStatus(WorkOrderStatus.ACCEPTED);
+        order.setAcceptedAt(notBefore(now(), order.getCreatedAt()));
+        workOrders.flush();
+        record(order, WorkOrderEventType.ACCEPTED, WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED, actor, null, null);
+        notice(order, WorkOrderNotice.Kind.ACCEPTED, actor);
+    }
+
+    /** Issue #109: the assignee gives the work back before the check-in, with a reason the managers are told: -> OPEN. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    public WorkOrderResponse decline(UUID id, @Valid DeclineWorkOrderRequest request) {
+        User actor = actor();
+        WorkOrder order = lockAsAssignee(id, actor);
+        if (request.version() != null) requireVersion(order, request.version());
+        if (!BEFORE_CHECK_IN.contains(order.getStatus())) throw transition(order, "decline");
+        WorkOrderStatus before = order.getStatus();
+        release(order);
+        record(order, WorkOrderEventType.DECLINED, before, WorkOrderStatus.OPEN, actor, request.reason(),
+                JsonNodeFactory.instance.objectNode().put("previousAssigneeId", actor.getId().toString()));
+        events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.DECLINED, actor.getId(), actor.getId(), request.reason()));
+        return response(id);
+    }
+
+    /**
+     * Issue #109: ACCEPTED -> IN_PROGRESS by the assignee, at the machine. An ACTIVE machine goes to MAINTENANCE first, for every type; that
+     * needs no active order and no unfinished dispense command. {@code photo} stores the check-in photo and describes it for the history.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public WorkOrderResponse checkIn(UUID id, String note, Function<WorkOrder, ObjectNode> photo) {
+        User actor = actor();
+        Machine machine = lockMachineOf(id);
+        WorkOrder order = lockAsAssignee(id, actor);
+        if (order.getStatus() != WorkOrderStatus.ACCEPTED) throw transition(order, "check in to");
         startChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order));
         if (machine.getStatus() == MachineStatus.INACTIVE) throw conflict(MACHINE_INACTIVE, "the machine is INACTIVE");
-        boolean stop = order.getType() != WorkOrderType.INCIDENT || (request != null && Boolean.TRUE.equals(request.stopMachine()));
         boolean stopped = false;
-        if (stop && machine.getStatus() == MachineStatus.ACTIVE) {
-            if (orders.existsByMachineIdAndStatusIn(machineId, ACTIVE_ORDERS))
+        if (machine.getStatus() == MachineStatus.ACTIVE) {
+            if (orders.existsByMachineIdAndStatusIn(machine.getId(), ACTIVE_ORDERS))
                 throw conflict(MACHINE_HAS_ACTIVE_ORDERS, "a customer order is still open on this machine; retry within the reservation time (5 min)");
-            if (dispenseCommands.existsByMachineIdAndStatusIn(machineId, OPEN_DISPENSE))
+            if (dispenseCommands.existsByMachineIdAndStatusIn(machine.getId(), OPEN_DISPENSE))
                 throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a dispense command of this machine is not finished");
-            stopped = machineService.enterMaintenanceBySystem(machineId, "WORK_ORDER " + order.getCode());
+            stopped = machineService.enterMaintenanceBySystem(machine.getId(), "WORK_ORDER " + order.getCode());
         }
+        Instant now = notBefore(now(), order.getCreatedAt());
         order.setStatus(WorkOrderStatus.IN_PROGRESS);
-        order.setStartedAt(notBefore(now(), order.getCreatedAt()));
+        order.setStartedAt(now);
+        order.setCheckedInAt(now);
         workOrders.flush();
-        record(order, WorkOrderEventType.STARTED, WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS, actor, null,
-                JsonNodeFactory.instance.objectNode().put("machineStopped", stopped).put("machineStatus", machine.getStatus().name()));
+        ObjectNode details = photo.apply(order).put("machineStopped", stopped).put("machineStatus", machine.getStatus().name());
+        record(order, WorkOrderEventType.CHECKED_IN, WorkOrderStatus.ACCEPTED, WorkOrderStatus.IN_PROGRESS, actor, note, details);
         return response(id);
     }
 
@@ -455,110 +531,108 @@ public class WorkOrderService {
     }
 
     /**
-     * Issue #82: submit. IN_PROGRESS -> PENDING_REVIEW with the result; no maintenance command may still run; the typed checks (restock
-     * variances) and the evidence rules must hold (409 EVIDENCE_INCOMPLETE lists everything missing). The reviewers are told. An assignee
-     * who may review (Admin) approves their own work at once: DONE, recorded as self-approved.
+     * Issue #109: IN_PROGRESS -> DONE by the assignee. Refused while a column or refill gate of the machine is open, a maintenance command
+     * runs, or the typed checks (tasks, restock variances) and the checklist of a planned work order are not met.
      */
-    @Transactional
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    public WorkOrderResponse complete(UUID id, @Valid CompleteWorkOrderRequest request) {
+    @Transactional(propagation = Propagation.MANDATORY)
+    public WorkOrderResponse checkOut(UUID id, CheckOutRequest request, Function<WorkOrder, ObjectNode> photo) {
         User actor = actor();
-        WorkOrder order = lock(id);
-        requireExecutor(order, actor);
-        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS) throw transition(order, "complete");
-        if (maintenanceCommands.existsByMachineIdAndStatusIn(order.getMachineId(), MaintenanceCommandStatus.UNFINISHED))
-            throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
-        // Issue #91: the work is not done while a column of the machine is still open.
-        List<String> openColumns = machineSlots.findOpenColumnCodes(order.getMachineId());
+        Machine machine = lockMachineOf(id);
+        lockLinkedAlerts(id);
+        WorkOrder order = lockAsAssignee(id, actor);
+        if (order.getStatus() != WorkOrderStatus.IN_PROGRESS) throw transition(order, "check out of");
+        List<String> openColumns = machineSlots.findOpenColumnCodes(machine.getId());
         if (!openColumns.isEmpty())
-            throw conflict(COLUMN_OPEN, "column " + String.join(", ", openColumns) + " of the machine is open; close it (CLOSE_COLUMN) before submitting");
+            throw conflict(COLUMN_OPEN, "column " + String.join(", ", openColumns) + " of the machine is open; close it (CLOSE_COLUMN) first");
+        List<String> openGates = machineSlots.findOpenRefillGateCodes(machine.getId());
+        if (!openGates.isEmpty())
+            throw conflict(REFILL_GATE_OPEN, "the refill gate of column " + String.join(", ", openGates) + " is open; close it (CLOSE_REFILL) first");
+        if (maintenanceCommands.existsByMachineIdAndStatusIn(machine.getId(), MaintenanceCommandStatus.UNFINISHED))
+            throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order, request));
         evidenceRules.check(order);
-        boolean resolve = request.resolveLinkedAlerts() == null || request.resolveLinkedAlerts();
-        order.setStatus(WorkOrderStatus.PENDING_REVIEW);
         order.setResultNote(request.resultNote());
-        order.setSubmittedAt(notBefore(now(), order.getStartedAt()));
-        order.setSubmittedBy(actor);
-        order.setReviewRemindedAt(null);
-        workOrders.flush();
-        ObjectNode details = JsonNodeFactory.instance.objectNode().put("resolveLinkedAlerts", resolve).put("attempt", order.getRejectionCount() + 1)
-                .put("attachments", (int) attachments.countActive(order.getId()));
-        record(order, WorkOrderEventType.SUBMITTED, WorkOrderStatus.IN_PROGRESS, WorkOrderStatus.PENDING_REVIEW, actor, request.resultNote(), details);
-        boolean assignee = order.getAssignee() != null && order.getAssignee().getId().equals(actor.getId());
-        if (assignee && has(Permissions.WORK_ORDER_REVIEW)) approve(order, actor, null, resolve, true);
-        else notice(order, WorkOrderNotice.Kind.SUBMITTED, actor);
+        order.setCheckedOutAt(notBefore(now(), order.getStartedAt()));
+        // A work order started before check-in existed.
+        if (order.getCheckedInAt() == null) order.setCheckedInAt(order.getStartedAt());
+        finish(order, actor, actor, order.getCheckedOutAt(), WorkOrderEventType.CHECKED_OUT, request.resultNote(), photo.apply(order));
+        notice(order, WorkOrderNotice.Kind.DONE, actor);
         return response(id);
     }
 
-    /** Issue #82: PENDING_REVIEW -> DONE. Every completion side effect runs here: linked alerts resolved, restock health check, plan next due. */
-    @Transactional
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
-    public WorkOrderResponse approve(UUID id, @Valid ApproveWorkOrderRequest request) {
-        User actor = actor();
-        WorkOrder order = lock(id);
-        requireVersion(order, request.version());
-        if (order.getStatus() != WorkOrderStatus.PENDING_REVIEW) throw transition(order, "approve");
-        approve(order, actor, request.note(), resolveRequested(order.getId()), false);
-        return response(id);
-    }
-
-    /** Issue #82: PENDING_REVIEW -> IN_PROGRESS with a reason. The attempt starts again: a new AT_MACHINE photo is required. */
-    @Transactional
-    @PreAuthorize(Permissions.HAS_WORK_ORDER_REVIEW)
-    public WorkOrderResponse reject(UUID id, @Valid RejectWorkOrderRequest request) {
-        User actor = actor();
-        WorkOrder order = lock(id);
-        requireVersion(order, request.version());
-        if (order.getStatus() != WorkOrderStatus.PENDING_REVIEW) throw transition(order, "reject");
-        Instant now = notBefore(now(), order.getSubmittedAt());
-        order.setStatus(WorkOrderStatus.IN_PROGRESS);
-        order.setRejectionCount(order.getRejectionCount() + 1);
-        order.setStartedAt(now);
-        order.setReviewedAt(now);
-        order.setReviewedBy(actor);
-        order.setReviewNote(request.reason());
-        workOrders.flush();
-        record(order, WorkOrderEventType.REJECTED, WorkOrderStatus.PENDING_REVIEW, WorkOrderStatus.IN_PROGRESS, actor, request.reason(),
-                JsonNodeFactory.instance.objectNode().put("rejectionCount", order.getRejectionCount()));
-        notice(order, WorkOrderNotice.Kind.REJECTED, actor);
-        return response(id);
-    }
-
-    private void approve(WorkOrder order, User reviewer, String note, boolean resolveAlerts, boolean selfApproved) {
-        Instant now = notBefore(now(), order.getSubmittedAt());
+    /**
+     * Every effect of finished work, in one place: linked alerts resolved, the typed summaries in the history, the machine back to ACTIVE
+     * when nobody else works on it, then the after-commit followers (restock health check, plan next due date).
+     *
+     * @param actor null = the system
+     */
+    private void finish(WorkOrder order, User actor, User completedBy, Instant at, WorkOrderEventType type, String note, ObjectNode details) {
         List<String> resolved = new ArrayList<>();
-        if (resolveAlerts) {
-            for (UUID alertId : links.findAlertIds(order.getId()).stream().sorted().toList()) {
-                Alert alert = alerts.findForUpdateById(alertId).orElseThrow();
-                if (alert.getStatus() == AlertStatus.RESOLVED) continue;
-                alert.setStatus(AlertStatus.RESOLVED);
-                alert.setResolvedAt(notBefore(now, alert.getTriggeredAt()));
-                alert.setResolvedBy(reviewer);
-                alert.setResolutionNote("Resolved by " + order.getCode());
-                resolved.add(alertId.toString());
-            }
-            alerts.flush();
+        for (Alert alert : lockLinkedAlerts(order.getId())) {
+            if (alert.getStatus() == AlertStatus.RESOLVED) continue;
+            alert.setStatus(AlertStatus.RESOLVED);
+            alert.setResolvedAt(notBefore(at, alert.getTriggeredAt()));
+            alert.setResolvedBy(actor);
+            alert.setResolutionNote("Resolved by " + order.getCode());
+            resolved.add(alert.getId().toString());
         }
+        alerts.flush();
+        WorkOrderStatus before = order.getStatus();
         order.setStatus(WorkOrderStatus.DONE);
-        order.setCompletedAt(now);
-        order.setCompletedBy(order.getSubmittedBy());
-        order.setReviewedAt(now);
-        order.setReviewedBy(reviewer);
-        order.setReviewNote(note);
+        order.setCompletedAt(at);
+        order.setCompletedBy(completedBy);
         workOrders.flush();
-        ObjectNode details = JsonNodeFactory.instance.objectNode().put("selfApproved", selfApproved);
         details.set("resolvedAlertIds", json.valueToTree(resolved));
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.summarize(order, details));
-        record(order, WorkOrderEventType.APPROVED, WorkOrderStatus.PENDING_REVIEW, WorkOrderStatus.DONE, reviewer, note, details);
-        notice(order, WorkOrderNotice.Kind.APPROVED, reviewer);
+        details.put("machineActivated", reactivate(order));
+        record(order, type, before, WorkOrderStatus.DONE, actor, note, details);
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCompletedEvent(order.getId(), order.getMachineId(), order.getType()));
     }
 
-    /** The choice made at the last submission (SUBMITTED history row); resolving is the default. */
-    private boolean resolveRequested(UUID workOrderId) {
-        JsonNode details = null;
-        for (WorkOrderEvent event : history.findByWorkOrder(workOrderId)) if (event.getType() == WorkOrderEventType.SUBMITTED) details = event.getDetails();
-        return details == null || !details.has("resolveLinkedAlerts") || details.get("resolveLinkedAlerts").asBoolean(true);
+    /** The last one to finish gives the machine back; never with a column or refill gate open. */
+    private boolean reactivate(WorkOrder order) {
+        UUID machineId = order.getMachineId();
+        if (workOrders.existsByMachineIdAndStatusIn(machineId, EnumSet.of(WorkOrderStatus.IN_PROGRESS))
+                || !machineSlots.findOpenColumnCodes(machineId).isEmpty() || !machineSlots.findOpenRefillGateCodes(machineId).isEmpty()) return false;
+        return machineService.activateBySystem(machineId, "WORK_ORDER " + order.getCode());
+    }
+
+    /** Machine before WorkOrder, the same order as order creation (which reads the machine with a share lock). */
+    private Machine lockMachineOf(UUID workOrderId) {
+        UUID machineId = workOrders.findMachineIdById(workOrderId).orElseThrow(WorkOrderService::missing);
+        machineLock.acquire(machineId);
+        return machines.findForUpdateById(machineId).orElseThrow();
+    }
+
+    /** Alert rows before the WorkOrder row, in id order. */
+    private List<Alert> lockLinkedAlerts(UUID workOrderId) {
+        return links.findAlertIds(workOrderId).stream().sorted().map(alertId -> alerts.findForUpdateById(alertId).orElseThrow()).toList();
+    }
+
+    /** Accepting, declining, checking in and out are the assignee's own statements: a manager takes the work order first. */
+    private WorkOrder lockAsAssignee(UUID id, User actor) {
+        WorkOrder order = lock(id);
+        if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw missing();
+        return order;
+    }
+
+    // ---- review step removed (issue #109) ----
+
+    @Transactional(readOnly = true)
+    public List<UUID> pendingReviewIds() {
+        return workOrders.findIdsByStatus(WorkOrderStatus.PENDING_REVIEW);
+    }
+
+    /** A work order submitted before #109 and never reviewed becomes DONE by the system; the submitter stays the one who did it. */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean finishPendingReview(UUID id) {
+        lockMachineOf(id);
+        lockLinkedAlerts(id);
+        WorkOrder order = workOrders.findForUpdateById(id).orElseThrow(WorkOrderService::missing);
+        if (order.getStatus() != WorkOrderStatus.PENDING_REVIEW) return false;
+        finish(order, null, order.getSubmittedBy(), notBefore(now(), order.getSubmittedAt()), WorkOrderEventType.AUTO_APPROVED,
+                "Auto-approved: review step removed (V36)", JsonNodeFactory.instance.objectNode());
+        return true;
     }
 
     // ---- internal API for typed work (issue #68) ----
@@ -574,12 +648,11 @@ public class WorkOrderService {
         return order;
     }
 
-    /** Locks a work order for planning by a manager; finished work orders and those waiting for review (issue #82) are 409. */
+    /** Locks a work order for planning by a manager; finished work orders are 409. */
     @Transactional(propagation = Propagation.MANDATORY)
     public WorkOrder lockForPlanning(UUID id) {
         WorkOrder order = workOrders.findForUpdateById(id).orElseThrow(WorkOrderService::missing);
         requireUnfinished(order, "plan");
-        if (order.getStatus() == WorkOrderStatus.PENDING_REVIEW) throw transition(order, "plan");
         return order;
     }
 
@@ -592,12 +665,12 @@ public class WorkOrderService {
         return order;
     }
 
-    /** Issue #82: the checklist of a work order changes only before the work starts (OPEN / ASSIGNED), with the current version. */
+    /** Issue #82: the checklist of a work order changes only before the work starts (before the check-in), with the current version. */
     @Transactional(propagation = Propagation.MANDATORY)
     public WorkOrder lockForChecklist(UUID id, Long version) {
         WorkOrder order = lock(id);
         requireVersion(order, version);
-        if (order.getStatus() != WorkOrderStatus.OPEN && order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "change the checklist of");
+        if (order.getStatus() != WorkOrderStatus.OPEN && !BEFORE_CHECK_IN.contains(order.getStatus())) throw transition(order, "change the checklist of");
         return order;
     }
 
@@ -676,36 +749,16 @@ public class WorkOrderService {
     }
 
     /**
-     * Issue #106: ASSIGNED / IN_PROGRESS work orders with an assignee, due between {@code now} and {@code now + before}: each assignee is
+     * Issue #106: work orders with an assignee, accepted or not, due between {@code now} and {@code now + before}: each assignee is
      * told once per due time (the dedupe key carries it, so a new due time re-arms it). Called by WorkOrderOverdueJob.
      *
      * @return work orders announced (repeats included; the publisher drops repeats)
      */
     @Transactional
     public int announceDueSoon(Instant now, java.time.Duration before) {
-        var due = workOrders.findDueSoon(now, now.plus(before), List.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.IN_PROGRESS));
+        var due = workOrders.findDueSoon(now, now.plus(before), List.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED, WorkOrderStatus.IN_PROGRESS));
         for (WorkOrder order : due) notice(order, WorkOrderNotice.Kind.DUE_SOON, null);
         return due.size();
-    }
-
-    /** Issue #82: reviews waiting since before {@code submittedBefore} whose reviewers were not reminded yet. */
-    @Transactional(readOnly = true)
-    public List<UUID> reviewReminderIds(Instant submittedBefore, int limit) {
-        return workOrders.findReviewReminderIds(submittedBefore, PageRequest.of(0, limit));
-    }
-
-    /** Issue #82: once per submission, the reviewers are reminded of a review pending too long (REVIEW_REMINDER event). */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public boolean remindReview(UUID id, Instant now, Instant submittedBefore) {
-        WorkOrder order = workOrders.findForUpdateById(id).orElse(null);
-        if (order == null || order.getStatus() != WorkOrderStatus.PENDING_REVIEW || order.getReviewRemindedAt() != null
-                || order.getSubmittedAt() == null || !order.getSubmittedAt().isBefore(submittedBefore)) return false;
-        order.setReviewRemindedAt(now);
-        workOrders.flush();
-        record(order, WorkOrderEventType.REVIEW_REMINDER, order.getStatus(), order.getStatus(), null, null,
-                JsonNodeFactory.instance.objectNode().put("submittedAt", order.getSubmittedAt().toString()));
-        notice(order, WorkOrderNotice.Kind.REVIEW_REMINDER, null);
-        return true;
     }
 
     // ---- reads ----
@@ -790,7 +843,8 @@ public class WorkOrderService {
         return page.stream().map(w -> new WorkOrderResponse(w.getId(), w.getCode(), w.getType(), w.getSource(), w.getMachineId(), w.getMachine().getCode(),
                 w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()),
                 w.getAssignee() == null ? null : operators.contains(w.getAssignee().getId()), user(w.getCreatedBy()),
-                w.getDueAt(), w.getDueAt() != null && WorkOrderStatus.DUE_TRACKED.contains(w.getStatus()) && w.getDueAt().isBefore(now), w.getStartedAt(), w.getCompletedAt(),
+                w.getDueAt(), w.getDueAt() != null && WorkOrderStatus.DUE_TRACKED.contains(w.getStatus()) && w.getDueAt().isBefore(now), w.getAcceptedAt(), w.getStartedAt(),
+                w.getCheckedInAt(), w.getCheckedOutAt(), w.getCompletedAt(),
                 user(w.getCompletedBy()), w.getResultNote(), w.getCancelledAt(), user(w.getCancelledBy()), w.getCancelReason(),
                 linked.getOrDefault(w.getId(), List.of()),
                 reports.getOrDefault(w.getId(), List.of()),
@@ -873,7 +927,7 @@ public class WorkOrderService {
     }
 
     private void unassignedNotice(WorkOrder order, User actor, UUID previousAssigneeId) {
-        events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.UNASSIGNED, actor.getId(), previousAssigneeId));
+        events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.UNASSIGNED, actor.getId(), previousAssigneeId, null));
     }
 
     private static void change(ObjectNode changes, String field, String from, String to) {

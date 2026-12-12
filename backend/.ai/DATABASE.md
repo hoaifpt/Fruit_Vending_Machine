@@ -507,6 +507,8 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 
 ## 31. Issue #82 — V28 work order evidence and review
 
+**The review step was removed by #109 (§39).** The columns and codes below stay for old rows only.
+
 - `work_orders.status` gains `PENDING_REVIEW` (IN_PROGRESS -> PENDING_REVIEW on submit, -> DONE on approve, -> IN_PROGRESS on reject).
   It is unfinished everywhere (`WorkOrderStatus.UNFINISHED`, native queries, uq_work_orders_plan_open, ix_work_orders_status_due) but not
   due-tracked (`WorkOrderStatus.DUE_TRACKED` = OPEN, ASSIGNED, IN_PROGRESS: no OVERDUE while waiting for review).
@@ -598,3 +600,17 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `dedupe_key` VARCHAR(160), partial unique index `uq_notifications_dedupe (user_id, dedupe_key)`: one notification per user and key.
 - Backfill: rows with an alert → ALERT, rows with a work order → WORK_ORDER_UPDATED, the rest → SYSTEM.
 - Rows are written only by `NotificationPublisher` (INSERT ... ON CONFLICT DO NOTHING). `actionPath` is not stored.
+
+## 39. Issue #109 — V36 check-in / check-out, no review
+
+- Lifecycle: OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE; CANCELLED from every unfinished state. `ACCEPTED` is unfinished and
+  due-tracked everywhere (`WorkOrderStatus`, native queries, `uq_work_orders_plan_open`, `ix_work_orders_status_due`), not IN_PROGRESS:
+  column operations still need the check-in.
+- `work_orders.accepted_at` (CHECK: ACCEPTED needs it; cleared by assign / unassign / decline), `checked_in_at` (= started_at),
+  `checked_out_at` (= completed_at; CHECK: needs checked_in_at and is not before it). NULL on rows finished before V36.
+- `PENDING_REVIEW` stays in the CHECK for old rows only. `PendingReviewFinisher` (ApplicationRunner) makes each of them DONE in its own
+  transaction with every completion effect: event AUTO_APPROVED, actor NULL, completed_by = the submitter. Nothing writes it again.
+- Event types ACCEPTED, DECLINED (note = reason), CHECKED_IN, CHECKED_OUT, AUTO_APPROVED. STARTED, COMPLETED, SUBMITTED, APPROVED, REJECTED and
+  REVIEW_REMINDER are only read. `work_order_events.created_at` defaults to `clock_timestamp()`: events of one transaction keep their order.
+- Attachment phases CHECK_IN, CHECK_OUT: one each, written with the status change in one transaction, never deleted.
+- Permission WORK_ORDER_REVIEW is kept, "Unused since V36".

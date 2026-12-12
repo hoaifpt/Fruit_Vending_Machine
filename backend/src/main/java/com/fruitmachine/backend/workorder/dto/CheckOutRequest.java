@@ -4,15 +4,14 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
-import java.util.List;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 
-@Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
-public record CompleteWorkOrderRequest(
+@Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE, description = "Issue #109: the JSON part `data` of a check-out.")
+public record CheckOutRequest(
         @NotBlank @Size(max = 2000) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 2000, example = "Thay servo 2") String resultNote,
-        @Schema(types = {"boolean", "null"}, description = "Resolve the linked OPEN/ACKNOWLEDGED alerts. Default true.") Boolean resolveLinkedAlerts,
-        @Valid @Schema(description = "Issue #68, RESTOCK: a reason for each line whose loaded quantity differs from the planned one.") List<LineVariance> lineVariances) {
-    public CompleteWorkOrderRequest {
+        @Valid @Schema(description = "RESTOCK: a reason for each line whose loaded quantity differs from the planned one.") List<LineVariance> lineVariances) {
+    public CheckOutRequest {
         resultNote = resultNote == null ? null : resultNote.strip();
     }
 

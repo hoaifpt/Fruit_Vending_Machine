@@ -214,7 +214,8 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // A RESTOCK work order needs lines to start.
         var noLines = restockOrder(rig, staff.id(), List.of());
-        assertThat(conflictCode(fixtures.response("POST", wo(noLines, "start"), null, staff.token(), 409))).isEqualTo("RESTOCK_WITHOUT_LINES");
+        fixtures.accept(noLines.path("id").asText(), staff.token());
+        assertThat(conflictCode(fixtures.checkIn(noLines.path("id").asText(), staff.token(), 409))).isEqualTo("RESTOCK_WITHOUT_LINES");
     }
 
     // ---- 10. loading ----
@@ -227,7 +228,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID good = batch(rig.product(), 20, 5);
         assertThat(conflictCode(fixtures.response("POST", loads(order, planLine), Map.of("batchId", good, "quantity", 2), staff.token(), 409)))
                 .isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        fixtures.api("POST", wo(order, "start"), null, staff.token(), 200);
+        fixtures.startWork(order.path("id").asText(), staff.token());
         assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, rig.machine())).isEqualTo("MAINTENANCE");
         var other = fixtures.staff(admin.token(), PASSWORD);
         fixtures.response("POST", loads(order, planLine), Map.of("batchId", good, "quantity", 2), other.token(), 404);
@@ -285,7 +286,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
     void concurrentLoadsIntoOneColumnNeverExceedItsCapacity() throws Exception {
         var rig = rig(4, 4);
         var order = restockOrder(rig, staff.id(), List.of(line(rig.a(), rig.product(), 4)));
-        fixtures.api("POST", wo(order, "start"), null, staff.token(), 200);
+        fixtures.startWork(order.path("id").asText(), staff.token());
         var planLine = lines(order).getFirst();
         UUID good = batch(rig.product(), 20, 5);
         List<Callable<Integer>> tasks = new ArrayList<>();
@@ -326,7 +327,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(emptyTask.path("status").asText()).isEqualTo("OPEN");
         var empty = Map.<String, Object>of("operation", "EMPTY_COLUMN", "workOrderId", woId);
         assertThat(conflictCode(maintenanceCommand(rig, rig.a(), empty, 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        fixtures.api("POST", wo(order, "start"), null, staff.token(), 200);
+        fixtures.startWork(order.path("id").asText(), staff.token());
         var elsewhere = rig(6, 6);
         online(elsewhere.machine());
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", elsewhere.machine());
@@ -338,9 +339,9 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var command = maintenanceCommand(rig, rig.a(), empty, 201).path("data");
         assertThat(command.path("workOrderId").asText()).isEqualTo(woId);
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
-        // Issue #91: the column is open, nothing removed yet, and the work order cannot be submitted until it is closed.
+        // Issue #91: the column is open, nothing removed yet, and the work order cannot be checked out until it is closed.
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
-        assertThat(conflictCode(fixtures.response("POST", wo(order, "complete"), Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
+        assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
         var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_COLUMN", "workOrderId", woId), 201).path("data");
         assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
         assertThat(close.path("reason").asText()).isEqualTo("RESTOCK");
@@ -362,31 +363,27 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", loads(order, lineA), Map.of("batchId", batch, "quantity", 5), staff.token(), 201);
         fixtures.api("POST", loads(order, lineB), Map.of("batchId", batch, "quantity", 3), staff.token(), 201);
 
-        var missing = fixtures.response("POST", wo(order, "complete"), Map.of("resultNote", "Đã nạp"), staff.token(), 409);
+        var missing = fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409);
         assertThat(conflictCode(missing)).isEqualTo("RESTOCK_VARIANCE_REASON_REQUIRED");
         assertThat(missing.path("message").asText()).contains(lineA.path("id").asText()).doesNotContain(lineB.path("id").asText());
         var variance = Map.of("resultNote", "Đã nạp", "lineVariances", List.of(Map.of("lineId", lineA.path("id").asText(), "reason", "Lô mới chỉ đủ 5 tô")));
         jdbc.update("UPDATE machine_slots SET refill_gate_open = TRUE WHERE id = ?", rig.b());
-        assertThat(conflictCode(fixtures.response("POST", wo(order, "complete"), variance, staff.token(), 409))).isEqualTo("REFILL_GATE_OPEN");
+        assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("REFILL_GATE_OPEN");
         jdbc.update("UPDATE machine_slots SET refill_gate_open = FALSE WHERE id = ?", rig.b());
-        var submitted = fixtures.api("POST", wo(order, "complete"), variance, staff.token(), 200);
-        assertThat(submitted.path("status").asText()).isEqualTo("PENDING_REVIEW");
-        // Issue #82: the health check waits for the approval.
-        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, lowB)).isNotEqualTo("RESOLVED");
-        var done = fixtures.api("POST", wo(order, "approve"), Map.of("version", submitted.path("version").asLong()), admin.token(), 200);
+        var done = fixtures.checkOut(woId, variance, staff.token(), 200).path("data");
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("restockSummary").path("varianceLines").asInt()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT variance_reason FROM restock_lines WHERE id = ?", String.class, UUID.fromString(lineA.path("id").asText())))
                 .isEqualTo("Lô mới chỉ đủ 5 tô");
 
-        // The APPROVED event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
+        // The CHECKED_OUT event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
         JsonNode completed = null;
-        for (JsonNode event : fixtures.api("GET", wo(order, "events") + "?size=100", null, admin.token(), 200).path("content")) if (event.path("type").asText().equals("APPROVED")) completed = event;
+        for (JsonNode event : fixtures.api("GET", wo(order, "events") + "?size=100", null, admin.token(), 200).path("content")) if (event.path("type").asText().equals("CHECKED_OUT")) completed = event;
         assertThat(completed.at("/details/restock/lines")).hasSize(2);
         assertThat(completed.at("/details/restock/removedByReason/RESTOCK").asInt()).isEqualTo(2);
         var alert = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowB);
         assertThat(alert.get("status")).isEqualTo("RESOLVED");
         assertThat(alert.get("resolved_by")).isNull();
-        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, rig.machine())).isEqualTo("MAINTENANCE");
+        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, rig.machine())).isEqualTo("ACTIVE");
     }
 }
