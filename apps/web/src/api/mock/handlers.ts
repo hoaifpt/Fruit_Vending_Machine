@@ -552,7 +552,7 @@ export const routes: Route[] = [
     Object.assign(batch, { saleBlocked: false, saleBlockedReason: null, saleBlockedAt: null })
     return ok(batch)
   }),
-  route('POST', '/product-batches', 'any', ctx => {
+  route('POST', '/product-batches', { permission: 'BATCH_CREATE' }, ctx => {
     const form = new Form(ctx.body, ['batchCode', 'productId', 'manufacturedAt', 'expiresAt', 'quantity'])
     const batchCode = form.text('batchCode', 64).toUpperCase(), productId = form.text('productId')
     const manufacturedAt = form.instant('manufacturedAt'), expiresAt = form.instant('expiresAt'), quantity = form.integer('quantity', 1, 2_147_483_647)

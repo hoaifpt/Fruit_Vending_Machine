@@ -128,10 +128,13 @@ test('mock: loaded count is totalElements of /inventory?batchId (all statuses), 
   assert.deepEqual(counts[batchId(4)], { ok: true, loaded: 2 }, 'expired batch keeps its figure')
   assert.deepEqual(counts['50000000-0000-0000-0000-0000000000ff'], { ok: true, loaded: 0 }, 'unknown batch filter is an empty page')
 
-  // STAFF creates a batch (BATCH_CREATE); the server refuses an expiry before manufacture and a taken code.
+  // Đợt 4: only the ADMIN creates a batch (BATCH_CREATE); STAFF is refused. The server refuses an expiry before
+  // manufacture and a taken code.
   const later = Date.now() + 3 * 86_400_000
   const local = offset => instantToLocalDateTime(later + offset)
   const body = createBatchBody(values({ batchCode: 'fm4-test-01', manufacturedAt: local(-86_400_000), expiresAt: local(0), quantity: '3' }), Date.now())
+  await assert.rejects(batchesApi.create(body), error => error.status === 403)
+  token = (await authApi.login({ email: MOCK_ACCOUNTS.admin, password: MOCK_PASSWORDS.admin })).accessToken
   const created = await batchesApi.create(body)
   assert.equal(created.batchCode, 'FM4-TEST-01')
   assert.deepEqual((await countLoaded([created.id]))[created.id], { ok: true, loaded: 0 })
@@ -145,7 +148,8 @@ test('mock: loaded count is totalElements of /inventory?batchId (all statuses), 
   await assert.rejects(batchesApi.create({ ...body, batchCode: 'FM4-TEST-05', productId: INACTIVE_PRODUCT_ID, expiresAt: body.manufacturedAt }), error => error.status === 409 && describeSaveError(error).fieldErrors?.productId === PRODUCT_INACTIVE)
   await assert.rejects(batchesApi.create({ ...body, batchCode: 'FM4-TEST-06', expiresAt: body.manufacturedAt }), error => error.status === 400 && !Object.keys(error.fieldErrors).length)
 
-  // A direct load is ADMIN only since backend #68 (INVENTORY_LOAD_DIRECT); staff created the batch above.
+  // A direct load is ADMIN only since backend #68 (INVENTORY_LOAD_DIRECT).
+  token = (await authApi.login({ email: MOCK_ACCOUNTS.staff, password: MOCK_PASSWORDS.staff })).accessToken
   await assert.rejects(inventoryApi.load({ batchId: created.id, slotId: '30000000-0000-0000-0000-000000000002', quantity: 2 }), error => error.status === 403)
   token = (await authApi.login({ email: MOCK_ACCOUNTS.admin, password: MOCK_PASSWORDS.admin })).accessToken
   await inventoryApi.load({ batchId: created.id, slotId: '30000000-0000-0000-0000-000000000002', quantity: 2 })

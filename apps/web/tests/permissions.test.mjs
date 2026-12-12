@@ -6,7 +6,7 @@ import { PERMISSIONS, ROLE_PERMISSIONS, can, permissionsOf, rolesWith } from '..
 import { NAV, canOpen, homeFor, matchRoute, navFor } from '../src/admin/routes.ts'
 
 const ADMIN_ONLY_ACTIONS = ['USER_READ', 'USER_WRITE', 'PERMISSION_MANAGE', 'PRODUCT_WRITE', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'PAYMENT_READ', 'PAYMENT_WEBHOOK_LOG_READ', 'PAYMENT_REFUND', 'REFUND_READ', 'REPORT_SALES_READ', 'WORK_ORDER_MANAGE', 'INVENTORY_LOAD_DIRECT', 'KIOSK_PAIRING_MANAGE', 'WORK_ORDER_REVIEW']
-const STAFF_ACTIONS = ['PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'BATCH_CREATE', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ']
+const STAFF_ACTIONS = ['PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ']
 
 const MIGRATIONS = 'backend/src/main/resources/db/migration/'
 const STAFF_ROLE_ID = '10000000-0000-0000-0000-000000000002'
@@ -39,11 +39,13 @@ test('STAFF holds none of the ADMIN-only actions; ADMIN holds them all', () => {
     assert.equal(can(['ADMIN'], action), true, `ADMIN must ${action}`)
   }
 })
-test('STAFF reads products and machines, reads and creates batches, reads and changes inventory, reads orders', () => {
+test('STAFF reads products, machines and batches (creating one is ADMIN only), reads and changes inventory, reads orders', () => {
   for (const action of STAFF_ACTIONS) {
     assert.equal(can(['STAFF'], action), true, action)
     assert.equal(can(['ADMIN'], action), true, action)
   }
+  assert.equal(can(['STAFF'], 'BATCH_CREATE'), false)
+  assert.equal(can(['ADMIN'], 'BATCH_CREATE'), true)
 })
 test('a write code does not imply its read code, and no role means no permission', () => {
   assert.equal(can({ roles: ['ADMIN'], permissions: ['PRODUCT_WRITE'] }, 'PRODUCT_READ'), false)
