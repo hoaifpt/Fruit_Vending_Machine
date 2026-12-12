@@ -10,7 +10,7 @@ import { machineView, permissionsOfUser, presentItems } from './handlers.ts'
 import type { MockItem, MockStore } from './seed.ts'
 import { refundCandidates } from './refunds.ts'
 import { readScope, salesSummary } from './revenue.ts'
-import { MOCK_LOW_STOCK_THRESHOLD } from './work-orders.ts'
+import { thresholdOf } from './stock.ts'
 import type { components } from '../schema'
 import { addDays, dueInstant, vietnamDate } from '../../admin/maintenance-schedules.ts'
 
@@ -60,7 +60,7 @@ export function dashboardOverview(ctx: HandlerContext): S['DashboardOverviewResp
   const slots = store.slots.filter(slot => serving.has(slot.machineId!))
   const endOfToday = Date.parse(dueInstant(addDays(vietnamDate(now), 1)))
   const stock: S['Stock'] = {
-    lowStockSlots: count(slots, slot => slot.status === 'ACTIVE' && sellableInSlot(store, slot.id!, now) <= MOCK_LOW_STOCK_THRESHOLD),
+    lowStockSlots: count(slots, slot => slot.status === 'ACTIVE' && sellableInSlot(store, slot.id!, now) <= thresholdOf(store, slot)),
     blockedSlots: count(slots, slot => slot.status === 'ERROR' || presentItems(store, slot.id!)[0]?.status === 'DISPENSE_FAILED'),
     bowlsExpiringToday: slots.reduce((sum, slot) => sum + count(presentItems(store, slot.id!), item => !expired(item, now) && Date.parse(item.expiresAt) < endOfToday), 0),
   }

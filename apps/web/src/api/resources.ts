@@ -2,11 +2,15 @@
 import { api, request, requestBlob, requestFile } from './client.ts'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
+import type {
+  AlertWithDetails, InventorySettings, NotificationPage, NotificationQuery, NotificationWithTarget, SlotWithStock, StockMap, UpdateSlotWithStock,
+} from './drafts/notifications-stock'
 
 type S = components['schemas']
 export type Product = S['ProductResponse']
 export type Machine = S['MachineResponse']
-export type Slot = S['MachineSlotResponse']
+/** Đợt 2 (drafts/notifications-stock.d.ts): lowStockThreshold and refillTarget of the slot. */
+export type Slot = SlotWithStock
 export type User = S['UserResponse']
 export type Batch = S['ProductBatchResponse']
 // Near-expiry discount (FE 7.5, backend #61): a bowl only carries `discountEligibleToday`; prices and the discount live
@@ -77,7 +81,9 @@ export const machinesApi = {
 export const slotsApi = {
   list: (machineId: string, query: Query<'listMachineSlots'>, signal?: AbortSignal) => list<Slot>(`/machines/${id(machineId)}/slots`, query, signal),
   create: (machineId: string, body: S['CreateMachineSlotRequest']) => api.post<Slot>(`/machines/${id(machineId)}/slots`, body),
-  update: (machineId: string, slotId: string, body: S['UpdateMachineSlotRequest']) => api.put<Slot>(`/machines/${id(machineId)}/slots/${id(slotId)}`, body),
+  update: (machineId: string, slotId: string, body: UpdateSlotWithStock) => api.put<Slot>(`/machines/${id(machineId)}/slots/${id(slotId)}`, body),
+  /** Đợt 2: every slot of the machine with its counts, head, gates, effective threshold and refill suggestion, in one call. */
+  stockMap: (machineId: string, signal?: AbortSignal) => api.get<StockMap>(`/machines/${id(machineId)}/stock-map`, undefined, signal),
   setStatus: (machineId: string, slotId: string, status: S['UpdateMachineSlotStatusRequest']['status']) => api.patch<Slot>(`/machines/${id(machineId)}/slots/${id(slotId)}/status`, { status }),
   summary: (machineId: string, slotId: string, signal?: AbortSignal) => api.get<InventorySummary>(`/machines/${id(machineId)}/slots/${id(slotId)}/inventory/summary`, undefined, signal),
 }
@@ -144,7 +150,8 @@ export const webhookLogsApi = {
 // read, ALERT_MANAGE to acknowledge/resolve. The list has no `sort` (CRITICAL, WARNING, INFO, then newest first) and,
 // without `status`, only returns alerts that are not RESOLVED. POST /alerts/{alertId}/work-orders (WORK_ORDER_MANAGE)
 // opens a work order for the alert (workOrdersApi below for the rest).
-export type Alert = S['AlertResponse']
+/** Đợt 2: `details` of a LOW_STOCK alert (sellable, threshold, suggestedQty, productId, batchId). */
+export type Alert = AlertWithDetails
 export type AlertListQuery = Query<'listAlerts'>
 export type ResolveAlertBody = S['ResolveAlertRequest']
 /** selfAssign (ĐX-1 "Tự làm"): the work order is created ACCEPTED for the caller (needs WORK_ORDER_EXECUTE too). */
@@ -433,6 +440,23 @@ export const maintenanceCommandsApi = {
 // version last read (stale → 409).
 export type NearExpiryDiscount = S['NearExpiryDiscountResponse']
 export type UpdateNearExpiryDiscountBody = S['UpdateNearExpiryDiscountRequest']
+// Đợt 2 (ĐX-8): portal notifications of the signed-in user, each with the page that handles it (actionPath).
+export type Notification = NotificationWithTarget
+export type { NotificationPage, NotificationQuery, InventorySettings, StockMap }
+export type { NotificationType, NotificationTargetType, StockMapSlot, LowStockDetails, UpdateSlotWithStock } from './drafts/notifications-stock'
+export const notificationsApi = {
+  mine: (query: NotificationQuery, signal?: AbortSignal) => api.get<NotificationPage>('/notifications/me', { ...query }, signal),
+  unreadCount: (signal?: AbortSignal) => api.get<{ unread: number }>('/notifications/me/unread-count', undefined, signal),
+  /** Idempotent: `marked` is 0 when it was already read. */
+  read: (notificationId: string) => api.post<{ marked: number }>(`/notifications/${id(notificationId)}/read`),
+  readAll: () => api.post<{ marked: number }>('/notifications/me/read-all'),
+}
+// Đợt 2 (ĐX-4): the system-wide low-stock threshold (ADMIN).
+export const inventorySettingsApi = {
+  get: (signal?: AbortSignal) => api.get<InventorySettings>('/inventory-settings', undefined, signal),
+  update: (body: { defaultLowStockThreshold: number }) => api.put<InventorySettings>('/inventory-settings', body),
+}
+
 export const pricingApi = {
   get: (signal?: AbortSignal) => api.get<NearExpiryDiscount>('/pricing/near-expiry-discount', undefined, signal),
   update: (body: UpdateNearExpiryDiscountBody) => api.put<NearExpiryDiscount>('/pricing/near-expiry-discount', body),

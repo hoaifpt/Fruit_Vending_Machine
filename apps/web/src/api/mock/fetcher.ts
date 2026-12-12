@@ -11,7 +11,7 @@ import type { Scenario, ScenarioStorage } from './scenario.ts'
 import { createStore } from './seed.ts'
 import type { MockAlert, MockUser } from './seed.ts'
 
-export const MOCK_GROUPS = ['auth', 'users', 'products', 'machines', 'slots', 'kiosk-credentials', 'batches', 'inventory', 'orders', 'payments', 'webhook-logs', 'kiosk', 'alerts', 'telemetry', 'tickets', 'maintenance-schedules', 'maintenance-commands', 'pricing', 'customer-reports', 'refunds', 'reports', 'dashboard', 'audit-logs'] as const
+export const MOCK_GROUPS = ['auth', 'users', 'products', 'machines', 'slots', 'kiosk-credentials', 'batches', 'inventory', 'orders', 'payments', 'webhook-logs', 'kiosk', 'alerts', 'telemetry', 'tickets', 'maintenance-schedules', 'maintenance-commands', 'pricing', 'customer-reports', 'refunds', 'reports', 'dashboard', 'audit-logs', 'notifications'] as const
 export type MockGroup = (typeof MOCK_GROUPS)[number]
 
 export interface MockSelection { all: boolean; groups: MockGroup[]; unknown: string[] }
@@ -46,6 +46,10 @@ const TOP_LEVEL_GROUPS: Record<string, MockGroup> = {
   reports: 'reports',
   // Dashboard of backend #76 (GET /dashboard/overview).
   dashboard: 'dashboard',
+  // Đợt 2 (ĐX-8): portal notifications with their target page.
+  notifications: 'notifications',
+  // Đợt 2 (ĐX-4): the default low-stock threshold.
+  'inventory-settings': 'inventory',
 }
 
 export function groupOf(path: string): MockGroup | null {
@@ -57,6 +61,8 @@ export function groupOf(path: string): MockGroup | null {
   // Backend #78: pairing codes go with the kiosk keys; the public exchange is the tablet's call, so it goes with the kiosk.
   if (/^\/machines\/[^/]+\/kiosk-pairing-codes(\/|$)/.test(path)) return 'kiosk-credentials'
   if (/^\/public\/kiosk-pairings\/?$/.test(path)) return 'kiosk'
+  // Đợt 2 (ĐX-4): the stock map of a machine goes with the inventory.
+  if (/^\/machines\/[^/]+\/stock-map\/?$/.test(path)) return 'inventory'
   if (/^\/machines\/[^/]+\/slots(\/|$)/.test(path)) return 'slots'
   // Backend #72: recording a refund belongs with GET /refunds, not with the payments.
   if (/^\/payments\/[^/]+\/refund\/?$/.test(path)) return 'refunds'

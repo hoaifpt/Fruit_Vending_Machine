@@ -18,6 +18,8 @@ import { removalTaskScope, settleTasks, workOrderTaskRoutes } from './work-order
 import { findWorkOrder } from './work-orders.ts'
 import { mediaRoutes, syncProductImage } from './media.ts'
 import { currentOrderOf, identityExtras, openPendingOrder, orderInProgressError, revokeOwnKey } from './kiosk-session.ts'
+import { lowStockDetails, readSlotStockFields, stockRoutes } from './stock.ts'
+import { notificationRoutes, notifyAlert } from './notifications.ts'
 
 export interface HandlerContext {
   store: MockStore
@@ -426,10 +428,12 @@ export const routes: Route[] = [
   }),
   route('PUT', '/machines/:machineId/slots/:slotId', 'admin', ctx => {
     const slot = findSlot(ctx)
-    const form = new Form(ctx.body, ['capacity'])
+    // Đợt 2 (ĐX-4): lowStockThreshold (0..capacity) and refillTarget (1..capacity), both optional, null = default.
+    const form = new Form(ctx.body, ['capacity', 'lowStockThreshold', 'refillTarget'])
     const capacity = form.integer('capacity', 1, 2_147_483_647)
+    const stock = readSlotStockFields(form, ctx.body, capacity)
     form.done()
-    Object.assign(slot, { capacity, updatedAt: iso(ctx.now) })
+    Object.assign(slot, { capacity, ...stock, updatedAt: iso(ctx.now) })
     return ok(slot)
   }),
   route('PATCH', '/machines/:machineId/slots/:slotId/status', 'admin', ctx => {
@@ -639,16 +643,16 @@ export const routes: Route[] = [
       && eq(query, 'errorCode', alert.errorCode)
       && (from === undefined || Date.parse(alert.triggeredAt) >= from) && (to === undefined || Date.parse(alert.triggeredAt) < to))
       .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || b.triggeredAt.localeCompare(a.triggeredAt) || b.id.localeCompare(a.id))
-      .map(alert => alertView(ctx.store, alert))
+      .map(alert => alertView(ctx.store, alert, ctx.now))
     return ok(fixedPage(rows, query, { defaultSize: 50, maxSize: 200 }))
   }),
-  route('GET', '/alerts/:id', { permission: 'ALERT_READ' }, ctx => ok(alertView(ctx.store, findAlert(ctx)))),
+  route('GET', '/alerts/:id', { permission: 'ALERT_READ' }, ctx => ok(alertView(ctx.store, findAlert(ctx), ctx.now))),
   route('POST', '/alerts/:id/acknowledge', { permission: 'ALERT_MANAGE' }, ctx => {
     const alert = findAlert(ctx)
     if (alert.status === 'RESOLVED') throw conflict('Alert is already resolved')
     // Acknowledging an ACKNOWLEDGED alert again returns it unchanged.
     if (alert.status === 'OPEN') Object.assign(alert, { status: 'ACKNOWLEDGED', acknowledgedAt: iso(ctx.now), acknowledgedBy: ctx.user!.email })
-    return ok(alertView(ctx.store, alert))
+    return ok(alertView(ctx.store, alert, ctx.now))
   }),
   route('POST', '/alerts/:id/resolve', { permission: 'ALERT_MANAGE' }, ctx => {
     let note: string | null = null
@@ -662,7 +666,7 @@ export const routes: Route[] = [
     // ck_alerts_resolution: resolved_at >= triggered_at.
     const at = iso(Math.max(ctx.now, Date.parse(alert.triggeredAt)))
     Object.assign(alert, { status: 'RESOLVED', resolvedAt: at, resolvedBy: ctx.user!.email, resolutionNote: note })
-    return ok(alertView(ctx.store, alert))
+    return ok(alertView(ctx.store, alert, ctx.now))
   }),
   // POST /alerts/{alertId}/work-orders (WORK_ORDER_MANAGE): work order of the alert (work-orders.ts).
   route('POST', '/alerts/:id/work-orders', { permission: 'WORK_ORDER_MANAGE' }, ctx => workOrderFromAlert(ctx, findAlert(ctx))),
@@ -798,6 +802,8 @@ export const routes: Route[] = [
   ...kioskPairingRoutes,
   // ---- work order evidence and review (backend #82), product / machine images (backend #80)
   ...workOrderEvidenceRoutes,
+  ...stockRoutes,
+  ...notificationRoutes,
   ...workOrderTaskRoutes,
   ...auditLogRoutes,
   ...mediaRoutes,
@@ -819,6 +825,7 @@ export function raiseAlert(store: MockStore, now: number, input: RaiseAlertInput
     slotId: null, slotCode: null, acknowledgedAt: null, acknowledgedBy: null, resolvedAt: null, resolvedBy: null, resolutionNote: null,
   }
   store.alerts.push(alert)
+  notifyAlert(store, alert, now)
   return alert
 }
 
@@ -895,9 +902,11 @@ const ALERT_TYPES = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'MACHINE_OFFLINE', '
 const SEVERITY_RANK: Record<MockAlert['severity'], number> = { CRITICAL: 0, WARNING: 1, INFO: 2 }
 
 /** AlertResponse: the stored alert plus the unfinished work order handling it (issue #66). */
-function alertView(store: MockStore, alert: MockAlert) {
+function alertView(store: MockStore, alert: MockAlert, now: number) {
   const order = activeWorkOrderOf(store, alert.id!)
-  return { ...alert, workOrderId: order?.id ?? null, workOrderCode: order?.code ?? null }
+  // Đợt 2 (ĐX-4): a LOW_STOCK alert carries the numbers of its suggestion.
+  const details = alert.type === 'LOW_STOCK' && alert.status !== 'RESOLVED' ? lowStockDetails(store, alert, now) : null
+  return { ...alert, workOrderId: order?.id ?? null, workOrderCode: order?.code ?? null, ...(details ? { details } : {}) }
 }
 
 const newestReading = (a: { recordedAt: string; id: number }, b: { recordedAt: string; id: number }) => b.recordedAt.localeCompare(a.recordedAt) || b.id - a.id

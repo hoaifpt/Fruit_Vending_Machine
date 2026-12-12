@@ -13,6 +13,8 @@ import { copyPlanChecklist, planChecklistView, requireChecklist, reviewFields } 
 import { readImage } from './media.ts'
 import type { WorkLog, WorkOrderFlowEvent, WorkOrderFlowEventType, WorkOrderStatusRead } from '../drafts/work-order-flow'
 import { addTasks, alertTasks, commandTaskScope, copyPlanTasks, planTaskViews, requireOperator, requireTasksDone, settleTasks, taskFields } from './work-order-tasks.ts'
+import { refillSuggestion, settingsOf, thresholdOf } from './stock.ts'
+import { notifyWorkOrderEvent } from './notifications.ts'
 
 type S = components['schemas']
 type Status = WorkOrderStatusRead
@@ -77,7 +79,6 @@ const COMMAND_STATUSES: readonly CommandStatus[] = ['PENDING', 'SENT', 'ACCEPTED
 const REASONS: readonly Reason[] = ['EXPIRED', 'DAMAGED', 'DISPENSE_FAILED', 'RESTOCK', 'INSPECTION', 'OTHER']
 const UNFINISHED_COMMAND: readonly CommandStatus[] = ['PENDING', 'SENT', 'ACCEPTED']
 const REMOVABLE: readonly MockItem['status'][] = ['AVAILABLE', 'EXPIRED', 'DISPENSE_FAILED']
-const LOW_STOCK_THRESHOLD = 2
 /** The reservation hold: a batch must stay valid this long after loading (BATCH_EXPIRED otherwise). */
 const HOLD_MS = 5 * 60_000
 export const ACCEPT_TIMEOUT_MS = 30_000
@@ -167,6 +168,9 @@ export function recordEvent(store: MockStore, order: MockWorkOrder, type: WorkOr
     id: newId(), workOrderId: order.id, type, statusBefore: extra.before ?? null, statusAfter: order.status, actor: person(store, actorId) ?? undefined,
     note: extra.note ?? null, details: extra.details ?? null, createdAt: iso(at),
   })
+  // Đợt 2 (ĐX-8): assigned, changed, cancelled, declined reach the people who must act.
+  const assigneeId = typeof extra.details?.assigneeId === 'string' ? extra.details.assigneeId : undefined
+  notifyWorkOrderEvent(store, order, type, actorId, at, { note: extra.note, assigneeId })
 }
 function touch(order: MockWorkOrder, now: number) {
   order.version += 1
@@ -295,7 +299,8 @@ function afterClosed(ctx: HandlerContext, order: MockWorkOrder) {
     if (alert.machineId !== order.machineId || alert.status === 'RESOLVED' || !alert.slotId) continue
     const present = presentItems(store, alert.slotId)
     const fresh = present.filter(item => item.status === 'AVAILABLE' && !isExpired(item, now)).length
-    const cleared = alert.type === 'LOW_STOCK' ? fresh > LOW_STOCK_THRESHOLD
+    const slot = store.slots.find(candidate => candidate.id === alert.slotId)
+    const cleared = alert.type === 'LOW_STOCK' ? fresh > thresholdOf(store, slot)
       : alert.type === 'PRODUCT_EXPIRED' || alert.type === 'PRODUCT_EXPIRING' ? !present.some(item => isExpired(item, now) || vietnamDate(Date.parse(item.expiresAt)) === vietnamDate(now)) : false
     if (cleared) Object.assign(alert, { status: 'RESOLVED', resolvedAt: iso(Math.max(now, Date.parse(alert.triggeredAt))), resolvedBy: 'system', resolutionNote: 'Condition cleared' })
   }
@@ -366,11 +371,8 @@ function slotSuggestion(store: MockStore, slot: MockStore['slots'][number], now:
   const newest = [...present].sort((a, b) => b.loadedAt.localeCompare(a.loadedAt))[0]
   const product = newest && store.products.find(candidate => candidate.id === newest.productId)
   const capacity = slot.capacity ?? 0
-  let action: 'NONE' | 'LOAD' | 'EMPTY_THEN_LOAD' = 'NONE', quantity = 0
-  if (slot.status === 'INACTIVE') action = 'NONE'
-  else if (expired.length || expiringToday.length || failed.length || headBlocked) { action = 'EMPTY_THEN_LOAD'; quantity = capacity }
-  else if (sellable > LOW_STOCK_THRESHOLD || present.length >= capacity) action = 'NONE'
-  else { action = 'LOAD'; quantity = capacity - present.length }
+  // Đợt 2 (ĐX-4): one rule with the stock map (threshold: slot, else default; target: slot, else capacity).
+  const { action, quantity } = refillSuggestion(store, slot, now)
   return {
     slotId: slot.id, slotCode: slot.slotCode, capacity, slotStatus: slot.status, refillGateOpen: !!slot.refillGateOpen, physicalCount: present.length, sellableCount: sellable,
     expiredCount: expired.length, expiringTodayCount: expiringToday.length, dispenseFailedCount: failed.length, headStatus,
@@ -380,7 +382,7 @@ function slotSuggestion(store: MockStore, slot: MockStore['slots'][number], now:
 }
 function suggestions(store: MockStore, machine: MockStore['machines'][number], now: number) {
   const slots = store.slots.filter(slot => slot.machineId === machine.id).sort((a, b) => (a.slotCode ?? '').localeCompare(b.slotCode ?? ''))
-  return { machineId: machine.id, machineCode: machine.code, lowStockThreshold: LOW_STOCK_THRESHOLD, slots: slots.map(slot => slotSuggestion(store, slot, now)) }
+  return { machineId: machine.id, machineCode: machine.code, lowStockThreshold: settingsOf(store).defaultLowStockThreshold, slots: slots.map(slot => slotSuggestion(store, slot, now)) }
 }
 
 function findLine(ctx: HandlerContext, order: MockWorkOrder): MockRestockLine {
@@ -1301,7 +1303,6 @@ export const workOrderRoutes: Route[] = [
 // ---- seed (dates relative to now, Vietnam business days)
 
 const uuid = (prefix: string, n: number) => `${prefix}-0000-0000-0000-${String(n).padStart(12, '0')}`
-export const MOCK_LOW_STOCK_THRESHOLD = LOW_STOCK_THRESHOLD
 
 /**
  * Work orders of the mock (FE 7.1, V33 flow), every status. staff@freshvend.test has: 2 RESTOCK ASSIGNED (from the LOW_STOCK alert,

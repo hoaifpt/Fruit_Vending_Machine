@@ -13,6 +13,7 @@ import { closed, createWorkOrder, recordEvent } from './work-orders.ts'
 import type { MockWorkOrder } from './work-orders.ts'
 import type { components } from '../schema'
 import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
+import { notifyCustomerReport } from './notifications.ts'
 
 type S = components['schemas']
 export type ReportType = NonNullable<S['PublicReportRequest']['type']>
@@ -324,6 +325,7 @@ function submit(ctx: HandlerContext): Reply {
   }
   store.customerReports.push(report)
   attachWorkOrder(store, report, now)
+  notifyCustomerReport(store, report, now)
   // Same body whatever the order: never tells whether an order exists or was paid.
   return created({ reportCode: code, message: RECEIVED })
 }

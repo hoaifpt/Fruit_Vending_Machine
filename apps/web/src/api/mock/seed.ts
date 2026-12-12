@@ -6,7 +6,7 @@ import { seedReportToken } from './customer-reports.ts'
 import type { MockCustomerReport } from './customer-reports.ts'
 import { seedAuditLogs } from './audit-logs.ts'
 import type { MockAuditLog } from './audit-logs.ts'
-import { seedRefunds } from './refunds.ts'
+import { refundCandidates, seedRefunds } from './refunds.ts'
 import type { MockRefund } from './refunds.ts'
 import { boxPrice, lineDiscount, linePricing } from './pricing.ts'
 import type { MockPricing } from './pricing.ts'
@@ -16,6 +16,10 @@ import type { MockAttachment, MockChecklistItem, MockPlanChecklistItem } from '.
 import type { MockPlanTask, MockTask } from './work-order-tasks.ts'
 import type { MockCatalogImage } from './media.ts'
 import type { MockMaintenanceCommand, MockPlan, MockRestockLine, MockWorkOrder, MockWorkOrderEvent } from './work-orders.ts'
+import { seedNotifications } from './notifications.ts'
+import type { MockNotification } from './notifications.ts'
+import { DEFAULT_LOW_STOCK_THRESHOLD } from './stock.ts'
+import type { MockInventorySettings } from './stock.ts'
 
 type S = components['schemas']
 
@@ -117,6 +121,10 @@ export interface MockStore {
   /** Backend #48 reference data (V8 roles, V13 permissions and their seed mapping); only a role's set can change. */
   permissions: MockPermission[]
   roles: MockRole[]
+  /** Đợt 2 (ĐX-8): portal notifications with their target page (notifications.ts). */
+  notifications?: MockNotification[]
+  /** Đợt 2 (ĐX-4): the system-wide low-stock threshold (stock.ts). */
+  inventorySettings?: MockInventorySettings
 }
 
 export interface MockPermission { code: string; description: string }
@@ -424,7 +432,7 @@ export function createStore(nowMs: number): MockStore {
   const legacy = (orders: MockWorkOrder[]) => { for (const order of orders) order.legacyColumnScope = true; return orders }
   const pricing: MockPricing = { enabled: true, percent: 50, version: 3, updatedAt: iso(-30 * DAY), updatedById: adminId }
 
-  return {
+  const store: MockStore = {
     users, products, machines, slots, credentials, batches, items, transactions, orders, payments, alerts,
     // #93: the seeded work orders predate tasks (legacyColumnScope).
     workOrders: legacy(workOrders), workOrderEvents, restockLines, maintenancePlans, workOrderTasks: [], planTasks: [],
@@ -435,7 +443,11 @@ export function createStore(nowMs: number): MockStore {
     customerReports: [], reportTokens: Object.fromEntries(machines.map(machine => [machine.id!, seedReportToken(machine.code!)])),
     reportRequestLog: [], formRequestLog: [], machineReportLog: {},
     permissions: SEED_PERMISSIONS.map(permission => ({ ...permission })), roles: seedRoles(),
+    inventorySettings: { defaultLowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD, updatedAt: null, updatedById: null },
   }
+  const refundable = refundCandidates(store).slice(0, 1).map(({ payment, order }) => ({ paymentId: payment.id!, orderCode: order.orderCode ?? '', machineId: order.machineId ?? null, at: Date.parse(payment.paidAt ?? iso(0)) }))
+  seedNotifications(store, nowMs, refundable)
+  return store
 }
 
 /** `D-` and 16 upper-case hex digits, like DispenseService.newCode; deterministic for seed rows. */
