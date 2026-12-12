@@ -146,7 +146,7 @@ async function signIn(state, account) {
 test('mock: one request answers every block; the seed has the cases each block shows', async () => {
   const state = setup()
   // Đợt 4: STAFF no longer holds DASHBOARD_READ; an account given it (without sales figures) still gets every block.
-  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'DASHBOARD_READ'])
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'DASHBOARD_READ', 'ALERT_READ'])
   await signIn(state, 'staff')
   const { dashboard, at } = await loadDashboard()
   assert.equal(state.calls.length, 1)

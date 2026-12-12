@@ -20,6 +20,7 @@ import type { Chore, TaskMachine } from '../my-work.ts'
 import { inventoryPath } from '../overview.ts'
 import { LINK } from '../payment-parts.tsx'
 import { restockPath } from '../restock.ts'
+import { canOpenPath } from '../routes.ts'
 import { isRestock, nextStepText, priorityLabel, ticketPath, ticketTypeLabel } from '../tickets.ts'
 import { errorMessage, useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -97,8 +98,10 @@ function TaskCard({ task }: { task: WorkOrder }) {
 
 /** One machine of my work orders: its slots with a jammed head or expired boxes, each with the action that fixes it. */
 function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: number }) {
-  const { can } = useSession()
+  const { can, subject } = useSession()
   const canMaintain = can('MAINTENANCE_COMMAND_EXECUTE')
+  // Đợt 4: STAFF has no Tồn kho screen; the machine screen shows them the slots instead.
+  const mapPath = canOpenPath(subject, inventoryPath(machine.machineId)) ? inventoryPath(machine.machineId) : `/admin/machines/${encodeURIComponent(machine.machineId)}`
   const state = useApi(signal => loadMachineMap(machine.machineId, signal), `my-work-map|${machine.machineId}|${refresh}`, { pollMs: MY_WORK_POLL_MS })
   const data = state.data?.machine.id === machine.machineId ? state.data : undefined
   const chores = data ? slotChores(mapColumns(data)) : []
@@ -123,7 +126,7 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
         <h3 className="text-[15px] font-semibold break-words"><span className="font-mono">{machine.code}</span> · {machine.name}</h3>
         <p className="text-xs text-muted-foreground">{machine.tasks.map(task => task.code).join(', ')}{data?.machine.status ? ' · ' : ''}{data?.machine.status && <StatusBadge domain="machine" value={data.machine.status} describe={false} className="align-middle" />}</p>
       </div>
-      <Link to={inventoryPath(machine.machineId)} className={cn(LINK, 'text-[13px]')}>Sơ đồ ngăn</Link>
+      <Link to={mapPath} className={cn(LINK, 'text-[13px]')}>Sơ đồ ngăn</Link>
     </header>
     {body}
     {data && state.error && <p role="status" className="text-xs text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số liệu lần trước.</p>}

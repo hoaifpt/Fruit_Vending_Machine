@@ -66,12 +66,12 @@ test('the web calls the alert paths of api.yaml, never a draft', needsMonorepo('
 
 // ---- permissions
 
-test('ALERT_READ / ALERT_MANAGE (V17): both roles hold them; opening a work order needs WORK_ORDER_MANAGE (admin only)', () => {
+test('ALERT_READ / ALERT_MANAGE (V17): ADMIN only since Đợt 4; opening a work order needs WORK_ORDER_MANAGE (admin only)', () => {
   assert.ok(PERMISSIONS.includes('ALERT_READ') && PERMISSIONS.includes('ALERT_MANAGE'))
-  for (const role of ['ADMIN', 'STAFF']) {
-    assert.equal(can([role], 'ALERT_READ'), true, role)
-    assert.equal(can([role], 'ALERT_MANAGE'), true, role)
-  }
+  assert.equal(can(['ADMIN'], 'ALERT_READ'), true)
+  assert.equal(can(['ADMIN'], 'ALERT_MANAGE'), true)
+  assert.equal(can(['STAFF'], 'ALERT_READ'), false)
+  assert.equal(can(['STAFF'], 'ALERT_MANAGE'), false)
   assert.equal(can(['ADMIN'], 'WORK_ORDER_MANAGE'), true)
   assert.equal(can(['STAFF'], 'WORK_ORDER_MANAGE'), false)
   // An account without the alert codes sees neither the screen nor the bell.
@@ -82,7 +82,7 @@ test('ALERT_READ / ALERT_MANAGE (V17): both roles hold them; opening a work orde
   assert.deepEqual([...permissionsOf({ roles: ['STAFF'], permissions: ['ALERT_READ'] })], ['ALERT_READ'])
 })
 test('routes: list and detail need ALERT_READ; the nav item sits in "Vận hành"', () => {
-  assert.deepEqual(matchRoute('/admin/alerts'), { page: 'alerts', id: undefined, permission: 'ALERT_READ', roles: ['ADMIN', 'STAFF'] })
+  assert.deepEqual(matchRoute('/admin/alerts'), { page: 'alerts', id: undefined, permission: 'ALERT_READ', roles: ['ADMIN'] })
   assert.equal(matchRoute(`/admin/alerts/${SEEDED}`).page, 'alert-detail')
   assert.equal(matchRoute(`/admin/alerts/${SEEDED}`).id, SEEDED)
   const item = NAV.find(entry => entry.to === '/admin/alerts')
@@ -252,7 +252,7 @@ function bellHarness(load, { hidden = false } = {}) {
 
 test('acceptance: a new alert raised between two polls is on the bell after exactly one poll interval', async () => {
   const { state, fetcher } = setup()
-  await signIn(state, 'staff')
+  await signIn(state, 'admin')
   const calls = []
   const load = async signal => {
     calls.push(state.clock)
@@ -345,7 +345,7 @@ test('mock: alerts are their own group; no status = not closed yet; CRITICAL fir
   assert.equal(groupOf(`/alerts/${SEEDED}/acknowledge`), 'alerts')
   assert.equal(groupOf(`/alerts/${SEEDED}/work-orders`), 'alerts')
   const { state } = setup()
-  await signIn(state, 'staff')
+  await signIn(state, 'admin')
   const open = await alertsApi.list({})
   assert.equal(open.size, 50, 'default size 50')
   assert.equal(open.totalElements, 5, 'seed: 3 OPEN + 2 ACKNOWLEDGED')
@@ -382,20 +382,23 @@ test('mock: alerts are their own group; no status = not closed yet; CRITICAL fir
 })
 test('mock: acknowledge records the email; again is 200 unchanged; resolve records email and note; RESOLVED again is 409', async () => {
   const { state } = setup()
+  // Đợt 4: alerts are the Admin's; STAFF no longer reads or handles them.
   await signIn(state, 'staff')
+  await rejects(alertsApi.list({}), 403, () => true)
+  await rejects(alertsApi.acknowledge(SEEDED), 403, () => true)
+  await signIn(state, 'admin')
   const acknowledged = await alertsApi.acknowledge(SEEDED)
   assert.equal(acknowledged.status, 'ACKNOWLEDGED')
-  assert.equal(acknowledged.acknowledgedBy, 'staff@freshvend.test')
+  assert.equal(acknowledged.acknowledgedBy, 'admin@freshvend.test')
   assert.equal(acknowledged.acknowledgedAt, new Date(state.clock).toISOString())
   state.clock += 60_000
   assert.deepEqual(await alertsApi.acknowledge(SEEDED), acknowledged, 'acknowledging an ACKNOWLEDGED alert returns it unchanged')
 
-  await signIn(state, 'admin')
   const resolved = await alertsApi.resolve(SEEDED, { note: 'Đã đóng cửa máy' })
   assert.equal(resolved.status, 'RESOLVED')
   assert.equal(resolved.resolvedBy, 'admin@freshvend.test')
   assert.equal(resolved.resolutionNote, 'Đã đóng cửa máy')
-  assert.equal(resolved.acknowledgedBy, 'staff@freshvend.test', 'acknowledgement kept')
+  assert.equal(resolved.acknowledgedBy, 'admin@freshvend.test', 'acknowledgement kept')
   await rejects(alertsApi.resolve(SEEDED, {}), 409)
   await rejects(alertsApi.acknowledge(SEEDED), 409)
   // An OPEN alert can be closed directly, without a note.
@@ -429,7 +432,7 @@ test('mock: POST /alerts/{id}/work-orders opens a work order (admin), OPEN → A
 })
 test('mock: 400 for unknown fields, a too long note or a bad id; 404 unknown alert; 401 signed out', async () => {
   const { state } = setup()
-  await signIn(state, 'staff')
+  await signIn(state, 'admin')
   await assert.rejects(alertsApi.resolve(SEEDED, { note: 'x'.repeat(501) }), error => error.status === 400 && 'note' in error.fieldErrors)
   await assert.rejects(alertsApi.resolve(SEEDED, { note: 'ok', status: 'RESOLVED' }), error => error.status === 400 && 'status' in error.fieldErrors)
   await rejects(alertsApi.get('not-a-uuid'), 400)

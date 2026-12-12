@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, inventoryApi, ordersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
-import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
+import { MOCK_ACCOUNTS, MOCK_PASSWORDS, SEED_STAFF_PERMISSIONS } from '../src/api/mock/seed.ts'
 import {
   BLOCKED_LABEL, ITEM_STATUSES, LIST_SORT, REMOVE_GONE, REMOVE_LOCKED, REMOVE_STALE, RESERVED_LOCKED, blockedText, boxDescription, boxStatusText, buildColumns, canRemove, columnLabel, columnSaleText,
   compareDispenseOrder, describeRemoveError, headLabel, headState, instantKey, isExpiredBox, loadMachineMap, lockedNextStep, mapColumns, mapOverview,
@@ -216,6 +216,8 @@ test('loadMachineMap on the mock: expired head blocks B1, failed dispense and he
   let token = null
   const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
   configureClient({ baseUrl: '', fetcher, getToken: () => token, onUnauthorized: () => {} })
+  // Đợt 4: STAFF no longer removes boxes by hand; this legacy path is checked with the permission granted back.
+  fetcher.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'INVENTORY_REMOVE_EXECUTE'])
   token = (await authApi.login({ email: MOCK_ACCOUNTS.staff, password: MOCK_PASSWORDS.staff })).accessToken
 
   const map = await loadMachineMap(MACHINE)

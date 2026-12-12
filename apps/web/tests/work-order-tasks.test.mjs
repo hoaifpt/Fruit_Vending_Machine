@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, inventoryApi, maintenanceCommandsApi, maintenancePlansApi, workOrderTasksApi, workOrdersApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
-import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
+import { MOCK_ACCOUNTS, MOCK_PASSWORDS, SEED_STAFF_PERMISSIONS } from '../src/api/mock/seed.ts'
 import { checkInWork, pngBlob } from './helpers.mjs'
 import {
   TASK_TYPES, cancelColumnWarning, commandScope, describePlanTaskError, describeTaskError, duplicateTask, inTaskScope, manualRemoveBody, operateWarning,
@@ -27,6 +27,7 @@ function setup() {
   const state = { token: null, clock: NOW }
   const fetcher = createMockFetcher(parseSelection('all'), { now: () => state.clock, getSearch: () => '', realFetch: async () => { throw new Error('no network') } })
   configureClient({ baseUrl: '', fetcher, getToken: () => state.token, onUnauthorized: () => {} })
+  state.control = fetcher.control
   return state
 }
 async function signIn(state, account) {
@@ -152,6 +153,8 @@ test('mock: a work order with tasks; commands only inside them with the task rea
 
 test('mock: Admin adds, edits and (unused) deletes tasks; staff skips with a reason, reopens, marks a damaged task done; removal by hand under a task', async () => {
   const state = setup()
+  // Đợt 4: STAFF no longer removes boxes by hand; the legacy path under a task is checked with the permission granted back.
+  state.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'INVENTORY_REMOVE_EXECUTE'])
   await signIn(state, 'admin')
   const wo = await workOrdersApi.create({ type: 'MAINTENANCE', machineId: MACHINE_1, title: 'Kiểm tra A1', assigneeId: STAFF })
   const added = await workOrderTasksApi.add(wo.id, { slotId: M1_A1, type: 'REMOVE_DAMAGED' })

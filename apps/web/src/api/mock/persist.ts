@@ -2,6 +2,7 @@
 // store is saved shortly after each request and read back before the first render. Photos (Uint8Array) are stored as
 // base64. "Đặt lại dữ liệu thử" (window.__fvMock.resetData() or the corner button) drops it and starts from the seed.
 // Only loaded with VITE_API_MOCK (never in a production build).
+import { SEED_STAFF_PERMISSIONS } from './seed.ts'
 import type { MockStore } from './seed.ts'
 
 /** Bump when the shape of the seed changes: older saved data is then ignored. */
@@ -57,9 +58,9 @@ async function run<T>(mode: IDBTransactionMode, work: (table: IDBObjectStore) =>
 
 /** Brings data saved by an older build in line with the seed's rules without losing what was entered. */
 export function migrateStore(store: MockStore): MockStore {
-  // Đợt 4: STAFF no longer opens Tổng quan.
+  // Đợt 4: STAFF keeps only SEED_STAFF_PERMISSIONS (no alerts, customer reports, overview, removal by hand).
   const staff = store.roles?.find(role => role.name === 'STAFF')
-  if (staff?.permissions) staff.permissions = staff.permissions.filter(code => code !== 'DASHBOARD_READ')
+  if (staff?.permissions) staff.permissions = staff.permissions.filter(code => (SEED_STAFF_PERMISSIONS as readonly string[]).includes(code))
   return store
 }
 

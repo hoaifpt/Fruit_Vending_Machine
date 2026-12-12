@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { authApi, inventoryApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
-import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
+import { MOCK_ACCOUNTS, MOCK_PASSWORDS, SEED_STAFF_PERMISSIONS } from '../src/api/mock/seed.ts'
 import {
   FILTERS_REFUSED, FILTER_TARGET_GONE, ID_INPUT_TEXT, NO_FILTERS, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError, eventText, historyHref,
   historyKey, historyQuery, historySearch, loadSlotCodes, nextFilters, parseIdInput, performerText, readHistoryFilters, reasonText, referenceFilterable, referenceKind, shortId,
@@ -116,6 +116,8 @@ test('mock: machine 02 history has the RESERVE and ADJUSTMENT rows of the held /
   let token = null
   const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
   configureClient({ baseUrl: '', fetcher, getToken: () => token, onUnauthorized: () => {} })
+  // Đợt 4: STAFF no longer removes boxes by hand; this legacy path is checked with the permission granted back.
+  fetcher.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'INVENTORY_REMOVE_EXECUTE'])
   token = (await authApi.login({ email: MOCK_ACCOUNTS.staff, password: MOCK_PASSWORDS.staff })).accessToken
   {
     const all = await inventoryApi.history(historyQuery(read(`?machineId=${MACHINE_2}`).filters, 100))

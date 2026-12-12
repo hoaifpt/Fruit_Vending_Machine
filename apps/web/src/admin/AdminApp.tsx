@@ -6,6 +6,7 @@ import { ROUTE_MESSAGE } from '../lib/route-message.ts'
 import { confirmLeave, navigate, useLocation } from '../lib/router.ts'
 import { Forbidden, Link, PageSkeleton } from './kit.tsx'
 import { canOpen, homeFor, matchRoute, navFor } from './routes.ts'
+import { can } from './permissions.ts'
 import { AdminShell } from './shell/AdminShell.tsx'
 import { NotificationBell } from './shell/NotificationBell.tsx'
 import { useSession } from './useSession.ts'
@@ -75,7 +76,7 @@ function AdminApp() {
   let content: ReactNode
   if (KitPage && pathname.replace(/\/+$/, '') === '/admin/_kit') content = <KitPage />
   else if (!route) content = pathname.replace(/\/+$/, '') === '/admin' || pathname === '/staff' ? <PageSkeleton /> : <NotFound />
-  else if (!canOpen(subject, route)) content = <Forbidden page permission={route.permission} />
+  else if (!canOpen(subject, route)) content = <Forbidden page permission={can(subject, route.permission) ? undefined : route.permission} />
   else {
     const id = route.id ?? ''
     content = {

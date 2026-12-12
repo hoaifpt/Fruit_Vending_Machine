@@ -41,6 +41,7 @@ import { ConnectionStatus, OfflineNotice } from '../connection-parts.tsx'
 import { CONNECTION_POLL_MS } from '../connection.ts'
 import { useApi, errorMessage } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
+import { canOpenPath } from '../routes.ts'
 import { focusByKey, focusLost, useReturnFocus } from '../return-focus.ts'
 import { lastContact, saleState } from '../machines.ts'
 import type { MachineStatus } from '../machines.ts'
@@ -63,7 +64,9 @@ const PANEL = 'mb-5 min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:
 const number = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 })
 
 function MachineDetailPage({ machineId }: { machineId: string }) {
-  const { can } = useSession()
+  const { can, subject } = useSession()
+  // Đợt 4: STAFF reads the slot summary but has no Tồn kho screen to link to.
+  const canInventoryScreen = canOpenPath(subject, '/admin/inventory')
   const canWrite = can('MACHINE_WRITE'), canKeys = can('KIOSK_CREDENTIAL_MANAGE'), canInventory = can('INVENTORY_READ'), canReportLink = can('MACHINE_REPORT_LINK_MANAGE')
   // The kiosk tab holds the keys and the pairing codes (backend #78); either permission opens it.
   const canPairing = can('KIOSK_PAIRING_MANAGE'), canKioskTab = canKeys || canPairing
@@ -140,12 +143,12 @@ function MachineDetailPage({ machineId }: { machineId: string }) {
       <TabsList aria-label="Thông tin máy">
         {visibleTabs(canKioskTab, canSales).map(name => <TabsTrigger key={name} value={name}>{TAB_LABELS[name]}</TabsTrigger>)}
       </TabsList>
-      <TabsContent value="overview"><Overview machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} reload={machine.reload} jumpTo={jumpTo} /></TabsContent>
+      <TabsContent value="overview"><Overview machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventoryScreen} reload={machine.reload} jumpTo={jumpTo} /></TabsContent>
       {canSales && <TabsContent value="sales"><MachineSalesTab machine={data} /></TabsContent>}
       <TabsContent value="sensors"><MachineSensorsTab machine={data} connection={machine} /></TabsContent>
       <TabsContent value="maintenance"><MachineMaintenanceTab machine={data} connection={machine} reloadMachine={machine.reload}
         openStatusChange={canWrite && data.status !== 'MAINTENANCE' ? () => jumpTo('overview', 'machine-status-MAINTENANCE') : undefined} /></TabsContent>
-      <TabsContent value="slots"><SlotsTab machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} jumpTo={jumpTo} /></TabsContent>
+      <TabsContent value="slots"><SlotsTab machine={data} canWrite={canWrite} canKeys={canKeys} canInventory={canInventory} canInventoryScreen={canInventoryScreen} jumpTo={jumpTo} /></TabsContent>
       {canKioskTab && <TabsContent value="kiosk"><KioskTab machine={data} canKeys={canKeys} canPairing={canPairing} />{canReportLink && <ReportLinkPanel machine={data} />}</TabsContent>}
     </Tabs>
     {editing && <MachineSheet machine={data} close={() => setEditing(false)} done={machine.reload} />}
@@ -287,7 +290,7 @@ function MachineStatusConfirm({ machine, target, missing, close, done }: { machi
 
 type SlotTarget = { kind: 'create' } | { kind: 'capacity'; slot: Slot } | { kind: 'status'; slot: Slot }
 
-function SlotsTab({ machine, canWrite, canKeys, canInventory, jumpTo }: { machine: Machine; canWrite: boolean; canKeys: boolean; canInventory: boolean; jumpTo: JumpTo }) {
+function SlotsTab({ machine, canWrite, canKeys, canInventory, canInventoryScreen, jumpTo }: { machine: Machine; canWrite: boolean; canKeys: boolean; canInventory: boolean; canInventoryScreen: boolean; jumpTo: JumpTo }) {
   const machineId = machine.id
   const { params, update } = useQueryParams()
   const filters = readSlotFilters(params)
@@ -312,12 +315,12 @@ function SlotsTab({ machine, canWrite, canKeys, canInventory, jumpTo }: { machin
       {slot.columnOpen && <span className="text-xs font-medium text-status-warning-foreground">Cột đang mở để xả (chờ đóng cột)</span>}
       {!slot.columnOpen && slot.refillGateOpen && <span className="text-xs text-muted-foreground">Cổng nạp đang mở</span>}</span> },
     { head: 'Cập nhật', secondary: true, nowrap: true, cell: slot => formatDateTime(slot.updatedAt) },
-    ...(canWrite || canInventory ? [{ head: 'Thao tác', cell: (slot: Slot) => <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:justify-start">
+    ...(canWrite || canInventoryScreen ? [{ head: 'Thao tác', cell: (slot: Slot) => <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:justify-start">
       {canWrite && <>
         <Button type="button" size="sm" variant="outline" data-focus-key={`slot-capacity-${slot.id}`} aria-label={`Sửa sức chứa và ngưỡng ngăn ${slot.slotCode}`} onClick={() => dialog.open({ kind: 'capacity', slot })}><Pencil aria-hidden="true" />Sức chứa</Button>
         <Button type="button" size="sm" variant="outline" data-focus-key={`slot-status-${slot.id}`} aria-label={`Đổi trạng thái ngăn ${slot.slotCode}`} onClick={() => dialog.open({ kind: 'status', slot })}>Đổi trạng thái</Button>
       </>}
-      {canInventory && <Button asChild size="sm" variant="ghost"><Link to={`/admin/inventory?machineId=${machineId}&slotId=${slot.id}`}>Xem hộp</Link></Button>}
+      {canInventoryScreen && <Button asChild size="sm" variant="ghost"><Link to={`/admin/inventory?machineId=${machineId}&slotId=${slot.id}`}>Xem hộp</Link></Button>}
     </div> }] : []),
   ]
 

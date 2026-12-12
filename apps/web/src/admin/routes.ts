@@ -13,6 +13,13 @@ export type PageKey =
 /** `roles` lists the roles that hold `permission` today (derived, for display and older callers). */
 export interface RouteMatch { page: PageKey; id?: string; permission: Permission; roles: readonly Role[] }
 
+/**
+ * Đợt 4: Admin coordination screens that field work (STAFF) does not open at all, even by link: stock and orders. STAFF
+ * still holds INVENTORY_READ / ORDER_READ because the work order screens read the stock map and the stuck orders.
+ * Alerts and customer reports are closed to STAFF by permission (they no longer hold ALERT_READ / CUSTOMER_REPORT_READ).
+ */
+const NOT_ON_SITE: ReadonlySet<PageKey> = new Set(['inventory', 'inventory-history', 'orders', 'order-detail'])
+
 const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
   // Việc của tôi: work orders assigned to the caller, jammed and expired boxes on their machines. STAFF home; an ADMIN
   // has it too for the jobs they take themselves ("Tự làm", ĐX-1).
@@ -62,25 +69,29 @@ export function matchRoute(pathname: string): RouteMatch | undefined {
 }
 
 export type NavGroup = 'Vận hành' | 'Giao dịch' | 'Hệ thống'
-export interface NavItem { to: string; label: string; group: NavGroup; permission: Permission; match: PageKey[] }
+export interface NavItem {
+  to: string; label: string; group: NavGroup; permission: Permission; match: PageKey[]
+  /** Đợt 4: in the menu of someone doing field work (STAFF); the other items are the Admin's coordination screens. */
+  onSite?: boolean
+}
 
 export const NAV: NavItem[] = [
   // First item: the landing screen after sign-in for everyone holding DASHBOARD_READ (homeFor).
   { to: '/admin/overview', label: 'Tổng quan', group: 'Vận hành', permission: 'DASHBOARD_READ', match: ['overview'] },
   // STAFF home (homeFor): the work orders assigned to the caller and what to do at their machines.
-  { to: '/admin/my-work', label: 'Việc của tôi', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['my-work'] },
-  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Vận hành', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'] },
-  { to: '/admin/products', label: 'Sản phẩm', group: 'Vận hành', permission: 'PRODUCT_READ', match: ['products'] },
-  { to: '/admin/batches', label: 'Lô hàng', group: 'Vận hành', permission: 'BATCH_READ', match: ['batches'] },
+  { to: '/admin/my-work', label: 'Việc của tôi', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['my-work'], onSite: true },
+  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Vận hành', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
+  { to: '/admin/products', label: 'Sản phẩm', group: 'Vận hành', permission: 'PRODUCT_READ', match: ['products'], onSite: true },
+  { to: '/admin/batches', label: 'Lô hàng', group: 'Vận hành', permission: 'BATCH_READ', match: ['batches'], onSite: true },
   { to: '/admin/inventory', label: 'Tồn kho', group: 'Vận hành', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-history'] },
   // ALERT_READ of api.yaml (backend #58, V17).
   { to: '/admin/alerts', label: 'Cảnh báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
   // Work orders of backend #66.
-  { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'] },
+  { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'], onSite: true },
   // Customer reports of backend #74 (ADMIN all, STAFF those of their work orders).
   { to: '/admin/customer-reports', label: 'Phản ánh của khách', group: 'Vận hành', permission: 'CUSTOMER_REPORT_READ', match: ['customer-reports', 'customer-report-detail'] },
   // Maintenance plans of backend #70.
-  { to: '/admin/maintenance-schedules', label: 'Lịch bảo trì', group: 'Vận hành', permission: 'MAINTENANCE_PLAN_READ', match: ['maintenance-schedules'] },
+  { to: '/admin/maintenance-schedules', label: 'Lịch bảo trì', group: 'Vận hành', permission: 'MAINTENANCE_PLAN_READ', match: ['maintenance-schedules'], onSite: true },
   { to: '/admin/orders', label: 'Đơn hàng', group: 'Giao dịch', permission: 'ORDER_READ', match: ['orders', 'order-detail'] },
   { to: '/admin/payments', label: 'Thanh toán', group: 'Giao dịch', permission: 'PAYMENT_READ', match: ['payments', 'payment-detail'] },
   // Refunds of backend #72, ADMIN only.
@@ -106,11 +117,19 @@ export function canAccess(userRoles: readonly Role[], required: readonly Role[])
   return required.some(role => userRoles.includes(role))
 }
 /** Route guard: decided before the screen mounts, so a forbidden screen never calls the API. */
-export function canOpen(subject: Subject | readonly Role[], route: Pick<RouteMatch, 'permission'>): boolean {
+export function canOpen(subject: Subject | readonly Role[], route: Pick<RouteMatch, 'permission'> & { page?: PageKey }): boolean {
+  if (route.page && NOT_ON_SITE.has(route.page) && worksOnSite(subject)) return false
   return can(subject, route.permission)
 }
+/** Whether a link to `path` should be shown: it has a route and this account may open it. */
+export function canOpenPath(subject: Subject | readonly Role[], path: string): boolean {
+  const route = matchRoute(new URL(path, 'https://web.invalid').pathname)
+  return !!route && canOpen(subject, route)
+}
 export function navFor(subject: Subject | readonly Role[]): NavItem[] {
-  return NAV.filter(item => can(subject, item.permission))
+  const allowed = NAV.filter(item => can(subject, item.permission))
+  // Đợt 4: field work (STAFF) only has its own screens in the menu.
+  return worksOnSite(subject) ? allowed.filter(item => item.onSite) : allowed
 }
 /**
  * Where to go after signing in: back to `next` (already checked by safeNext) when this account may open it, otherwise

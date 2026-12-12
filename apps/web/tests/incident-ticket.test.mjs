@@ -94,16 +94,18 @@ test('incident labels, list origin, next step and photo links', () => {
 
 // ---- customer report screens: permissions and rules
 
-test('CUSTOMER_REPORT_READ opens the report screens for ADMIN and STAFF; managing stays ADMIN only', () => {
-  assert.equal(can(['STAFF'], 'CUSTOMER_REPORT_READ'), true)
+test('CUSTOMER_REPORT_READ opens the report screens for ADMIN only (Đợt 4); managing stays ADMIN only', () => {
+  assert.equal(can(['STAFF'], 'CUSTOMER_REPORT_READ'), false)
   assert.equal(can(['STAFF'], 'CUSTOMER_REPORT_MANAGE'), false)
   assert.equal(can(['STAFF'], 'MACHINE_REPORT_LINK_MANAGE'), false)
-  assert.deepEqual(matchRoute('/admin/customer-reports'), { page: 'customer-reports', id: undefined, permission: 'CUSTOMER_REPORT_READ', roles: ['ADMIN', 'STAFF'] })
+  assert.deepEqual(matchRoute('/admin/customer-reports'), { page: 'customer-reports', id: undefined, permission: 'CUSTOMER_REPORT_READ', roles: ['ADMIN'] })
   assert.equal(matchRoute(`/admin/customer-reports/${id('70000000', 1)}`).page, 'customer-report-detail')
-  assert.equal(canOpen(['STAFF'], matchRoute('/admin/customer-reports')), true)
+  assert.equal(canOpen(['STAFF'], matchRoute('/admin/customer-reports')), false)
+  assert.equal(canOpen(['ADMIN'], matchRoute('/admin/customer-reports')), true)
   const item = NAV.find(entry => entry.to === '/admin/customer-reports')
   assert.deepEqual([item.group, item.label], ['Vận hành', 'Phản ánh của khách'])
-  assert.ok(navFor(['STAFF']).includes(item))
+  assert.ok(!navFor(['STAFF']).includes(item))
+  assert.ok(navFor(['ADMIN']).includes(item))
   assert.equal(customerReportPath(id('70000000', 1)), `/admin/customer-reports/${id('70000000', 1)}`)
   assert.equal(customerReportPath('nope'), '/admin/customer-reports')
 })
@@ -253,7 +255,7 @@ test('mock: review, resolve and reject follow the lifecycle; closed reports and 
   await rejects(customerReportsApi.get('nope'), 400)
 })
 
-test('mock: STAFF hold CUSTOMER_REPORT_READ but only see the reports of work orders assigned to them, contact masked, read only', async () => {
+test('mock: STAFF no longer read customer reports (Đợt 4) but carry out the INCIDENT work order of one assigned to them', async () => {
   const state = setup()
   await signIn(state, 'admin')
   const mine = await findReport((await report(state, { type: 'MACHINE_FAULT', description: 'Màn hình đen', contactPhone: '0987654321' })).reportCode)
@@ -265,11 +267,10 @@ test('mock: STAFF hold CUSTOMER_REPORT_READ but only see the reports of work ord
   await workOrdersApi.assign(theirOrder.id, { assigneeId: OTHER_STAFF, version: theirOrder.version })
 
   await signIn(state, 'staff')
-  assert.deepEqual((await customerReportsApi.list({ page: 0, size: 20 })).content.map(row => row.id), [mine.id])
-  const detail = await customerReportsApi.get(mine.id)
-  assert.deepEqual(detail.contact, { phone: '098****321', masked: true })
-  await rejects(customerReportsApi.get(theirs.id), 404)
-  await rejects(customerReportsApi.get(unassigned.id), 404)
+  await rejects(customerReportsApi.list({ page: 0, size: 20 }), 403)
+  await rejects(customerReportsApi.get(mine.id), 403)
+  await rejects(customerReportsApi.get(theirs.id), 403)
+  await rejects(customerReportsApi.get(unassigned.id), 403)
   await rejects(customerReportsApi.review(mine.id), 403)
   await rejects(customerReportsApi.resolve(mine.id, { resolution: 'FIXED' }), 403)
   await rejects(refundsApi.candidates({ page: 0, size: 20 }), 403)

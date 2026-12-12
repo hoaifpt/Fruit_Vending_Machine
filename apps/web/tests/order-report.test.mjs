@@ -199,11 +199,8 @@ test('mock KM-05: report → notification → detail (order, batch, account) →
   assert.equal((await publicReportsApi.orderForm(token)).openReportCode, receipt.reportCode)
 
   await signIn(state, 'staff')
-  const found = (await customerReportsApi.list({ page: 0, size: 100 })).content.find(row => row.code === receipt.reportCode)
-  if (found) {
-    const forStaff = await customerReportsApi.get(found.id)
-    assert.equal(forStaff.bankAccount?.masked ?? true, true, 'without PAYMENT_REFUND the account number is masked')
-  }
+  // Đợt 4: customer reports are the Admin's; STAFF cannot list them (nor see a bank account).
+  await assert.rejects(customerReportsApi.list({ page: 0, size: 100 }), error => error.status === 403)
 
   await signIn(state, 'admin')
   const notes = (await notificationsApi.mine({ page: 0, size: 50 })).content
