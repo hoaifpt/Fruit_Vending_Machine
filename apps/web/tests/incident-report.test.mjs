@@ -66,7 +66,10 @@ test('required fields change with the type; contact for money and quality; conse
   assert.deepEqual(Object.keys(validateIncident(draft({}))), ['type'])
   assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PAID_NOT_RECEIVED' }))).sort(), ['contactPhone', 'orderCode'])
   assert.deepEqual(validateIncident(draft({ type: 'PAID_NOT_RECEIVED', orderCode: ' ord-20261109-ab12cd34 ', contactEmail: 'An@Example.com' })), {})
-  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678' }))), ['description'])
+  // Spoiled fruit: a photo of the bowl is mandatory (ko, 2026-12-12).
+  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678' }))), ['description', 'photos'])
+  assert.match(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678', description: 'Dưa bị dập' })).photos, /ảnh tô trái cây bị hư/)
+  assert.deepEqual(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678', description: 'Dưa bị dập', photos: [file(png(), 'hu.png', 'image/png')] })), {})
   assert.deepEqual(Object.keys(validateIncident(draft({ type: 'MACHINE_FAULT' }))), ['description'])
   assert.deepEqual(validateIncident(draft({ type: 'MACHINE_FAULT', description: 'Màn hình đen' })), {})
   assert.deepEqual(Object.keys(validateIncident({ ...draft({ type: 'OTHER', description: 'x' }), consent: false })), ['consent'])
@@ -252,9 +255,11 @@ test('mock: each report checks its order on this machine (verdict, batch of the 
   const receipts = [
     await send({ type: 'PAID_NOT_RECEIVED', orderCode: failed, ...contact }),
     await send({ type: 'PAID_NOT_RECEIVED', orderCode: paid, ...contact }),
-    await send({ type: 'PRODUCT_QUALITY', orderCode: done, description: 'Dưa bị dập', ...contact }),
+    await send({ type: 'PRODUCT_QUALITY', orderCode: done, description: 'Dưa bị dập', photos: [file(png(), 'hu.png', 'image/png')], ...contact }),
     await send({ type: 'PAID_NOT_RECEIVED', orderCode: other, ...contact }),
   ]
+  // Spoiled fruit without a photo of the bowl: 400 on `photos`.
+  await assert.rejects(send({ type: 'PRODUCT_QUALITY', orderCode: done, description: 'Dưa bị dập', ...contact }), error => error instanceof ApiError && error.status === 400 && /PHOTO_REQUIRED/.test(error.fieldErrors.photos))
   state.clock += 60_000
   receipts.push(await send({ type: 'MACHINE_FAULT', description: 'Màn hình đen' }))
   assert.deepEqual(new Set(receipts.map(receipt => receipt.message)).size, 1)

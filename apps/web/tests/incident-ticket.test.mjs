@@ -258,7 +258,7 @@ test('mock: STAFF hold CUSTOMER_REPORT_READ but only see the reports of work ord
   await signIn(state, 'admin')
   const mine = await findReport((await report(state, { type: 'MACHINE_FAULT', description: 'Màn hình đen', contactPhone: '0987654321' })).reportCode)
   const theirs = await findReport((await report(state, { type: 'PAID_NOT_RECEIVED', orderCode: await codeOf(ORDER_FAILED), contactPhone: '0912345678' })).reportCode)
-  const unassigned = await findReport((await report(state, { type: 'PRODUCT_QUALITY', orderCode: await codeOf(ORDER_COMPLETED), description: 'x', contactEmail: 'b@example.com' })).reportCode)
+  const unassigned = await findReport((await report(state, { type: 'PRODUCT_QUALITY', orderCode: await codeOf(ORDER_COMPLETED), description: 'x', contactEmail: 'b@example.com' }, [png()])).reportCode)
   const mineOrder = await workOrdersApi.get(mine.workOrder.id)
   const theirOrder = await workOrdersApi.get(theirs.workOrder.id)
   await workOrdersApi.assign(mineOrder.id, { assigneeId: STAFF, version: mineOrder.version })

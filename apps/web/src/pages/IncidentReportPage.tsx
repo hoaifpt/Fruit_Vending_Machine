@@ -301,7 +301,7 @@ function ReportFormView({ token, form, onGone }: { token: string; form: ReportFo
         {/* Native file input kept for keyboard and screen readers, visually replaced by a Vietnamese button
             (the browser's own "Choose File" text follows the browser language, not the page). */}
         <div data-slot="form-field" className="flex min-w-0 flex-col gap-2">
-          <span id="incident-photo-label" className="text-[15px] font-semibold">Ảnh (không bắt buộc)</span>
+          <span id="incident-photo-label" className="text-[15px] font-semibold">{option?.photoRequired ? <>Ảnh tô trái cây bị hư<span aria-hidden="true" className="text-destructive"> *</span><span className="sr-only"> (bắt buộc)</span></> : 'Ảnh (không bắt buộc)'}</span>
           <input ref={element => { photoInputRef.current = element; refs.current.photos = element }} id="incident-photo" name="photos" type="file" multiple
             accept={PHOTO_TYPES.join(',')} disabled={pending || draft.photos.length >= limits.maxPhotos} onChange={choosePhotos} className="peer sr-only"
             aria-labelledby="incident-photo-label incident-photo-button" aria-describedby="incident-photo-message" aria-invalid={errors.photos ? true : undefined} />

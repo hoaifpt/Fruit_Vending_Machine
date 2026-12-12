@@ -289,7 +289,9 @@ function submit(ctx: HandlerContext): Reply {
     if ((type === 'PAID_NOT_RECEIVED' || type === 'PRODUCT_QUALITY') && !contactPhone && !contactEmail && !form.errors.contactPhone && !form.errors.contactEmail) form.reject('contactPhone', 'a phone or an e-mail is required for this type')
   }
   const photos: MockReportPhoto[] = []
-  if (rawPhotos.length > REPORT_LIMITS.maxPhotos) form.reject('photos', `at most ${REPORT_LIMITS.maxPhotos} photos`)
+  // Spoiled fruit needs a photo of the bowl (ko, 2026-12-12; backend rule PHOTO_REQUIRED for PRODUCT_QUALITY).
+  if (type === 'PRODUCT_QUALITY' && !rawPhotos.length) form.reject('photos', 'PHOTO_REQUIRED: a photo of the spoiled fruit is required for PRODUCT_QUALITY')
+  else if (rawPhotos.length > REPORT_LIMITS.maxPhotos) form.reject('photos', `at most ${REPORT_LIMITS.maxPhotos} photos`)
   else rawPhotos.forEach((photo, index) => {
     if (!isFile(photo) || !photo.bytes) { form.reject(`photos[${index}]`, 'must be a file'); return }
     const kind = photoKind(photo.bytes)
@@ -364,7 +366,7 @@ function findReport(ctx: HandlerContext): MockCustomerReport {
 
 function workOrderRef(store: MockStore, report: MockCustomerReport): S['ReportWorkOrderResponse'] | undefined {
   const order = store.workOrders.find(candidate => candidate.id === report.workOrderId)
-  return order ? { id: order.id, code: order.code, status: order.status } : undefined
+  return order ? { id: order.id, code: order.code, status: order.status as NonNullable<S['ReportWorkOrderResponse']['status']> } : undefined
 }
 
 function summaryView(store: MockStore, report: MockCustomerReport): S['CustomerReportSummaryResponse'] {

@@ -31,14 +31,16 @@ export interface ReportTypeOption {
   descriptionRequired: boolean
   /** A phone number or an e-mail is required (the team calls back about the money or the fruit). */
   contactRequired: boolean
+  /** At least one photo is required (PRODUCT_QUALITY: the bowl of spoiled fruit, ko 2026-12-12). */
+  photoRequired: boolean
 }
 
 /** The four types of the backend; PAID_NOT_RECEIVED needs the order code, the others a description. */
 export const REPORT_TYPES: readonly ReportTypeOption[] = [
-  { value: 'PAID_NOT_RECEIVED', label: 'Đã trả tiền nhưng không nhận hàng', help: 'Cần mã đơn hiện trên màn hình máy sau khi thanh toán và số điện thoại hoặc email.', orderRequired: true, descriptionRequired: false, contactRequired: true },
-  { value: 'PRODUCT_QUALITY', label: 'Trái cây không đạt chất lượng', help: 'Mô tả vấn đề, nên kèm mã đơn và ảnh hộp trái cây; cần số điện thoại hoặc email.', orderRequired: false, descriptionRequired: true, contactRequired: true },
-  { value: 'MACHINE_FAULT', label: 'Máy lỗi', help: 'Ví dụ: màn hình không phản hồi, cửa lấy hàng bị kẹt.', orderRequired: false, descriptionRequired: true, contactRequired: false },
-  { value: 'OTHER', label: 'Khác', help: 'Mô tả ngắn vấn đề bạn gặp.', orderRequired: false, descriptionRequired: true, contactRequired: false },
+  { value: 'PAID_NOT_RECEIVED', label: 'Đã trả tiền nhưng không nhận hàng', help: 'Cần mã đơn hiện trên màn hình máy sau khi thanh toán và số điện thoại hoặc email.', orderRequired: true, descriptionRequired: false, contactRequired: true, photoRequired: false },
+  { value: 'PRODUCT_QUALITY', label: 'Trái cây không đạt chất lượng', help: 'Mô tả vấn đề, nên kèm mã đơn; bắt buộc chụp ảnh tô trái cây bị hư và để lại số điện thoại hoặc email.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
+  { value: 'MACHINE_FAULT', label: 'Máy lỗi', help: 'Ví dụ: màn hình không phản hồi, cửa lấy hàng bị kẹt.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
+  { value: 'OTHER', label: 'Khác', help: 'Mô tả ngắn vấn đề bạn gặp.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
 ]
 export const typeOption = (type: ReportType | '' | string | undefined | null): ReportTypeOption | undefined => REPORT_TYPES.find(option => option.value === type)
 /** Vietnamese label of a report type (also used by the management screens). */
@@ -156,7 +158,8 @@ export function validateIncident(draft: IncidentDraft, limits: FormLimits = DEFA
   if (email && (email.length > EMAIL_MAX || !EMAIL.test(email))) errors.contactEmail = 'Email chưa đúng, ví dụ ten@example.com.'
   if (option?.contactRequired && !phone && !email) errors.contactPhone = 'Để lại số điện thoại hoặc email để chúng tôi liên hệ lại.'
 
-  if (draft.photos.length > limits.maxPhotos) errors.photos = `Tối đa ${limits.maxPhotos} ảnh.`
+  if (option?.photoRequired && !draft.photos.length) errors.photos = 'Chụp ít nhất 1 ảnh tô trái cây bị hư để chúng tôi kiểm tra.'
+  else if (draft.photos.length > limits.maxPhotos) errors.photos = `Tối đa ${limits.maxPhotos} ảnh.`
   else {
     const problem = draft.photos.map(photo => photoError(photo, limits.maxPhotoBytes)).find(Boolean)
     if (problem) errors.photos = problem
