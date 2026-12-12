@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.product.repository;
 
+import java.util.List;
+import org.springframework.data.domain.Limit;
 import com.fruitmachine.backend.product.entity.Product;
 import jakarta.persistence.LockModeType;
 import java.util.Optional;
@@ -21,4 +23,12 @@ public interface ProductRepository extends JpaRepository<Product, UUID>, JpaSpec
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select p from Product p where p.id = :id")
     Optional<Product> findForShareById(@Param("id") UUID id);
+
+    /** Issue #107: choices by SKU or name; INACTIVE products only on request. */
+    @Query("""
+            select new com.fruitmachine.backend.product.dto.ProductOptionResponse(p.id, p.sku, p.name, p.status) from Product p
+            where (:includeInactive = true or p.status = com.fruitmachine.backend.product.enums.ProductStatus.ACTIVE)
+              and (locate(:needle, lower(p.sku)) > 0 or locate(:needle, lower(p.name)) > 0) order by p.name, p.sku""")
+    List<com.fruitmachine.backend.product.dto.ProductOptionResponse> findOptions(@Param("needle") String needle,
+            @Param("includeInactive") boolean includeInactive, Limit limit);
 }

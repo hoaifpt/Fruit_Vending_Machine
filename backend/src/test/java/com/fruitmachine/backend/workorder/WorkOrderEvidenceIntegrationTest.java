@@ -202,9 +202,20 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         upload(order, "BEFORE", UUID.randomUUID().toString(), photo(), worker.token(), 400);
         upload(order, "CHECKLIST", UUID.randomUUID().toString(), photo(), worker.token(), 404);
 
-        var list = fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200);
+        var list = fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200).path("content");
         assertThat(list).hasSize(1);
-        assertThat(fixtures.api("GET", path(order, "attachments"), null, admin.token(), 200)).hasSize(1);
+        assertThat(fixtures.api("GET", path(order, "attachments"), null, admin.token(), 200).path("content")).hasSize(1);
+
+        // Issue #107: the list convention.
+        var page = fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200);
+        assertThat(page.path("page").asInt()).isZero();
+        assertThat(page.path("size").asInt()).isEqualTo(20);
+        assertThat(page.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(page.path("totalPages").asInt()).isEqualTo(1);
+        for (String ok : List.of("sort=uploadedAt,desc", "sort=phase", "size=100", "page=1"))
+            fixtures.api("GET", path(order, "attachments") + "?" + ok, null, worker.token(), 200);
+        for (String bad : List.of("page=-1", "size=0", "size=101", "sort=caption,asc", "sort=uploadedAt,up"))
+            fixtures.response("GET", path(order, "attachments") + "?" + bad, null, worker.token(), 400);
 
         // Only the uploader removes, and only while IN_PROGRESS; the row and the blob stay for the audit trail.
         String attachment = stored.path("id").asText();
@@ -212,7 +223,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(delete(order, UUID.randomUUID().toString(), worker.token())).isEqualTo(404);
         assertThat(delete(order, attachment, worker.token())).isEqualTo(204);
         assertThat(delete(order, attachment, worker.token())).isEqualTo(204);
-        assertThat(fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200)).isEmpty();
+        assertThat(fixtures.api("GET", path(order, "attachments"), null, worker.token(), 200).path("content")).isEmpty();
         assertThat(jdbc.queryForObject("SELECT deleted_by FROM work_order_attachments WHERE id = ?", UUID.class, UUID.fromString(attachment))).isEqualTo(worker.id());
         assertThat(((InMemoryMediaStorage) mediaStorage).contains("private", (String) media.get("blob_name"))).isTrue();
         assertThat(events(order)).containsSubsequence("STARTED", "ATTACHMENT_ADDED", "ATTACHMENT_REMOVED");
@@ -410,7 +421,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(done.at("/data/reviewedBy/id").asText()).isEqualTo(admin.id().toString());
         // SUBMITTED and APPROVED are written in one transaction (same created_at).
         JsonNode approved = null;
-        for (JsonNode event : fixtures.api("GET", path(order, "events"), null, admin.token(), 200)) if (event.path("type").asText().equals("APPROVED")) approved = event;
+        for (JsonNode event : fixtures.api("GET", path(order, "events") + "?size=100", null, admin.token(), 200).path("content")) if (event.path("type").asText().equals("APPROVED")) approved = event;
         assertThat(events(order)).contains("SUBMITTED", "APPROVED");
         assertThat(approved.at("/details/selfApproved").asBoolean()).isTrue();
         assertThat(approved.at("/actor/id").asText()).isEqualTo(admin.id().toString());

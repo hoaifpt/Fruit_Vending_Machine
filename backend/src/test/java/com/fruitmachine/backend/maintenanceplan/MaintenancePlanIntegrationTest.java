@@ -330,7 +330,7 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
                 admin.token(), 201);
         complete(id(manual), staff.token());
         assertThat(nextDue(untouched)).isEqualTo(today().plusDays(3));
-        assertThat(fixtures.api("GET", path(onTime, "work-orders"), null, staff.token(), 200)).hasSize(1);
+        assertThat(fixtures.api("GET", path(onTime, "work-orders"), null, staff.token(), 200).path("content")).hasSize(1);
     }
 
     /** Report 5, F-13 (API, không đủ quyền): only MAINTENANCE_PLAN_MANAGE holders change plans; Staff reads, anonymous gets nothing. */

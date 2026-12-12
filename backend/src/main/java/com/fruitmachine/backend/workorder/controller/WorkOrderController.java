@@ -127,13 +127,16 @@ public class WorkOrderController {
 
     @GetMapping("/api/v1/work-orders/{id}/events")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
-    @Operation(operationId = "listWorkOrderEvents", summary = "Work order history", description = "Same visibility as the detail. Oldest first; append-only.")
+    @Operation(operationId = "listWorkOrderEvents", summary = "Work order history", description = "Same visibility as the detail. Append-only. Issue #107: paginated, default page 0, size 20 (maximum 100), createdAt,asc.")
     @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "History"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "History page"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<List<WorkOrderEventResponse>>> events(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
-        return ok("Work order history retrieved", service.events(id));
+    public ResponseEntity<ApiResponse<WorkOrderEventPageResponse>> events(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestParam(defaultValue = "0") @Parameter(description = "Zero-based page index.") int page,
+            @RequestParam(defaultValue = "20") @Parameter(description = "Page size, 1 to 100.") int size,
+            @RequestParam(defaultValue = "createdAt,asc") @Parameter(description = "One approved field: createdAt, type; optional asc/desc, asc when omitted.") String sort) {
+        return ok("Work order history retrieved", service.events(id, page, size, sort));
     }
 
     @PatchMapping(value = "/api/v1/work-orders/{id}", consumes = "application/json")

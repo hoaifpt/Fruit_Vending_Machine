@@ -18,10 +18,12 @@ import java.util.List;
 public class OpenApiConfig {
     /** Permission codes named by hasAuthority('...') in a @PreAuthorize expression. */
     private static final java.util.regex.Pattern REQUIRED_PERMISSION = java.util.regex.Pattern.compile("hasAuthority\\('([A-Z][A-Z0-9_]+)'\\)");
+    private static final java.util.regex.Pattern ANY_PERMISSION = java.util.regex.Pattern.compile("hasAnyAuthority\\(([^)]+)\\)");
 
     /**
      * Issue #48: every protected management operation states the permission it requires as x-required-permission, read from the
-     * @PreAuthorize of the handler method (or its class), so the documentation cannot drift from the code.
+     * @PreAuthorize of the handler method (or its class), so the documentation cannot drift from the code. An operation open to any of
+     * several permissions states them as x-required-any-permission (issue #107).
      */
     @Bean
     public OperationCustomizer requiredPermissionCustomizer() {
@@ -35,6 +37,9 @@ public class OpenApiConfig {
             if (annotation != null) {
                 var matcher = REQUIRED_PERMISSION.matcher(annotation.value());
                 if (matcher.find()) operation.addExtension("x-required-permission", matcher.group(1));
+                var any = ANY_PERMISSION.matcher(annotation.value());
+                if (any.find()) operation.addExtension("x-required-any-permission",
+                        java.util.Arrays.stream(any.group(1).split(",")).map(code -> code.strip().replace("'", "")).toList());
             }
             return operation;
         };

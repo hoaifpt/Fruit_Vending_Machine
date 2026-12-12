@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.product.service;
 
+import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -60,6 +61,13 @@ public class ProductService {
         }, PageRequest.of(page, size, approvedSort(sort)));
         return new ProductPageResponse(result.getContent().stream().map(mapper::toResponse).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    /** Issue #107: at most 20 products for a select box. */
+    @Transactional(readOnly = true)
+    @PreAuthorize(Permissions.HAS_PRODUCT_READ)
+    public java.util.List<ProductOptionResponse> options(String q, boolean includeInactive) {
+        return products.findOptions(OptionQuery.needle(q), includeInactive, OptionQuery.LIMIT);
     }
 
     private Sort approvedSort(String input) {

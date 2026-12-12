@@ -96,13 +96,16 @@ public class MaintenancePlanController {
 
     @GetMapping("/{id}/work-orders")
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_READ)
-    @Operation(operationId = "listMaintenancePlanWorkOrders", summary = "Work orders of a plan", description = "MAINTENANCE_PLAN_READ. Newest occurrence first.")
+    @Operation(operationId = "listMaintenancePlanWorkOrders", summary = "Work orders of a plan", description = "MAINTENANCE_PLAN_READ. Issue #107: paginated, default page 0, size 20 (maximum 100), scheduledFor,desc (newest occurrence first).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Found"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<List<PlanWorkOrderResponse>>> workOrders(@PathVariable @Parameter(description = "Plan UUID.") UUID id) {
-        return ok("Maintenance plan work orders retrieved", service.workOrders(id));
+    public ResponseEntity<ApiResponse<PlanWorkOrderPageResponse>> workOrders(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
+            @RequestParam(defaultValue = "0") @Parameter(description = "Zero-based page index.") int page,
+            @RequestParam(defaultValue = "20") @Parameter(description = "Page size, 1 to 100.") int size,
+            @RequestParam(defaultValue = "scheduledFor,desc") @Parameter(description = "One approved field: scheduledFor, dueAt, createdAt, status; optional asc/desc, asc when omitted.") String sort) {
+        return ok("Maintenance plan work orders retrieved", service.workOrders(id, page, size, sort));
     }
 
     @PatchMapping(value = "/{id}", consumes = "application/json")

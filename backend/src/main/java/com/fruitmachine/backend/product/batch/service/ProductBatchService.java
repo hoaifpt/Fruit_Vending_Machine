@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.product.batch.service;
 
+import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.*;
 import com.fruitmachine.backend.product.batch.dto.*;
 import com.fruitmachine.backend.product.batch.mapper.ProductBatchMapper;
@@ -55,6 +56,11 @@ public class ProductBatchService {
         var pageable = PageRequest.of(page, size, approvedSort(sort));
         var result = productId == null ? batches.findAll(pageable) : batches.findByProductId(productId, pageable);
         return new ProductBatchPageResponse(result.getContent().stream().map(mapper::toResponse).toList(), page, size, result.getTotalElements(), result.getTotalPages());
+    }
+    /** Issue #107: at most 20 batches for a select box, the first to expire first. */
+    @Transactional(readOnly = true) @PreAuthorize(Permissions.HAS_BATCH_READ)
+    public java.util.List<ProductBatchOptionResponse> options(UUID productId, String q, boolean includeExpired, boolean includeInactive) {
+        return batches.findOptions(productId == null, productId, OptionQuery.needle(q), includeExpired, includeInactive, clock.instant(), OptionQuery.LIMIT);
     }
     private Sort approvedSort(String input) {
         String[] parts = (input == null ? "createdAt,desc" : input).split(",", -1);

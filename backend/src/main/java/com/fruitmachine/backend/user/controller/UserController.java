@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.user.controller;
 
+import java.util.List;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.user.dto.*;
@@ -55,6 +56,18 @@ public class UserController {
             @RequestParam(required = false) @Parameter(description = "Optional ADMIN or STAFF membership filter; roles remain independent.") RoleName role) {
         return ResponseEntity.ok().header("Cache-Control", "no-store")
                 .body(ApiResponse.success("Users retrieved", users.listUsers(page, size, status, role)));
+    }
+
+    @GetMapping("/options")
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE_OR_USER_READ)
+    @Operation(operationId = "listUserOptions", summary = "Search users for a select box",
+            description = "WORK_ORDER_MANAGE or USER_READ. Issue #107: at most 20 users whose name or email contains q, by name. Only ACTIVE ones unless includeInactive=true; role=STAFF keeps Staff who can be assigned work orders.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "At most 20 choices")
+    public ResponseEntity<ApiResponse<List<UserOptionResponse>>> options(
+            @RequestParam(required = false) @Parameter(description = "Only users with this role.") RoleName role,
+            @RequestParam(required = false) @Parameter(description = "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters.") String q,
+            @RequestParam(defaultValue = "false") @Parameter(description = "true: also INACTIVE and LOCKED accounts (edit forms).") boolean includeInactive) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Options retrieved", users.options(role, q, includeInactive)));
     }
 
     @PreAuthorize(Permissions.HAS_USER_READ)

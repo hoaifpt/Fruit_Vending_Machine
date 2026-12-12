@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.workorder.service;
 
+import org.springframework.data.domain.Sort;
+import com.fruitmachine.backend.common.request.PageQuery;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -713,11 +715,14 @@ public class WorkOrderService {
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
-    public List<WorkOrderEventResponse> events(UUID id) {
+    public WorkOrderEventPageResponse events(UUID id, int page, int size, String sort) {
+        var pageable = PageQuery.of(page, size, sort, "createdAt,asc", Set.of("createdAt", "type"), Sort.by("id"));
         WorkOrder order = workOrders.findDetailsById(id).orElseThrow(WorkOrderService::missing);
         requireVisible(order);
-        return history.findByWorkOrder(id).stream().map(e -> new WorkOrderEventResponse(e.getId(), e.getType(), e.getStatusBefore(), e.getStatusAfter(),
-                user(e.getActor()), e.getNote(), e.getDetails() == null ? null : json.convertValue(e.getDetails(), Map.class), e.getCreatedAt())).toList();
+        var result = history.findPageByWorkOrder(id, pageable);
+        return new WorkOrderEventPageResponse(result.getContent().stream().map(e -> new WorkOrderEventResponse(e.getId(), e.getType(), e.getStatusBefore(), e.getStatusAfter(),
+                user(e.getActor()), e.getNote(), e.getDetails() == null ? null : json.convertValue(e.getDetails(), Map.class), e.getCreatedAt())).toList(),
+                page, size, result.getTotalElements(), result.getTotalPages());
     }
 
     private WorkOrderPageResponse search(List<WorkOrderStatus> statuses, WorkOrderType type, WorkOrderSource source, UUID machineId, UUID assigneeId,

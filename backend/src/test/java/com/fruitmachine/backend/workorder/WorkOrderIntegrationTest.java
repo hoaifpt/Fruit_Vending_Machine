@@ -97,7 +97,11 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     List<String> eventTypes(JsonNode order) throws Exception {
-        return types(fixtures.api("GET", path(order, "events"), null, admin.token(), 200));
+        return types(history(order));
+    }
+
+    JsonNode history(JsonNode order) throws Exception {
+        return fixtures.api("GET", path(order, "events") + "?size=100", null, admin.token(), 200).path("content");
     }
 
     /** Top-level type of each event (details may carry a "type" of their own). */
@@ -197,7 +201,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(conflictCode(fixtures.response("POST", path(open, "start"), null, admin.token(), 409))).isEqualTo("INVALID_WORK_ORDER_TRANSITION");
         fixtures.response("POST", path(open, "notes"), Map.of("note", "after"), admin.token(), 409);
 
-        var history = fixtures.api("GET", path(open, "events"), null, admin.token(), 200);
+        var history = history(open);
         assertThat(types(history)).containsExactly("CREATED", "ASSIGNED", "UNASSIGNED", "ASSIGNED", "STARTED", "ASSIGNED", "NOTE", "SUBMITTED", "APPROVED");
         assertThat(history.get(0).path("actor").path("id").asText()).isEqualTo(admin.id().toString());
         assertThat(history.get(4).path("statusBefore").asText()).isEqualTo("ASSIGNED");
@@ -238,7 +242,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         kioskData("POST", placed.order() + "/cancel", shop.key(), null, 200);
         var started = fixtures.api("POST", path(order, "start"), null, staff.token(), 200);
         assertThat(machineStatus(shop.machineId())).isEqualTo("MAINTENANCE");
-        assertThat(fixtures.api("GET", path(order, "events"), null, admin.token(), 200).get(1).path("details").path("machineStopped").asBoolean()).isTrue();
+        assertThat(history(order).get(1).path("details").path("machineStopped").asBoolean()).isTrue();
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", shop.key(), null, 200).path("acceptingOrders").asBoolean()).isFalse();
         kioskJson("POST", "/api/v1/kiosk/orders", shop.key(), orderBody(shop.productId()), 409);
 

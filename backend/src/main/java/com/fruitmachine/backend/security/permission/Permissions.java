@@ -99,6 +99,8 @@ public final class Permissions {
     public static final String HAS_AUDIT_LOG_READ = "hasAuthority('" + AUDIT_LOG_READ + "')";
     public static final String HAS_ALERT_READ = "hasAuthority('" + ALERT_READ + "')";
     public static final String HAS_ALERT_MANAGE = "hasAuthority('" + ALERT_MANAGE + "')";
+    /** Issue #107: choosing who does the work, or managing accounts. */
+    public static final String HAS_WORK_ORDER_MANAGE_OR_USER_READ = "hasAnyAuthority('" + WORK_ORDER_MANAGE + "', '" + USER_READ + "')";
     /** Endpoints on the caller's own data (notifications): any signed-in user, no permission. */
     public static final String IS_USER = "isAuthenticated()";
 

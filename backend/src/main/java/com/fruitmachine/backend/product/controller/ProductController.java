@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.product.controller;
 
+import java.util.List;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.product.dto.*;
@@ -51,6 +52,17 @@ public class ProductController {
             @RequestParam(defaultValue = "createdAt,desc") @Parameter(description = "One approved field: id, sku, name, price, status, createdAt, updatedAt; optional asc/desc (asc when omitted). Example name,asc.") String sort) {
         return ResponseEntity.ok().header("Cache-Control", "no-store")
                 .body(ApiResponse.success("Products retrieved", products.listProducts(page, size, status, search, sort)));
+    }
+
+    @GetMapping("/options")
+    @PreAuthorize(Permissions.HAS_PRODUCT_READ)
+    @Operation(operationId = "listProductOptions", summary = "Search products for a select box",
+            description = "PRODUCT_READ. Issue #107: at most 20 products whose SKU or name contains q, by name. INACTIVE products only with includeInactive=true.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "At most 20 choices")
+    public ResponseEntity<ApiResponse<List<ProductOptionResponse>>> options(
+            @RequestParam(required = false) @Parameter(description = "Case-insensitive literal substring; empty: the first 20. Maximum 200 characters.") String q,
+            @RequestParam(defaultValue = "false") @Parameter(description = "true: also INACTIVE ones (edit forms).") boolean includeInactive) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Options retrieved", products.options(q, includeInactive)));
     }
 
     @GetMapping("/{id}")

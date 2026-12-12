@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.user.service;
 
+import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -51,6 +52,17 @@ public class UserService {
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         return new UserPageResponse(result.getContent().stream().map(user -> mapper.toResponse(fetched.get(user.getId()))).toList(),
                 page, size, result.getTotalElements(), result.getTotalPages());
+    }
+
+    /** Issue #107: at most 20 users for a select box; role STAFF keeps those who can be assigned work orders. */
+    @Transactional(readOnly = true)
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE_OR_USER_READ)
+    public java.util.List<UserOptionResponse> options(RoleName role, String q, boolean includeInactive) {
+        var ids = users.findOptionIds(OptionQuery.needle(q), role == null ? null : role.name(), role == RoleName.STAFF, includeInactive, OptionQuery.LIMIT);
+        if (ids.isEmpty()) return java.util.List.of();
+        Map<UUID, User> fetched = users.findAllWithRolesByIdIn(ids).stream().collect(Collectors.toMap(User::getId, Function.identity()));
+        return ids.stream().map(fetched::get).map(u -> new UserOptionResponse(u.getId(), u.getFullName(), u.getEmail(),
+                u.getRoles().stream().map(com.fruitmachine.backend.user.entity.Role::getName).sorted().toList())).toList();
     }
 
     @Transactional(readOnly = true)

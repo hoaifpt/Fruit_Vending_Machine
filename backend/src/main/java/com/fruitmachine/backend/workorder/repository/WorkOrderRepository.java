@@ -96,8 +96,9 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
     /** Issue #101: the occurrence's own work order is still unfinished (generated, being worked on). */
     boolean existsByMaintenancePlanIdAndScheduledForAndStatusIn(UUID maintenancePlanId, java.time.LocalDate scheduledFor, Collection<WorkOrderStatus> statuses);
 
-    @Query("select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId order by w.scheduledFor desc, w.createdAt desc")
-    List<WorkOrder> findByPlan(@Param("planId") UUID planId);
+    @Query(value = "select w from WorkOrder w left join fetch w.assignee where w.maintenancePlanId = :planId",
+            countQuery = "select count(w) from WorkOrder w where w.maintenancePlanId = :planId")
+    Page<WorkOrder> findByPlan(@Param("planId") UUID planId, Pageable pageable);
 
     /** Open alert work orders of a machine (oldest first): where a new machine-stopping alert is linked instead of a second work order. */
     @Query("select w from WorkOrder w where w.machineId = :machineId and w.type = :type and w.source = :source and w.status in :statuses"

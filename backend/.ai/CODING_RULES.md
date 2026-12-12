@@ -800,3 +800,12 @@ Before declaring work complete:
 Automated tests must never read the developer `.env` (it may select a real payment provider with real credentials) and must never contact a real external service.
 `pom.xml` sets `APP_DOTENV_IMPORT` for Surefire so `spring.config.import` skips `.env`, `AbstractCoreIntegrationTest` defaults `app.payment.provider=MOCK`, and `DotenvIsolationTest` guards this.
 Run tests through Maven; a test started from an IDE without that property still gets the MOCK default from the base class. A suite that needs another provider sets it explicitly (TESTPAY, or PAYOS against the loopback stub).
+
+## List and lookup endpoints — Issue #107
+
+- A list that can grow is paginated in the database: `page` (from 0, default 0), `size` (default 20, max 100), `sort` = `field,asc|desc`
+  from the endpoint's approved fields; anything else is 400 (`common.request.PageQuery`). Response: `{content, page, size, totalElements,
+  totalPages}`. Always add a tie-break so pages are stable. Lists small by design (work order tasks, pairing codes) stay plain lists.
+- A select box never loads a list: `GET .../options?q=` (`common.request.OptionQuery`) returns at most 20 rows, `q` a case-insensitive literal
+  substring, inactive / expired rows only on request.
+- A screen calls a fixed number of APIs: give it one aggregated read (like `GET /machines/{id}/stock-map`) instead of one call per row.
