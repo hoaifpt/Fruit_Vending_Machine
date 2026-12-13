@@ -2,8 +2,8 @@
 app:
   mqtt:
     require-tls: true
-# DF-08: documentation is on unless API_DOCS_ENABLED=false; Caddy does not serve it
-# publicly (infra/caddy/Caddyfile), so it is only reachable through an SSH tunnel to the VM.
+# Documentation is on unless API_DOCS_ENABLED=false; Caddy serves it on the staging domain
+# (https://<PUBLIC_DOMAIN>/swagger-ui.html). The prod profile alone never serves it.
 springdoc:
   api-docs:
     enabled: ${API_DOCS_ENABLED:true}

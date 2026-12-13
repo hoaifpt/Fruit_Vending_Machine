@@ -281,6 +281,10 @@ các biến cũ (`DB_PASSWORD`, `JWT_SECRET`, payOS / MOCK, MQTT…), backend nh
 
 Tạo secret ngẫu nhiên: `openssl rand -base64 32`.
 
+Swagger trên staging: `https://<PUBLIC_DOMAIN>/swagger-ui.html` (JSON: `/v3/api-docs`); "Try it out" gọi đúng origin https. Swagger chỉ hiển thị
+API, endpoint vẫn cần JWT hoặc `X-Kiosk-Key`. Ẩn lại: đặt `API_DOCS_ENABLED=false` trong `.env` của VM. `SPRING_PROFILES_ACTIVE` phải là
+`prod,staging` (staging sau prod); chỉ `prod` thì không bao giờ có tài liệu.
+
 Network `backend` có subnet cố định `172.30.0.0/24` (để Caddy có địa chỉ cố định). Lần đầu áp dụng thay đổi này trên server đang chạy
 phải tạo lại network (dữ liệu nằm trong volume nên không mất):
 

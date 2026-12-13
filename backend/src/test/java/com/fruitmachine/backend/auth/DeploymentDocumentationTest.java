@@ -10,11 +10,11 @@ import org.yaml.snakeyaml.Yaml;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * DF-08 (Report 5): the deployed backend never exposes its API description publicly. Checks the deployment files themselves: the
- * staging profile serves the documentation unless API_DOCS_ENABLED=false and production never does, Caddy (the only public entry point, HTTPS) answers 404 for the documentation
- * paths, and the backend's plain HTTP port is bound to the loopback interface only.
+ * Where the deployed backend serves its API description. Checks the deployment files themselves: the staging profile serves the documentation
+ * unless API_DOCS_ENABLED=false and production never does, Caddy (the only public entry point, HTTPS) passes the documentation paths to the
+ * backend like any other path, and the backend's plain HTTP port is bound to the loopback interface only.
  */
-class DeploymentDocumentationExposureTest {
+class DeploymentDocumentationTest {
     static final Path ROOT = Path.of("..");
 
     @Test
@@ -31,13 +31,11 @@ class DeploymentDocumentationExposureTest {
     }
 
     @Test
-    void theOnlyPublicEntryPointAnswers404ForTheDocumentation() throws IOException {
-        String caddy = Files.readString(ROOT.resolve("infra/caddy/Caddyfile"));
-        String matcher = caddy.lines().filter(line -> line.strip().startsWith("@apiDocs path ")).findFirst().orElseThrow();
-        assertThat(matcher).contains("/swagger-ui*", "/swagger-ui.html", "/v3/api-docs", "/v3/api-docs/*", "/v3/api-docs.yaml");
-        int respond = caddy.indexOf("respond @apiDocs 404"), proxy = caddy.indexOf("reverse_proxy app:8080");
-        assertThat(respond).as("the 404 is declared").isPositive();
-        assertThat(proxy).as("the backend is proxied").isPositive();
+    void caddyProxiesTheBackendAndDoesNotBlockTheDocumentationPaths() throws IOException {
+        List<String> rules = Files.readString(ROOT.resolve("infra/caddy/Caddyfile")).lines().map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#")).toList();
+        assertThat(rules).contains("reverse_proxy app:8080");
+        assertThat(rules).noneMatch(line -> line.startsWith("respond") || line.startsWith("@") || line.contains("swagger") || line.contains("api-docs"));
     }
 
     @Test
