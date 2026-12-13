@@ -107,7 +107,8 @@ export const STATUS_CATALOG = {
     EXPIRE: { label: 'Hết hạn', tone: 'danger', icon: 'expired', description: 'Hộp quá hạn sử dụng và không được bán nữa.' },
     REMOVE: { label: 'Rút hộp', tone: 'neutral', icon: 'ban', description: 'Hộp được rút khỏi ngăn.' },
     RETURN: { label: 'Trả lại ngăn', tone: 'info', icon: 'refund', description: 'Hộp đang giữ chỗ được trả lại ngăn để bán tiếp.' },
-    ADJUSTMENT: { label: 'Điều chỉnh', tone: 'neutral', icon: 'wrench', description: 'Trạng thái hộp được điều chỉnh.' },
+    // Backend records ADJUSTMENT only for a failed dispense (RESERVED → DISPENSE_FAILED); other uses keep their own text (eventText).
+    ADJUSTMENT: { label: 'Nhả hàng lỗi', tone: 'danger', icon: 'wrench', description: 'Máy không nhả được hộp của đơn; hộp chặn ngăn cho tới khi được lấy ra.' },
   },
   // WorkOrderStatus (V33, drafts/work-order-flow.d.ts): ASSIGNED → ACCEPTED → IN_PROGRESS → DONE; DONE and CANCELLED are final.
   ticket: {
