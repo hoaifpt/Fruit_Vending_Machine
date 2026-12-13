@@ -19,7 +19,7 @@ import { expiryState, formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
 import {
-  BATCH_FILTER_KEYS, BATCH_SORT, LIMITS, NEW_BATCH, QUANTITY_TEXT, batchListQuery, countLoaded, createBatchBody, describeSaveError,
+  BATCH_FILTER_KEYS, BATCH_SORT, NEW_BATCH, QUANTITY_TEXT, batchListQuery, countLoaded, createBatchBody, describeSaveError,
   expiryHint, expiryMin, expiryProblem, loadedView, parseQuantity, readBatchFilters, validateBatch,
 } from '../batches.ts'
 import type { BatchValues, LoadedCount } from '../batches.ts'
@@ -177,9 +177,7 @@ function BatchSheet({ close, done }: { close: () => void; done: () => void }) {
         <option value="">Chọn sản phẩm…</option>
         {products.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect></FormField>
-    <FormField label="Mã lô" required error={errors.batchCode} hint={`Mã duy nhất, tự chuyển thành chữ in hoa, ví dụ MANGO-20261110-01. Tối đa ${LIMITS.batchCode} ký tự.`} className="mb-4">
-      <Input value={values.batchCode} maxLength={LIMITS.batchCode} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono"
-        onChange={event => form.set('batchCode')(event.target.value)} /></FormField>
+    <p className="mb-4! rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã lô do hệ thống tự tạo khi bấm “Tạo lô”; mã hiện ở danh sách lô hàng.</p>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
       <DateTimeFields label="Sản xuất ngày" required error={errors.manufacturedAt} hint="Giờ Việt Nam." className="col-span-full mb-4"
         value={values.manufacturedAt} onChange={value => changeDate('manufacturedAt', value)} />

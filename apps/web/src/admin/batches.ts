@@ -9,14 +9,13 @@
 // REMOVED…), which is exactly what the backend counts against the batch quantity when loading.
 import { ApiError } from '../api/client.ts'
 import { inventoryApi } from '../api/resources.ts'
-import type { components } from '../api/schema'
+import type { CreateProductBatchRequestV } from '../api/drafts/product-sku'
 import { formatDateTime, localDateTimeToInstant } from '../lib/format.ts'
 import { formatSort, parseSort, uuidParam } from '../lib/table-query.ts'
 import type { SortRule, SortState } from '../lib/table-query.ts'
 import { ValidationError } from './form-error.ts'
 
-type S = components['schemas']
-export type CreateBatchBody = S['CreateProductBatchRequest']
+export type CreateBatchBody = CreateProductBatchRequestV
 
 export const BATCH_FILTER_KEYS = ['productId'] as const
 /** `sort` of GET /product-batches: one approved field, default createdAt,desc. */
@@ -101,9 +100,6 @@ export const QUANTITY_TEXT = 'Số lượng khai báo phải là số nguyên t�
 export function validateBatch(values: BatchValues, now: number): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!values.productId) errors.productId = 'Vui lòng chọn sản phẩm.'
-  const code = values.batchCode.trim()
-  if (!code) errors.batchCode = 'Vui lòng nhập mã lô.'
-  else if (code.length > LIMITS.batchCode) errors.batchCode = `Mã lô tối đa ${LIMITS.batchCode} ký tự.`
   if (!localDateTimeToInstant(values.manufacturedAt)) errors.manufacturedAt = MANUFACTURED_REQUIRED
   const expiry = localDateTimeToInstant(values.expiresAt) ? expiryProblem(values.manufacturedAt, values.expiresAt, now) : EXPIRY_TEXT.required
   if (expiry) errors.expiresAt = expiry
@@ -111,12 +107,11 @@ export function validateBatch(values: BatchValues, now: number): Record<string, 
   return errors
 }
 
-/** POST /product-batches body: exactly batchCode, productId, manufacturedAt, expiresAt (UTC ISO-8601) and quantity. */
+/** POST /product-batches body: productId, manufacturedAt, expiresAt (UTC ISO-8601) and quantity. No batchCode: the backend generates it. */
 export function createBatchBody(values: BatchValues, now: number): CreateBatchBody {
   const errors = validateBatch(values, now)
   if (Object.keys(errors).length) throw new ValidationError(errors)
   return {
-    batchCode: values.batchCode.trim().toUpperCase(),
     productId: values.productId,
     manufacturedAt: localDateTimeToInstant(values.manufacturedAt) as string,
     expiresAt: localDateTimeToInstant(values.expiresAt) as string,
@@ -170,7 +165,8 @@ export function loadedView(loaded: number, declared: number, expired = false): L
 
 // ---- save errors
 
-export const CODE_TAKEN = 'Mã lô này đã tồn tại (không phân biệt hoa thường). Hãy nhập mã lô khác.'
+/** 409 that is not about the product: the code the backend generated was taken (should not happen; trying again generates another). */
+export const CODE_TAKEN = 'Máy chủ chưa tạo được mã lô mới. Hãy bấm “Tạo lô” lần nữa.'
 export const PRODUCT_INACTIVE = 'Sản phẩm này đang ngừng bán nên không tạo lô được. Chọn sản phẩm khác hoặc nhờ quản trị viên mở bán lại.'
 export const PRODUCT_GONE = 'Không tìm thấy sản phẩm này nữa. Hãy đóng biểu mẫu, tải lại trang rồi chọn lại sản phẩm.'
 export const NOT_FOUND_OTHER = 'Máy chủ không tìm thấy dữ liệu cần để tạo lô (không phải sản phẩm). Hãy tải lại trang, đăng nhập lại rồi thử lại.'
@@ -188,8 +184,7 @@ export function translateFieldError(field: string, message: string): string {
 
 /**
  * Errors of POST /product-batches shown where they belong:
- * - 409: a taken batch code (service check, or the unique constraint hit by two simultaneous creates) under Mã lô; an
- *   INACTIVE product under Sản phẩm.
+ * - 409: an INACTIVE product under Sản phẩm; any other 409 (a generated batch code already taken) as a form-level message.
  * - 404 "Product not found": the product is gone, under Sản phẩm. Any other 404 is a form-level message.
  * - 400 "Expiration must be after preparation time" / "Batch must not already be expired" (no field in the body):
  *   under Hạn dùng. 400 with field errors: under the matching fields, in Vietnamese; a field the form does not have is
@@ -200,7 +195,7 @@ export function describeSaveError(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error
   if (error.status === 409) {
     if (/active|ngừng bán|inactive/i.test(error.message)) return new ValidationError({ productId: PRODUCT_INACTIVE })
-    return new ValidationError({ batchCode: CODE_TAKEN })
+    return new ApiError(409, CODE_TAKEN)
   }
   if (error.status === 404) {
     if (/product not found|không tìm thấy sản phẩm/i.test(error.message)) return new ValidationError({ productId: PRODUCT_GONE })

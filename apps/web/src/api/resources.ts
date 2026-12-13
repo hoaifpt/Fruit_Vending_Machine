@@ -1,6 +1,6 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
-import type { CreateProductRequestV } from './drafts/product-sku'
+import type { CreateProductBatchRequestV, CreateProductRequestV } from './drafts/product-sku'
 import type { RestockLineInputV, RestockLineV, RestockViewV, TaskInspectionBody, TaskResultBody, UpdateRestockLineBodyV, WorkOrderTaskV } from './drafts/staff-steps'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
@@ -119,7 +119,7 @@ export const kioskPairingApi = {
 
 export const batchesApi = {
   list: (query: Query<'listProductBatches'>, signal?: AbortSignal) => list<Batch>('/product-batches', query, signal),
-  create: (body: S['CreateProductBatchRequest']) => api.post<Batch>('/product-batches', body),
+  create: (body: CreateProductBatchRequestV) => api.post<Batch>('/product-batches', body),
   /** Đợt 3 (ĐX-7): sell the batch again after "Kiểm tra lô" or the automatic stop (≥ 2 spoiled-fruit reports in 24 h). */
   resumeSale: (batchId: string) => api.post<Batch>(`/product-batches/${id(batchId)}/resume-sale`),
 }

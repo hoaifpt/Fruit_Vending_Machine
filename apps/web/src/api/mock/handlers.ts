@@ -256,12 +256,15 @@ const MACHINE_FIELDS = ['name', 'location', 'minTemperature', 'maxTemperature'] 
 
 /** Letters and digits of a generated SKU: no 0/O or 1/I. */
 const SKU_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
-/** SKU the mock backend generates when none is sent: `SP-YYMMDD-XXXX` (Vietnam date, 4 random characters), unique. */
-function generatedSku(products: readonly { sku: string }[], now: number): string {
+/**
+ * Code the mock backend generates when none is sent: `<prefix>-YYMMDD-XXXX` (Vietnam date, 4 random characters), not
+ * in `taken`. Products use `SP`, batches `LO`.
+ */
+function generatedCode(prefix: string, taken: readonly (string | undefined)[], now: number): string {
   const day = new Date(now + 7 * 3_600_000).toISOString().slice(2, 10).replace(/-/g, '')
   for (;;) {
-    const sku = `SP-${day}-${Array.from({ length: 4 }, () => SKU_CHARS[Math.floor(Math.random() * SKU_CHARS.length)]).join('')}`
-    if (!products.some(product => product.sku === sku)) return sku
+    const code = `${prefix}-${day}-${Array.from({ length: 4 }, () => SKU_CHARS[Math.floor(Math.random() * SKU_CHARS.length)]).join('')}`
+    if (!taken.includes(code)) return code
   }
 }
 
@@ -388,7 +391,7 @@ export const routes: Route[] = [
     const given = form.optionalText('sku', 64)?.toUpperCase()
     form.done()
     if (given && ctx.store.products.some(product => product.sku === given)) throw conflict('SKU is already in use') // the backend's message (contract example)
-    const sku = given ?? generatedSku(ctx.store.products, ctx.now)
+    const sku = given ?? generatedCode('SP', ctx.store.products.map(product => product.sku), ctx.now)
     const at = iso(ctx.now)
     const product = { id: newId(), sku, ...values, status: 'ACTIVE' as const, createdAt: at, updatedAt: at }
     ctx.store.products.push(product)
@@ -568,17 +571,19 @@ export const routes: Route[] = [
   }),
   route('POST', '/product-batches', { permission: 'BATCH_CREATE' }, ctx => {
     const form = new Form(ctx.body, ['batchCode', 'productId', 'manufacturedAt', 'expiresAt', 'quantity'])
-    const batchCode = form.text('batchCode', 64).toUpperCase(), productId = form.text('productId')
+    // Draft (BE spec 9b): `batchCode` is optional and the web sends none; the backend generates a unique one.
+    const given = form.optionalText('batchCode', 64)?.toUpperCase(), productId = form.text('productId')
     const manufacturedAt = form.instant('manufacturedAt'), expiresAt = form.instant('expiresAt'), quantity = form.integer('quantity', 1, 2_147_483_647)
     form.done()
     // Same order as ProductBatchService.createBatch: duplicate code (409), product (404), product ACTIVE (409), then the
     // two date rules as a 400 without field errors.
-    if (ctx.store.batches.some(batch => batch.batchCode === batchCode)) throw conflict('Mã lô này đã tồn tại.')
+    if (given && ctx.store.batches.some(batch => batch.batchCode === given)) throw conflict('Mã lô này đã tồn tại.')
     const product = ctx.store.products.find(candidate => candidate.id === productId)
     if (!product) throw notFound('Không tìm thấy sản phẩm.')
     if (product.status !== 'ACTIVE') throw conflict('Sản phẩm đang ngừng bán, không thể tạo lô.')
     if (expiresAt <= manufacturedAt) throw new MockHttpError(400, 'Hạn dùng phải sau thời điểm sản xuất.')
     if (expiresAt <= ctx.now) throw new MockHttpError(400, 'Hạn dùng phải ở tương lai.')
+    const batchCode = given ?? generatedCode('LO', ctx.store.batches.map(batch => batch.batchCode), ctx.now)
     const batch = { id: newId(), batchCode, productId, productSku: product.sku, productName: product.name, manufacturedAt: iso(manufacturedAt), expiresAt: iso(expiresAt), quantity, createdBy: ctx.user!.id, createdAt: iso(ctx.now) }
     ctx.store.batches.push(batch)
     return created(batch)

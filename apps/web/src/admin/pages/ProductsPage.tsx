@@ -163,7 +163,7 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
     {editing
       ? <FormField label="SKU" hint="SKU cố định sau khi tạo để lô, tồn kho và đơn hàng luôn trỏ đúng sản phẩm. Cần SKU khác thì thêm sản phẩm mới và ngừng bán sản phẩm này." className="mb-4">
         <Input value={product.sku} readOnly className="font-mono" /></FormField>
-      : <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã SKU do hệ thống tự tạo khi bấm “Thêm sản phẩm” và không đổi được sau đó; mã hiện ở danh sách sản phẩm.</p>}
+      : <p className="mb-4! rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã SKU do hệ thống tự tạo khi bấm “Thêm sản phẩm” và không đổi được sau đó; mã hiện ở danh sách sản phẩm.</p>}
     <FormField label="Tên sản phẩm" required error={errors.name} className="mb-4">
       <Input value={values.name} maxLength={LIMITS.name} autoComplete="off" onChange={event => form.set('name')(event.target.value)} /></FormField>
     <FormField label="Giá bán (VND)" required error={errors.price} hint={priceHint} className="mb-4">
