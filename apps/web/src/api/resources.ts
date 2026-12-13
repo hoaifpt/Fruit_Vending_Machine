@@ -1,6 +1,7 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
 import type { CreateProductBatchRequestV, CreateProductRequestV } from './drafts/product-sku'
+import type { CreateMaintenancePlanRequestV, MaintenancePlanV, UpdateMaintenancePlanRequestV } from './drafts/maintenance-repeat'
 import type { BatchStockQueryV, BatchStockSummaryV, BatchStockV } from './drafts/batch-stock'
 import type { RestockLineInputV, RestockLineV, RestockViewV, TaskInspectionBody, TaskResultBody, UpdateRestockLineBodyV, WorkOrderTaskV } from './drafts/staff-steps'
 import type { components, operations } from './schema'
@@ -407,11 +408,12 @@ export const restockApi = {
 
 // Maintenance plans (screen O5, FE 7.3): /maintenance-plans of api.yaml (backend #70). MAINTENANCE_PLAN_READ reads,
 // MAINTENANCE_PLAN_MANAGE (ADMIN) changes. Dates are Vietnam calendar days; never deleted, only deactivated.
-export type MaintenancePlan = S['MaintenancePlanResponse']
+export type MaintenancePlan = MaintenancePlanV
 export type MaintenancePlanListQuery = Query<'listMaintenancePlans'>
 export type UpcomingPlanQuery = Query<'listUpcomingMaintenance'>
-export type CreateMaintenancePlanBody = S['CreateMaintenancePlanRequest']
-export type UpdateMaintenancePlanBody = S['UpdateMaintenancePlanRequest']
+export type CreateMaintenancePlanBody = CreateMaintenancePlanRequestV
+export type UpdateMaintenancePlanBody = UpdateMaintenancePlanRequestV
+export type { RepeatUnit } from './drafts/maintenance-repeat'
 export type PlanWorkOrder = S['PlanWorkOrderResponse']
 
 export const maintenancePlansApi = {

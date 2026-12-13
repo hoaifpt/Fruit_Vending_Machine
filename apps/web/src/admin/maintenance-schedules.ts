@@ -6,7 +6,7 @@
 // last read (stale → 409 STALE_VERSION). Plans are never deleted: they are deactivated and activated again.
 // The calendar helpers below are shared with the revenue screens (business days in Vietnam).
 import { ApiError } from '../api/client.ts'
-import type { ChecklistItemInput, CreateMaintenancePlanBody, MaintenancePlan, MaintenancePlanListQuery, PlanChecklistItem, UpdateMaintenancePlanBody, WorkOrderPriority } from '../api/resources.ts'
+import type { ChecklistItemInput, CreateMaintenancePlanBody, MaintenancePlan, MaintenancePlanListQuery, PlanChecklistItem, RepeatUnit, UpdateMaintenancePlanBody, WorkOrderPriority } from '../api/resources.ts'
 import { oneOf, uuidParam } from '../lib/table-query.ts'
 import { ValidationError, errorCode } from './form-error.ts'
 
@@ -39,6 +39,20 @@ export function vietnamDateOf(instant: string | null | undefined): string | unde
 /** `date` plus `days` calendar days (crosses months, years and 29/02 correctly). */
 export function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
+}
+/**
+ * `date` plus one repeat: a day, a week, or the same day next month / year by the calendar (31/01 → 28 or 29/02, the
+ * last day of a shorter month; 29/02 → 28/02 next year).
+ */
+export function addPeriod(date: string, unit: RepeatUnit): string {
+  if (unit === 'DAILY') return addDays(date, 1)
+  if (unit === 'WEEKLY') return addDays(date, 7)
+  const [year, month, day] = date.split('-').map(Number)
+  const months = unit === 'MONTHLY' ? 1 : 12
+  const target = new Date(Date.UTC(year, month - 1 + months, 1))
+  const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate()
+  target.setUTCDate(Math.min(day, last))
+  return target.toISOString().slice(0, 10)
 }
 /** Whole days from `from` to `to` (negative when `to` is earlier). */
 export function daysBetween(from: string, to: string): number {
@@ -85,18 +99,26 @@ export function dueLabel(info: DueInfo): string {
   }
 }
 /**
- * The repeat choices of the form. The API keeps a number of days (`intervalDays`), so a month is 30 days and a year 365
- * (BE spec 9e asks for calendar months and years).
+ * The repeat choices of the form: once a day, a week, a month or a year. Months and years follow the calendar
+ * (`repeatUnit`, BE spec 9e); `intervalDays` is still sent with the nearest number of days for servers without it.
  */
 export const REPEAT_OPTIONS = [
-  { value: '1', label: 'Hàng ngày' },
-  { value: '7', label: 'Hàng tuần' },
-  { value: '30', label: 'Hàng tháng' },
-  { value: '365', label: 'Hàng năm' },
-] as const
-/** "Hàng tuần" for a repeat choice; an older plan with another interval reads "Mỗi N ngày". */
-export const intervalText = (days: number | undefined) =>
-  REPEAT_OPTIONS.find(option => option.value === String(days))?.label ?? `Mỗi ${days ?? '—'} ngày`
+  { value: 'DAILY', label: 'Hàng ngày', days: 1 },
+  { value: 'WEEKLY', label: 'Hàng tuần', days: 7 },
+  { value: 'MONTHLY', label: 'Hàng tháng', days: 30 },
+  { value: 'YEARLY', label: 'Hàng năm', days: 365 },
+] as const satisfies readonly { value: RepeatUnit; label: string; days: number }[]
+/** Fewest days between two repeats (a month can be 28 days): the lead must stay below it. */
+const SHORTEST_DAYS: Readonly<Record<RepeatUnit, number>> = { DAILY: 1, WEEKLY: 7, MONTHLY: 28, YEARLY: 365 }
+const repeatOption = (unit: string | null | undefined) => REPEAT_OPTIONS.find(option => option.value === unit)
+/** The repeat of a plan: its `repeatUnit`, else the unit an older plan's interval matches (1, 7, 30, 365 days). */
+export function repeatUnitOf(plan: Pick<MaintenancePlan, 'repeatUnit' | 'intervalDays'>): RepeatUnit | undefined {
+  return repeatOption(plan.repeatUnit)?.value ?? REPEAT_OPTIONS.find(option => option.days === plan.intervalDays)?.value
+}
+/** "Hàng tháng" for a plan; an older plan with another interval reads "Mỗi N ngày". */
+export function intervalText(plan: Pick<MaintenancePlan, 'repeatUnit' | 'intervalDays'>): string {
+  return repeatOption(repeatUnitOf(plan))?.label ?? `Mỗi ${plan.intervalDays ?? '—'} ngày`
+}
 export const leadText = (days: number | undefined) => (days ? `tạo phiếu trước ${days} ngày` : 'tạo phiếu đúng ngày đến hạn')
 
 // ---- list filters (URL)
@@ -140,8 +162,10 @@ export const SCHEDULES_MISSING = 'Chưa có dữ liệu lịch bảo trì: máy 
 
 export interface ScheduleValues {
   machineId: string; title: string; instructions: string
-  /** Text of the number inputs, validated to integers. */
-  intervalDays: string; leadDays: string
+  /** A RepeatUnit, or '' for an older plan that keeps its `intervalDays` (number text). */
+  repeatUnit: string; intervalDays: string
+  /** Text of the number input, validated to an integer. */
+  leadDays: string
   /** `HH:mm`, local time in Vietnam. */
   dueTime: string
   priority: WorkOrderPriority | ''
@@ -151,11 +175,11 @@ export interface ScheduleValues {
   [key: string]: string
 }
 export function newScheduleValues(): ScheduleValues {
-  return { machineId: '', title: '', instructions: '', intervalDays: '7', leadDays: '1', dueTime: DEFAULT_DUE_TIME, priority: 'NORMAL', defaultAssigneeId: '', dueDate: '' }
+  return { machineId: '', title: '', instructions: '', repeatUnit: 'WEEKLY', intervalDays: '', leadDays: '1', dueTime: DEFAULT_DUE_TIME, priority: 'NORMAL', defaultAssigneeId: '', dueDate: '' }
 }
 export function scheduleValues(plan: MaintenancePlan): ScheduleValues {
   return {
-    machineId: plan.machineId ?? '', title: plan.title ?? '', instructions: plan.instructions ?? '', intervalDays: String(plan.intervalDays ?? ''),
+    machineId: plan.machineId ?? '', title: plan.title ?? '', instructions: plan.instructions ?? '', repeatUnit: repeatUnitOf(plan) ?? '', intervalDays: String(plan.intervalDays ?? ''),
     leadDays: String(plan.leadDays ?? 0), dueTime: plan.dueTime?.slice(0, 5) ?? DEFAULT_DUE_TIME, priority: plan.priority ?? 'NORMAL',
     defaultAssigneeId: plan.defaultAssignee?.id ?? '', dueDate: plan.nextDueDate ?? '',
   }
@@ -171,6 +195,14 @@ const integerIn = (raw: string, min: number, max: number): number | undefined =>
 export const parseInterval = (raw: string) => integerIn(raw, PLAN_LIMITS.minInterval, PLAN_LIMITS.maxInterval)
 /** Days before the due date the work order is created: an integer 0..30, or undefined. */
 export const parseLead = (raw: string) => integerIn(raw, 0, PLAN_LIMITS.maxLead)
+/** Days sent as `intervalDays` and the fewest days between repeats, or undefined when no valid repeat is set. */
+function repeatDays(values: Pick<ScheduleValues, 'repeatUnit' | 'intervalDays'>): { days: number; shortest: number; unit?: RepeatUnit } | undefined {
+  const option = repeatOption(values.repeatUnit)
+  if (option) return { days: option.days, shortest: SHORTEST_DAYS[option.value], unit: option.value }
+  if (values.repeatUnit) return undefined
+  const days = parseInterval(values.intervalDays)
+  return days === undefined ? undefined : { days, shortest: days }
+}
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const PRIORITIES: readonly WorkOrderPriority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT']
 
@@ -185,11 +217,11 @@ export function validateSchedule(values: ScheduleValues, now = Date.now(), curre
   if (!title) errors.title = 'Nhập tên công việc bảo trì, ví dụ “Vệ sinh khay nhả hàng”.'
   else if (title.length > PLAN_LIMITS.title) errors.title = `Tối đa ${PLAN_LIMITS.title} ký tự.`
   if (values.instructions.trim().length > PLAN_LIMITS.instructions) errors.instructions = `Tối đa ${PLAN_LIMITS.instructions} ký tự.`
-  const interval = parseInterval(values.intervalDays)
-  if (interval === undefined) errors.intervalDays = 'Chọn chu kỳ: hàng ngày, hàng tuần, hàng tháng hoặc hàng năm.'
+  const repeat = repeatDays(values)
+  if (repeat === undefined) errors.repeatUnit = 'Chọn chu kỳ: hàng ngày, hàng tuần, hàng tháng hoặc hàng năm.'
   const lead = parseLead(values.leadDays)
   if (lead === undefined) errors.leadDays = `Nhập số ngày nguyên từ 0 đến ${PLAN_LIMITS.maxLead}.`
-  else if (interval !== undefined && lead >= interval) errors.leadDays = interval === 1 ? 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).' : `Phải nhỏ hơn số ngày của chu kỳ (${interval}).`
+  else if (repeat !== undefined && lead >= repeat.shortest) errors.leadDays = repeat.shortest === 1 ? 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).' : `Phải nhỏ hơn ${repeat.shortest} ngày.`
   if (!TIME.test(values.dueTime)) errors.dueTime = 'Chọn giờ hạn dạng HH:mm.'
   if (values.priority && !PRIORITIES.includes(values.priority)) errors.priority = 'Chọn mức ưu tiên.'
   if (values.defaultAssigneeId && !uuidParam(values.defaultAssigneeId)) errors.defaultAssigneeId = 'Chọn lại nhân viên nhận việc.'
@@ -204,7 +236,9 @@ export function validateSchedule(values: ScheduleValues, now = Date.now(), curre
 
 /** Body of POST /maintenance-plans: required fields, optional ones only when filled in. */
 export function createScheduleBody(values: ScheduleValues): CreateMaintenancePlanBody {
-  const body: CreateMaintenancePlanBody = { machineId: values.machineId, title: values.title.trim(), intervalDays: parseInterval(values.intervalDays) ?? 0 }
+  const repeat = repeatDays(values)
+  const body: CreateMaintenancePlanBody = { machineId: values.machineId, title: values.title.trim(), intervalDays: repeat?.days ?? 0 }
+  if (repeat?.unit) body.repeatUnit = repeat.unit
   const instructions = values.instructions.trim()
   if (instructions) body.instructions = instructions
   const lead = parseLead(values.leadDays)
@@ -226,8 +260,9 @@ export function updateScheduleBody(plan: MaintenancePlan, values: ScheduleValues
   if (title && title !== plan.title) body.title = title
   const instructions = values.instructions.trim()
   if (instructions !== (plan.instructions ?? '').trim()) body.instructions = instructions
-  const interval = parseInterval(values.intervalDays)
-  if (interval !== undefined && interval !== plan.intervalDays) body.intervalDays = interval
+  const repeat = repeatDays(values)
+  if (repeat?.unit && repeat.unit !== repeatUnitOf(plan)) body.repeatUnit = repeat.unit
+  if (repeat && repeat.days !== plan.intervalDays) body.intervalDays = repeat.days
   const lead = parseLead(values.leadDays)
   if (lead !== undefined && lead !== plan.leadDays) body.leadDays = lead
   if (TIME.test(values.dueTime) && values.dueTime !== plan.dueTime?.slice(0, 5)) body.dueTime = values.dueTime
@@ -243,11 +278,11 @@ export function updateScheduleBody(plan: MaintenancePlan, values: ScheduleValues
  * "Đến hạn" while typing a new plan: the chosen first due day, else today + interval (the server's default), and the day
  * its work order is created (due − lead). Undefined until the interval is valid.
  */
-export function previewFirstDue(values: Pick<ScheduleValues, 'intervalDays' | 'leadDays' | 'dueDate'>, now = Date.now()): { due: string; createdOn: string; days: number } | undefined {
-  const interval = parseInterval(values.intervalDays)
-  if (interval === undefined) return undefined
+export function previewFirstDue(values: Pick<ScheduleValues, 'repeatUnit' | 'intervalDays' | 'leadDays' | 'dueDate'>, now = Date.now()): { due: string; createdOn: string; days: number } | undefined {
+  const repeat = repeatDays(values)
+  if (repeat === undefined) return undefined
   const today = vietnamDate(now)
-  const due = isDateString(values.dueDate) ? values.dueDate : addDays(today, interval)
+  const due = isDateString(values.dueDate) ? values.dueDate : repeat.unit ? addPeriod(today, repeat.unit) : addDays(today, repeat.days)
   const lead = parseLead(values.leadDays) ?? 0
   const createdOn = addDays(due, -lead)
   return { due, createdOn: createdOn < today ? today : createdOn, days: daysBetween(today, due) }

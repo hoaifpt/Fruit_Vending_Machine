@@ -8,7 +8,8 @@ import type { HandlerContext, Route } from './handlers.ts'
 import { headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
 import type { MockAlert, MockItem, MockStore, MockUser } from './seed.ts'
 import type { components } from '../schema'
-import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
+import { addDays, addPeriod, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
+import type { RepeatUnit } from '../drafts/maintenance-repeat'
 import { copyPlanChecklist, planChecklistView, requireChecklist, reviewFields } from './work-order-evidence.ts'
 import { readImage } from './media.ts'
 import type { WorkLog, WorkOrderFlowEvent, WorkOrderFlowEventType, WorkOrderStatusRead } from '../drafts/work-order-flow'
@@ -70,6 +71,8 @@ export interface MockMaintenanceCommand {
 }
 export interface MockPlan {
   id: string; machineId: string; title: string; instructions: string | null; intervalDays: number; leadDays: number; dueTime: string
+  /** Draft (BE spec 9e): once a day / week / month / year by the calendar; null on older plans (intervalDays only). */
+  repeatUnit?: RepeatUnit | null
   priority: Priority; defaultAssigneeId: string | null; nextDueDate: string; active: boolean; lastCompletedAt: string | null
   createdById: string; version: number; createdAt: string; updatedAt: string
 }
@@ -299,7 +302,8 @@ function afterClosed(ctx: HandlerContext, order: MockWorkOrder) {
   const { store, now } = ctx
   const plan = store.maintenancePlans.find(candidate => candidate.id === order.maintenancePlanId)
   if (plan) {
-    const computed = order.status === 'DONE' ? addDays(vietnamDate(now), plan.intervalDays) : addDays(order.scheduledFor ?? plan.nextDueDate, plan.intervalDays)
+    const step = (date: string) => plan.repeatUnit ? addPeriod(date, plan.repeatUnit) : addDays(date, plan.intervalDays)
+    const computed = order.status === 'DONE' ? step(vietnamDate(now)) : step(order.scheduledFor ?? plan.nextDueDate)
     if (order.status === 'DONE') plan.lastCompletedAt = order.completedAt
     plan.nextDueDate = computed > plan.nextDueDate ? computed : plan.nextDueDate
     plan.updatedAt = iso(now)
@@ -1127,7 +1131,7 @@ export function planView(store: MockStore, plan: MockPlan, now: number) {
   const current = unfinishedOfPlan(store, plan)
   return {
     id: plan.id, machineId: plan.machineId, machineCode: machine?.code, machineName: machine?.name, title: plan.title, instructions: plan.instructions,
-    intervalDays: plan.intervalDays, leadDays: plan.leadDays, dueTime: plan.dueTime, priority: plan.priority, defaultAssignee: person(store, plan.defaultAssigneeId),
+    intervalDays: plan.intervalDays, repeatUnit: plan.repeatUnit ?? null, leadDays: plan.leadDays, dueTime: plan.dueTime, priority: plan.priority, defaultAssignee: person(store, plan.defaultAssigneeId),
     nextDueDate: plan.nextDueDate, active: plan.active, overdue: plan.active && plan.nextDueDate < today(now) && !current,
     currentWorkOrder: current ? { id: current.id, code: current.code, status: current.status } : null, lastCompletedAt: plan.lastCompletedAt,
     createdBy: person(store, plan.createdById), checklist: planChecklistView(store, plan.id), tasks: planTaskViews(store, plan.id), version: plan.version, createdAt: plan.createdAt, updatedAt: plan.updatedAt,
@@ -1164,6 +1168,9 @@ function findPlan(ctx: HandlerContext): MockPlan {
   if (!plan) throw notFound('Maintenance plan not found')
   return plan
 }
+const REPEAT_UNITS: readonly RepeatUnit[] = ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']
+/** Fewest days between two repeats (a month can be 28 days): leadDays must stay below it. */
+const shortestDays = (unit: RepeatUnit | null | undefined, intervalDays: number) => (unit ? { DAILY: 1, WEEKLY: 7, MONTHLY: 28, YEARLY: 365 }[unit] : intervalDays)
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 /** Fields shared by POST and PATCH; `partial`: only those present are checked. */
 function planFields(ctx: HandlerContext, form: Form, data: Record<string, unknown>, partial: boolean) {
@@ -1172,6 +1179,7 @@ function planFields(ctx: HandlerContext, form: Form, data: Record<string, unknow
   if (present('title')) values.title = form.text('title', 200)
   if (Object.hasOwn(data, 'instructions') && data.instructions !== null) values.instructions = form.optionalText('instructions', 2000)
   if (present('intervalDays')) values.intervalDays = form.integer('intervalDays', 1, 365)
+  if (Object.hasOwn(data, 'repeatUnit') && data.repeatUnit !== null) values.repeatUnit = form.oneOf('repeatUnit', REPEAT_UNITS)
   if (Object.hasOwn(data, 'leadDays') && data.leadDays !== null) values.leadDays = form.integer('leadDays', 0, 30)
   if (Object.hasOwn(data, 'dueTime') && data.dueTime !== null) {
     if (typeof data.dueTime !== 'string' || !TIME.test(data.dueTime)) form.reject('dueTime', 'Must be a time HH:mm')
@@ -1499,21 +1507,21 @@ export const workOrderRoutes: Route[] = [
   route('POST', '/maintenance-plans', { permission: 'MAINTENANCE_PLAN_MANAGE' }, ctx => {
     const { store, now } = ctx
     const data = ctx.body as Record<string, unknown>
-    const form = new Form(ctx.body, ['machineId', 'title', 'instructions', 'intervalDays', 'leadDays', 'dueTime', 'priority', 'defaultAssigneeId', 'firstDueDate'])
+    const form = new Form(ctx.body, ['machineId', 'title', 'instructions', 'intervalDays', 'repeatUnit', 'leadDays', 'dueTime', 'priority', 'defaultAssigneeId', 'firstDueDate'])
     const machineId = typeof data.machineId === 'string' && UUID.test(data.machineId) ? data.machineId : (form.reject('machineId', 'Must be a valid UUID'), '')
     const values = planFields(ctx, form, data, false)
     const firstDue = checkDate(form, data, 'firstDueDate', now)
     const lead = values.leadDays ?? 1
-    if (values.intervalDays && lead >= values.intervalDays) form.reject('leadDays', 'Must be less than intervalDays')
+    if (values.intervalDays && lead >= shortestDays(values.repeatUnit, values.intervalDays)) form.reject('leadDays', 'Must be less than the repeat')
     form.done()
     const machine = store.machines.find(candidate => candidate.id === machineId)
     if (!machine) throw notFound('Machine not found')
     if (machine.status === 'INACTIVE') throw conflict(`MACHINE_INACTIVE: machine ${machine.code} is INACTIVE`)
     const at = iso(now)
     const plan: MockPlan = {
-      id: newId(), machineId, title: values.title!, instructions: values.instructions ?? null, intervalDays: values.intervalDays!, leadDays: lead,
+      id: newId(), machineId, title: values.title!, instructions: values.instructions ?? null, intervalDays: values.intervalDays!, repeatUnit: values.repeatUnit ?? null, leadDays: lead,
       dueTime: values.dueTime ?? '17:00', priority: values.priority ?? 'NORMAL', defaultAssigneeId: values.defaultAssigneeId ?? null,
-      nextDueDate: firstDue ?? addDays(today(now), values.intervalDays!), active: true, lastCompletedAt: null, createdById: ctx.user!.id, version: 0, createdAt: at, updatedAt: at,
+      nextDueDate: firstDue ?? (values.repeatUnit ? addPeriod(today(now), values.repeatUnit) : addDays(today(now), values.intervalDays!)), active: true, lastCompletedAt: null, createdById: ctx.user!.id, version: 0, createdAt: at, updatedAt: at,
     }
     store.maintenancePlans.push(plan)
     syncPlans(store, now)
@@ -1522,7 +1530,7 @@ export const workOrderRoutes: Route[] = [
   route('PATCH', '/maintenance-plans/:id', { permission: 'MAINTENANCE_PLAN_MANAGE' }, ctx => {
     const { store, now } = ctx
     const data = ctx.body as Record<string, unknown>
-    const form = new Form(ctx.body, ['version', 'title', 'instructions', 'intervalDays', 'leadDays', 'dueTime', 'priority', 'defaultAssigneeId', 'clearDefaultAssignee', 'nextDueDate'])
+    const form = new Form(ctx.body, ['version', 'title', 'instructions', 'intervalDays', 'repeatUnit', 'leadDays', 'dueTime', 'priority', 'defaultAssigneeId', 'clearDefaultAssignee', 'nextDueDate'])
     const version = versionOf(form)
     const values = planFields(ctx, form, data, true)
     const nextDue = checkDate(form, data, 'nextDueDate', now)
@@ -1531,12 +1539,14 @@ export const workOrderRoutes: Route[] = [
     const plan = findPlan(ctx)
     if (version !== plan.version) throw conflict(`STALE_VERSION: maintenance plan "${plan.title}" was changed by someone else; read it again`)
     const interval = values.intervalDays ?? plan.intervalDays, lead = values.leadDays ?? plan.leadDays
-    if (lead >= interval) throw new MockHttpError(400, 'Validation Failed', { leadDays: 'Must be less than intervalDays' })
+    const unit = values.repeatUnit ?? (values.intervalDays !== undefined ? null : plan.repeatUnit)
+    if (lead >= shortestDays(unit, interval)) throw new MockHttpError(400, 'Validation Failed', { leadDays: 'Must be less than the repeat' })
     const before = JSON.stringify(plan)
     if (values.title !== undefined) plan.title = values.title
     // `""` clears the instructions; null or absent keeps them.
     if (Object.hasOwn(data, 'instructions') && data.instructions !== null) plan.instructions = values.instructions ?? null
     plan.intervalDays = interval
+    if ((plan.repeatUnit ?? null) !== (unit ?? null)) plan.repeatUnit = unit ?? null
     plan.leadDays = lead
     if (values.dueTime) plan.dueTime = values.dueTime
     if (values.priority) plan.priority = values.priority

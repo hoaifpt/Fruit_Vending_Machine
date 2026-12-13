@@ -14,7 +14,7 @@ import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
 import { NAV, matchRoute } from '../src/admin/routes.ts'
 import {
   PLAN_STALE, SCHEDULES_MISSING, SCHEDULES_PATH, addDays, createScheduleBody, daysBetween, dueInfo, dueInstant, dueLabel, formatDay, intervalText, isDateString,
-  isStaleSchedule, leadText, REPEAT_OPTIONS, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues, schedulesAvailability,
+  isStaleSchedule, leadText, REPEAT_OPTIONS, addPeriod, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues, schedulesAvailability,
   updateScheduleBody, validateSchedule, vietnamDate, vietnamDateOf,
 } from '../src/admin/maintenance-schedules.ts'
 
@@ -63,9 +63,10 @@ test('due state of a row from nextDueDate and overdue: overdue, working (past, w
   assert.equal(dueLabel(at('2026-12-07')), 'Sắp đến hạn · còn 3 ngày')
   assert.equal(dueLabel(at('2026-12-08')), 'Còn 4 ngày')
   assert.equal(dueLabel(dueInfo(plan({ active: false }), NOW)), 'Đã tắt')
-  assert.equal(intervalText(7), 'Hàng tuần')
-  assert.deepEqual([1, 30, 365, 14].map(intervalText), ['Hàng ngày', 'Hàng tháng', 'Hàng năm', 'Mỗi 14 ngày'])
-  assert.deepEqual(REPEAT_OPTIONS.map(option => option.value), ['1', '7', '30', '365'])
+  assert.equal(intervalText({ intervalDays: 7 }), 'Hàng tuần', 'an older plan of 7 days reads weekly')
+  assert.deepEqual([1, 30, 365, 14].map(days => intervalText({ intervalDays: days })), ['Hàng ngày', 'Hàng tháng', 'Hàng năm', 'Mỗi 14 ngày'])
+  assert.equal(intervalText({ repeatUnit: 'MONTHLY', intervalDays: 30 }), 'Hàng tháng')
+  assert.deepEqual(REPEAT_OPTIONS.map(option => option.value), ['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'])
   assert.equal(leadText(0), 'tạo phiếu đúng ngày đến hạn')
   assert.equal(leadText(2), 'tạo phiếu trước 2 ngày')
 })
@@ -87,13 +88,17 @@ test('URL filters keep contract values only and become the list query (no sort p
   assert.deepEqual(scheduleListQuery(readScheduleFilters(new URLSearchParams('machineId=x&active=maybe')), 20), { page: 0, size: 20, machineId: undefined, active: undefined })
 })
 
-test('form checks: interval 1..365, lead 0..30 and below the interval, time HH:mm, due day from today (an unchanged past one is fine)', () => {
-  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: 'Vệ sinh', intervalDays: '7' }
+test('form checks: a repeat, lead 0..30 and below the shortest repeat, time HH:mm, due day from today (an unchanged past one is fine)', () => {
+  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: 'Vệ sinh' }
+  assert.equal(values.repeatUnit, 'WEEKLY')
   assert.deepEqual(validateSchedule(values, NOW), {})
-  assert.ok(validateSchedule({ ...values, intervalDays: '0' }, NOW).intervalDays)
+  assert.ok(validateSchedule({ ...values, repeatUnit: 'HOURLY' }, NOW).repeatUnit)
+  assert.ok(validateSchedule({ ...values, repeatUnit: '', intervalDays: '0' }, NOW).repeatUnit)
   assert.ok(validateSchedule({ ...values, leadDays: '7' }, NOW).leadDays)
-  assert.equal(validateSchedule({ ...values, intervalDays: '1', leadDays: '1' }, NOW).leadDays, 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).')
-  assert.ok(validateSchedule({ ...values, leadDays: '31', intervalDays: '60' }, NOW).leadDays)
+  assert.equal(validateSchedule({ ...values, repeatUnit: 'DAILY', leadDays: '1' }, NOW).leadDays, 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).')
+  assert.equal(validateSchedule({ ...values, repeatUnit: 'MONTHLY', leadDays: '28' }, NOW).leadDays, 'Phải nhỏ hơn 28 ngày.', 'February is the shortest month')
+  assert.deepEqual(validateSchedule({ ...values, repeatUnit: 'YEARLY', leadDays: '30' }, NOW), {})
+  assert.ok(validateSchedule({ ...values, leadDays: '31', repeatUnit: 'YEARLY' }, NOW).leadDays)
   assert.ok(validateSchedule({ ...values, dueTime: '25:00' }, NOW).dueTime)
   assert.ok(validateSchedule({ ...values, dueDate: '2026-12-03' }, NOW).dueDate)
   const current = plan({ nextDueDate: '2026-12-01' })
@@ -101,20 +106,36 @@ test('form checks: interval 1..365, lead 0..30 and below the interval, time HH:m
   assert.ok(validateSchedule({ ...scheduleValues(current), dueDate: '' }, NOW, current).dueDate)
 })
 
+test('addPeriod: a day, a week, or the same day next month / year, the last day of a shorter month', () => {
+  assert.equal(addPeriod('2026-12-31', 'DAILY'), '2027-01-01')
+  assert.equal(addPeriod('2026-12-29', 'WEEKLY'), '2027-01-05')
+  assert.equal(addPeriod('2026-12-15', 'MONTHLY'), '2027-01-15')
+  assert.equal(addPeriod('2027-01-31', 'MONTHLY'), '2027-02-28')
+  assert.equal(addPeriod('2028-01-31', 'MONTHLY'), '2028-02-29')
+  assert.equal(addPeriod('2028-02-29', 'YEARLY'), '2029-02-28')
+  assert.equal(addPeriod('2026-12-13', 'YEARLY'), '2027-12-13')
+})
+
 test('create body: required fields and the filled optional ones; preview of the first due day and the day its work order appears', () => {
-  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: ' Vệ sinh khay ', intervalDays: '7', defaultAssigneeId: STAFF, instructions: '  ' }
-  assert.deepEqual(createScheduleBody(values), { machineId: MACHINE_1, title: 'Vệ sinh khay', intervalDays: 7, leadDays: 1, dueTime: '17:00', priority: 'NORMAL', defaultAssigneeId: STAFF })
+  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: ' Vệ sinh khay ', defaultAssigneeId: STAFF, instructions: '  ' }
+  assert.deepEqual(createScheduleBody(values), { machineId: MACHINE_1, title: 'Vệ sinh khay', intervalDays: 7, repeatUnit: 'WEEKLY', leadDays: 1, dueTime: '17:00', priority: 'NORMAL', defaultAssigneeId: STAFF })
+  assert.deepEqual([createScheduleBody({ ...values, repeatUnit: 'MONTHLY' })].map(body => [body.repeatUnit, body.intervalDays]), [['MONTHLY', 30]])
   assert.deepEqual(createScheduleBody({ ...values, dueDate: '2026-12-20' }).firstDueDate, '2026-12-20')
   assert.deepEqual(previewFirstDue(values, NOW), { due: '2026-12-11', createdOn: '2026-12-10', days: 7 })
   assert.deepEqual(previewFirstDue({ ...values, dueDate: TODAY }, NOW), { due: TODAY, createdOn: TODAY, days: 0 })
-  assert.equal(previewFirstDue({ ...values, intervalDays: '' }, NOW), undefined)
+  assert.equal(previewFirstDue({ ...values, repeatUnit: '' }, NOW), undefined)
+  assert.equal(previewFirstDue({ ...values, repeatUnit: 'MONTHLY' }, NOW).due, '2027-01-04', 'a month by the calendar, not 30 days')
+  assert.equal(previewFirstDue({ ...values, repeatUnit: 'YEARLY' }, NOW).due, '2027-12-04')
 })
 
 test('update body: version plus only what changed; cleared instructions "", removed assignee clearDefaultAssignee; undefined when unchanged', () => {
   const current = plan({ instructions: 'Lau khay', defaultAssignee: { id: STAFF, fullName: 'Nhân viên vận hành' } })
   assert.equal(updateScheduleBody(current, scheduleValues(current)), undefined)
-  assert.deepEqual(updateScheduleBody(current, { ...scheduleValues(current), instructions: '', defaultAssigneeId: '', intervalDays: '14', dueDate: '2026-12-12' }),
-    { version: 3, instructions: '', intervalDays: 14, clearDefaultAssignee: true, nextDueDate: '2026-12-12' })
+  assert.deepEqual(updateScheduleBody(current, { ...scheduleValues(current), instructions: '', defaultAssigneeId: '', repeatUnit: 'MONTHLY', dueDate: '2026-12-12' }),
+    { version: 3, instructions: '', repeatUnit: 'MONTHLY', intervalDays: 30, clearDefaultAssignee: true, nextDueDate: '2026-12-12' })
+  const older = plan({ intervalDays: 14 })
+  assert.equal(scheduleValues(older).repeatUnit, '', 'an older 14-day plan keeps its days until a repeat is chosen')
+  assert.equal(updateScheduleBody(older, scheduleValues(older)), undefined)
   assert.deepEqual(updateScheduleBody(plan(), { ...scheduleValues(plan()), defaultAssigneeId: STAFF, dueTime: '08:30' }), { version: 3, dueTime: '08:30', defaultAssigneeId: STAFF })
 })
 
@@ -171,6 +192,15 @@ test('Tiêu chí xong (mock): a plan due within its lead days gets its work orde
   const after = await maintenancePlansApi.get(created.id)
   assert.deepEqual([after.nextDueDate, after.currentWorkOrder, !!after.lastCompletedAt], [addDays(TODAY, 7), null, true])
   assert.deepEqual((await maintenancePlansApi.workOrders(created.id)).map(row => [row.code, row.status]), [[order.code, 'DONE']])
+  // Draft (BE spec 9e): a monthly plan is due the same day next month, not 30 days on; its lead stays below 28 days.
+  await rejects(maintenancePlansApi.create({ machineId: MACHINE_1, title: 'x', intervalDays: 30, repeatUnit: 'MONTHLY', leadDays: 28 }), 400, error => !!error.fieldErrors.leadDays)
+  await rejects(maintenancePlansApi.create({ machineId: MACHINE_1, title: 'x', intervalDays: 7, repeatUnit: 'HOURLY' }), 400, error => !!error.fieldErrors.repeatUnit)
+  const monthly = await maintenancePlansApi.create({ machineId: MACHINE_1, title: 'Vệ sinh tủ lạnh', intervalDays: 30, repeatUnit: 'MONTHLY', leadDays: 0 })
+  assert.deepEqual([monthly.repeatUnit, monthly.nextDueDate], ['MONTHLY', addPeriod(TODAY, 'MONTHLY')])
+  const patched = await maintenancePlansApi.update(monthly.id, { version: monthly.version, title: 'Vệ sinh tủ lạnh' })
+  assert.equal(patched.version, monthly.version, 'an unchanged plan keeps its version')
+  const yearly = await maintenancePlansApi.update(monthly.id, { version: monthly.version, repeatUnit: 'YEARLY', intervalDays: 365 })
+  assert.equal(yearly.repeatUnit, 'YEARLY')
 })
 
 test('mock: PATCH needs the current version (STALE_VERSION), clears the default assignee; generate-now, deactivate and activate', async () => {
