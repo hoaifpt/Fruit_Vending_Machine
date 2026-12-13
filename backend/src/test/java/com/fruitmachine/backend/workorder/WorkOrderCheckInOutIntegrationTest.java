@@ -214,15 +214,16 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(code(fixtures.check(id(order), "check-out", null, data, staff.token(), 400))).isEqualTo("CHECK_OUT_PHOTO_REQUIRED");
         fixtures.check(id(order), "check-out", TestDataFactory.photo(), null, staff.token(), 400);
         fixtures.checkOut(id(order), Map.of(), staff.token(), 400);
-        fixtures.checkOut(id(order), Map.of("resultNote", "x", "resolveLinkedAlerts", false), staff.token(), 400);
+        fixtures.checkOut(id(order), Map.of("resultNote", "x", "lineVariances", "not json"), staff.token(), 400);
+        fixtures.checkOut(id(order), Map.of("resultNote", "x".repeat(2001)), staff.token(), 400);
         fixtures.checkOut(id(order), data, admin.token(), 404);
 
         jdbc.update("UPDATE machine_slots SET lower_open = TRUE, upper_open = TRUE, gates_opened_at = now() WHERE id = ?", slot);
         var open = fixtures.checkOut(id(order), data, staff.token(), 409);
-        assertThat(code(open)).isEqualTo("GATES_OPEN");
+        assertThat(code(open)).isEqualTo("COLUMN_OPEN");
         assertThat(open.path("message").asText()).contains("A (lower, upper)");
         jdbc.update("UPDATE machine_slots SET lower_open = FALSE WHERE id = ?", slot);
-        assertThat(code(fixtures.checkOut(id(order), data, staff.token(), 409))).isEqualTo("GATES_OPEN");
+        assertThat(code(fixtures.checkOut(id(order), data, staff.token(), 409))).isEqualTo("COLUMN_OPEN");
         jdbc.update("UPDATE machine_slots SET upper_open = FALSE, gates_opened_at = NULL WHERE id = ?", slot);
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, requested_by, idempotency_key) "
                 + "VALUES (?, ?, ?, 'CLOSE_UPPER', 'SENT', ?, 'check-out-key')", "MC-co" + UUID.randomUUID().toString().substring(0, 8), machine, slot, staff.id());
@@ -287,7 +288,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.startWork(id(order), staff.token());
         fixtures.api("POST", path + "/notes", Map.of("note", "Cột A hơi bẩn"), staff.token(), 200);
         UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, slot);
-        fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id(order), "note", "Nứt nắp"), staff.token(), 200);
+        fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id(order), "note", "Nứt nắp"), admin.token(), 200);
         String line = fixtures.api("GET", path + "/restock", null, staff.token(), 200).path("lines").get(0).path("id").asText();
         fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, admin.token()), "quantity", 3,
                 "acknowledgeExpiryInversion", true), staff.token(), 201);
@@ -306,23 +307,25 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
             assertThat(log.path("workOrder").path("code").asText()).isEqualTo(order.path("code").asText());
             assertThat(log.path("workOrder").path("type").asText()).isEqualTo("RESTOCK");
             assertThat(log.path("workOrder").path("machineCode").asText()).isEqualTo(order.path("machineCode").asText());
-            assertThat(log.path("worker").path("id").asText()).isEqualTo(staff.id().toString());
+            assertThat(log.path("assignee").path("id").asText()).isEqualTo(staff.id().toString());
             for (String time : List.of("assignedAt", "acceptedAt", "checkedInAt", "checkedOutAt")) assertThat(log.path(time).asText()).as(time).startsWith("20");
-            assertThat(log.path("minutesAtMachine").asLong()).isBetween(22L, 24L);
+            assertThat(log.path("durationMinutes").asLong()).isBetween(22L, 24L);
             assertThat(log.path("checkInPhoto").path("phase").asText()).isEqualTo("CHECK_IN");
             assertThat(log.path("checkInPhoto").path("url").asText()).contains("sig=");
             assertThat(log.path("checkInPhoto").path("flags").get(0).asText()).isEqualTo("CAPTURE_TIME_MISSING");
-            assertThat(log.path("checkOutPhoto").path("phase").asText()).isEqualTo("CHECK_OUT");
+            assertThat(log.path("checkOutPhotos")).hasSize(1);
+            assertThat(log.at("/checkOutPhotos/0/phase").asText()).isEqualTo("CHECK_OUT");
             assertThat(log.path("otherPhotos")).isEmpty();
             assertThat(log.path("commands")).hasSize(1);
-            assertThat(log.at("/commands/0/slotCode").asText()).isEqualTo("A");
+            assertThat(log.at("/commands/0/columnCode").asText()).isEqualTo("A");
+            assertThat(log.at("/commands/0/at").asText()).startsWith("20");
             assertThat(log.at("/commands/0/operation").asText()).isEqualTo("OPEN_UPPER");
             assertThat(log.at("/commands/0/failureReason").asText()).isEqualTo("NO_ANSWER");
-            assertThat(log.path("stock")).hasSize(1);
-            assertThat(log.at("/stock/0/loaded").asInt()).isEqualTo(3);
-            assertThat(log.at("/stock/0/removed").asInt()).isEqualTo(1);
-            assertThat(log.at("/stock/0/handedOver").asInt()).isZero();
-            assertThat(log.at("/stock/0/sensorCount").asInt()).isEqualTo(1);
+            assertThat(log.path("slots")).hasSize(1);
+            assertThat(log.at("/slots/0/loaded").asInt()).isEqualTo(3);
+            assertThat(log.at("/slots/0/removed").asInt()).isEqualTo(1);
+            assertThat(log.at("/slots/0/handedToCustomer").asInt()).isZero();
+            assertThat(log.at("/slots/0/sensorCount").asInt()).isEqualTo(1);
             assertThat(log.path("notes").findValuesAsText("note")).containsSubsequence("Cột A hơi bẩn", "Đã nạp đủ");
             assertThat(log.path("resolvedAlerts").get(0).path("id").asText()).isEqualTo(alert.toString());
             assertThat(log.path("resolvedAlerts").get(0).path("type").asText()).isEqualTo("LOW_STOCK");
@@ -333,8 +336,9 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         var cancelled = create("MAINTENANCE", machine, null);
         fixtures.api("POST", BASE + "/" + id(cancelled) + "/cancel", Map.of("reason", "Trùng việc", "version", cancelled.path("version").asLong()), admin.token(), 200);
         var log = fixtures.api("GET", BASE + "/" + id(cancelled) + "/work-log", null, admin.token(), 200);
-        for (String field : List.of("worker", "assignedAt", "checkedInAt", "checkedOutAt", "minutesAtMachine", "checkInPhoto", "checkOutPhoto"))
+        for (String field : List.of("assignee", "assignedAt", "checkedInAt", "checkedOutAt", "durationMinutes", "checkInPhoto"))
             assertThat(log.path(field).isNull()).as(field).isTrue();
+        assertThat(log.path("checkOutPhotos")).isEmpty();
         assertThat(log.path("notes").findValuesAsText("note")).containsExactly("Trùng việc");
     }
 
@@ -343,13 +347,12 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
     @Test
     void anAcceptedWorkOrderIsStillDueAndCountedOnTheDashboard() throws Exception {
         UUID machine = fixtures.machine(admin.token());
-        var overview = fixtures.api("GET", "/api/v1/dashboard/overview", null, staff.token(), 200).path("workOrders");
+        var overview = fixtures.api("GET", "/api/v1/dashboard/overview", null, admin.token(), 200).path("workOrders");
         var order = fixtures.api("POST", BASE, Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Gấp", "assigneeId", staff.id(),
                 "dueAt", clock.instant().plusSeconds(60).toString()), admin.token(), 201);
         fixtures.accept(id(order), staff.token());
-        var counted = fixtures.api("GET", "/api/v1/dashboard/overview", null, staff.token(), 200).path("workOrders");
+        var counted = fixtures.api("GET", "/api/v1/dashboard/overview", null, admin.token(), 200).path("workOrders");
         assertThat(counted.path("open").asLong()).isEqualTo(overview.path("open").asLong() + 1);
-        assertThat(counted.path("assignedToMe").asLong()).isEqualTo(overview.path("assignedToMe").asLong() + 1);
         assertThat(counted.path("pendingReview").asLong()).isZero();
         clock.advance(Duration.ofMinutes(2));
         overdueJob.runOnce(clock.instant());
@@ -394,10 +397,108 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(machineStatus(busyMachine)).as("another work order is IN_PROGRESS").isEqualTo("MAINTENANCE");
         // Its work log falls back to the start and the submission.
         var log = fixtures.api("GET", BASE + "/" + id(planned) + "/work-log", null, admin.token(), 200);
-        assertThat(log.path("minutesAtMachine").asLong()).isEqualTo(30);
+        assertThat(log.path("durationMinutes").asLong()).isEqualTo(30);
         assertThat(log.path("checkInPhoto").isNull()).isTrue();
 
         assertThat(finisher.finishAll()).as("nothing left").isZero();
         assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE type = 'AUTO_APPROVED' AND work_order_id = ?", Long.class, uuid(planned))).isEqualTo(1);
+    }
+
+    // ---- issue #124: the frontend's requests ----
+
+    JsonNode checkOutForm(JsonNode order, int photos, Map<String, String> fields, String token, int expected) throws Exception {
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(BASE + "/" + id(order) + "/check-out");
+        for (int i = 0; i < photos; i++) request.file(new org.springframework.mock.web.MockMultipartFile("photos", "p" + i + ".png", "image/png", TestDataFactory.photo()));
+        fields.forEach(request::param);
+        var response = mvc.perform(request.header("Authorization", "Bearer " + token)).andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(expected);
+        return json.readTree(response.getContentAsString());
+    }
+
+    @Test
+    void acceptAndDeclineCheckTheVersionWhenGiven() throws Exception {
+        var order = create("MAINTENANCE", fixtures.machine(admin.token()), staff.id());
+        long version = order.path("version").asLong();
+        String accept = BASE + "/" + id(order) + "/accept";
+        assertThat(code(fixtures.response("POST", accept, Map.of("version", version + 7), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        var accepted = fixtures.api("POST", accept, Map.of("version", version), staff.token(), 200);
+        assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
+        // Again without body: unchanged, 200; with the old version: 409.
+        fixtures.api("POST", accept, null, staff.token(), 200);
+        assertThat(code(fixtures.response("POST", accept, Map.of("version", version), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        String decline = BASE + "/" + id(order) + "/decline";
+        assertThat(code(fixtures.response("POST", decline, Map.of("reason", "Bận", "version", version), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        assertThat(fixtures.api("POST", decline, Map.of("reason", "Bận", "version", accepted.path("version").asLong()), staff.token(), 200).path("status").asText())
+                .isEqualTo("OPEN");
+    }
+
+    @Test
+    void anIncidentMayLeaveTheMachineSellingUnlessItHasColumnTasks() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        UUID slot = createSlot(machine, "A", 6);
+        jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", machine);
+        var incident = create("INCIDENT", machine, staff.id());
+        fixtures.accept(id(incident), staff.token());
+        var checkedIn = fixtures.check(id(incident), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false), staff.token(), 200).path("data");
+        assertThat(checkedIn.path("status").asText()).isEqualTo("IN_PROGRESS");
+        assertThat(checkedIn.path("machineStatus").asText()).isEqualTo("ACTIVE");
+        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
+        // Column commands need the machine stopped, as before.
+        var command = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/machines/" + machine + "/slots/" + slot + "/maintenance-commands")
+                .header("Authorization", "Bearer " + staff.token()).header("Idempotency-Key", "incident-124").contentType("application/json")
+                .content(json.writeValueAsString(Map.of("operation", "OPEN_UPPER", "workOrderId", id(incident))))).andReturn().getResponse();
+        assertThat(command.getStatus()).isEqualTo(409);
+        assertThat(code(json.readTree(command.getContentAsString()))).isEqualTo("MACHINE_NOT_IN_MAINTENANCE");
+        var done = checkOutForm(incident, 1, Map.of("note", "Màn hình chạy lại"), staff.token(), 200).path("data");
+        assertThat(done.path("machineStatus").asText()).isEqualTo("ACTIVE");
+
+        // With a column task the machine must stop.
+        var withTask = fixtures.api("POST", BASE, Map.of("type", "INCIDENT", "machineId", machine, "title", "Kẹt", "assigneeId", staff.id(),
+                "tasks", List.of(Map.of("slotId", slot, "type", "CLEAR_JAM"))), admin.token(), 201);
+        fixtures.accept(id(withTask), staff.token());
+        assertThat(code(fixtures.check(id(withTask), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false), staff.token(), 409)))
+                .isEqualTo("STOP_MACHINE_REQUIRED");
+        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
+        // RESTOCK / MAINTENANCE ignore the value: the machine stops.
+        var maintenance = create("MAINTENANCE", machine, staff.id());
+        fixtures.accept(id(maintenance), staff.token());
+        fixtures.check(id(maintenance), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false, "version", reload(maintenance).path("version").asLong()), staff.token(), 200);
+        assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
+        assertThat(code(fixtures.check(id(withTask), "check-in", TestDataFactory.photo(), Map.of("version", 0), staff.token(), 409))).isEqualTo("STALE_VERSION");
+    }
+
+    @Test
+    void theCheckOutTakesSeveralPhotosANoteAndCanLeaveTheAlertsOpen() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        UUID alert = raise(machine, AlertType.HIGH_TEMPERATURE, AlertSeverity.WARNING);
+        var order = create("MAINTENANCE", machine, staff.id());
+        link(order, alert);
+        fixtures.startWork(id(order), staff.token());
+        assertThat(code(checkOutForm(order, 0, Map.of("note", "Xong"), staff.token(), 400))).isEqualTo("CHECK_OUT_PHOTO_REQUIRED");
+        assertThat(checkOutForm(order, 6, Map.of("note", "Xong"), staff.token(), 400).path("fieldErrors").path("photos").asText()).contains("5");
+        assertThat(checkOutForm(order, 1, Map.of(), staff.token(), 400).path("fieldErrors").has("note")).isTrue();
+        assertThat(checkOutForm(order, 1, Map.of("note", "Xong", "lineVariances", "[{"), staff.token(), 400).path("fieldErrors").has("lineVariances")).isTrue();
+        assertThat(code(checkOutForm(order, 1, Map.of("note", "Xong", "version", "999"), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_attachments WHERE work_order_id = ? AND phase = 'CHECK_OUT'", Long.class, uuid(order))).isZero();
+
+        var done = checkOutForm(order, 3, Map.of("note", "Đã thay quạt", "resolveLinkedAlerts", "false", "version", String.valueOf(reload(order).path("version").asLong())),
+                staff.token(), 200).path("data");
+        assertThat(done.path("status").asText()).isEqualTo("DONE");
+        assertThat(done.path("resultNote").asText()).isEqualTo("Đã thay quạt");
+        assertThat(done.path("machineStatus").asText()).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, alert)).isEqualTo("OPEN");
+        var log = fixtures.api("GET", BASE + "/" + id(order) + "/work-log", null, admin.token(), 200);
+        assertThat(log.path("checkOutPhotos")).hasSize(3);
+        assertThat(log.path("resolvedAlerts")).isEmpty();
+
+        // RESTOCK: the line variances come as a JSON string.
+        UUID product = createProduct("Ổi 124", "35000"), slot = createSlot(machine, "A", 6);
+        var restock = fixtures.api("POST", BASE, Map.of("type", "RESTOCK", "machineId", machine, "title", "Nạp", "assigneeId", staff.id(),
+                "restockLines", List.of(Map.of("slotId", slot, "productId", product, "plannedQuantity", 2))), admin.token(), 201);
+        fixtures.startWork(id(restock), staff.token());
+        String line = fixtures.api("GET", BASE + "/" + id(restock) + "/restock", null, staff.token(), 200).path("lines").get(0).path("id").asText();
+        assertThat(code(checkOutForm(restock, 1, Map.of("note", "Thiếu hàng"), staff.token(), 409))).isEqualTo("RESTOCK_VARIANCE_REASON_REQUIRED");
+        checkOutForm(restock, 1, Map.of("note", "Thiếu hàng", "lineVariances", "[{\"lineId\":\"" + line + "\",\"reason\":\"Kho hết\"}]"), staff.token(), 200);
+        assertThat(jdbc.queryForObject("SELECT variance_reason FROM restock_lines WHERE id = ?", String.class, UUID.fromString(line))).isEqualTo("Kho hết");
     }
 }

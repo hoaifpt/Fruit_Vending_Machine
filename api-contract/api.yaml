@@ -69,15 +69,14 @@ tags:
   - name: "Users"
     description: "Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403."
   - name: "Work Orders"
-    description: "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, GATES_OPEN, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED."
+    description: "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, STOP_MACHINE_REQUIRED, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED."
 paths:
   "/api/v1/inventory/transactions":
     "get":
-      "x-required-permission": "INVENTORY_READ"
       "tags":
         - "Inventory"
       "summary": "List append-only per-item inventory history"
-      "description": "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters. N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints."
+      "description": "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints."
       "operationId": "listInventoryTransactions"
       "parameters":
         -
@@ -149,11 +148,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Request body is missing or malformed"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Bad Request"
-                "path": "/api/v1/inventory/transactions"
+                "message": "Request body is missing or malformed"
                 "status": 400
+                "path": "/api/v1/inventory/transactions"
+                "error": "Bad Request"
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -166,11 +165,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Authentication required or access token invalid"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Unauthorized"
-                "path": "/api/v1/inventory/transactions"
+                "message": "Authentication required or access token invalid"
                 "status": 401
+                "path": "/api/v1/inventory/transactions"
+                "error": "Unauthorized"
         "403":
           "description": "Authenticated account lacks ADMIN/STAFF role"
           "content":
@@ -178,11 +177,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Access denied"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Forbidden"
-                "path": "/api/v1/inventory/transactions"
+                "message": "Access denied"
                 "status": 403
+                "path": "/api/v1/inventory/transactions"
+                "error": "Forbidden"
         "404":
           "description": "Requested item, batch, machine or scoped slot not found"
           "content":
@@ -190,11 +189,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "Inventory item not found"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Not Found"
-                "path": "/api/v1/inventory/transactions"
+                "message": "Inventory item not found"
                 "status": 404
+                "path": "/api/v1/inventory/transactions"
+                "error": "Not Found"
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -202,11 +201,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "message": "An unexpected error occurred"
                 "timestamp": "2026-10-10T02:00:00Z"
-                "error": "Internal Server Error"
-                "path": "/api/v1/inventory/transactions"
+                "message": "An unexpected error occurred"
                 "status": 500
+                "path": "/api/v1/inventory/transactions"
+                "error": "Internal Server Error"
         "200":
           "description": "Inventory history page"
           "headers":
@@ -220,28 +219,29 @@ paths:
                 "$ref": "#/components/schemas/ApiResponseInventoryTransactionPageResponse"
               "example":
                 "data":
-                  "page": 0
                   "size": 20
+                  "page": 0
+                  "totalPages": 1
+                  "totalElements": 1
                   "content":
                     -
-                      "inventoryItemId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a08"
-                      "batchCode": "MANGO-20261010-01"
-                      "type": "LOAD"
-                      "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
-                      "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
-                      "referenceId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07"
-                      "statusAfter": "AVAILABLE"
-                      "performedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
-                      "createdAt": "2026-10-10T02:00:00Z"
+                      "inventoryItemId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                       "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "totalElements": 1
-                  "totalPages": 1
-                "timestamp": "2026-10-10T02:00:00Z"
+                      "createdAt": "2026-10-10T02:00:00Z"
+                      "performedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                      "statusAfter": "AVAILABLE"
+                      "referenceId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07"
+                      "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                      "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                      "type": "LOAD"
+                      "batchCode": "MANGO-20261010-01"
                 "message": "Inventory transactions retrieved"
+                "timestamp": "2026-10-10T02:00:00Z"
       "security":
         -
           "bearerAuth": []
+      "x-required-permission": "INVENTORY_READ"
   "/api/v1/inventory/{id}":
     "get":
       "x-required-permission": "INVENTORY_READ"
@@ -14261,7 +14261,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Check out and finish the work order"
-      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). 409 GATES_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified."
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data (issue #124): `photos` (1 to 5 JPEG or PNG, each at most 10 MB; none: 400 CHECK_OUT_PHOTO_REQUIRED; they count toward the photos of the work order, 409 EVIDENCE_LIMIT_REACHED), `note` (required, at most 2000 characters), optional `version` (stale: 409 STALE_VERSION), `resolveLinkedAlerts` (default true; false keeps them open) and `lineVariances` (a JSON string [{lineId, reason}] for RESTOCK lines loaded differently than planned). The response carries machineStatus. 409 COLUMN_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified."
       "operationId": "checkOutWorkOrder"
       "parameters":
         -
@@ -14272,18 +14272,47 @@ paths:
           "schema":
             "type": "string"
             "format": "uuid"
+        -
+          "name": "note"
+          "in": "query"
+          "description": "What was done (required), at most 2000 characters."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "version"
+          "in": "query"
+          "description": "Optional: the version last read."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int64"
+        -
+          "name": "resolveLinkedAlerts"
+          "in": "query"
+          "description": "Default true: the linked alerts are resolved."
+          "required": false
+          "schema":
+            "type": "boolean"
+        -
+          "name": "lineVariances"
+          "in": "query"
+          "description": "RESTOCK: JSON array [{\"lineId\": \"…\", \"reason\": \"…\"}]."
+          "required": false
+          "schema":
+            "type": "string"
       "requestBody":
         "content":
           "multipart/form-data":
             "schema":
               "type": "object"
               "properties":
-                "photo":
-                  "type": "string"
-                  "format": "binary"
-                  "description": "The photo taken after the work (required)."
-                "data":
-                  "$ref": "#/components/schemas/CheckOutRequest"
+                "photos":
+                  "type": "array"
+                  "description": "Photos taken after the work, 1 to 5."
+                  "items":
+                    "type": "string"
+                    "format": "binary"
       "responses":
         "200":
           "description": "Work order after the action"
@@ -14336,7 +14365,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Check in at the machine"
-      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most 10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters). An ACTIVE machine goes to MAINTENANCE for every type: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes."
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most 10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters), `version` (stale: 409 STALE_VERSION) and, issue #124, `stopMachine` (default true; only an INCIDENT may keep its machine selling, 409 STOP_MACHINE_REQUIRED when it has column tasks). An ACTIVE machine that is stopped goes to MAINTENANCE: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes."
       "operationId": "checkInWorkOrder"
       "parameters":
         -
@@ -14354,6 +14383,21 @@ paths:
           "required": false
           "schema":
             "type": "string"
+        -
+          "name": "version"
+          "in": "query"
+          "description": "Optional: the version last read."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int64"
+        -
+          "name": "stopMachine"
+          "in": "query"
+          "description": "Issue #124, INCIDENT only: false keeps an ACTIVE machine selling. Default true."
+          "required": false
+          "schema":
+            "type": "boolean"
       "requestBody":
         "content":
           "multipart/form-data":
@@ -14416,7 +14460,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Accept a work order"
-      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. No body."
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. Issue #124: optional JSON body {version}; a stale version is 409 STALE_VERSION."
       "operationId": "acceptWorkOrder"
       "parameters":
         -
@@ -14427,6 +14471,11 @@ paths:
           "schema":
             "type": "string"
             "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AcceptWorkOrderRequest"
       "responses":
         "200":
           "description": "Work order after the action"
@@ -15383,8 +15432,10 @@ components:
       "description": "Create immutable traceability batch. Creator and creation time are server-controlled; no inventory is created."
       "properties":
         "batchCode":
-          "type": "string"
-          "description": "Globally unique, immutable code, stripped and uppercased with Locale.ROOT."
+          "type":
+            - "string"
+            - "null"
+          "description": "Globally unique, immutable code, stripped and uppercased with Locale.ROOT. Issue #124: left out, the backend generates LO-YYMMDD-XXXX."
           "example": "MANGO-20261010-01"
           "maxLength": 64
           "minLength": 1
@@ -15411,7 +15462,6 @@ components:
           "maximum": 2147483647
           "minimum": 1
       "required":
-        - "batchCode"
         - "expiresAt"
         - "manufacturedAt"
         - "productId"
@@ -15518,6 +15568,12 @@ components:
         "headReady":
           "type": "boolean"
           "description": "Issue #118: false when the column holds bowls but none lies in the selling position; the slot does not sell until FEED_ONE."
+        "gateOpenedAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "Issue #124: when the first gate that is open now was opened; null while all are closed."
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -16069,8 +16125,10 @@ components:
       "description": "Create catalog product; status is server-controlled ACTIVE."
       "properties":
         "sku":
-          "type": "string"
-          "description": "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation."
+          "type":
+            - "string"
+            - "null"
+          "description": "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation. Issue #124: left out, the backend generates SP-YYMMDD-XXXX (business date, 4 characters of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ)."
           "example": "MANGO-BOX-001"
           "maxLength": 64
           "minLength": 1
@@ -16105,7 +16163,6 @@ components:
       "required":
         - "name"
         - "price"
-        - "sku"
     CreateUserRequest:
       type: object
       additionalProperties: false
@@ -17922,6 +17979,10 @@ components:
           "type": "null"
           "$ref": "#/components/schemas/HandedToCustomer"
           "description": "Issues #116, #118, CLOSE_LOWER only, instead of removedCount: the jammed bowl was given to the customer of this order; once the machine confirms (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Discarded instead: removedCount 1, the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
+        "removed":
+          "type": "null"
+          "$ref": "#/components/schemas/RemovedBowls"
+          "description": "Issue #124, CLOSE_LOWER: the same as removedCount and reason, as one object; with them: 400."
         "loads":
           "type":
             - "array"
@@ -18257,6 +18318,13 @@ components:
           "type": "string"
         "machineName":
           "type": "string"
+        "machineStatus":
+          "type": "string"
+          "description": "Issue #124: the machine status now (after a check-out: whether it sells again)."
+          "enum":
+            - "ACTIVE"
+            - "INACTIVE"
+            - "MAINTENANCE"
         "title":
           "type": "string"
         "description":
@@ -19182,22 +19250,6 @@ components:
         "createdAt":
           "type": "string"
           "format": "date-time"
-    "LineVariance":
-      "type": "object"
-      "additionalProperties": false
-      "description": "Issue #68: why a restock line was loaded with another quantity than planned."
-      "properties":
-        "lineId":
-          "type": "string"
-          "format": "uuid"
-        "reason":
-          "type": "string"
-          "example": "Lô mới chỉ có 4 tô"
-          "maxLength": 500
-          "minLength": 0
-      "required":
-        - "lineId"
-        - "reason"
     "ApiResponseMaintenancePlanPageResponse":
       "type": "object"
       "properties":
@@ -21325,7 +21377,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column), SLOT_HAS_RESERVED_ITEM."
+          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM."
         "commands":
           "type": "array"
           "description": "Maintenance commands done for this task, oldest first."
@@ -21958,23 +22010,6 @@ components:
           "description": "Optional: the version last read (stale: 409 STALE_VERSION)."
       "required":
         - "reason"
-    "CheckOutRequest":
-      "type": "object"
-      "additionalProperties": false
-      "description": "Issue #109: the JSON part `data` of a check-out."
-      "properties":
-        "resultNote":
-          "type": "string"
-          "example": "Thay servo 2"
-          "maxLength": 2000
-          "minLength": 0
-        "lineVariances":
-          "type": "array"
-          "description": "RESTOCK: a reason for each line whose loaded quantity differs from the planned one."
-          "items":
-            "$ref": "#/components/schemas/LineVariance"
-      "required":
-        - "resultNote"
     "ApiResponseWorkLogResponse":
       "type": "object"
       "properties":
@@ -21996,7 +22031,7 @@ components:
     "WorkLogCommand":
       "type": "object"
       "properties":
-        "slotCode":
+        "columnCode":
           "type":
             - "string"
             - "null"
@@ -22004,9 +22039,10 @@ components:
           "type": "string"
         "status":
           "type": "string"
-        "createdAt":
+        "at":
           "type": "string"
           "format": "date-time"
+          "description": "When it was sent."
         "finishedAt":
           "type":
             - "string"
@@ -22049,7 +22085,7 @@ components:
       "properties":
         "workOrder":
           "$ref": "#/components/schemas/WorkLogWorkOrder"
-        "worker":
+        "assignee":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderUser"
           "description": "Who did the work (the last assignee); null when it was cancelled unassigned."
@@ -22075,7 +22111,7 @@ components:
             - "null"
           "format": "date-time"
           "description": "Check-out (the submission or completion, for work orders from before check-out existed)."
-        "minutesAtMachine":
+        "durationMinutes":
           "type":
             - "integer"
             - "null"
@@ -22084,9 +22120,11 @@ components:
         "checkInPhoto":
           "type": "null"
           "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
-        "checkOutPhoto":
-          "type": "null"
-          "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
+        "checkOutPhotos":
+          "type": "array"
+          "description": "Issue #124: every check-out photo, oldest first."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderAttachmentResponse"
         "otherPhotos":
           "type": "array"
           "description": "Every other photo not removed, oldest first."
@@ -22097,7 +22135,7 @@ components:
           "description": "Maintenance commands sent under the work order, oldest first."
           "items":
             "$ref": "#/components/schemas/WorkLogCommand"
-        "stock":
+        "slots":
           "type": "array"
           "description": "Bowls moved per column; columns without any movement or sensor count are left out."
           "items":
@@ -22115,7 +22153,7 @@ components:
     "WorkLogStock":
       "type": "object"
       "properties":
-        "slotCode":
+        "columnCode":
           "type": "string"
         "loaded":
           "type": "integer"
@@ -22123,7 +22161,7 @@ components:
         "removed":
           "type": "integer"
           "format": "int64"
-        "handedOver":
+        "handedToCustomer":
           "type": "integer"
           "format": "int64"
           "description": "Jammed bowls handed to their customers (issue #116)."
@@ -22664,3 +22702,37 @@ components:
       "required":
         - "lineId"
         - "quantity"
+    "AcceptWorkOrderRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #124: optional body of an accept."
+      "properties":
+        "version":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int64"
+          "description": "Optional: the version last read (stale: 409 STALE_VERSION)."
+    "RemovedBowls":
+      "type": "object"
+      "additionalProperties": false
+      "properties":
+        "count":
+          "type": "integer"
+          "format": "int32"
+          "maximum": 1
+          "minimum": 0
+        "reason":
+          "type":
+            - "string"
+            - "null"
+          "enum":
+            - "EXPIRED"
+            - "DAMAGED"
+            - "DISPENSE_FAILED"
+            - "RESTOCK"
+            - "INSPECTION"
+            - "BATCH_BLOCKED"
+            - "OTHER"
+      "required":
+        - "count"

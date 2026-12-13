@@ -1,3 +1,15 @@
+# Chat handoff - Issue #124, 2026-12-14
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-124 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/124, Staff flow aligned with the frontend, part 1.
+Branch feature/124-staff-flow-part1 from origin/dev 680471f (#122 and the Swagger change merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-14: 1040 tests, 0 failures. KioskCatalogIntegrationTest fixture now writes created_at with the test clock
+(it failed whenever the database clock ran ahead of the test clock). Checkboxes of #124 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #122, 2026-12-13
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-122 (git worktree of the backend repository), Spring module backend/.

@@ -172,8 +172,18 @@ public class MaintenanceCommandService {
         if (request.operation() == MaintenanceOperation.RESET) throw new BadRequestException("RESET is sent with POST /api/v1/machines/{machineId}/reset");
         if (request.operation() == MaintenanceOperation.REMOVE_ITEM)
             throw new BadRequestException(OPERATION_RETIRED + ": REMOVE_ITEM was replaced by OPEN_LOWER, CLOSE_LOWER and FEED_ONE");
-        Wanted wanted = new Wanted(request.operation(), request.reason(), request.note(), request.workOrderId(), request.taskId(),
-                request.handedToCustomer() == null ? null : request.handedToCustomer().orderId(), request.removedCount(), request.loads() == null ? List.of() : request.loads());
+        Integer removedCount = request.removedCount();
+        MaintenanceReason reason = request.reason();
+        if (request.removed() != null) {
+            // Issue #124: the frontend sends {count, reason}; one form per request.
+            if (request.operation() != MaintenanceOperation.CLOSE_LOWER || removedCount != null || reason != null || request.removed().count() == null)
+                throw new BadRequestException("removed {count, reason} is used with CLOSE_LOWER instead of removedCount and reason",
+                        Map.of("removed", "CLOSE_LOWER only, with count, and not together with removedCount / reason"));
+            removedCount = request.removed().count();
+            reason = request.removed().reason();
+        }
+        Wanted wanted = new Wanted(request.operation(), reason, request.note(), request.workOrderId(), request.taskId(),
+                request.handedToCustomer() == null ? null : request.handedToCustomer().orderId(), removedCount, request.loads() == null ? List.of() : request.loads());
         wanted.validate();
         return createCommand(machineId, slotId, idempotencyKey, wanted);
     }
@@ -334,7 +344,7 @@ public class MaintenanceCommandService {
         if (!elsewhere.isEmpty()) throw conflict(Gates.GATES_OPEN, "close the gates of column " + Gates.describe(elsewhere) + " first");
         boolean blocked = operation == MaintenanceOperation.FEED_ONE ? slot.anyGateOpen()
                 : (operation.lower() && slot.isLowerOpen()) || (operation.upper() && slot.isUpperOpen());
-        if (blocked) throw conflict(Gates.GATES_OPEN, operation + " needs the gates it moves closed; open now: column " + slot.describeGates());
+        if (blocked) throw conflict(Gates.GATE_ALREADY_OPEN, operation + " needs the gates it moves closed; open now: column " + slot.describeGates());
         if (operation == MaintenanceOperation.FEED_ONE && items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.PHYSICAL) == 0)
             throw conflict(SLOT_EMPTY, "the column holds no bowl");
     }

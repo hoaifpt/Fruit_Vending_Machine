@@ -241,11 +241,11 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
 
         // The Admin reads what was done.
         JsonNode log = fixtures.api("GET", wo + "/work-log", null, admin.token(), 200);
-        assertThat(log.path("worker").path("id").asText()).isEqualTo(staff.id().toString());
+        assertThat(log.path("assignee").path("id").asText()).isEqualTo(staff.id().toString());
         assertThat(log.path("checkInPhoto").path("url").asText()).isNotBlank();
-        assertThat(log.path("checkOutPhoto").path("url").asText()).isNotBlank();
-        assertThat(log.path("stock")).anySatisfy(column -> {
-            assertThat(column.path("slotCode").asText()).isEqualTo("A");
+        assertThat(log.at("/checkOutPhotos/0/url").asText()).isNotBlank();
+        assertThat(log.path("slots")).anySatisfy(column -> {
+            assertThat(column.path("columnCode").asText()).isEqualTo("A");
             assertThat(column.path("loaded").asInt()).isEqualTo(6);
             assertThat(column.path("removed").asInt()).isEqualTo(2);
             assertThat(column.path("sensorCount").asInt()).isEqualTo(2);
@@ -277,8 +277,8 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isFalse();
         assertThat(kioskCall("POST", "/api/v1/kiosk/orders", key, orderBody(product)).getResponse().getStatus()).isEqualTo(409);
 
-        // Staff acknowledges the alert; the temperature recovers and the health check resolves it.
-        fixtures.api("POST", "/api/v1/alerts/" + alert.path("id").asText() + "/acknowledge", null, staff.token(), 200);
+        // The Administrator acknowledges the alert (issue #124: alerts are not Staff work); the temperature recovers and the health check resolves it.
+        fixtures.api("POST", "/api/v1/alerts/" + alert.path("id").asText() + "/acknowledge", null, admin.token(), 200);
         clock.advance(Duration.ofMinutes(1)); // the next periodic reading (the backend stores at most one per minimum interval)
         device.telemetryUntilStored("5.0");
         healthCheck.runOnce();
@@ -324,7 +324,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
     }
 
     JsonNode firstOpenAlert(String type) throws Exception {
-        for (JsonNode alert : fixtures.api("GET", "/api/v1/alerts?machineId=" + machine, null, staff.token(), 200).path("content"))
+        for (JsonNode alert : fixtures.api("GET", "/api/v1/alerts?machineId=" + machine, null, admin.token(), 200).path("content"))
             if (alert.path("type").asText().equals(type)) return alert;
         return null;
     }

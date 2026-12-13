@@ -6,7 +6,6 @@ import com.fruitmachine.backend.workorder.evidence.service.WorkLogService;
 import com.fruitmachine.backend.workorder.evidence.service.CheckInOutService;
 import com.fruitmachine.backend.workorder.evidence.dto.WorkLogResponse;
 import com.fruitmachine.backend.workorder.dto.DeclineWorkOrderRequest;
-import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
 import com.fruitmachine.backend.common.response.ApiErrorResponse;
 import com.fruitmachine.backend.common.response.ApiResponse;
 import com.fruitmachine.backend.security.permission.Permissions;
@@ -51,7 +50,7 @@ public class WorkOrderController {
             + "puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
             + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, "
-            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, GATES_OPEN, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
+            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, STOP_MACHINE_REQUIRED, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
 
     private final WorkOrderService service;
     private final CheckInOutService checkInOut;
@@ -190,17 +189,19 @@ public class WorkOrderController {
         return ok("Work order unassigned", service.unassign(id, request));
     }
 
-    @PostMapping("/api/v1/work-orders/{id}/accept")
+    @PostMapping(value = "/api/v1/work-orders/{id}/accept")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "acceptWorkOrder", summary = "Accept a work order",
-            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. No body.")
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. Issue #124: optional "
+                    + "JSON body {version}; a stale version is 409 STALE_VERSION.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<WorkOrderResponse>> accept(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
-        return ok("Work order accepted", service.accept(id));
+    public ResponseEntity<ApiResponse<WorkOrderResponse>> accept(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @RequestBody(required = false) com.fruitmachine.backend.workorder.dto.AcceptWorkOrderRequest request) {
+        return ok("Work order accepted", service.accept(id, request == null ? null : request.version()));
     }
 
     @PostMapping(value = "/api/v1/work-orders/{id}/decline", consumes = "application/json")
@@ -222,7 +223,8 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "checkInWorkOrder", summary = "Check in at the machine",
             description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most "
-                    + "10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters). An ACTIVE machine goes to MAINTENANCE for every type: 409 "
+                    + "10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters), `version` (stale: 409 STALE_VERSION) and, issue #124, `stopMachine` (default true; only an INCIDENT may "
+                    + "keep its machine selling, 409 STOP_MACHINE_REQUIRED when it has column tasks). An ACTIVE machine that is stopped goes to MAINTENANCE: 409 "
                     + "MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without "
                     + "lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes.")
     @ApiResponses({
@@ -232,16 +234,20 @@ public class WorkOrderController {
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> checkIn(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @RequestPart(name = "photo", required = false) @Parameter(description = "The photo taken at the machine (required).") MultipartFile photo,
-            @RequestParam(required = false) @Parameter(description = "Optional note, at most 500 characters.") String note) {
-        return ok("Checked in", checkInOut.checkIn(id, photo, note));
+            @RequestParam(required = false) @Parameter(description = "Optional note, at most 500 characters.") String note,
+            @RequestParam(required = false) @Parameter(description = "Optional: the version last read.") Long version,
+            @RequestParam(required = false) @Parameter(description = "Issue #124, INCIDENT only: false keeps an ACTIVE machine selling. Default true.") Boolean stopMachine) {
+        return ok("Checked in", checkInOut.checkIn(id, photo, note, version, stopMachine));
     }
 
     @PostMapping(value = "/api/v1/work-orders/{id}/check-out", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "checkOutWorkOrder", summary = "Check out and finish the work order",
-            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 "
-                    + "CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). "
-                    + "409 GATES_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, "
+            description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data (issue #124): `photos` (1 to 5 JPEG or PNG, "
+                    + "each at most 10 MB; none: 400 CHECK_OUT_PHOTO_REQUIRED; they count toward the photos of the work order, 409 EVIDENCE_LIMIT_REACHED), `note` "
+                    + "(required, at most 2000 characters), optional `version` (stale: 409 STALE_VERSION), `resolveLinkedAlerts` (default true; false keeps them open) "
+                    + "and `lineVariances` (a JSON string [{lineId, reason}] for RESTOCK lines loaded differently than planned). The response carries machineStatus. "
+                    + "409 COLUMN_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, "
                     + "TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors "
                     + "CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is "
                     + "IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.")
@@ -251,9 +257,12 @@ public class WorkOrderController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> checkOut(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
-            @RequestPart(name = "photo", required = false) @Parameter(description = "The photo taken after the work (required).") MultipartFile photo,
-            @RequestPart(name = "data", required = false) CheckOutRequest data) {
-        return ok("Work order completed", checkInOut.checkOut(id, photo, data));
+            @RequestPart(name = "photos", required = false) @Parameter(description = "Photos taken after the work, 1 to 5.") List<MultipartFile> photos,
+            @RequestParam(required = false) @Parameter(description = "What was done (required), at most 2000 characters.") String note,
+            @RequestParam(required = false) @Parameter(description = "Optional: the version last read.") Long version,
+            @RequestParam(required = false) @Parameter(description = "Default true: the linked alerts are resolved.") Boolean resolveLinkedAlerts,
+            @RequestParam(required = false) @Parameter(description = "RESTOCK: JSON array [{\"lineId\": \"…\", \"reason\": \"…\"}].") String lineVariances) {
+        return ok("Work order completed", checkInOut.checkOut(id, photos, note, version, resolveLinkedAlerts, lineVariances));
     }
 
     @GetMapping("/api/v1/work-orders/{id}/work-log")

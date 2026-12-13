@@ -48,11 +48,22 @@ public final class TestDataFactory {
         return com.fruitmachine.backend.media.MediaFixtures.image("png", 60 + n % 400, 50 + n / 400);
     }
 
-    /** POST .../check-in or .../check-out; {@code photo} null = left out, {@code data} null = no data part. Returns the whole response. */
+    /**
+     * POST .../check-in or .../check-out; {@code photo} null = left out. {@code data}: the form fields (issue #124); for a check-out the old
+     * name resultNote is sent as note and lineVariances as a JSON string. Returns the whole response.
+     */
     public JsonNode check(Object workOrder, String action, byte[] photo, Object data, String token, int expected) throws Exception {
         var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/work-orders/" + workOrder + "/" + action);
-        if (photo != null) request.file(new org.springframework.mock.web.MockMultipartFile("photo", "photo.png", "image/png", photo));
-        if (data != null) request.file(new org.springframework.mock.web.MockMultipartFile("data", "", "application/json", json.writeValueAsBytes(data)));
+        boolean out = action.equals("check-out");
+        if (photo != null) request.file(new org.springframework.mock.web.MockMultipartFile(out ? "photos" : "photo", "photo.png", "image/png", photo));
+        if (data instanceof Map<?, ?> fields)
+            for (var field : fields.entrySet()) {
+                String name = field.getKey().equals("resultNote") ? "note" : field.getKey().toString();
+                Object value = field.getValue();
+                request.param(name, value instanceof String || value instanceof Number || value instanceof Boolean || value instanceof UUID
+                        ? value.toString() : json.writeValueAsString(value));
+            }
+        else if (data != null) throw new IllegalArgumentException("check-in / check-out data is a map of form fields");
         if (token != null) request.header("Authorization", "Bearer " + token);
         var response = mvc.perform(request).andReturn().getResponse();
         org.assertj.core.api.Assertions.assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(expected);

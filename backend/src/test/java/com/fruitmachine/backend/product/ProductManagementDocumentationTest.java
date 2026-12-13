@@ -62,7 +62,8 @@ class ProductManagementDocumentationTest {
         }
         var create = actual.at("/components/schemas/CreateProductRequest");
         assertThat(create.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(create.path("required")).contains(mapper.getNodeFactory().textNode("sku"), mapper.getNodeFactory().textNode("name"),
+        // Issue #124: sku is generated when left out.
+        assertThat(create.path("required")).doesNotContain(mapper.getNodeFactory().textNode("sku")).contains(mapper.getNodeFactory().textNode("name"),
                 mapper.getNodeFactory().textNode("price"));
         assertThat(create.at("/properties/sku/maxLength").asInt()).isEqualTo(64);
         assertThat(create.at("/properties/name/maxLength").asInt()).isEqualTo(200);

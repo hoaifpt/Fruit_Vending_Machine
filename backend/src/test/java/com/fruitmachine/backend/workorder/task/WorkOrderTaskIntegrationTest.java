@@ -267,7 +267,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         // By hand the hint names the bowls: a good one is not in the task.
         load(fixtures.batch(rig.product(), 1, admin.token()), rig.b(), 1);
         addRemoval(WorkOrderFixtures.scoped(jdbc, rig.machine(), staff.id()), rig.b(), "EXPIRED");
-        assertThat(code(fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.b()).getFirst() + "/remove", Map.of("workOrderId", rig.workOrder()), staff.token(), 409)))
+        assertThat(code(fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.b()).getFirst() + "/remove", Map.of("workOrderId", rig.workOrder()), admin.token(), 409)))
                 .isEqualTo("OPERATION_NOT_IN_TASKS");
     }
 
@@ -279,14 +279,14 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         status(bowls.get(1), "DISPENSE_FAILED");
         UUID taskId = UUID.fromString(addTask(rig.workOrder(), rig.a(), "CLEAR_JAM").path("task").path("id").asText());
         // An AVAILABLE bowl is not in the task (the work order has no other task).
-        var available = fixtures.response("POST", "/api/v1/inventory/" + bowls.get(2) + "/remove", Map.of("workOrderId", rig.workOrder()), staff.token(), 409);
+        var available = fixtures.response("POST", "/api/v1/inventory/" + bowls.get(2) + "/remove", Map.of("workOrderId", rig.workOrder()), admin.token(), 409);
         assertThat(code(available)).isEqualTo("OPERATION_NOT_IN_TASKS");
         // By hand: reason from the task, the task is the history reference.
-        fixtures.api("POST", "/api/v1/inventory/" + bowls.get(1) + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Stuck sideways"), staff.token(), 200);
+        fixtures.api("POST", "/api/v1/inventory/" + bowls.get(1) + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Stuck sideways"), admin.token(), 200);
         var history = jdbc.queryForMap("SELECT reason, reference_id FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", bowls.get(1));
         assertThat(history).containsEntry("reason", "DISPENSE_FAILED: Stuck sideways").containsEntry("reference_id", taskId);
         assertThat(task(rig, taskId).path("removedCount").asInt()).isEqualTo(1);
-        fixtures.response("POST", "/api/v1/inventory/" + bowls.get(0) + "/remove", Map.of("workOrderId", rig.workOrder(), "reason", "because"), staff.token(), 400);
+        fixtures.response("POST", "/api/v1/inventory/" + bowls.get(0) + "/remove", Map.of("workOrderId", rig.workOrder(), "reason", "because"), admin.token(), 400);
         assertThat(code(fixtures.response("POST", wo(rig.workOrder(), "tasks/" + taskId + "/done"), null, staff.token(), 409))).isEqualTo("TASK_CONDITION_NOT_MET");
         // OPEN_ALL is not how a jam is cleared.
         assertThat(code(command(rig, rig.a(), op("OPEN_ALL"), 409))).isEqualTo("OPERATION_NOT_IN_TASKS");
@@ -307,7 +307,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     void theAssigneeMarksATaskDoneSkipsOrReopensItAndMayStillCloseTheGate() throws Exception {
         var rig = rig(2, 0);
         UUID taskId = addRemoval(rig.workOrder(), rig.a(), "DAMAGED");
-        fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.a()).get(1) + "/remove", Map.of("workOrderId", rig.workOrder(), "reason", "OTHER"), staff.token(), 400);
+        fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.a()).get(1) + "/remove", Map.of("workOrderId", rig.workOrder(), "reason", "OTHER"), admin.token(), 400);
         var opened = command(rig, rig.a(), op("OPEN_LOWER"), 201);
         complete(rig, opened);
         String path = wo(rig.workOrder(), "tasks/" + taskId);
@@ -444,7 +444,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         addTask(rig.workOrder(), rig.b(), "REMOVE");
         // A Staff member who is not the assignee still sees nothing.
         command(rig, rig.a(), op("OPEN_UPPER"), 404, other.token());
-        fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Nứt nắp"), other.token(), 404);
+        fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", rig.workOrder(), "note", "Nứt nắp"), other.token(), 403);
 
         var sent = new java.util.ArrayList<String>();
         for (var step : List.of(Map.entry(rig.a(), op("OPEN_LOWER")), Map.entry(rig.a(), op("CLOSE_LOWER", "removedCount", 1, "note", "Nứt nắp")), Map.entry(rig.a(), op("FEED_ONE")),
@@ -603,7 +603,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(removal.path("taskId").isNull()).isTrue();
         assertThat(removal.path("reason").asText()).isEqualTo("INSPECTION");
         complete(legacyRig, removal);
-        fixtures.api("POST", "/api/v1/inventory/" + bowls(rig.a()).getFirst() + "/remove", Map.of("workOrderId", legacy, "reason", "Rơi vỡ"), staff.token(), 200);
+        fixtures.api("POST", "/api/v1/inventory/" + bowls(rig.a()).getFirst() + "/remove", Map.of("workOrderId", legacy, "reason", "Rơi vỡ"), admin.token(), 200);
         assertThat(fixtures.api("GET", wo(legacy, null), null, staff.token(), 200).path("legacyColumnScope").asBoolean()).isTrue();
     }
 }

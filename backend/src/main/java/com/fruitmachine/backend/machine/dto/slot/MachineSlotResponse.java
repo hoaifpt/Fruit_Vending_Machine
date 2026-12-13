@@ -21,5 +21,6 @@ public record MachineSlotResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: the upper gate is open.") boolean upperOpen,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: false when the column holds bowls but none lies in the selling position; the slot "
                 + "does not sell until FEED_ONE.") boolean headReady,
+        @Schema(nullable = true, description = "Issue #124: when the first gate that is open now was opened; null while all are closed.") java.time.Instant gateOpenedAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant, UTC.") Instant createdAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt) {}

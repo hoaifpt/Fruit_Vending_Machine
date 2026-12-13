@@ -171,11 +171,14 @@ class ProductManagementIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"sku", "name"})
     void blankAndMissingRequiredStringsReturn400(String field) throws Exception {
+        // A blank SKU sent by an older client keeps the old rule (400); left out it is generated.
         var input = (ObjectNode) mapper.readTree(body("NEW"));
         input.put(field, " ");
         mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(input.toString()))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
         input.remove(field);
+        // Issue #124: a missing SKU is generated (see generatedSkuWhenLeftOut).
+        if (field.equals("sku")) return;
         mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(input.toString())).andExpect(status().isBadRequest());
     }
 
@@ -450,5 +453,24 @@ class ProductManagementIntegrationTest {
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateStatus(mango.getId(), new UpdateProductStatusRequest(ProductStatus.INACTIVE)))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    /** Issue #124: without a SKU the backend gives SP-YYMMDD-XXXX (business date); with one, the old rules. */
+    @org.junit.jupiter.api.Test
+    void generatedSkuWhenLeftOut() throws Exception {
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < 3; i++) {
+            var input = (ObjectNode) mapper.readTree(body("IGNORED"));
+            input.remove("sku");
+            String sku = mapper.readTree(mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(input.toString()))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).at("/data/sku").asText();
+            assertThat(sku).matches("SP-\\d{6}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}");
+            assertThat(seen.add(sku)).isTrue();
+        }
+        // Sent by an older client: stripped, uppercased, a duplicate is 409.
+        var given = (ObjectNode) mapper.readTree(body(" own-sku-124 "));
+        mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(given.toString())).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.sku").value("OWN-SKU-124"));
+        mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(given.toString())).andExpect(status().isConflict());
     }
 }

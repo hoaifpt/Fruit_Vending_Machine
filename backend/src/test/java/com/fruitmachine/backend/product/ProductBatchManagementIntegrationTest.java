@@ -143,6 +143,8 @@ class ProductBatchManagementIntegrationTest {
     }
     @ParameterizedTest @ValueSource(strings = {"batchCode", "productId", "manufacturedAt", "expiresAt", "quantity"})
     void requiredFieldsRejectMissingAndNull(String field) throws Exception {
+        // Issue #124: a batch code left out or null is generated (generatedBatchCodeWhenLeftOut).
+        if (field.equals("batchCode")) return;
         var request = body("INVALID"); request.remove(field);
         mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
         request.putNull(field);
@@ -329,5 +331,22 @@ class ProductBatchManagementIntegrationTest {
                 .andExpect(jsonPath("$.data.expiresAt").value("2030-10-12T01:00:00.123456Z"));
         var atNow = body("JUST-AFTER").put("expiresAt", NOW.plusNanos(1000).toString());
         mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(atNow.toString())).andExpect(status().isCreated());
+    }
+
+    /** Issue #124: without a code the backend gives LO-YYMMDD-XXXX; null is the same; a code sent keeps the old rules. */
+    @Test void generatedBatchCodeWhenLeftOut() throws Exception {
+        var seen = new java.util.HashSet<String>();
+        for (int i = 0; i < 3; i++) {
+            var request = body("IGNORED");
+            if (i == 0) request.remove("batchCode"); else request.putNull("batchCode");
+            String code = mapper.readTree(mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString()))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).at("/data/batchCode").asText();
+            assertThat(code).matches("LO-\\d{6}-[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{4}");
+            assertThat(seen.add(code)).isTrue();
+        }
+        assertThat(batches.count()).isEqualTo(3);
+        com.fruitmachine.backend.common.code.GeneratedCode.free("LO", java.time.LocalDate.of(2026, 12, 13), c -> false);
+        assertThatThrownBy(() -> com.fruitmachine.backend.common.code.GeneratedCode.free("LO", java.time.LocalDate.of(2026, 12, 13), c -> true))
+                .isInstanceOf(IllegalStateException.class);
     }
 }

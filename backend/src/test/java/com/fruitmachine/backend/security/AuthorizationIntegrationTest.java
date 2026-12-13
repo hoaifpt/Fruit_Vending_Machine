@@ -372,10 +372,9 @@ class AuthorizationIntegrationTest {
             permissions.add("ROLE_" + role);
             // Issue #104 (V34): ADMIN holds every permission.
             permissions.addAll(role.equals("ADMIN") ? com.fruitmachine.backend.security.permission.Permissions.ALL
-                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "INVENTORY_READ", "INVENTORY_WRITE", "INVENTORY_REMOVE_EXECUTE", "ORDER_READ",
-                            "ALERT_READ", "ALERT_MANAGE", "PRICING_READ", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_COMMAND_EXECUTE",
-                            "WORK_ORDER_READ_ASSIGNED", "WORK_ORDER_EXECUTE", "RESTOCK_EXECUTE",
-                            "MAINTENANCE_PLAN_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ"));
+                    : List.of("PRODUCT_READ", "MACHINE_READ", "BATCH_READ", "INVENTORY_READ", "INVENTORY_WRITE", "ORDER_READ",
+                            "PRICING_READ", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_COMMAND_EXECUTE",
+                            "WORK_ORDER_READ_ASSIGNED", "WORK_ORDER_EXECUTE", "RESTOCK_EXECUTE", "MAINTENANCE_PLAN_READ"));
         }
         return permissions.toArray(String[]::new);
     }

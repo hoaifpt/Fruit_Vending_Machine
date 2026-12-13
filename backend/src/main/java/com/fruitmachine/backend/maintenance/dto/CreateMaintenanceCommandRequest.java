@@ -33,6 +33,7 @@ public record CreateMaintenanceCommandRequest(
         @Valid @Schema(nullable = true, description = "Issues #116, #118, CLOSE_LOWER only, instead of removedCount: the jammed bowl was given to the customer of this order; once "
                 + "the machine confirms (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Discarded instead: removedCount 1, the order waits for a refund. "
                 + "409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order.") HandedToCustomer handedToCustomer,
+        @Valid @Schema(nullable = true, description = "Issue #124, CLOSE_LOWER: the same as removedCount and reason, as one object; with them: 400.") RemovedBowls removed,
         @Valid @Size(max = 50) @Schema(types = {"array", "null"}, description = "CLOSE_UPPER only, may be left out or empty: the bowls loaded per restock line of this slot, in "
                 + "loading order (403 without RESTOCK_EXECUTE).") List<@NotNull @Valid MaintenanceLoadInput> loads,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #89, required: the IN_PROGRESS work order of this machine; the caller is its "
@@ -43,6 +44,16 @@ public record CreateMaintenanceCommandRequest(
                 types = {"string", "null"}, format = "uuid") UUID taskId) {
     public CreateMaintenanceCommandRequest {
         note = note == null || note.isBlank() ? null : note.strip();
+    }
+
+    @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
+    public record RemovedBowls(
+            @Min(0) @Max(1) @JsonDeserialize(using = InventoryQuantityDeserializer.class) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "0", maximum = "1") Integer count,
+            @Schema(types = {"string", "null"}) MaintenanceReason reason) {
+        @JsonAnySetter
+        public void rejectUnknownField(String field, Object value) {
+            throw new IllegalArgumentException("Unknown request field");
+        }
     }
 
     @JsonAnySetter

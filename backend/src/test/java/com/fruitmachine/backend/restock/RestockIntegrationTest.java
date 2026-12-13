@@ -336,7 +336,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
         // Issue #91: the column is open, nothing removed yet, and the work order cannot be checked out until it is closed.
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
-        assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("GATES_OPEN");
+        assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
         var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_ALL", "removedCount", 2, "workOrderId", woId), 201).path("data");
         assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
         assertThat(close.path("reason").asText()).isEqualTo("RESTOCK");
@@ -365,7 +365,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(missing.path("message").asText()).contains(lineA.path("id").asText()).doesNotContain(lineB.path("id").asText());
         var variance = Map.of("resultNote", "Đã nạp", "lineVariances", List.of(Map.of("lineId", lineA.path("id").asText(), "reason", "Lô mới chỉ đủ 5 tô")));
         jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", rig.b());
-        assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("GATES_OPEN");
+        assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("COLUMN_OPEN");
         jdbc.update("UPDATE machine_slots SET upper_open = FALSE, gates_opened_at = NULL WHERE id = ?", rig.b());
         var done = fixtures.checkOut(woId, variance, staff.token(), 200).path("data");
         assertThat(done.path("status").asText()).isEqualTo("DONE");

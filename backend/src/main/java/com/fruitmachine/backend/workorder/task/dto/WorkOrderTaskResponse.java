@@ -28,7 +28,7 @@ public record WorkOrderTaskResponse(
         @Schema(description = "Maintenance command operations the command endpoint would accept for this task right now (empty when none).")
         List<MaintenanceOperation> allowedOperations,
         @Schema(nullable = true, description = "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, "
-                + "MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column), SLOT_HAS_RESERVED_ITEM.")
+                + "MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM.")
         String blockedReason,
         @Schema(description = "Maintenance commands done for this task, oldest first.") List<TaskCommand> commands,
         @Schema(nullable = true) String skipReason,

@@ -60,14 +60,14 @@ public class WorkLogService {
         List<WorkOrderEvent> events = history.findByWorkOrder(id);
         List<WorkOrderAttachmentResponse> photos = evidence.responses(attachments.findActive(id));
         var checkInPhoto = photo(photos, AttachmentPhase.CHECK_IN);
-        var checkOutPhoto = photo(photos, AttachmentPhase.CHECK_OUT);
+        var checkOutPhotos = photos.stream().filter(p -> p.phase() == AttachmentPhase.CHECK_OUT).toList();
         Instant in = firstOf(order.getCheckedInAt(), order.getStartedAt());
         Instant out = firstOf(order.getCheckedOutAt(), order.getSubmittedAt(), order.getCompletedAt());
         return new WorkLogResponse(
                 new WorkLogWorkOrder(order.getId(), order.getCode(), order.getType(), order.getStatus(), order.getMachine().getCode()),
                 WorkOrderService.user(order.getAssignee()), assignedAt(events), order.getAcceptedAt(), in, out,
-                in == null || out == null ? null : Duration.between(in, out).toMinutes(), checkInPhoto, checkOutPhoto,
-                photos.stream().filter(p -> p != checkInPhoto && p != checkOutPhoto).toList(), queries.commands(id), queries.stock(id),
+                in == null || out == null ? null : Duration.between(in, out).toMinutes(), checkInPhoto, checkOutPhotos,
+                photos.stream().filter(p -> p != checkInPhoto && !checkOutPhotos.contains(p)).toList(), queries.commands(id), queries.stock(id),
                 events.stream().filter(e -> NOTES.contains(e.getType()) && e.getNote() != null)
                         .map(e -> new WorkLogNote(e.getCreatedAt(), WorkOrderService.user(e.getActor()), e.getNote())).toList(),
                 resolvedAlerts(id, events));

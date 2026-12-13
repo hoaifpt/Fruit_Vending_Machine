@@ -18,6 +18,7 @@ public record WorkOrderResponse(
         @Schema(example = "WO-20261113-K7QF") String code,
         WorkOrderType type, WorkOrderSource source,
         UUID machineId, String machineCode, String machineName,
+        @Schema(description = "Issue #124: the machine status now (after a check-out: whether it sells again).") com.fruitmachine.backend.machine.enums.MachineStatus machineStatus,
         String title,
         @Schema(nullable = true) String description,
         WorkOrderPriority priority, WorkOrderStatus status,
