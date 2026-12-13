@@ -1,6 +1,7 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
 import type { CreateProductBatchRequestV, CreateProductRequestV } from './drafts/product-sku'
+import type { BatchStockQueryV, BatchStockSummaryV, BatchStockV } from './drafts/batch-stock'
 import type { RestockLineInputV, RestockLineV, RestockViewV, TaskInspectionBody, TaskResultBody, UpdateRestockLineBodyV, WorkOrderTaskV } from './drafts/staff-steps'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
@@ -134,7 +135,13 @@ export const inventoryApi = {
    * under a work order started before tasks existed (legacyColumnScope).
    */
   remove: (itemId: string, body: RemoveInventoryBody) => api.post<InventoryItem>(`/inventory/${id(itemId)}/remove`, body),
+  /** Draft (BE spec 9c): what is left in the warehouse of each batch, and where its loaded boxes are now. */
+  batchStock: (query: BatchStockQueryV, signal?: AbortSignal) => list<BatchStockV>('/inventory/batch-stock', query, signal),
+  batchStockSummary: (query: { productId?: string }, signal?: AbortSignal) => api.get<BatchStockSummaryV>('/inventory/batch-stock/summary', query, signal),
 }
+export type BatchStock = BatchStockV
+export type BatchStockSummary = BatchStockSummaryV
+export type BatchStockFilter = BatchStockQueryV['stock']
 export type RemoveInventoryBody = S['RemoveInventoryRequest']
 
 export const ordersApi = {

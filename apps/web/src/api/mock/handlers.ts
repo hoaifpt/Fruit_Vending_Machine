@@ -19,6 +19,7 @@ import { findWorkOrder } from './work-orders.ts'
 import { mediaRoutes, syncProductImage } from './media.ts'
 import { currentOrderOf, identityExtras, openPendingOrder, orderInProgressError, revokeOwnKey } from './kiosk-session.ts'
 import { lowStockDetails, readSlotStockFields, stockRoutes } from './stock.ts'
+import { batchStockRoutes } from './batch-stock.ts'
 import { notificationRoutes, notifyAlert } from './notifications.ts'
 
 export interface HandlerContext {
@@ -856,6 +857,7 @@ export const routes: Route[] = [
   // ---- work order evidence and review (backend #82), product / machine images (backend #80)
   ...workOrderEvidenceRoutes,
   ...stockRoutes,
+  ...batchStockRoutes,
   ...notificationRoutes,
   ...workOrderTaskRoutes,
   ...auditLogRoutes,

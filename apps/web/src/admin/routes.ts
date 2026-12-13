@@ -6,7 +6,7 @@ import { can, rolesWith, worksOnSite } from './permissions.ts'
 import type { Permission, Subject } from './permissions.ts'
 
 export type PageKey =
-  | 'overview' | 'users' | 'products' | 'machines' | 'machine-detail' | 'batches' | 'inventory' | 'inventory-history'
+  | 'overview' | 'users' | 'products' | 'machines' | 'machine-detail' | 'batches' | 'inventory' | 'inventory-batches' | 'inventory-history'
   | 'orders' | 'order-detail' | 'payments' | 'payment-detail' | 'webhook-logs' | 'webhook-log-detail'
   | 'alerts' | 'alert-detail' | 'tickets' | 'ticket-detail' | 'ticket-restock' | 'maintenance-schedules' | 'refunds'
   | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work' | 'audit-logs'
@@ -19,7 +19,7 @@ export interface RouteMatch { page: PageKey; id?: string; permission: Permission
  * still holds INVENTORY_READ / ORDER_READ because the work order screens read the stock map and the stuck orders.
  * Alerts and customer reports are closed to STAFF by permission (they no longer hold ALERT_READ / CUSTOMER_REPORT_READ).
  */
-const NOT_ON_SITE: ReadonlySet<PageKey> = new Set(['inventory', 'inventory-history', 'orders', 'order-detail'])
+const NOT_ON_SITE: ReadonlySet<PageKey> = new Set(['inventory', 'inventory-batches', 'inventory-history', 'orders', 'order-detail'])
 
 const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
   // Việc của tôi: work orders assigned to the caller, jammed and expired boxes on their machines. STAFF home; an ADMIN
@@ -35,6 +35,7 @@ const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
   { pattern: /^\/admin\/machines\/([^/]+)$/, page: 'machine-detail', permission: 'MACHINE_READ' },
   { pattern: /^\/admin\/batches$/, page: 'batches', permission: 'BATCH_READ' },
   { pattern: /^\/admin\/inventory$/, page: 'inventory', permission: 'INVENTORY_READ' },
+  { pattern: /^\/admin\/inventory\/batches$/, page: 'inventory-batches', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/inventory\/history$/, page: 'inventory-history', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/alerts$/, page: 'alerts', permission: 'ALERT_READ' },
   { pattern: /^\/admin\/alerts\/([^/]+)$/, page: 'alert-detail', permission: 'ALERT_READ' },
@@ -85,7 +86,7 @@ export const NAV: NavItem[] = [
   { to: '/admin/machines', label: 'Máy bán hàng', group: 'Vận hành', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
   { to: '/admin/products', label: 'Sản phẩm', group: 'Vận hành', permission: 'PRODUCT_READ', match: ['products'], onSite: true },
   { to: '/admin/batches', label: 'Lô hàng', group: 'Vận hành', permission: 'BATCH_READ', match: ['batches'], onSite: true },
-  { to: '/admin/inventory', label: 'Tồn kho', group: 'Vận hành', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-history'] },
+  { to: '/admin/inventory', label: 'Tồn kho', group: 'Vận hành', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-batches', 'inventory-history'] },
   // ALERT_READ of api.yaml (backend #58, V17).
   { to: '/admin/alerts', label: 'Cảnh báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
   // Work orders of backend #66.
@@ -110,7 +111,7 @@ export function breadcrumbFor(route: RouteMatch | undefined): { label: string; t
   if (!route) return []
   const item = NAV.find(entry => entry.match.includes(route.page))
   if (!item) return []
-  const detail = route.page === 'inventory-history' ? 'Lịch sử' : route.page === 'ticket-restock' ? 'Thực hiện nạp hàng' : route.id ? 'Chi tiết' : undefined
+  const detail = route.page === 'inventory-history' ? 'Lịch sử' : route.page === 'inventory-batches' ? 'Kho lô hàng' : route.page === 'ticket-restock' ? 'Thực hiện nạp hàng' : route.id ? 'Chi tiết' : undefined
   return [{ label: item.group }, { label: item.label, to: detail ? item.to : undefined }, ...(detail ? [{ label: detail }] : [])]
 }
 

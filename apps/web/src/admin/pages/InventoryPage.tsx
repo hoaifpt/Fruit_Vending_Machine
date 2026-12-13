@@ -51,9 +51,10 @@ const VIEW_LABELS: Record<InventoryView, string> = { map: 'Sơ đồ ngăn', lis
 const TAB = 'inline-flex min-h-8 items-center rounded-[7px] px-3 text-[13px] font-medium text-muted-foreground no-underline transition-colors duration-150 ease-out hover:text-foreground'
 const TAB_CURRENT = 'bg-card text-foreground shadow-[0_1px_3px_oklch(0_0_0/0.1)]'
 
-export function InventoryTabs({ current }: { current: 'items' | 'history' }) {
+export function InventoryTabs({ current }: { current: 'items' | 'batches' | 'history' }) {
   return <nav className="mb-5 inline-flex flex-wrap gap-0.5 rounded-[10px] bg-muted p-[3px]" aria-label="Tồn kho">
     <Link to="/admin/inventory" className={cn(TAB, current === 'items' && TAB_CURRENT)}>Hộp hàng</Link>
+    <Link to="/admin/inventory/batches" className={cn(TAB, current === 'batches' && TAB_CURRENT)}>Kho lô hàng</Link>
     <Link to="/admin/inventory/history" className={cn(TAB, current === 'history' && TAB_CURRENT)}>Lịch sử</Link>
   </nav>
 }
