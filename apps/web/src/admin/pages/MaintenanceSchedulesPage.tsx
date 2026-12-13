@@ -28,7 +28,7 @@ import type { Column } from '../kit.tsx'
 import {
   CHECKLIST_LIMITS, checklistBody, checklistChanged, checklistDraft, checklistField, checklistSummary, describeChecklistError, moveChecklistItem,
   newChecklistItem, validateChecklist,
-  PLAN_LIMITS, SCHEDULES_MISSING, SCHEDULE_ACTIVE_OPTIONS, SCHEDULE_FILTER_KEYS, createScheduleBody, dueInfo, dueLabel, formatDay, intervalText,
+  PLAN_LIMITS, REPEAT_OPTIONS, SCHEDULES_MISSING, SCHEDULE_ACTIVE_OPTIONS, SCHEDULE_FILTER_KEYS, createScheduleBody, dueInfo, dueLabel, formatDay, intervalText,
   isStaleSchedule, leadText, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues,
   schedulesAvailability, updateScheduleBody, validateSchedule, vietnamDate,
 } from '../maintenance-schedules.ts'
@@ -243,16 +243,19 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
       <Input value={values.title} maxLength={PLAN_LIMITS.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Chu kỳ (số ngày)" required error={errors.intervalDays} className="mb-4" hint={`Số nguyên từ ${PLAN_LIMITS.minInterval} đến ${PLAN_LIMITS.maxInterval}.`}>
-        <Input type="number" inputMode="numeric" min={PLAN_LIMITS.minInterval} max={PLAN_LIMITS.maxInterval} step={1} value={values.intervalDays}
-          className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('intervalDays')(event.target.value)} />
+      <FormField label="Chu kỳ" required error={errors.intervalDays} className="mb-4" hint="Hàng tháng tính 30 ngày, hàng năm 365 ngày.">
+        <NativeSelect value={values.intervalDays} className="max-sm:h-11 max-sm:text-base"
+          onChange={event => { form.set('intervalDays')(event.target.value); if (event.target.value === '1') form.set('leadDays')('0') }}>
+          {!REPEAT_OPTIONS.some(option => option.value === values.intervalDays) && <option value={values.intervalDays}>{values.intervalDays ? intervalText(Number(values.intervalDays)) : 'Chọn chu kỳ…'}</option>}
+          {REPEAT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+        </NativeSelect>
       </FormField>
-      <FormField label="Tạo phiếu trước (ngày)" required error={errors.leadDays} className="mb-4" hint={`0 đến ${PLAN_LIMITS.maxLead}, nhỏ hơn chu kỳ. 0 là tạo đúng ngày.`}>
+      <FormField label="Tạo phiếu trước (ngày)" required error={errors.leadDays} className="mb-4" hint={values.intervalDays === '1' ? 'Lịch hàng ngày tạo phiếu đúng ngày (0).' : `0 đến ${PLAN_LIMITS.maxLead}, nhỏ hơn chu kỳ. 0 là tạo đúng ngày.`}>
         <Input type="number" inputMode="numeric" min={0} max={PLAN_LIMITS.maxLead} step={1} value={values.leadDays}
           className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('leadDays')(event.target.value)} />
       </FormField>
-      <FormField label={editing ? 'Đến hạn kế tiếp' : 'Đến hạn lần đầu (không bắt buộc)'} required={editing} error={errors.dueDate} className="mb-4"
-        hint={editing ? 'Dời ngày đến hạn kế tiếp nếu cần. Đổi chu kỳ không dời ngày này.' : 'Để trống: hôm nay cộng chu kỳ.'}>
+      <FormField label={editing ? 'Lần bảo trì kế tiếp' : 'Lần bảo trì đầu tiên (không bắt buộc)'} required={editing} error={errors.dueDate} className="mb-4"
+        hint={editing ? 'Dời ngày bảo trì kế tiếp nếu cần. Đổi chu kỳ không dời ngày này.' : 'Ngày phải bảo trì lần đầu. Để trống thì tính từ hôm nay cộng một chu kỳ.'}>
         <DateInput min={today} value={values.dueDate} onChange={form.set('dueDate')} />
       </FormField>
       <FormField label="Giờ hạn" required error={errors.dueTime} className="mb-4" hint="Hạn của phiếu trong ngày đến hạn.">
@@ -261,8 +264,8 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
     </div>
     {!editing && <div aria-live="polite" className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[14px]">
       {preview
-        ? <p>Đến hạn lần đầu: <strong className="font-semibold">{formatDay(preview.due)}</strong>{preview.days ? ` (còn ${preview.days} ngày)` : ' (hôm nay)'}. Phiếu bảo trì được tạo ngày {formatDay(preview.createdOn)}.</p>
-        : <p className="text-muted-foreground">Nhập chu kỳ để xem ngày đến hạn lần đầu.</p>}
+        ? <p>Lần bảo trì đầu tiên: <strong className="font-semibold">{formatDay(preview.due)}</strong>{preview.days ? ` (còn ${preview.days} ngày)` : ' (hôm nay)'}. Phiếu bảo trì được tạo ngày {formatDay(preview.createdOn)}, sau đó lặp lại {intervalText(Number(values.intervalDays)).toLowerCase()}.</p>
+        : <p className="text-muted-foreground">Chọn chu kỳ để xem ngày bảo trì đầu tiên.</p>}
     </div>}
     <FormField label="Ưu tiên của phiếu" error={errors.priority} className="mb-4">
       <NativeSelect value={values.priority} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('priority')(event.target.value)}>

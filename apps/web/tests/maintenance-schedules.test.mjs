@@ -14,7 +14,7 @@ import { ROLE_PERMISSIONS } from '../src/admin/permissions.ts'
 import { NAV, matchRoute } from '../src/admin/routes.ts'
 import {
   PLAN_STALE, SCHEDULES_MISSING, SCHEDULES_PATH, addDays, createScheduleBody, daysBetween, dueInfo, dueInstant, dueLabel, formatDay, intervalText, isDateString,
-  isStaleSchedule, leadText, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues, schedulesAvailability,
+  isStaleSchedule, leadText, REPEAT_OPTIONS, newScheduleValues, previewFirstDue, readScheduleFilters, scheduleActionError, scheduleListQuery, scheduleValues, schedulesAvailability,
   updateScheduleBody, validateSchedule, vietnamDate, vietnamDateOf,
 } from '../src/admin/maintenance-schedules.ts'
 
@@ -63,7 +63,9 @@ test('due state of a row from nextDueDate and overdue: overdue, working (past, w
   assert.equal(dueLabel(at('2026-12-07')), 'Sắp đến hạn · còn 3 ngày')
   assert.equal(dueLabel(at('2026-12-08')), 'Còn 4 ngày')
   assert.equal(dueLabel(dueInfo(plan({ active: false }), NOW)), 'Đã tắt')
-  assert.equal(intervalText(7), 'Mỗi 7 ngày')
+  assert.equal(intervalText(7), 'Hàng tuần')
+  assert.deepEqual([1, 30, 365, 14].map(intervalText), ['Hàng ngày', 'Hàng tháng', 'Hàng năm', 'Mỗi 14 ngày'])
+  assert.deepEqual(REPEAT_OPTIONS.map(option => option.value), ['1', '7', '30', '365'])
   assert.equal(leadText(0), 'tạo phiếu đúng ngày đến hạn')
   assert.equal(leadText(2), 'tạo phiếu trước 2 ngày')
 })
@@ -90,6 +92,7 @@ test('form checks: interval 1..365, lead 0..30 and below the interval, time HH:m
   assert.deepEqual(validateSchedule(values, NOW), {})
   assert.ok(validateSchedule({ ...values, intervalDays: '0' }, NOW).intervalDays)
   assert.ok(validateSchedule({ ...values, leadDays: '7' }, NOW).leadDays)
+  assert.equal(validateSchedule({ ...values, intervalDays: '1', leadDays: '1' }, NOW).leadDays, 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).')
   assert.ok(validateSchedule({ ...values, leadDays: '31', intervalDays: '60' }, NOW).leadDays)
   assert.ok(validateSchedule({ ...values, dueTime: '25:00' }, NOW).dueTime)
   assert.ok(validateSchedule({ ...values, dueDate: '2026-12-03' }, NOW).dueDate)

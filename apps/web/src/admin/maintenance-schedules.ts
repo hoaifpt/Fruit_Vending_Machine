@@ -84,7 +84,19 @@ export function dueLabel(info: DueInfo): string {
     case 'later': return `Còn ${info.days} ngày`
   }
 }
-export const intervalText = (days: number | undefined) => `Mỗi ${days ?? '—'} ngày`
+/**
+ * The repeat choices of the form. The API keeps a number of days (`intervalDays`), so a month is 30 days and a year 365
+ * (BE spec 9e asks for calendar months and years).
+ */
+export const REPEAT_OPTIONS = [
+  { value: '1', label: 'Hàng ngày' },
+  { value: '7', label: 'Hàng tuần' },
+  { value: '30', label: 'Hàng tháng' },
+  { value: '365', label: 'Hàng năm' },
+] as const
+/** "Hàng tuần" for a repeat choice; an older plan with another interval reads "Mỗi N ngày". */
+export const intervalText = (days: number | undefined) =>
+  REPEAT_OPTIONS.find(option => option.value === String(days))?.label ?? `Mỗi ${days ?? '—'} ngày`
 export const leadText = (days: number | undefined) => (days ? `tạo phiếu trước ${days} ngày` : 'tạo phiếu đúng ngày đến hạn')
 
 // ---- list filters (URL)
@@ -139,7 +151,7 @@ export interface ScheduleValues {
   [key: string]: string
 }
 export function newScheduleValues(): ScheduleValues {
-  return { machineId: '', title: '', instructions: '', intervalDays: '', leadDays: '1', dueTime: DEFAULT_DUE_TIME, priority: 'NORMAL', defaultAssigneeId: '', dueDate: '' }
+  return { machineId: '', title: '', instructions: '', intervalDays: '7', leadDays: '1', dueTime: DEFAULT_DUE_TIME, priority: 'NORMAL', defaultAssigneeId: '', dueDate: '' }
 }
 export function scheduleValues(plan: MaintenancePlan): ScheduleValues {
   return {
@@ -174,10 +186,10 @@ export function validateSchedule(values: ScheduleValues, now = Date.now(), curre
   else if (title.length > PLAN_LIMITS.title) errors.title = `Tối đa ${PLAN_LIMITS.title} ký tự.`
   if (values.instructions.trim().length > PLAN_LIMITS.instructions) errors.instructions = `Tối đa ${PLAN_LIMITS.instructions} ký tự.`
   const interval = parseInterval(values.intervalDays)
-  if (interval === undefined) errors.intervalDays = `Nhập số ngày nguyên từ ${PLAN_LIMITS.minInterval} đến ${PLAN_LIMITS.maxInterval}.`
+  if (interval === undefined) errors.intervalDays = 'Chọn chu kỳ: hàng ngày, hàng tuần, hàng tháng hoặc hàng năm.'
   const lead = parseLead(values.leadDays)
   if (lead === undefined) errors.leadDays = `Nhập số ngày nguyên từ 0 đến ${PLAN_LIMITS.maxLead}.`
-  else if (interval !== undefined && lead >= interval) errors.leadDays = 'Số ngày tạo phiếu trước phải nhỏ hơn chu kỳ.'
+  else if (interval !== undefined && lead >= interval) errors.leadDays = interval === 1 ? 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).' : `Phải nhỏ hơn số ngày của chu kỳ (${interval}).`
   if (!TIME.test(values.dueTime)) errors.dueTime = 'Chọn giờ hạn dạng HH:mm.'
   if (values.priority && !PRIORITIES.includes(values.priority)) errors.priority = 'Chọn mức ưu tiên.'
   if (values.defaultAssigneeId && !uuidParam(values.defaultAssigneeId)) errors.defaultAssigneeId = 'Chọn lại nhân viên nhận việc.'
