@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.maintenance.repository;
 
+import com.fruitmachine.backend.maintenance.enums.MaintenanceOperation;
 import com.fruitmachine.backend.maintenance.entity.MaintenanceCommand;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus;
 import jakarta.persistence.LockModeType;
@@ -51,17 +52,18 @@ public interface MaintenanceCommandRepository extends JpaRepository<MaintenanceC
     @Query("select c.id from MaintenanceCommand c where c.status in :statuses order by c.createdAt, c.id")
     List<UUID> findIdsByStatusIn(@Param("statuses") Collection<MaintenanceCommandStatus> statuses, Pageable limit);
 
-    /** Issue #91: the slot's latest command of an operation (CLOSE_COLUMN finds the EMPTY_COLUMN it finishes). */
-    Optional<MaintenanceCommand> findFirstBySlotIdAndOperationOrderByCreatedAtDescIdDesc(UUID slotId,
-            com.fruitmachine.backend.maintenance.enums.MaintenanceOperation operation);
+    /** Issue #118: accepted commands of the slot among {@code operations}, the latest first (the open a close finishes). */
+    @Query("select c from MaintenanceCommand c where c.slotId = :slotId and c.operation in :operations and c.acceptedAt is not null order by c.createdAt desc, c.id desc")
+    List<MaintenanceCommand> findAccepted(@Param("slotId") UUID slotId, @Param("operations") Collection<MaintenanceOperation> operations, Pageable limit);
 
-    /** Issue #91: a CLOSE_COLUMN of this EMPTY_COLUMN took effect (COMPLETED, or RECONCILED DONE). */
+    /** Issue #118: the closes that took effect (COMPLETED, or RECONCILED DONE) after this open, so a late result does not open the gate again. */
     @Query("""
-            select count(c) > 0 from MaintenanceCommand c where c.parentCommandId = :parentId
+            select c.operation from MaintenanceCommand c, MaintenanceCommand o where o.id = :openId and c.slotId = o.slotId and c.operation in :closes
+              and (c.createdAt > o.createdAt or c.parentCommandId = o.id)
               and (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.COMPLETED
                    or (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.RECONCILED
                        and c.reconciliationOutcome = com.fruitmachine.backend.maintenance.enums.ReconciliationOutcome.DONE))""")
-    boolean existsClosedChild(@Param("parentId") UUID parentId);
+    List<MaintenanceOperation> findClosesAfter(@Param("openId") UUID openId, @Param("closes") Collection<MaintenanceOperation> closes);
 
     /** Issue #93: commands done for these tasks, oldest first. */
     @Query("select c from MaintenanceCommand c where c.taskId in :taskIds order by c.createdAt, c.id")

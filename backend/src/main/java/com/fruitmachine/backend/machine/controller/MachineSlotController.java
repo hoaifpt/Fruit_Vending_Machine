@@ -99,7 +99,7 @@ public class MachineSlotController {
     @Operation(operationId = "updateMachineSlotStatus", summary = "Change slot status",
             description = "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. "
                     + "Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. "
-                    + "Activating: 409 REFILL_GATE_OPEN while the refill gate is open; 409 COLUMN_OPEN while a column of the machine is open (issue #91).")
+                    + "Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118).")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Slot with current status")
     public ResponseEntity<ApiResponse<MachineSlotResponse>> status(
             @PathVariable @Parameter(description = "Owning machine UUID.") UUID machineId,

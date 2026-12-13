@@ -114,10 +114,10 @@ public class MachineController {
     @Operation(operationId = "updateMachineStatus", summary = "Change administrative machine status",
             description = "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. "
                     + "Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work "
-                    + "order of the machine is IN_PROGRESS; 409 COLUMN_OPEN while a column of the machine is open (issue #91).")
+                    + "order of the machine is IN_PROGRESS; 409 GATES_OPEN while a gate of the machine is open (issue #118).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine with current administrative status"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_IN_PROGRESS or GATES_OPEN (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MachineResponse>> status(@PathVariable @Parameter(description = "Machine UUID.") UUID id,

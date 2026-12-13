@@ -29,7 +29,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Issue #116: a jammed bowl handed to the customer whose order it was reserved for. The caller takes the bowl out (REMOVE_ITEM or by hand) and
+ * Issue #116: a jammed bowl handed to the customer whose order it was reserved for. The caller takes the bowl out (CLOSE_LOWER or by hand) and
  * owns the transaction. Lock order: Order (here, before everything else, as in refunds), then Slot and InventoryItem (the caller).
  */
 @Slf4j

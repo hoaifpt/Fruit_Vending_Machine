@@ -17,13 +17,15 @@ public class WorkLogQueries {
 
     public List<WorkLogCommand> commands(UUID workOrderId) {
         return jdbc.query("""
-                SELECT s.slot_code, c.operation, c.status, c.created_at, c.finished_at, c.failure_reason
+                SELECT s.slot_code, c.operation, c.status, c.created_at, c.finished_at, c.failure_reason,
+                       c.removed_count, c.bowl_count, c.count_mismatch
                 FROM maintenance_commands c LEFT JOIN machine_slots s ON s.id = c.slot_id
                 WHERE c.work_order_id = ? ORDER BY c.created_at, c.id""",
                 (rs, row) -> {
                     Timestamp finished = rs.getTimestamp(5);
                     return new WorkLogCommand(rs.getString(1), rs.getString(2), rs.getString(3), rs.getTimestamp(4).toInstant(),
-                            finished == null ? null : finished.toInstant(), rs.getString(6));
+                            finished == null ? null : finished.toInstant(), rs.getString(6),
+                            rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getBoolean(9));
                 }, workOrderId);
     }
 

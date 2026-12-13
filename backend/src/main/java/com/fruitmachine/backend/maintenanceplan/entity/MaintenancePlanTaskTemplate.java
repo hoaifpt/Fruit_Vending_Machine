@@ -31,6 +31,11 @@ public class MaintenancePlanTaskTemplate extends UuidEntity {
     @Column(name = "type", length = 16, nullable = false, updatable = false)
     private WorkOrderTaskType type;
 
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "reason_hint", length = 32)
+    private com.fruitmachine.backend.maintenance.enums.MaintenanceReason reasonHint;
+
     @Column(name = "instructions", length = 500)
     private String instructions;
 }

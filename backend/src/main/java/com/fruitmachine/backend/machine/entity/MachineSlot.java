@@ -51,19 +51,46 @@ public class MachineSlot extends UpdatedEntity {
     @Column(name = "status", length = 16, nullable = false)
     private SlotStatus status = SlotStatus.ACTIVE;
 
-    /** Issue #64: the upper (refill) gate is open after MAINTENANCE_OPEN_REFILL completed; such a slot never sells. */
-    @Column(name = "refill_gate_open", nullable = false)
-    private boolean refillGateOpen;
+    /** Issue #118: the gates as the last confirmed command (or BOOT) left them; changed through {@link #setGates} only. */
+    @Column(name = "lower_open", nullable = false)
+    @Setter(AccessLevel.NONE)
+    private boolean lowerOpen;
 
-    /** Issue #91: both gates are open after MAINTENANCE_EMPTY_COLUMN completed, until CLOSE_COLUMN; no command but CLOSE_COLUMN or RESET runs. */
-    @Column(name = "column_open", nullable = false)
-    private boolean columnOpen;
+    @Column(name = "upper_open", nullable = false)
+    @Setter(AccessLevel.NONE)
+    private boolean upperOpen;
 
-    @Column(name = "column_opened_at", columnDefinition = "timestamptz")
-    private java.time.Instant columnOpenedAt;
+    /** When the first of the gates that are open now was opened; null while both are closed. */
+    @Column(name = "gates_opened_at", columnDefinition = "timestamptz")
+    @Setter(AccessLevel.NONE)
+    private java.time.Instant gatesOpenedAt;
 
-    @Column(name = "column_open_reminded_at", columnDefinition = "timestamptz")
-    private java.time.Instant columnOpenRemindedAt;
+    @Column(name = "gates_open_reminded_at", columnDefinition = "timestamptz")
+    private java.time.Instant gatesOpenRemindedAt;
+
+    /** Issue #118: false when the selling position is empty although the column holds bowls: not sellable until FEED_ONE. */
+    @Column(name = "head_ready", nullable = false)
+    private boolean headReady = true;
+
+    public boolean anyGateOpen() {
+        return lowerOpen || upperOpen;
+    }
+
+    public void setGates(boolean lower, boolean upper, java.time.Instant now) {
+        lowerOpen = lower;
+        upperOpen = upper;
+        if (!lower && !upper) {
+            gatesOpenedAt = null;
+            gatesOpenRemindedAt = null;
+        } else if (gatesOpenedAt == null) {
+            gatesOpenedAt = now;
+        }
+    }
+
+    /** e.g. "A (lower, upper)", for messages. */
+    public String describeGates() {
+        return slotCode + " (" + (lowerOpen && upperOpen ? "lower, upper" : lowerOpen ? "lower" : upperOpen ? "upper" : "closed") + ")";
+    }
 
     @OneToMany(mappedBy = "slot", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)

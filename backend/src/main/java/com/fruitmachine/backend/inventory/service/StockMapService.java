@@ -54,7 +54,7 @@ public class StockMapService {
         boolean low = "ACTIVE".equals(first.getSlotStatus()) && first.getLowStockSellable() <= threshold;
         return new StockMapSlot(first.getSlotId(), first.getSlotCode(), SlotStatus.valueOf(first.getSlotStatus()), first.getCapacity(),
                 first.getSlotThreshold(), threshold, first.getRefillTarget(), ThresholdResolver.refillTarget(first.getRefillTarget(), first.getCapacity()), low,
-                first.getRefillGateOpen(), first.getColumnOpen(),
+                first.getLowerOpen(), first.getUpperOpen(), first.getHeadReady(),
                 new StockMapCounts(sum(rows, StockMapRow::getAvailable), sum(rows, StockMapRow::getReserved), sum(rows, StockMapRow::getExpired),
                         sum(rows, StockMapRow::getDispenseFailed), sum(rows, StockMapRow::getSellable)),
                 head, rows.stream().filter(r -> r.getProductId() != null)

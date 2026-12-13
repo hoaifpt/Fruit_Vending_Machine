@@ -1,3 +1,16 @@
+# Chat handoff - Issue #118, 2026-12-13
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-118 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/118, six column controls.
+Branch feature/118-six-column-controls from origin/dev 20a8e4a (#116 merged). Git delivery: see git log; no PR opened.
+Before merging: no maintenance command may be unfinished or wait for reconciliation on the target database (CURRENT_TASK.md, Deployment).
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-13: 1031 tests, 1 failure (MachineEventLoggingIntegrationTest counted the contract examples, two were added; fixed, the class passes 9 of 9).
+Checkboxes of #118 ticked except the one that requires a fully green verify.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #116, 2026-12-13
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-116 (git worktree of the backend repository), Spring module backend/.

@@ -10,7 +10,7 @@ import org.springframework.data.repository.query.Param;
 /** Read-only aggregate queries of the restock workflow; nothing is locked. */
 public interface RestockQueries extends Repository<com.fruitmachine.backend.restock.entity.RestockLine, UUID> {
     interface SlotState {
-        UUID getSlotId(); String getSlotCode(); Integer getCapacity(); String getSlotStatus(); Boolean getRefillGateOpen();
+        UUID getSlotId(); String getSlotCode(); Integer getCapacity(); String getSlotStatus(); Boolean getLowerOpen(); Boolean getUpperOpen(); Boolean getHeadReady();
         Long getPhysical(); Long getAvailable(); Long getExpired(); Long getExpiringToday(); Long getFailed(); Long getBlocked(); Boolean getHeadBlocked();
         String getHeadStatus(); Instant getHeadExpiresAt(); UUID getProductId(); String getProductName(); String getAlertTypes();
         Integer getLowStockThreshold(); Integer getRefillTarget(); UUID getLastProductId(); String getLastProductName();
@@ -43,7 +43,7 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
                 SELECT slot_id, string_agg(DISTINCT type, ',' ORDER BY type) AS types
                 FROM alerts WHERE machine_id = :machineId AND slot_id IS NOT NULL AND status <> 'RESOLVED' GROUP BY slot_id
             )
-            SELECT s.id AS "slotId", s.slot_code AS "slotCode", s.capacity AS "capacity", s.status AS "slotStatus", s.refill_gate_open AS "refillGateOpen",
+            SELECT s.id AS "slotId", s.slot_code AS "slotCode", s.capacity AS "capacity", s.status AS "slotStatus", s.lower_open AS "lowerOpen", s.upper_open AS "upperOpen", s.head_ready AS "headReady",
                    coalesce(c.physical, 0) AS "physical", coalesce(c.available, 0) AS "available", coalesce(c.expired, 0) AS "expired",
                    coalesce(c.expiring_today, 0) AS "expiringToday", coalesce(c.failed, 0) AS "failed",
                    coalesce(c.blocked, 0) AS "blocked", coalesce(h.sale_blocked, FALSE) AS "headBlocked",

@@ -1,5 +1,9 @@
 package com.fruitmachine.backend.maintenance.entity;
 
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
+import java.util.ArrayList;
+import java.util.List;
 import com.fruitmachine.backend.common.entity.UpdatedEntity;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.machine.entity.Machine;
@@ -64,7 +68,7 @@ public class MaintenanceCommand extends UpdatedEntity {
     @Column(name = "note", length = 500)
     private String note;
 
-    /** REMOVE_ITEM: the head bowl when the command was created. */
+    /** REMOVE_ITEM (history): the head bowl when the command was created. */
     @Column(name = "target_inventory_item_id")
     private UUID targetInventoryItemId;
 
@@ -99,22 +103,35 @@ public class MaintenanceCommand extends UpdatedEntity {
     @Column(name = "failure_reason", length = 48)
     private String failureReason;
 
+    /** Issue #118: bowls the person says were taken out, entered with CLOSE_LOWER / CLOSE_ALL; the ones really removed once it took effect. */
     @Column(name = "removed_count")
     private Integer removedCount;
 
-    /** Issue #91: CLOSE_COLUMN only, the EMPTY_COLUMN it finishes. */
+    /** Issue #118: the sensor count, or the stock of the column, differs from what the person entered. Never blocks. */
+    @Column(name = "count_mismatch", nullable = false)
+    private boolean countMismatch;
+
+    /** Issue #118: CLOSE_UPPER only, in loading order. */
+    @OneToMany(fetch = FetchType.LAZY)
+    @JoinColumn(name = "command_id", insertable = false, updatable = false)
+    @OrderBy("position")
+    @Setter(AccessLevel.NONE)
+    @org.hibernate.annotations.BatchSize(size = 100)
+    private List<MaintenanceCommandLoad> loads = new ArrayList<>();
+
+    /** Issues #91, #118: closes only, the open they finish; null when the gate was reported open at BOOT or was closed already. */
     @Column(name = "parent_command_id")
     private UUID parentCommandId;
 
-    /** Issue #93: the work order task the command was done for (null: legacy scope, or a safety command without task). */
+    /** Issue #93: the work order task the command was done for (null: legacy scope, a restock line, or a close without task). */
     @Column(name = "task_id")
     private UUID taskId;
 
-    /** Issue #116: REMOVE_ITEM only, the order whose customer gets the bowl. */
+    /** Issues #116, #118: CLOSE_LOWER (REMOVE_ITEM in history), the order whose customer gets the bowl. */
     @Column(name = "handed_to_order_id", updatable = false)
     private UUID handedToOrderId;
 
-    /** Issue #91: CLOSE_COLUMN only, bowls the machine's sensor counted while the column was open (informational). */
+    /** Issue #91: closes of the lower gate only, bowls the machine's sensor counted while the column was open (informational). */
     @Column(name = "bowl_count")
     private Integer bowlCount;
 

@@ -7,8 +7,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * Maintenance command delivery (issue #64). Unfinished commands are re-sent every {@code resendInterval} with the same code;
  * no ACCEPTED within {@code acceptTimeout} of creation fails the command; no COMPLETED within {@code completeTimeout} of ACCEPTED
- * leaves it to Staff (NEEDS_RECONCILIATION). The dispatcher ticks every {@code dispatcher.interval}. Issue #91: a column open longer than
- * {@code columnOpenReminderAfter} is reminded once by the health check.
+ * leaves it to Staff (NEEDS_RECONCILIATION). The dispatcher ticks every {@code dispatcher.interval}. Issues #91, #118: gates open longer than
+ * {@code columnOpenReminderAfter} are reminded once by the health check.
  */
 @ConfigurationProperties("app.maintenance-command")
 public record MaintenanceCommandProperties(

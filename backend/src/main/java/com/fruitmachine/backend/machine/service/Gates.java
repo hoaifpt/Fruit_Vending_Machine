@@ -1,0 +1,48 @@
+package com.fruitmachine.backend.machine.service;
+
+import com.fruitmachine.backend.common.exception.ConflictException;
+import com.fruitmachine.backend.machine.entity.MachineSlot;
+import com.fruitmachine.backend.machine.repository.MachineSlotRepository;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
+
+/** Issue #118: the one answer to "may this machine sell again": every gate closed, and for a check-out also a bowl in every selling position. */
+@Component
+@RequiredArgsConstructor
+public class Gates {
+    public static final String GATES_OPEN = "GATES_OPEN";
+    public static final String HEAD_NOT_READY = "HEAD_NOT_READY";
+
+    private final MachineSlotRepository slots;
+
+    public boolean anyOpen(UUID machineId) {
+        return !slots.findWithOpenGates(machineId).isEmpty();
+    }
+
+    public void requireClosed(UUID machineId) {
+        List<MachineSlot> open = slots.findWithOpenGates(machineId);
+        if (!open.isEmpty()) throw new ConflictException(GATES_OPEN + ": close the gates of column " + describe(open) + " first", Map.of(GATES_OPEN, describe(open)));
+    }
+
+    /** Both problems in one 409: the codes are the keys of the details. */
+    public void requireReadyToSell(UUID machineId) {
+        List<MachineSlot> open = slots.findWithOpenGates(machineId);
+        List<String> empty = slots.findHeadNotReadyCodes(machineId);
+        Map<String, String> problems = new LinkedHashMap<>();
+        if (!open.isEmpty()) problems.put(GATES_OPEN, describe(open));
+        if (!empty.isEmpty()) problems.put(HEAD_NOT_READY, String.join(", ", empty));
+        if (problems.isEmpty()) return;
+        String message = (open.isEmpty() ? "" : "close the gates of column " + describe(open)) + (open.isEmpty() || empty.isEmpty() ? "" : "; ")
+                + (empty.isEmpty() ? "" : "no bowl in the selling position of column " + String.join(", ", empty) + ": drop one bowl (FEED_ONE)");
+        throw new ConflictException(problems.keySet().iterator().next() + ": " + message, problems);
+    }
+
+    public static String describe(List<MachineSlot> open) {
+        return open.stream().map(MachineSlot::describeGates).collect(Collectors.joining(", "));
+    }
+}

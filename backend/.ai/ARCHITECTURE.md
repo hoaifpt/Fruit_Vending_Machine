@@ -746,7 +746,7 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
   detail of a report or of one refund candidate). The request and response records hide them in `toString`.
 - `ReportActionService.confirmRefund` goes through `RefundService` (order locked before reports), which closes the open reports of the order.
   It does not lock the report first; a decision made meanwhile rolls the refund back.
-- `checkBatch` blocks the batch (`ProductBatchService.blockSale`) and creates one MAINTENANCE work order per machine with EMPTY_COLUMN tasks.
+- `checkBatch` blocks the batch (`ProductBatchService.blockSale`) and creates one MAINTENANCE work order per machine with REMOVE tasks (BATCH_BLOCKED).
   Loading and blocking both lock the batch row. A bowl reserved before the block is still delivered.
 - BATCH_SPOILAGE_SUSPECTED: at least 2 orders with SPOILED_FRUIT reports (not rejected) about a batch within 24 hours, once per batch and 24
   hours, written in the submission's transaction under an advisory lock. Nothing is blocked automatically.
@@ -754,8 +754,20 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 ## 29. Handing a jammed bowl over — Issue #116
 
 - `ManualDeliveryService` is the only place that delivers an order by hand. Its two callers take the bowl out: `MaintenanceEffectApplier.removeHead`
-  (REMOVE_ITEM COMPLETED or reconciled DONE) and `InventoryService.removeInventoryItem`.
+  (CLOSE_LOWER COMPLETED or reconciled DONE, #118) and `InventoryService.removeInventoryItem`.
 - Lock order: Order first (as refunds and dispense results), then Slot, InventoryItem. A refund and a hand-over of one order therefore exclude each other.
 - Checked at the request and again at the effect. Refused at the effect (e.g. refunded meanwhile): the command becomes NEEDS_RECONCILIATION with
   HAND_OVER_NOT_ALLOWED; Staff reconciles NOT_DONE and removes the bowl without an order.
 - `OrderHandedOverEvent` closes the open customer reports in the same transaction. A late DISPENSE_COMPLETED is ignored and audited as before.
+
+## Six column controls (issue #118)
+
+- `MaintenanceOperation` names the gates it moves (`lower()`, `upper()`, `opens()`, `closes()`). `MaintenanceCommandService` checks and stores what the person entered
+  with a close; `MaintenanceEffectApplier` books it once, on COMPLETED or reconciled DONE. Opens only set flags. The sensor only sets `count_mismatch`.
+- `machine/service/Gates` is the one check for "gates open" (slot and machine activation, check-out, reactivation); check-out adds HEAD_NOT_READY in the same 409.
+  Catalog, reservation and dispatch refuse while any gate of the machine is open; the catalog and the head lookup also skip `head_ready = false`.
+- Loads of CLOSE_UPPER: `restock/service/RestockLoads` checks them at the request without locks and what stock can hold again at the effect. Refused at the effect:
+  nothing is booked, NEEDS_RECONCILIATION. Effect lock order: machine command lock, command, Order, Product, Batch, Slot, InventoryItems, RestockLine.
+- The order of the bowls in a column always comes from `findHeadCandidates` (database order), never from comparing UUIDs in Java.
+- `TaskScope`: openings need a task (or a restock line), closes never; FEED_ONE is also free while the selling position is empty.
+- `FirmwareVersion`: column controls from 0.5.0; the upper gate (and USE_CLOSE_UPPER on the loads endpoint) from 0.4.0.

@@ -249,7 +249,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         String status = "/api/v1/machines/" + shop.machineId() + "/status";
         assertThat(conflictCode(fixtures.response("PATCH", status, Map.of("status", "ACTIVE"), admin.token(), 409))).isEqualTo("WORK_ORDER_IN_PROGRESS");
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, requested_by, idempotency_key) "
-                + "VALUES (?, ?, ?, 'CLOSE_REFILL', 'SENT', ?, 'wo-test-key')", "MC-wo" + UUID.randomUUID().toString().substring(0, 8), shop.machineId(), shop.slotId(), staff.id());
+                + "VALUES (?, ?, ?, 'CLOSE_UPPER', 'SENT', ?, 'wo-test-key')", "MC-wo" + UUID.randomUUID().toString().substring(0, 8), shop.machineId(), shop.slotId(), staff.id());
         assertThat(conflictCode(fixtures.checkOut(idOf(order), Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
         jdbc.update("UPDATE maintenance_commands SET status = 'FAILED', finished_at = now() WHERE machine_id = ?", shop.machineId());
         fixtures.finishWork(idOf(order), "Đã nạp", staff.token());

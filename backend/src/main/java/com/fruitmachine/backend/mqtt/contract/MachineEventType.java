@@ -32,6 +32,9 @@ public final class MachineEventType {
     public static final String RESET_REASON_FIELD = "resetReason";
     /** Issue #91: BOOT {@code details.openColumns}, the columns the firmware remembers open (NVS), e.g. {@code ["A"]}. */
     public static final String OPEN_COLUMNS_FIELD = "openColumns";
+    /** Issue #118: BOOT {@code details.openGates}, e.g. {@code [{"column":"A","gate":"LOWER"}]}; replaces openColumns from firmware 0.5.0 on. */
+    public static final String OPEN_GATES_FIELD = "openGates";
+    public static final String COLUMN_FIELD = "column", GATE_FIELD = "gate", GATE_LOWER = "LOWER", GATE_UPPER = "UPPER";
 
     /** Phases each command type answers with; RESET has no cycle, so it only accepts or rejects. */
     public static final Map<String, List<String>> LIFECYCLE = Map.of(
@@ -41,6 +44,9 @@ public final class MachineEventType {
             MachineCommandType.MAINTENANCE_CLOSE_COLUMN, PHASES,
             MachineCommandType.MAINTENANCE_OPEN_REFILL, PHASES,
             MachineCommandType.MAINTENANCE_CLOSE_REFILL, PHASES,
+            MachineCommandType.MAINTENANCE_OPEN_LOWER, PHASES,
+            MachineCommandType.MAINTENANCE_CLOSE_LOWER, PHASES,
+            MachineCommandType.MAINTENANCE_FEED_ONE, PHASES,
             MachineCommandType.RESET, List.of(ACCEPTED, REJECTED));
 
     public static final List<String> OTHER = List.of(BOWL_SENSOR_TRIGGERED, LIMIT_SWITCH_TRIGGERED, FAULT, FAULT_CLEARED, BOOT);

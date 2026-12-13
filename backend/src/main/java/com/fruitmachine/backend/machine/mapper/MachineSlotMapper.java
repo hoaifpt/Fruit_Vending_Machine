@@ -13,6 +13,6 @@ public class MachineSlotMapper {
         // A parent proxy's identifier is available without initializing its collections.
         return new MachineSlotResponse(slot.getId(), slot.getMachine().getId(), slot.getSlotCode(),
                 slot.getCapacity(), slot.getLowStockThreshold(), slot.getLowStockThreshold() == null ? inheritedThreshold : slot.getLowStockThreshold(),
-                slot.getRefillTarget(), ThresholdResolver.refillTarget(slot.getRefillTarget(), slot.getCapacity()), slot.getStatus(), slot.isRefillGateOpen(), slot.isColumnOpen(), slot.getCreatedAt(), slot.getUpdatedAt());
+                slot.getRefillTarget(), ThresholdResolver.refillTarget(slot.getRefillTarget(), slot.getCapacity()), slot.getStatus(), slot.isLowerOpen(), slot.isUpperOpen(), slot.isHeadReady(), slot.getCreatedAt(), slot.getUpdatedAt());
     }
 }

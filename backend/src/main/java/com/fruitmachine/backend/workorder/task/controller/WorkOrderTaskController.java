@@ -47,7 +47,7 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
     @Operation(operationId = "listWorkOrderTasks", summary = "List the tasks of a work order",
             description = "WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, "
-                    + "requiresEmptyColumn, the maintenance command operations the command endpoint would accept now (allowedOperations) or why none "
+                    + "the gates (lowerOpen, upperOpen, headReady), the column controls that make sense now (allowedOperations) or why none "
                     + "(blockedReason), and the commands done for it. Ordered by slot code, then type.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Tasks of the work order")
     public ResponseEntity<ApiResponse<List<WorkOrderTaskResponse>>> list(@PathVariable @Parameter(description = "Work order UUID.") UUID id) {
@@ -59,8 +59,8 @@ public class WorkOrderTaskController {
     @Operation(operationId = "addWorkOrderTask", summary = "Add a task to a work order",
             description = "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine "
                     + "(400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 "
-                    + "ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that "
-                    + "REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task).")
+                    + "ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE "
+                    + "(optional reasonHint) and CLEAR_JAM; the older types are 400 TASK_TYPE_RETIRED.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Task added"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_DUPLICATE or INVALID_WORK_ORDER_TRANSITION (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -101,9 +101,9 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "completeWorkOrderTask", summary = "Mark a task done",
             description = "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). "
-                    + "REMOVE_DAMAGED: always; GATE_SERVICE: refill gate closed; REMOVE_EXPIRED / REMOVE_JAMMED / EMPTY_COLUMN only when their condition "
-                    + "holds (no bowl left in scope; EMPTY_COLUMN also closed), else 409 TASK_CONDITION_NOT_MET with the remaining bowls. Those three "
-                    + "also complete automatically when their condition is met.")
+                    + "Issue #118: the gates of the column must be closed; REFILL and REMOVE may then be marked done by hand, CLEAR_JAM only without a jammed "
+                    + "bowl and with a bowl in the selling position, else 409 TASK_CONDITION_NOT_MET. Tasks also complete by themselves: REFILL when its restock "
+                    + "lines are loaded as planned, REMOVE when no bowl of its hint is left (no hint: the column is empty), CLEAR_JAM as above.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task DONE"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN, TASK_CONDITION_NOT_MET or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

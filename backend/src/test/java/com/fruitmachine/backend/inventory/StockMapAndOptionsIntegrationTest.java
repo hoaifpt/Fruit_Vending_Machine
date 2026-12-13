@@ -125,12 +125,12 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE id = ?", bowls.get(0));
         jdbc.update("UPDATE inventory_items SET status = 'DISPENSE_FAILED' WHERE id = ?", bowls.get(1));
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(2));
-        // B: one bowl of another product whose batch expired, still AVAILABLE; its refill gate is open.
+        // B: one bowl of another product whose batch expired, still AVAILABLE; its upper gate is open.
         UUID old = fixtures.batch(mango, 1, staff.token());
         jdbc.update("UPDATE inventory_items SET batch_id = ? WHERE id = (SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at DESC, id DESC LIMIT 1)", old, b);
         jdbc.update("UPDATE product_batches SET manufactured_at = now() - interval '2 days', expires_at = ? WHERE id = ?", Timestamp.from(clock.instant().minusSeconds(60)), old);
-        jdbc.update("UPDATE machine_slots SET refill_gate_open = TRUE WHERE id = ?", b);
-        jdbc.update("UPDATE machine_slots SET status = 'INACTIVE', column_open = TRUE, column_opened_at = now() WHERE id = ?", c);
+        jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", b);
+        jdbc.update("UPDATE machine_slots SET status = 'INACTIVE', lower_open = TRUE, upper_open = TRUE, head_ready = FALSE, gates_opened_at = now() WHERE id = ?", c);
 
         var map = fixtures.api("GET", "/api/v1/machines/" + machine + "/stock-map", null, staff.token(), 200);
         assertThat(map.path("machineId").asText()).isEqualTo(machine.toString());
@@ -156,14 +156,16 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(first.path("products")).hasSize(1);
         assertThat(first.path("products").get(0).path("count").asLong()).isEqualTo(5);
         var second = slot(map, "B");
-        assertThat(second.path("refillGateOpen").asBoolean()).isTrue();
-        assertThat(second.path("columnOpen").asBoolean()).isFalse();
+        assertThat(second.path("upperOpen").asBoolean()).isTrue();
+        assertThat(second.path("lowerOpen").asBoolean()).isFalse();
         assertThat(second.path("counts").path("available").asLong()).isEqualTo(2);
         assertThat(second.path("counts").path("sellable").asLong()).as("the expired bowl is not sellable").isEqualTo(1);
         assertThat(texts(second.path("products"), "productId")).containsExactlyInAnyOrder(mango.toString(), melon.toString());
         var third = slot(fixtures.api("GET", "/api/v1/machines/" + empty + "/stock-map", null, staff.token(), 200), "A");
         assertThat(third.path("counts").path("available").asLong()).isZero();
-        assertThat(third.path("columnOpen").asBoolean()).isTrue();
+        assertThat(third.path("lowerOpen").asBoolean() && third.path("upperOpen").asBoolean()).isTrue();
+        assertThat(third.path("headReady").asBoolean()).isFalse();
+        assertThat(second.path("headReady").asBoolean()).isTrue();
         assertThat(third.path("status").asText()).isEqualTo("INACTIVE");
         assertThat(third.path("head").isNull()).isTrue();
         assertThat(third.path("products")).isEmpty();

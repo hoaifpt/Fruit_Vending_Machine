@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.restock.service;
 
+import com.fruitmachine.backend.machine.service.FirmwareVersion;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -39,7 +40,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * Loading bowls against a restock line (issue #68 §4.2). Lock order: Product, Batch, Machine, Slot (the global loading order), then
+ * Loading bowls against a restock line (issue #68 §4.2), for machines without a remote upper gate only since issue #118 (RestockLoads). Lock order: Product, Batch, Machine, Slot (the global loading order), then
  * the WorkOrder and the line. Bowls get strictly increasing loaded_at so the column's FIFO order is the loading order.
  */
 @Service
@@ -51,6 +52,8 @@ public class RestockExecutionService {
     public static final String BATCH_EXPIRED = "BATCH_EXPIRED";
     public static final String EXPIRY_INVERSION = "EXPIRY_INVERSION";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
+
+    public static final String USE_CLOSE_UPPER = "USE_CLOSE_UPPER";
 
     private final RestockLineRepository lines;
     private final RestockQueries queries;
@@ -64,6 +67,7 @@ public class RestockExecutionService {
     private final UserRepository users;
     private final OrderProperties orders;
     private final Clock clock;
+    private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
     private final jakarta.persistence.EntityManager entityManager;
 
     @Transactional
@@ -83,6 +87,9 @@ public class RestockExecutionService {
         RestockPlanningService.requireRestock(order);
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
             throw RestockPlanningService.conflict(WORK_ORDER_NOT_IN_PROGRESS, "check in before loading (status " + order.getStatus() + ")");
+        // Issue #118: where the upper gate opens on command, the loads are entered when it is closed.
+        if (FirmwareVersion.hasUpperGate(machine.getFirmwareVersion()))
+            throw RestockPlanningService.conflict(USE_CLOSE_UPPER, "open the upper gate (OPEN_UPPER), load, and send the loads with CLOSE_UPPER");
         RestockLine line = lines.findForUpdateById(lineId).orElseThrow();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
@@ -107,6 +114,7 @@ public class RestockExecutionService {
         var loaded = loader.load(batch, slot, machine.getId(), request.quantity(), actor, line.getId(), "Restock " + order.getCode(), now, true);
         line.setLoadedQuantity(line.getLoadedQuantity() + loaded.size());
         lines.flush();
+        taskProgress.slotChanged(slot.getId(), now);
         workOrders.recordNote(order, "Loaded " + loaded.size() + " x batch " + batch.getBatchCode() + " into " + slot.getSlotCode(),
                 JsonNodeFactory.instance.objectNode().put("lineId", line.getId().toString()).put("batchId", batch.getId().toString())
                         .put("batchCode", batch.getBatchCode()).put("quantity", loaded.size()).put("slotCode", slot.getSlotCode()));

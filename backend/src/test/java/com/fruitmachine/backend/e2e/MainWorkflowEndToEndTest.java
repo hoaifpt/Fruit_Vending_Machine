@@ -202,7 +202,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         JsonNode tasks = fixtures.api("GET", wo + "/tasks", null, staff.token(), 200);
         assertThat(tasks).anySatisfy(t -> {
             assertThat(t.path("slotId").asText()).isEqualTo(slotA.toString());
-            assertThat(t.path("type").asText()).isEqualTo("EMPTY_COLUMN");
+            assertThat(t.path("type").asText()).isEqualTo("REMOVE");
         });
 
         // Staff: accept and check in with a photo (the machine stops selling), empty column A through the machine, register a batch, load both lines.
@@ -211,19 +211,25 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("MAINTENANCE");
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isFalse();
 
-        maintenanceCommand(slotA, Map.of("operation", "EMPTY_COLUMN", "workOrderId", order.path("id").asText()));
-        awaitValue(() -> jdbc.queryForObject("SELECT column_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.TRUE::equals,
+        maintenanceCommand(slotA, Map.of("operation", "OPEN_ALL", "workOrderId", order.path("id").asText()));
+        awaitValue(() -> jdbc.queryForObject("SELECT lower_open AND upper_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.TRUE::equals,
                 "the machine opened column A");
-        maintenanceCommand(slotA, Map.of("operation", "CLOSE_COLUMN", "workOrderId", order.path("id").asText()));
-        awaitValue(() -> jdbc.queryForObject("SELECT column_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.FALSE::equals,
+        maintenanceCommand(slotA, Map.of("operation", "CLOSE_ALL", "removedCount", 2, "reason", "EXPIRED", "workOrderId", order.path("id").asText()));
+        awaitValue(() -> jdbc.queryForObject("SELECT lower_open AND upper_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.FALSE::equals,
                 "the machine closed column A");
         assertThat(count("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", slotA)).isEqualTo(2);
         assertThat(device.events).contains("MAINTENANCE_EMPTY_COLUMN_COMPLETED", "MAINTENANCE_CLOSE_COLUMN_COMPLETED");
         assertThat(fixtures.api("GET", wo + "/tasks", null, staff.token(), 200)).anySatisfy(t -> assertThat(t.path("status").asText()).isEqualTo("DONE"));
 
         UUID batch = fixtures.batch(product, 11, staff.token());
-        fixtures.api("POST", wo + "/restock-lines/" + lineA.path("id").asText() + "/loads", Map.of("batchId", batch, "quantity", 6), staff.token(), 201);
-        fixtures.api("POST", wo + "/restock-lines/" + lineB.path("id").asText() + "/loads", Map.of("batchId", batch, "quantity", 5), staff.token(), 201);
+        for (var fill : List.of(Map.entry(lineA, 6), Map.entry(lineB, 5))) {
+            UUID slot = UUID.fromString(fill.getKey().path("slotId").asText());
+            maintenanceCommand(slot, Map.of("operation", "OPEN_UPPER", "workOrderId", workOrderId));
+            awaitValue(() -> jdbc.queryForObject("SELECT upper_open FROM machine_slots WHERE id = ?", Boolean.class, slot), Boolean.TRUE::equals, "the machine opened the upper gate");
+            maintenanceCommand(slot, Map.of("operation", "CLOSE_UPPER", "workOrderId", workOrderId,
+                    "loads", List.of(Map.of("lineId", fill.getKey().path("id").asText(), "batchId", batch, "quantity", fill.getValue()))));
+            awaitValue(() -> jdbc.queryForObject("SELECT upper_open FROM machine_slots WHERE id = ?", Boolean.class, slot), Boolean.FALSE::equals, "the machine closed the upper gate");
+        }
 
         // Staff checks out with a photo: done at once, the stock alerts close and the machine sells again without an Admin.
         JsonNode done = fixtures.finishWork(workOrderId, "Đã nạp đủ hai cột", staff.token());
@@ -397,7 +403,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         }
 
         void heartbeat() throws Exception {
-            publish("heartbeat", Map.of("state", "ONLINE", "uptimeSeconds", 60, "wifiRssi", -50, "freeHeap", 20000, "firmwareVersion", "0.4.0"));
+            publish("heartbeat", Map.of("state", "ONLINE", "uptimeSeconds", 60, "wifiRssi", -50, "freeHeap", 20000, "firmwareVersion", "0.5.0"));
         }
 
         /** The backend subscribes in the background after start-up: repeat the first heartbeat until it arrives. */

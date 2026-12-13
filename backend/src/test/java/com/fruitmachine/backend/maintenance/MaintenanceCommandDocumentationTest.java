@@ -73,7 +73,9 @@ class MaintenanceCommandDocumentationTest {
         assertThat(actual.at("/paths/~1api~1v1~1machines~1{machineId}~1reset/post/x-required-permission").asText()).isEqualTo("MACHINE_RESET");
         assertThat(actual.at("/paths/~1api~1v1~1maintenance-commands/get/x-required-permission").asText()).isEqualTo("MAINTENANCE_COMMAND_READ");
         assertThat(actual.at("/paths/~1api~1v1~1maintenance-commands~1{id}~1reconcile/post/x-required-permission").asText()).isEqualTo("MAINTENANCE_COMMAND_EXECUTE");
-        assertThat(actual.at("/components/schemas/MachineSlotResponse/properties").has("refillGateOpen")).isTrue();
+        assertThat(actual.at("/components/schemas/MachineSlotResponse/properties").fieldNames()).toIterable().contains("lowerOpen", "upperOpen", "headReady").doesNotContain("refillGateOpen", "columnOpen");
+        assertThat(actual.at("/components/schemas/CreateMaintenanceCommandRequest/properties/operation/enum")).extracting(JsonNode::asText)
+                .containsExactly("OPEN_LOWER", "CLOSE_LOWER", "OPEN_UPPER", "CLOSE_UPPER", "OPEN_ALL", "CLOSE_ALL", "FEED_ONE");
     }
 
     private void collect(JsonNode root, JsonNode node, List<String> found) {

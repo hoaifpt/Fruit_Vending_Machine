@@ -65,7 +65,7 @@ public class RestockSuggestionService {
             if ("AVAILABLE".equals(head) && s.getHeadExpiresAt() != null && !s.getHeadExpiresAt().isAfter(now)) head = "EXPIRED";
             boolean headSellable = "AVAILABLE".equals(head) && !s.getHeadBlocked() && s.getHeadExpiresAt() != null && s.getHeadExpiresAt().isAfter(hold);
             boolean headBlocks = head != null && !headSellable && !"RESERVED".equals(head);
-            long sellable = headSellable && active && !s.getRefillGateOpen() ? s.getAvailable() : 0;
+            long sellable = headSellable && active && !s.getLowerOpen() && !s.getUpperOpen() && s.getHeadReady() ? s.getAvailable() : 0;
             int capacity = s.getCapacity();
             int threshold = s.getLowStockThreshold() == null ? inherited : s.getLowStockThreshold();
             int target = ThresholdResolver.refillTarget(s.getRefillTarget(), capacity);
@@ -89,7 +89,7 @@ public class RestockSuggestionService {
                     s.getProductId() == null ? s.getLastProductName() : s.getProductName());
             var batch = load <= 0 || toLoad == null ? null : batch(batches.getOrDefault(toLoad.id(), List.of()), load);
             List<String> alerts = s.getAlertTypes() == null ? List.of() : Arrays.asList(s.getAlertTypes().split(","));
-            return new RestockSuggestionResponse.SlotSuggestion(s.getSlotId(), s.getSlotCode(), capacity, s.getSlotStatus(), s.getRefillGateOpen(),
+            return new RestockSuggestionResponse.SlotSuggestion(s.getSlotId(), s.getSlotCode(), capacity, s.getSlotStatus(), s.getLowerOpen(), s.getUpperOpen(), s.getHeadReady(),
                     s.getPhysical(), sellable, s.getExpired(), s.getExpiringToday(), s.getFailed(), head, product, action, load, alerts, threshold, target,
                     toLoad, batch == null ? null : batch.id(), batch == null ? null : batch.code(), batch,
                     load > 0 && toLoad != null && (batch == null || batch.remaining() < load), s.getBlocked());

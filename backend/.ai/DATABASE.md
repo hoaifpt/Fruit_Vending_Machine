@@ -654,3 +654,16 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Hand-over history: `inventory_transactions` type SALE, reason `HANDED_OVER`, performed_by = who did it, reference_id = the command, task or work
   order (as for a removal, so the work log finds it), not the order.
 - `customer_reports.resolution` gains DELIVERED_MANUALLY (written by the system only).
+
+## 44. Issue #118 — V41 six column controls
+
+- Stops (exception) while a maintenance command is PENDING, SENT, ACCEPTED or NEEDS_RECONCILIATION. Replaces the gate parts of §§ on V19 and V31 above.
+- `machine_slots`: `lower_open`, `upper_open`, `gates_opened_at`, `gates_open_reminded_at` (CHECK ck_machine_slots_gates) instead of `column_open*` and
+  `refill_gate_open`; `head_ready` (default TRUE): a bowl lies in the selling position, or the column is empty.
+- `maintenance_commands.operation`: OPEN_LOWER, CLOSE_LOWER, OPEN_UPPER, CLOSE_UPPER, OPEN_ALL, CLOSE_ALL, FEED_ONE, RESET; REMOVE_ITEM is history. Old rows renamed
+  (EMPTY_COLUMN → OPEN_ALL, CLOSE_COLUMN → CLOSE_ALL, OPEN_REFILL → OPEN_UPPER, CLOSE_REFILL → CLOSE_UPPER). `count_mismatch` new; `removed_count` holds what the
+  person entered, then what was booked; a reason is required only with removed bowls; parent only on closes; `handed_to_order_id` also on CLOSE_LOWER;
+  reason BATCH_BLOCKED.
+- `maintenance_command_loads` (command, restock line, batch, position, quantity, expiry_inversion_acknowledged), UNIQUE (command, line, batch).
+- `work_order_tasks` / `maintenance_plan_task_templates`: types REFILL, REMOVE, CLEAR_JAM and `reason_hint` (REMOVE only: EXPIRED, DAMAGED, BATCH_BLOCKED). OPEN tasks
+  converted, one REMOVE per work order and slot (the others SKIPPED "merged into REMOVE"), GATE_SERVICE skipped; finished tasks keep their old type.

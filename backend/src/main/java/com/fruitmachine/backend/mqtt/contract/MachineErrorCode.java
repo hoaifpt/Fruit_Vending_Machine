@@ -9,7 +9,7 @@ public final class MachineErrorCode {
     public enum Reason {
         BUSY, CONTROLLER_FAULT, INVALID_COMMAND_ID, INVALID_COLUMN, UNSUPPORTED_SCHEMA, MANUAL_STOP, NO_BOWL_DETECTED,
         MULTIPLE_BOWLS_DETECTED, INTERRUPTED_BY_REBOOT,
-        /** Issue #91: a column is open; only MAINTENANCE_CLOSE_COLUMN and RESET run. */
+        /** Issues #91, #118: a gate is open; only closes, RESET and controls of that column run. */
         COLUMN_OPEN
     }
 

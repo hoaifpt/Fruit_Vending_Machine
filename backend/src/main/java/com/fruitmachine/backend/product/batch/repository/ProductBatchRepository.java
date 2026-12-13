@@ -36,4 +36,15 @@ public interface ProductBatchRepository extends JpaRepository<ProductBatch, UUID
     List<com.fruitmachine.backend.product.batch.dto.ProductBatchOptionResponse> findOptions(@Param("anyProduct") boolean anyProduct,
             @Param("productId") UUID productId, @Param("needle") String needle, @Param("includeExpired") boolean includeExpired,
             @Param("includeInactive") boolean includeInactive, @Param("now") java.time.Instant now, Limit limit);
+
+    interface Loadable {
+        UUID getId(); long getRemaining();
+    }
+
+    /** Issue #118: batches of the product with bowls not loaded yet, on sale and valid beyond {@code after}, the first to expire first. */
+    @Query("""
+            select b.id as id, b.quantity - (select count(i) from InventoryItem i where i.batch = b) as remaining from ProductBatch b
+            where b.product.id = :productId and b.saleBlocked = false and b.expiresAt > :after
+              and (select count(i) from InventoryItem i where i.batch = b) < b.quantity order by b.expiresAt, b.batchCode""")
+    List<Loadable> findLoadable(@Param("productId") UUID productId, @Param("after") java.time.Instant after, Limit limit);
 }

@@ -217,15 +217,15 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.checkOut(id(order), Map.of("resultNote", "x", "resolveLinkedAlerts", false), staff.token(), 400);
         fixtures.checkOut(id(order), data, admin.token(), 404);
 
-        jdbc.update("UPDATE machine_slots SET column_open = TRUE, column_opened_at = now() WHERE id = ?", slot);
+        jdbc.update("UPDATE machine_slots SET lower_open = TRUE, upper_open = TRUE, gates_opened_at = now() WHERE id = ?", slot);
         var open = fixtures.checkOut(id(order), data, staff.token(), 409);
-        assertThat(code(open)).isEqualTo("COLUMN_OPEN");
-        assertThat(open.path("message").asText()).contains("A");
-        jdbc.update("UPDATE machine_slots SET column_open = FALSE, column_opened_at = NULL, refill_gate_open = TRUE WHERE id = ?", slot);
-        assertThat(code(fixtures.checkOut(id(order), data, staff.token(), 409))).isEqualTo("REFILL_GATE_OPEN");
-        jdbc.update("UPDATE machine_slots SET refill_gate_open = FALSE WHERE id = ?", slot);
+        assertThat(code(open)).isEqualTo("GATES_OPEN");
+        assertThat(open.path("message").asText()).contains("A (lower, upper)");
+        jdbc.update("UPDATE machine_slots SET lower_open = FALSE WHERE id = ?", slot);
+        assertThat(code(fixtures.checkOut(id(order), data, staff.token(), 409))).isEqualTo("GATES_OPEN");
+        jdbc.update("UPDATE machine_slots SET upper_open = FALSE, gates_opened_at = NULL WHERE id = ?", slot);
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, requested_by, idempotency_key) "
-                + "VALUES (?, ?, ?, 'CLOSE_REFILL', 'SENT', ?, 'check-out-key')", "MC-co" + UUID.randomUUID().toString().substring(0, 8), machine, slot, staff.id());
+                + "VALUES (?, ?, ?, 'CLOSE_UPPER', 'SENT', ?, 'check-out-key')", "MC-co" + UUID.randomUUID().toString().substring(0, 8), machine, slot, staff.id());
         assertThat(code(fixtures.checkOut(id(order), data, staff.token(), 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
         jdbc.update("UPDATE maintenance_commands SET status = 'FAILED', finished_at = now() WHERE machine_id = ?", machine);
         assertThat(status(order)).isEqualTo("IN_PROGRESS");
@@ -280,7 +280,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         UUID alert = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING);
         var order = fixtures.api("POST", BASE, Map.of("type", "RESTOCK", "machineId", machine, "title", "Nạp", "assigneeId", staff.id(),
                 "restockLines", List.of(Map.of("slotId", slot, "productId", product, "plannedQuantity", 3)),
-                "tasks", List.of(Map.of("slotId", slot, "type", "REMOVE_DAMAGED"))), admin.token(), 201);
+                "tasks", List.of(Map.of("slotId", slot, "type", "REMOVE"))), admin.token(), 201);
         link(order, alert);
         String path = BASE + "/" + id(order);
         assertThat(code(fixtures.response("GET", path + "/work-log", null, staff.token(), 409))).isEqualTo("WORK_ORDER_NOT_FINISHED");
@@ -294,7 +294,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         String task = fixtures.api("GET", path + "/tasks", null, staff.token(), 200).get(0).path("id").asText();
         fixtures.api("POST", path + "/tasks/" + task + "/done", null, staff.token(), 200);
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, failure_reason, requested_by, idempotency_key, work_order_id, finished_at, bowl_count) "
-                + "VALUES (?, ?, ?, 'OPEN_REFILL', 'FAILED', 'NO_ANSWER', ?, 'work-log-key', ?, now(), 1)", "MC-lg" + UUID.randomUUID().toString().substring(0, 8), machine, slot,
+                + "VALUES (?, ?, ?, 'OPEN_UPPER', 'FAILED', 'NO_ANSWER', ?, 'work-log-key', ?, now(), 1)", "MC-lg" + UUID.randomUUID().toString().substring(0, 8), machine, slot,
                 staff.id(), uuid(order));
         // 23 minutes at the machine.
         jdbc.update("UPDATE work_orders SET created_at = created_at - interval '1 hour', started_at = now() - interval '23 minutes 5 seconds', "
@@ -316,7 +316,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
             assertThat(log.path("otherPhotos")).isEmpty();
             assertThat(log.path("commands")).hasSize(1);
             assertThat(log.at("/commands/0/slotCode").asText()).isEqualTo("A");
-            assertThat(log.at("/commands/0/operation").asText()).isEqualTo("OPEN_REFILL");
+            assertThat(log.at("/commands/0/operation").asText()).isEqualTo("OPEN_UPPER");
             assertThat(log.at("/commands/0/failureReason").asText()).isEqualTo("NO_ANSWER");
             assertThat(log.path("stock")).hasSize(1);
             assertThat(log.at("/stock/0/loaded").asInt()).isEqualTo(3);

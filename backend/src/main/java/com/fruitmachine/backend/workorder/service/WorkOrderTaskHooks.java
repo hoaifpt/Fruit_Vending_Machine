@@ -11,14 +11,14 @@ import java.util.UUID;
 /** Issue #93: what WorkOrderService needs from the task feature (implemented by WorkOrderTaskService; resolved lazily to avoid a cycle). */
 public interface WorkOrderTaskHooks {
     /**
-     * Default tasks for an alert handled by the work order (PRODUCT_EXPIRED → REMOVE_EXPIRED, DISPENSE_FAILED → REMOVE_JAMMED on the alert's
-     * slot, + EMPTY_COLUMN when REMOVE_ITEM cannot reach every bowl). {@code actor} null: added by the system. {@code strict}: an assignee
+     * Default tasks for an alert handled by the work order (PRODUCT_EXPIRED → REMOVE with EXPIRED, DISPENSE_FAILED → CLEAR_JAM, on the
+     * alert's slot). {@code actor} null: added by the system. {@code strict}: an assignee
      * who cannot operate the machine is a 400; otherwise the defaults are left out.
      */
     void alertDefaults(WorkOrder order, Alert alert, User actor, boolean strict);
 
-    /** Issue #114: one EMPTY_COLUMN task per slot on a work order the system just created. */
-    void emptyColumns(WorkOrder order, Collection<UUID> slotIds, String instructions);
+    /** Issue #114: one REMOVE task (BATCH_BLOCKED, issue #118) per slot on a work order the system just created. */
+    void recallBatch(WorkOrder order, Collection<UUID> slotIds, String instructions);
 
     Map<UUID, WorkOrderTaskSummary> summaries(Collection<UUID> workOrderIds);
 

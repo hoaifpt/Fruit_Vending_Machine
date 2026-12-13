@@ -76,7 +76,7 @@ started before #93 keep the old rule):
 
 | Operation | Permission | ADMIN | STAFF |
 | --- | --- | :-: | :-: |
-| REMOVE_ITEM, EMPTY_COLUMN, CLOSE_COLUMN, OPEN_REFILL, CLOSE_REFILL (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
+| OPEN / CLOSE of LOWER, UPPER, ALL and FEED_ONE (maintenance command, `workOrderId` required) | `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
 | reconcile a maintenance command | `MAINTENANCE_COMMAND_EXECUTE` | ✓ | ✓ |
 | manual removal `POST /api/v1/inventory/{id}/remove` (`workOrderId` required) | `INVENTORY_REMOVE_EXECUTE` | ✓ | ✓ |
 | RESET a controller fault | `MACHINE_RESET` | ✓ | |

@@ -27,6 +27,7 @@ public class MachineSlotService {
     private final MachineRepository machines;
     private final MachineSlotRepository slots;
     private final MachineSlotMapper mapper;
+    private final Gates gates;
     private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
 
     @Transactional(readOnly = true)
@@ -82,13 +83,8 @@ public class MachineSlotService {
     public MachineSlotResponse updateStatus(UUID machineId, UUID slotId, @Valid UpdateMachineSlotStatusRequest request) {
         requireMachine(machineId);
         var slot = slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound);
-        if (request.status() == SlotStatus.ACTIVE && slot.isRefillGateOpen())
-            throw new ConflictException("REFILL_GATE_OPEN: close the refill gate (CLOSE_REFILL) before activating the slot");
-        if (request.status() == SlotStatus.ACTIVE) {
-            // Issue #91: an open column (any column of the machine: they share the bowl sensor) blocks activation.
-            var open = slots.findOpenColumnCodes(machineId);
-            if (!open.isEmpty()) throw new ConflictException("COLUMN_OPEN: column " + String.join(", ", open) + " of this machine is open; close it (CLOSE_COLUMN) first");
-        }
+        // Issues #91, #118: any open gate of the machine blocks activation (the columns share the bowl sensor).
+        if (request.status() == SlotStatus.ACTIVE) gates.requireClosed(machineId);
         slot.setStatus(request.status());
         slots.flush();
         return response(slot);

@@ -52,7 +52,7 @@ public class TaskProgress {
         MachineSlot slot = slots.findById(slotId).orElseThrow();
         var counts = tasks.countSlot(slotId, now);
         for (WorkOrderTask task : open) {
-            if (!TaskConditions.met(task.getType(), counts, slot)) continue;
+            if (!TaskConditions.met(task, counts, slot, tasks.restockLinesLoaded(task.getWorkOrderId(), slotId))) continue;
             task.setStatus(WorkOrderTaskStatus.DONE);
             task.setDoneAt(now);
             task.setDoneBy(null);

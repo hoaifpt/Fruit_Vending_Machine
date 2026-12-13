@@ -104,10 +104,14 @@ public class InventoryService {
             reference = workOrder.getId();
             reason = request.reason();
         } else {
-            var decision = taskScope.forManualRemoval(workOrder, slot, item, request.taskId(), request.reason(), request.note());
-            task = decision.task().getId();
+            var used = taskScope.forManualRemoval(workOrder, slot, item, request.taskId(), clock.instant());
+            if (request.handedToCustomer() != null && used.getType() != com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.CLEAR_JAM)
+                throw com.fruitmachine.backend.order.service.ManualDeliveryService.notAllowed("a bowl is handed over for a CLEAR_JAM task, not " + used.getType());
+            var why = request.reason() == null ? com.fruitmachine.backend.workorder.task.service.TaskScope.defaultReason(workOrder, used) : maintenanceReason(request.reason());
+            com.fruitmachine.backend.workorder.task.service.TaskScope.requireNote(why, request.note());
+            task = used.getId();
             reference = task;
-            reason = decision.reason().name() + (request.note() == null ? "" : ": " + request.note());
+            reason = why.name() + (request.note() == null ? "" : ": " + request.note());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (order != null) {
@@ -120,9 +124,18 @@ public class InventoryService {
                     reference, actor, reason.length() > 500 ? reason.substring(0, 500) : reason, before, InventoryStatus.REMOVED);
         }
         items.flush(); history.flush();
+        // Issue #118: an empty column has nothing to move into the selling position.
+        if (slot != null && items.countBySlotIdAndStatusIn(slotId, InventoryLoader.PHYSICAL) == 0) slot.setHeadReady(true);
         if (task != null) taskProgress.removed(task, 1);
         taskProgress.slotChanged(slotId, now);
         return mapper.item(item, now, discountWindow(now));
+    }
+    private static com.fruitmachine.backend.maintenance.enums.MaintenanceReason maintenanceReason(String reason) {
+        try {
+            return com.fruitmachine.backend.maintenance.enums.MaintenanceReason.valueOf(reason);
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("reason must be one of " + java.util.Arrays.toString(com.fruitmachine.backend.maintenance.enums.MaintenanceReason.values()));
+        }
     }
     private User actor() {
         var principal = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();

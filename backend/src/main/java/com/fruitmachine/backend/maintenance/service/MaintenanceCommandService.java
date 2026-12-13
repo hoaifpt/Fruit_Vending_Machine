@@ -1,7 +1,16 @@
 package com.fruitmachine.backend.maintenance.service;
 
+import com.fruitmachine.backend.machine.service.FirmwareVersion;
+import com.fruitmachine.backend.machine.service.Gates;
+import com.fruitmachine.backend.maintenance.dto.MaintenanceLoadInput;
+import com.fruitmachine.backend.maintenance.entity.MaintenanceCommandLoad;
+import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandLoadRepository;
+import com.fruitmachine.backend.order.repository.OrderRepository;
+import com.fruitmachine.backend.restock.service.RestockLoads;
+import com.fruitmachine.backend.workorder.task.entity.WorkOrderTask;
+import com.fruitmachine.backend.workorder.task.service.TaskScope;
+import org.springframework.security.access.AccessDeniedException;
 import com.fruitmachine.backend.order.service.ManualDeliveryService;
-import com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.notification.service.NotificationPublisher;
 import com.fruitmachine.backend.notification.service.NotificationRequest;
@@ -93,26 +102,24 @@ public class MaintenanceCommandService {
     public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
     public static final String MACHINE_OFFLINE = "MACHINE_OFFLINE";
     public static final String SLOT_HAS_RESERVED_ITEM = "SLOT_HAS_RESERVED_ITEM";
-    public static final String NOT_HEAD_ITEM = "NOT_HEAD_ITEM";
     public static final String SLOT_EMPTY = "SLOT_EMPTY";
-    public static final String HEAD_NOT_REMOVABLE = "HEAD_NOT_REMOVABLE";
-    public static final String REFILL_GATE_OPEN = "REFILL_GATE_OPEN";
     public static final String IDEMPOTENCY_KEY_REUSED = "IDEMPOTENCY_KEY_REUSED";
     public static final String NOT_RECONCILABLE = "NOT_RECONCILABLE";
     public static final String EFFECT_NOT_POSSIBLE = "EFFECT_NOT_POSSIBLE";
     public static final String AUDIT_RECONCILED = "MAINTENANCE_COMMAND_RECONCILED";
     public static final String WORK_ORDER_OTHER_MACHINE = "WORK_ORDER_OTHER_MACHINE";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
-    /** Issue #91: a column of the machine is open (both gates); only CLOSE_COLUMN (and RESET) may run. */
-    public static final String COLUMN_OPEN = MachineErrorCode.Reason.COLUMN_OPEN.name();
-    /** Issue #91: CLOSE_COLUMN on a column that is not open and has no uncertain EMPTY_COLUMN to close. */
-    public static final String COLUMN_NOT_OPEN = "COLUMN_NOT_OPEN";
-    /** Issue #91: machine history event (source BACKEND) when BOOT reports a column open the backend thought closed. */
-    public static final String EVENT_COLUMN_OPEN_AT_BOOT = "BACKEND_COLUMN_OPEN_AT_BOOT";
+    /** Issue #118: REMOVE_ITEM became OPEN_LOWER, CLOSE_LOWER and FEED_ONE. */
+    public static final String OPERATION_RETIRED = "OPERATION_RETIRED";
+    /** Issue #118: the machine runs firmware older than 0.5.0 (or never reported one). */
+    public static final String FIRMWARE_UNSUPPORTED = "FIRMWARE_UNSUPPORTED";
+    public static final String REMOVED_COUNT_EXCEEDS_STOCK = "REMOVED_COUNT_EXCEEDS_STOCK";
+    public static final String LOADS_NOT_POSSIBLE = "LOADS_NOT_POSSIBLE";
+    /** Issues #91, #118: machine history event (source BACKEND) when BOOT reports gates other than the backend thought. */
+    public static final String EVENT_GATES_AT_BOOT = "BACKEND_GATES_CHANGED_AT_BOOT";
 
     public static final String ACCEPT_TIMEOUT = "ACCEPT_TIMEOUT";
     public static final String COMPLETE_TIMEOUT = "COMPLETE_TIMEOUT";
-    public static final String HEAD_CHANGED = "HEAD_CHANGED";
     public static final String ACCEPTED_AFTER_TIMEOUT = "ACCEPTED_AFTER_TIMEOUT";
     public static final String MACHINE_LEFT_MAINTENANCE = "MACHINE_LEFT_MAINTENANCE";
     static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
@@ -123,9 +130,6 @@ public class MaintenanceCommandService {
     private static final Set<String> NOT_EXECUTED_INVALID = Set.of(MachineErrorCode.Reason.INVALID_COMMAND_ID.name(),
             MachineErrorCode.Reason.INVALID_COLUMN.name(), MachineErrorCode.Reason.UNSUPPORTED_SCHEMA.name());
     private static final int MAX_PAGE_SIZE = 100;
-    /** Issue #91: an accepted EMPTY_COLUMN in one of these may have left the column open: a safety CLOSE_COLUMN is allowed. */
-    private static final Set<MaintenanceCommandStatus> UNCERTAIN = EnumSet.of(MaintenanceCommandStatus.NEEDS_RECONCILIATION,
-            MaintenanceCommandStatus.FAILED, MaintenanceCommandStatus.RECONCILED);
 
     public enum Outcome { APPLIED, DUPLICATE, IGNORED, UNKNOWN_COMMAND, WRONG_MACHINE }
 
@@ -149,10 +153,13 @@ public class MaintenanceCommandService {
     private final jakarta.persistence.EntityManager entityManager;
     private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
     private final ColumnOperationGuard columnGuard;
-    private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
+    private final TaskScope taskScope;
     private final com.fruitmachine.backend.machine.service.MachineEventRecorder machineEvents;
     private final NotificationPublisher publisher;
     private final ManualDeliveryService handOver;
+    private final OrderRepository orders;
+    private final RestockLoads restockLoads;
+    private final MaintenanceCommandLoadRepository commandLoads;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     /** Last delivery attempt per unfinished command, so the dispatcher re-sends only after resend-interval (single instance). */
     private final Map<UUID, Instant> lastAttempt = new ConcurrentHashMap<>();
@@ -163,27 +170,66 @@ public class MaintenanceCommandService {
     @PreAuthorize(Permissions.HAS_MAINTENANCE_COMMAND_EXECUTE)
     public Created create(UUID machineId, UUID slotId, String idempotencyKey, @Valid CreateMaintenanceCommandRequest request) {
         if (request.operation() == MaintenanceOperation.RESET) throw new BadRequestException("RESET is sent with POST /api/v1/machines/{machineId}/reset");
-        // Issue #93: the reason of REMOVE_ITEM / EMPTY_COLUMN is derived from the work order task (required only under the legacy scope).
-        // CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (checked once the parent is known).
-        if (!request.operation().needsReason() && request.operation() != MaintenanceOperation.CLOSE_COLUMN && request.reason() != null)
-            throw new BadRequestException("reason is only used when bowls are removed");
-        if (request.operation() != MaintenanceOperation.REMOVE_ITEM && request.inventoryItemId() != null)
-            throw new BadRequestException("inventoryItemId is only used with REMOVE_ITEM");
-        if (request.operation() != MaintenanceOperation.REMOVE_ITEM && request.handedToCustomer() != null)
-            throw new BadRequestException("handedToCustomer is only used with REMOVE_ITEM");
-        if (request.reason() == MaintenanceReason.OTHER && request.note() == null) throw new BadRequestException("note is required when reason is OTHER");
-        return createCommand(machineId, slotId, idempotencyKey, request.operation(), request.reason(), request.note(), request.inventoryItemId(), request.workOrderId(),
-                request.taskId(), request.handedToCustomer() == null ? null : request.handedToCustomer().orderId());
+        if (request.operation() == MaintenanceOperation.REMOVE_ITEM)
+            throw new BadRequestException(OPERATION_RETIRED + ": REMOVE_ITEM was replaced by OPEN_LOWER, CLOSE_LOWER and FEED_ONE");
+        Wanted wanted = new Wanted(request.operation(), request.reason(), request.note(), request.workOrderId(), request.taskId(),
+                request.handedToCustomer() == null ? null : request.handedToCustomer().orderId(), request.removedCount(), request.loads() == null ? List.of() : request.loads());
+        wanted.validate();
+        return createCommand(machineId, slotId, idempotencyKey, wanted);
     }
 
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_RESET)
     public Created reset(UUID machineId, String idempotencyKey, @Valid ResetMachineRequest request) {
-        return createCommand(machineId, null, idempotencyKey, MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null, null);
+        return createCommand(machineId, null, idempotencyKey,
+                new Wanted(MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null, null, List.of()));
     }
 
-    private Created createCommand(UUID machineId, UUID slotId, String idempotencyKey, MaintenanceOperation operation, MaintenanceReason reason,
-            String note, UUID inventoryItemId, UUID workOrderId, UUID taskId, UUID handedToOrderId) {
+    /** What the caller asked for; the body rules that need no data. */
+    private record Wanted(MaintenanceOperation operation, MaintenanceReason reason, String note, UUID workOrderId, UUID taskId, UUID handedToOrderId,
+            Integer removedCount, List<MaintenanceLoadInput> loads) {
+        void validate() {
+            boolean closesLower = operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL;
+            if (handedToOrderId != null && operation != MaintenanceOperation.CLOSE_LOWER) throw new BadRequestException("handedToCustomer is only used with CLOSE_LOWER");
+            if (!loads.isEmpty() && operation != MaintenanceOperation.CLOSE_UPPER) throw new BadRequestException("loads is only used with CLOSE_UPPER");
+            if (removedCount != null && !closesLower) throw new BadRequestException("removedCount is only used with CLOSE_LOWER and CLOSE_ALL");
+            if (removedCount != null && handedToOrderId != null) throw new BadRequestException("send removedCount or handedToCustomer, not both");
+            if (closesLower && removedCount == null && handedToOrderId == null)
+                throw new BadRequestException("removedCount is required: how many bowls were taken out (0 for none)");
+            if (operation == MaintenanceOperation.CLOSE_LOWER && removedCount != null && removedCount > 1)
+                throw new BadRequestException("removedCount must be 0 or 1 with CLOSE_LOWER; use OPEN_ALL and CLOSE_ALL for more bowls");
+            if (reason != null && (removedCount == null || removedCount == 0)) throw new BadRequestException("reason is only used when bowls are removed");
+            TaskScope.requireNote(reason, note);
+        }
+
+        /** The retry of a command; what the backend chose itself (reason, task, batch) may be left out. */
+        boolean matches(MaintenanceCommand command) {
+            return command.getOperation() == operation && (reason == null || reason == command.getReason()) && Objects.equals(note, command.getNote())
+                    && Objects.equals(workOrderId, command.getWorkOrderId()) && (taskId == null || taskId.equals(command.getTaskId()))
+                    && Objects.equals(handedToOrderId, command.getHandedToOrderId()) && sameCount(command) && sameLoads(command.getLoads());
+        }
+
+        private boolean sameCount(MaintenanceCommand command) {
+            if (handedToOrderId != null) return true;
+            Integer stored = command.getRemovedCount();
+            // Limited to the stock when it took effect.
+            return Objects.equals(removedCount, stored) || (command.isCountMismatch() && removedCount != null && stored != null && removedCount > stored);
+        }
+
+        private boolean sameLoads(List<MaintenanceCommandLoad> stored) {
+            if (stored.size() != loads.size()) return false;
+            for (int i = 0; i < loads.size(); i++) {
+                MaintenanceLoadInput load = loads.get(i);
+                MaintenanceCommandLoad saved = stored.get(i);
+                if (!load.lineId().equals(saved.getRestockLineId()) || load.quantity() != saved.getQuantity()
+                        || (load.batchId() != null && !load.batchId().equals(saved.getBatchId()))) return false;
+            }
+            return true;
+        }
+    }
+
+    private Created createCommand(UUID machineId, UUID slotId, String idempotencyKey, Wanted wanted) {
+        MaintenanceOperation operation = wanted.operation();
         if (idempotencyKey == null || !IDEMPOTENCY_KEY.matcher(idempotencyKey).matches())
             throw new BadRequestException("Idempotency-Key header is required: 8 to 64 characters of A-Z, a-z, 0-9, _ or -");
         User actor = actor();
@@ -191,31 +237,17 @@ public class MaintenanceCommandService {
         var existing = commands.findByRequestedByIdAndIdempotencyKey(actor.getId(), idempotencyKey);
         if (existing.isPresent()) {
             MaintenanceCommand command = existing.get();
-            boolean inherited = command.getParentCommandId() != null;
-            // Issue #93: a reason derived from the task may be left out of the retry.
-            boolean derived = !inherited && command.getTaskId() != null && command.getReason() != null;
-            boolean same = command.getMachineId().equals(machineId) && Objects.equals(command.getSlotId(), slotId) && command.getOperation() == operation
-                    && (inherited ? reason == null && note == null
-                        : derived ? (reason == null || command.getReason() == reason) && Objects.equals(command.getNote(), note)
-                        : command.getReason() == reason && Objects.equals(command.getNote(), note))
-                    && (taskId == null || taskId.equals(command.getTaskId()))
-                    && (inventoryItemId == null || inventoryItemId.equals(command.getTargetInventoryItemId()))
-                    && Objects.equals(command.getWorkOrderId(), workOrderId) && Objects.equals(command.getHandedToOrderId(), handedToOrderId);
-            if (!same) throw conflict(IDEMPOTENCY_KEY_REUSED, "this Idempotency-Key was already used for a different command");
+            if (!command.getMachineId().equals(machineId) || !Objects.equals(command.getSlotId(), slotId) || !wanted.matches(command))
+                throw conflict(IDEMPOTENCY_KEY_REUSED, "this Idempotency-Key was already used for a different command");
             return new Created(response(commands.findDetailsById(command.getId()).orElseThrow()), false);
         }
         Machine machine = machines.findForUpdateById(machineId).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
         MachineSlot slot = slotId == null ? null
                 : slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(() -> new ResourceNotFoundException("Slot not found in specified machine"));
         // Issue #89, #104: a column operation needs an IN_PROGRESS work order of this machine; assignee or manager (RESET: no work order).
-        var workOrder = operation == MaintenanceOperation.RESET ? null : columnGuard.require(workOrderId, machineId, actor.getId());
+        var workOrder = operation == MaintenanceOperation.RESET ? null : columnGuard.require(wanted.workOrderId(), machineId, actor.getId());
         if (machine.getStatus() != MachineStatus.MAINTENANCE)
             throw conflict(MACHINE_NOT_IN_MAINTENANCE, "maintenance commands need the machine in MAINTENANCE (sales stopped)");
-        // Issue #91: while a column is open the machine runs nothing but CLOSE_COLUMN and RESET (the bowl sensor is shared).
-        if (operation != MaintenanceOperation.RESET && operation != MaintenanceOperation.CLOSE_COLUMN) {
-            List<String> open = slots.findOpenColumnCodes(machineId);
-            if (!open.isEmpty()) throw conflict(COLUMN_OPEN, "column " + String.join(", ", open) + " is open; close it first (CLOSE_COLUMN)");
-        }
         if (commands.existsByMachineIdAndStatusIn(machineId, UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "another maintenance command of this machine is not finished");
         if (dispenseCommands.existsByMachineIdAndStatusIn(machineId, DISPENSE_IN_FLIGHT))
@@ -223,66 +255,37 @@ public class MaintenanceCommandService {
         if (connectivity.evaluate(machine) != MachineConnectivity.ONLINE)
             throw conflict(MACHINE_OFFLINE, "the machine is not online");
 
-        InventoryItem target = null;
         MaintenanceCommand parent = null;
-        if (slot != null) {
-            if (items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.RESERVED)) > 0)
-                throw conflict(SLOT_HAS_RESERVED_ITEM, "a bowl of this column is reserved for an order");
-            switch (operation) {
-                case REMOVE_ITEM -> {
-                    requireGateClosed(slot);
-                    var heads = items.findHeadCandidates(slot.getId(), MaintenanceEffectApplier.PHYSICAL, PageRequest.of(0, 1));
-                    if (heads.isEmpty()) throw conflict(SLOT_EMPTY, "the column holds no bowl");
-                    target = items.findForUpdateById(heads.getFirst().getId()).orElseThrow();
-                    if (inventoryItemId != null && !inventoryItemId.equals(target.getId()))
-                        throw conflict(NOT_HEAD_ITEM, "only the head bowl (above the lower gate) can be removed");
-                    if (!MaintenanceEffectApplier.REMOVABLE.contains(target.getStatus()))
-                        throw conflict(HEAD_NOT_REMOVABLE, "the head bowl is " + target.getStatus());
-                }
-                case EMPTY_COLUMN -> {
-                    requireGateClosed(slot);
-                    if (items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.REMOVABLE) == 0)
-                        throw conflict(SLOT_EMPTY, "the column holds no bowl");
-                }
-                case CLOSE_COLUMN -> {
-                    parent = closeParent(slot);
-                    if (parent != null) {
-                        if (reason != null || note != null)
-                            throw new BadRequestException("reason and note are inherited from EMPTY_COLUMN " + parent.getCommandCode() + "; do not send them");
-                        reason = parent.getReason();
-                        note = parent.getNote();
-                    } else if (reason == null) {
-                        throw new BadRequestException("reason is required: this open column has no EMPTY_COLUMN to inherit it from");
-                    } else if (reason == MaintenanceReason.OTHER && note == null) {
-                        throw new BadRequestException("note is required when reason is OTHER");
-                    }
-                }
-                case OPEN_REFILL -> {
-                    if (slot.isRefillGateOpen()) throw conflict(REFILL_GATE_OPEN, "the refill gate is already open");
-                }
-                default -> { }
-            }
-        }
-
-        // Issue #93: the operation must belong to an OPEN task of this work order on this slot (safety operations excepted); the task
-        // gives the reason. Work orders started before tasks existed keep the V30 rule.
         UUID task = null;
-        if (workOrder != null) {
-            if (workOrder.isLegacyColumnScope()) {
-                if (taskId != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
-                if (handedToOrderId != null) throw ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, which this older work order does not have");
-                if (operation.needsReason() && reason == null) throw new BadRequestException("reason is required for " + operation);
-            } else {
-                var decision = taskScope.forCommand(workOrder, slot, operation, target, parent, taskId,
-                        operation == MaintenanceOperation.CLOSE_COLUMN ? null : reason, note);
-                task = decision.task() == null ? null : decision.task().getId();
-                if (operation.needsReason()) reason = decision.reason();
-                if (handedToOrderId != null && decision.task().getType() != WorkOrderTaskType.REMOVE_JAMMED)
-                    throw ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, not " + decision.task().getType());
+        MaintenanceReason reason = null;
+        List<MaintenanceCommandLoad> loads = List.of();
+        if (slot != null) {
+            if (operation.needsColumnControls() && !FirmwareVersion.hasColumnControls(machine.getFirmwareVersion()))
+                throw conflict(FIRMWARE_UNSUPPORTED, operation + " needs firmware 0.5.0 or newer; the machine reports "
+                        + (machine.getFirmwareVersion() == null ? "no version" : machine.getFirmwareVersion()));
+            if (!operation.closes()) requireMayOpen(slot, operation);
+            else parent = openToClose(slot.getId(), operation);
+
+            // Issues #93, #118: an opening belongs to an OPEN task (or restock line) of this work order on this slot; closing is always
+            // allowed. Work orders started before tasks existed may do everything and name the reason themselves.
+            boolean legacy = workOrder.isLegacyColumnScope();
+            if (legacy && wanted.taskId() != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
+            WorkOrderTask used = legacy ? null : taskScope.forCommand(workOrder, slot, operation, parent == null ? null : parent.getTaskId(), wanted.taskId());
+            task = used == null ? null : used.getId();
+            if (wanted.handedToOrderId() != null) {
+                requireHandOver(wanted.handedToOrderId(), slot.getId());
+                reason = MaintenanceReason.DISPENSE_FAILED;
+            } else if (wanted.removedCount() != null && wanted.removedCount() > 0) {
+                long stock = items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.REMOVABLE);
+                if (wanted.removedCount() > stock)
+                    throw conflict(REMOVED_COUNT_EXCEEDS_STOCK, "column " + slot.getSlotCode() + " holds " + stock + " bowl(s) that can be taken out");
+                if (legacy && wanted.reason() == null) throw new BadRequestException("reason is required for a work order started before tasks existed");
+                reason = wanted.reason() != null ? wanted.reason() : TaskScope.defaultReason(workOrder, used);
+            } else if (!wanted.loads().isEmpty()) {
+                if (!holds(Permissions.RESTOCK_EXECUTE)) throw new AccessDeniedException("RESTOCK_EXECUTE is needed to load bowls");
+                loads = restockLoads.check(workOrder, slot, wanted.loads(), now());
             }
         }
-        // Issue #116: checked again when the bowl is out.
-        if (handedToOrderId != null) handOver.requireAllowed(handedToOrderId, target, now());
 
         var command = new MaintenanceCommand();
         command.setCommandCode(newCode());
@@ -290,16 +293,19 @@ public class MaintenanceCommandService {
         command.setSlotId(slotId);
         command.setOperation(operation);
         command.setReason(reason);
-        command.setNote(note);
-        command.setTargetInventoryItemId(target == null ? null : target.getId());
+        command.setNote(wanted.note());
         command.setRequestedBy(actor);
         command.setIdempotencyKey(idempotencyKey);
-        command.setWorkOrderId(workOrderId);
+        command.setWorkOrderId(wanted.workOrderId());
         command.setParentCommandId(parent == null ? null : parent.getId());
         command.setTaskId(task);
-        command.setHandedToOrderId(handedToOrderId);
+        command.setHandedToOrderId(wanted.handedToOrderId());
+        command.setRemovedCount(wanted.handedToOrderId() == null ? wanted.removedCount() : Integer.valueOf(1));
         commands.saveAndFlush(command);
-        // The read-only machine/slot/target associations of a new entity are only populated by a reload.
+        loads.forEach(load -> load.setCommandId(command.getId()));
+        commandLoads.saveAllAndFlush(loads);
+        // The read-only associations (machine, slot, loads and their batches) of new entities are only populated by a reload.
+        loads.forEach(entityManager::refresh);
         entityManager.refresh(command);
         events.publishEvent(new MaintenanceCommandRequestedEvent(command.getId()));
         log.info("Maintenance command {} {} created for machine {} by {}", command.getCommandCode(), operation, machine.getCode(), actor.getEmail());
@@ -320,21 +326,39 @@ public class MaintenanceCommandService {
             throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS");
     }
 
-    private static void requireGateClosed(MachineSlot slot) {
-        if (slot.isRefillGateOpen()) throw conflict(REFILL_GATE_OPEN, "close the refill gate first (CLOSE_REFILL)");
+    /** What an opening or FEED_ONE needs of the column and of its neighbours (they share the bowl sensor). */
+    private void requireMayOpen(MachineSlot slot, MaintenanceOperation operation) {
+        if (items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.RESERVED)) > 0)
+            throw conflict(SLOT_HAS_RESERVED_ITEM, "a bowl of this column is reserved for an order");
+        List<MachineSlot> elsewhere = slots.findWithOpenGates(slot.getMachineId()).stream().filter(s -> s.isLowerOpen() && !s.getId().equals(slot.getId())).toList();
+        if (!elsewhere.isEmpty()) throw conflict(Gates.GATES_OPEN, "close the gates of column " + Gates.describe(elsewhere) + " first");
+        boolean blocked = operation == MaintenanceOperation.FEED_ONE ? slot.anyGateOpen()
+                : (operation.lower() && slot.isLowerOpen()) || (operation.upper() && slot.isUpperOpen());
+        if (blocked) throw conflict(Gates.GATES_OPEN, operation + " needs the gates it moves closed; open now: column " + slot.describeGates());
+        if (operation == MaintenanceOperation.FEED_ONE && items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.PHYSICAL) == 0)
+            throw conflict(SLOT_EMPTY, "the column holds no bowl");
     }
 
-    /**
-     * Issue #91: the EMPTY_COLUMN a CLOSE_COLUMN finishes. An open column: the slot's latest EMPTY_COLUMN (null if the column was only
-     * reported open at BOOT and never emptied). A closed column: only a safety close of an EMPTY_COLUMN whose result is uncertain
-     * (accepted, then aborted, timed out or reconciled NOT_DONE) that no CLOSE_COLUMN finished yet; otherwise 409 COLUMN_NOT_OPEN.
-     */
-    private MaintenanceCommand closeParent(MachineSlot slot) {
-        MaintenanceCommand last = commands.findFirstBySlotIdAndOperationOrderByCreatedAtDescIdDesc(slot.getId(), MaintenanceOperation.EMPTY_COLUMN).orElse(null);
-        if (slot.isColumnOpen()) return last;
-        boolean uncertain = last != null && last.getAcceptedAt() != null && UNCERTAIN.contains(last.getStatus()) && !commands.existsClosedChild(last.getId());
-        if (!uncertain) throw conflict(COLUMN_NOT_OPEN, "column " + slot.getSlotCode() + " is not open");
-        return last;
+    /** The latest open the machine accepted that moved a gate of this close, unless a close finished it already; null: reported at BOOT, or closed. */
+    private MaintenanceCommand openToClose(UUID slotId, MaintenanceOperation close) {
+        var opens = MaintenanceEffectApplier.OPENS.stream().filter(o -> (o.lower() && close.lower()) || (o.upper() && close.upper())).toList();
+        MaintenanceCommand last = commands.findAccepted(slotId, opens, PageRequest.of(0, 1)).stream().findFirst().orElse(null);
+        if (last == null) return null;
+        var closed = commands.findClosesAfter(last.getId(), MaintenanceEffectApplier.CLOSES);
+        boolean lowerLeft = last.getOperation().lower() && close.lower() && closed.stream().noneMatch(MaintenanceOperation::lower);
+        boolean upperLeft = last.getOperation().upper() && close.upper() && closed.stream().noneMatch(MaintenanceOperation::upper);
+        return lowerLeft || upperLeft ? last : null;
+    }
+
+    /** Issue #116: checked again when the bowl is out. */
+    private void requireHandOver(UUID orderId, UUID slotId) {
+        InventoryItem bowl = orders.findById(orderId).flatMap(order -> effects.jammedBowl(slotId, order, false))
+                .orElseThrow(() -> ManualDeliveryService.notAllowed("no jammed bowl of this column was reserved for that paid, DISPENSE_FAILED, not refunded order"));
+        handOver.requireAllowed(orderId, bowl, now());
+    }
+
+    private static boolean holds(String permission) {
+        return SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream().anyMatch(a -> permission.equals(a.getAuthority()));
     }
 
     // ---- delivery and timeouts ----
@@ -463,19 +487,24 @@ public class MaintenanceCommandService {
     /** The machine is the witness of the physical action: applied once, also late (after FAILED or NEEDS_RECONCILIATION). */
     private Outcome completed(MaintenanceCommand command, MaintenanceReport report, Instant now) {
         if (command.getStatus() == MaintenanceCommandStatus.COMPLETED || command.getStatus() == MaintenanceCommandStatus.RECONCILED) return Outcome.DUPLICATE;
-        if (command.getOperation() == MaintenanceOperation.CLOSE_COLUMN) command.setBowlCount(report.bowlCount());
+        if (command.getOperation() == MaintenanceOperation.REMOVE_ITEM) {
+            // Sent and given up before issue #118: its effect no longer exists; the stock is corrected by hand.
+            log.warn("Machine reported retired command {} as completed; nothing changed", command.getCommandCode());
+            return Outcome.IGNORED;
+        }
+        if (command.getOperation().closes() && command.getOperation().lower()) command.setBowlCount(report.bowlCount());
         if (command.getSentAt() == null) command.setSentAt(notBefore(now, command.getCreatedAt()));
         if (command.getAcceptedAt() == null) command.setAcceptedAt(notBefore(now, command.getSentAt()));
         var effect = effects.apply(command, now);
-        if (effect == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED) {
-            // Issue #116: e.g. refunded while the command ran. Whether the bowl was discarded is for the Staff to say.
-            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, ManualDeliveryService.HAND_OVER_NOT_ALLOWED, now);
-            log.warn("Maintenance command {} completed but its order can no longer be delivered by hand: needs reconciliation", command.getCommandCode());
-            return Outcome.APPLIED;
+        if (effect.result() == MaintenanceEffectApplier.Result.SUPERSEDED) {
+            log.warn("Maintenance command {} completed after a later close of the same gate was booked; nothing changed", command.getCommandCode());
+            return Outcome.IGNORED;
         }
-        if (effect == MaintenanceEffectApplier.Result.HEAD_CHANGED) {
-            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, HEAD_CHANGED, now);
-            log.warn("Maintenance command {} completed but the head bowl changed meanwhile: nothing removed, needs reconciliation", command.getCommandCode());
+        if (effect.result() != MaintenanceEffectApplier.Result.APPLIED) {
+            // Nothing was booked, e.g. the order was refunded or the batch taken off sale while the command ran. What happened is for the Staff to say.
+            boolean handedOver = effect.result() == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED;
+            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, handedOver ? ManualDeliveryService.HAND_OVER_NOT_ALLOWED : LOADS_NOT_POSSIBLE, now);
+            log.warn("Maintenance command {} completed but could not be booked ({}): needs reconciliation", command.getCommandCode(), effect.why());
             return Outcome.APPLIED;
         }
         finish(command, MaintenanceCommandStatus.COMPLETED, null, now);
@@ -500,15 +529,15 @@ public class MaintenanceCommandService {
         String reason = report.reason();
         boolean fault = MachineErrorCode.Reason.CONTROLLER_FAULT.name().equals(reason) || (reason == null && FAULT_STATE.equals(report.state()));
         boolean invalid = reason != null && NOT_EXECUTED_INVALID.contains(reason);
-        // Issue #91: the firmware has a column open and refuses everything else; not a backend bug, never re-sent.
-        boolean columnOpen = COLUMN_OPEN.equals(reason);
+        // Issue #91: the firmware has a gate open and refuses the command; not a backend bug, never re-sent.
+        boolean columnOpen = MachineErrorCode.Reason.COLUMN_OPEN.name().equals(reason);
         if (!fault && !invalid && !columnOpen) return Outcome.IGNORED;
         if (command.getStatus() == MaintenanceCommandStatus.ACCEPTED) {
             finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, fault ? MachineErrorCode.Reason.CONTROLLER_FAULT.name() : reason, now);
             return Outcome.APPLIED;
         }
         finish(command, MaintenanceCommandStatus.FAILED, fault ? MachineErrorCode.Reason.CONTROLLER_FAULT.name() : reason, now);
-        if (columnOpen) log.warn("Machine {} rejected maintenance command {}: a column is open on the machine", command.getMachineId(), command.getCommandCode());
+        if (columnOpen) log.warn("Machine {} rejected maintenance command {}: a gate is open on the machine", command.getMachineId(), command.getCommandCode());
         if (invalid) log.error("Machine {} rejected maintenance command {} as {}: the backend sent a command this firmware cannot run",
                 command.getMachineId(), command.getCommandCode(), reason);
         return Outcome.APPLIED;
@@ -555,11 +584,15 @@ public class MaintenanceCommandService {
             throw conflict(NOT_RECONCILABLE, "only a NEEDS_RECONCILIATION command can be reconciled (status " + command.getStatus() + ")");
         Instant now = now();
         String before = command.getStatus().name();
-        var effect = request.outcome() == ReconciliationOutcome.DONE ? effects.apply(command, now) : MaintenanceEffectApplier.Result.APPLIED;
-        if (effect == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED)
-            throw ManualDeliveryService.notAllowed("the order can no longer be delivered by hand; reconcile NOT_DONE and remove the bowl without handedToCustomer");
-        if (effect == MaintenanceEffectApplier.Result.HEAD_CHANGED)
-            throw conflict(EFFECT_NOT_POSSIBLE, "the head bowl is no longer the one this command was created for; reconcile NOT_DONE and remove it again");
+        if (request.outcome() == ReconciliationOutcome.DONE) {
+            var effect = effects.apply(command, now);
+            if (effect.result() == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED)
+                throw ManualDeliveryService.notAllowed("the order can no longer be delivered by hand; reconcile NOT_DONE and close the gate again with removedCount");
+            if (effect.result() == MaintenanceEffectApplier.Result.SUPERSEDED)
+                throw conflict(EFFECT_NOT_POSSIBLE, "the gate was closed again and that close was booked; reconcile this one NOT_DONE");
+            if (effect.result() == MaintenanceEffectApplier.Result.LOADS_REFUSED)
+                throw conflict(EFFECT_NOT_POSSIBLE, "the loads cannot be booked (" + effect.why() + "); reconcile NOT_DONE and close the gate again with what is in the column");
+        }
         command.setStatus(MaintenanceCommandStatus.RECONCILED);
         command.setReconciliationOutcome(request.outcome());
         command.setReconciledBy(actor);
@@ -579,61 +612,59 @@ public class MaintenanceCommandService {
         return response(commands.findDetailsById(id).orElseThrow());
     }
 
-    // ---- issue #91: open columns ----
+    // ---- issues #91, #118: open gates ----
 
     /**
-     * BOOT {@code details.openColumns}: a listed column the backend thinks closed is marked open (WARN, BACKEND history event). A column
-     * the backend thinks open but the machine reports closed stays open: only a CLOSE_COLUMN result closes it (WARN).
+     * The gates the machine reports at BOOT, by slot code. {@code complete} (openGates, firmware 0.5.0): the flags follow the machine both ways.
+     * Otherwise (openColumns of older firmware) a listed column is marked open and nothing is closed. Stock and head_ready do not change; a
+     * difference is logged and kept in the machine history.
      */
     @Transactional
-    public void onBootOpenColumns(UUID machineId, String machineCode, List<String> openColumns, Instant now) {
+    public void onBootGates(UUID machineId, String machineCode, Set<String> lower, Set<String> upper, boolean complete, Instant now) {
         machineLock.acquire(machineId);
-        Set<String> reported = Set.copyOf(openColumns);
         for (MachineSlot slot : slots.findAllForUpdateByMachineId(machineId)) {
-            boolean listed = reported.contains(slot.getSlotCode());
-            if (listed && !slot.isColumnOpen()) {
-                slot.setColumnOpen(true);
-                slot.setColumnOpenedAt(now);
-                slot.setColumnOpenRemindedAt(null);
-                slots.flush();
-                log.warn("Machine {} reported column {} open at BOOT; marked open (only CLOSE_COLUMN closes it)", machineCode, slot.getSlotCode());
-                machineEvents.recordBackendEvent(machineId, EVENT_COLUMN_OPEN_AT_BOOT,
-                        JsonNodeFactory.instance.objectNode().put("slotCode", slot.getSlotCode()).put("slotId", slot.getId().toString()), now);
-            } else if (!listed && slot.isColumnOpen()) {
-                log.warn("Machine {} reported column {} closed at BOOT, but it is open here; it stays open until a CLOSE_COLUMN result",
-                        machineCode, slot.getSlotCode());
-            }
+            boolean lowerNow = lower.contains(slot.getSlotCode()) || (!complete && slot.isLowerOpen());
+            boolean upperNow = upper.contains(slot.getSlotCode()) || (!complete && slot.isUpperOpen());
+            if (lowerNow == slot.isLowerOpen() && upperNow == slot.isUpperOpen()) continue;
+            String before = slot.describeGates();
+            slot.setGates(lowerNow, upperNow, now);
+            slots.flush();
+            log.warn("Machine {} reported other gates at BOOT: column {} was {} here", machineCode, slot.describeGates(), before);
+            machineEvents.recordBackendEvent(machineId, EVENT_GATES_AT_BOOT, JsonNodeFactory.instance.objectNode().put("slotCode", slot.getSlotCode())
+                    .put("slotId", slot.getId().toString()).put("before", before).put("after", slot.describeGates())
+                    .put("lowerOpen", lowerNow).put("upperOpen", upperNow), now);
         }
     }
 
     /**
-     * Health check: a column open for longer than {@code column-open-reminder-after} is reminded once per opening, to the assignee of
-     * the work order of its EMPTY_COLUMN and to the work order managers. Nothing is closed automatically. Runs in the caller's transaction.
+     * Health check: gates open for longer than {@code column-open-reminder-after} are reminded once per opening, to the assignee of the work
+     * order that opened them and to the work order managers. Nothing is closed automatically. Runs in the caller's transaction.
      *
      * @return reminders sent (columns)
      */
     @Transactional
-    public int remindOpenColumns(UUID machineId, Instant now) {
+    public int remindOpenGates(UUID machineId, Instant now) {
         int sent = 0;
-        for (UUID slotId : slots.findColumnReminderDue(machineId, now.minus(properties.columnOpenReminderAfter()))) {
+        for (UUID slotId : slots.findGateReminderDue(machineId, now.minus(properties.columnOpenReminderAfter()))) {
             MachineSlot slot = slots.findForUpdateById(slotId).orElse(null);
-            if (slot == null || !slot.isColumnOpen() || slot.getColumnOpenRemindedAt() != null) continue;
-            slot.setColumnOpenRemindedAt(now);
+            if (slot == null || !slot.anyGateOpen() || slot.getGatesOpenRemindedAt() != null) continue;
+            slot.setGatesOpenRemindedAt(now);
             slots.flush();
-            var empty = commands.findFirstBySlotIdAndOperationOrderByCreatedAtDescIdDesc(slotId, MaintenanceOperation.EMPTY_COLUMN).orElse(null);
-            var order = empty == null || empty.getWorkOrderId() == null ? null : workOrders.findById(empty.getWorkOrderId()).orElse(null);
+            var opened = commands.findAccepted(slotId, MaintenanceEffectApplier.OPENS, PageRequest.of(0, 1)).stream().findFirst().orElse(null);
+            var order = opened == null || opened.getWorkOrderId() == null ? null : workOrders.findById(opened.getWorkOrderId()).orElse(null);
             String machineCode = slot.getMachine().getCode();
-            String title = "Cột " + slot.getSlotCode() + " máy " + machineCode + " đang mở quá lâu";
-            String message = "Cột " + slot.getSlotCode() + " của máy " + machineCode + " đã mở từ "
-                    + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(slot.getColumnOpenedAt())
-                    + ". Lấy hết tô ra rồi bấm \"Hoàn thành xả tô\" (CLOSE_COLUMN)" + (order == null ? "." : " trong công việc " + order.getCode() + ".");
+            String gates = slot.isLowerOpen() && slot.isUpperOpen() ? "Cửa dưới và cửa trên" : slot.isLowerOpen() ? "Cửa dưới" : "Cửa trên";
+            String title = gates + " cột " + slot.getSlotCode() + " máy " + machineCode + " đang mở quá lâu";
+            String message = gates + " của cột " + slot.getSlotCode() + " máy " + machineCode + " đã mở từ "
+                    + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(slot.getGatesOpenedAt())
+                    + ". Làm xong thì đóng cửa và nhập số tô đã lấy hoặc đã nạp" + (order == null ? "." : " trong công việc " + order.getCode() + ".");
             // Issue #106: the assignee of the work order and the managers, once per opening, after the health check committed.
             publisher.publish(NotificationRequest.of(NotificationType.COLUMN_OPEN_TOO_LONG, title, message)
                     .to(order == null || order.getAssignee() == null ? null : order.getAssignee().getId()).toHoldersOf(Permissions.WORK_ORDER_MANAGE)
                     .severity(AlertSeverity.WARNING).workOrder(order == null ? null : order.getId())
                     .target(order == null ? NotificationTargetType.MACHINE : NotificationTargetType.WORK_ORDER, order == null ? machineId : order.getId())
-                    .dedupe("COLUMN_OPEN_TOO_LONG:" + slotId + ":" + slot.getColumnOpenedAt()));
-            log.warn("Machine {} column {} open since {}: reminder sent", machineCode, slot.getSlotCode(), slot.getColumnOpenedAt());
+                    .dedupe("COLUMN_OPEN_TOO_LONG:" + slotId + ":" + slot.getGatesOpenedAt()));
+            log.warn("Machine {} column {} open since {}: reminder sent", machineCode, slot.describeGates(), slot.getGatesOpenedAt());
             sent++;
         }
         return sent;
@@ -676,8 +707,8 @@ public class MaintenanceCommandService {
                 c.getSlot() == null ? null : c.getSlot().getSlotCode(), c.getOperation(), c.getStatus(), c.getReason(), c.getNote(), target,
                 actor(c.getRequestedBy()), c.getWorkOrderId(), c.getAttemptCount(), c.getCreatedAt(), c.getSentAt(), c.getAcceptedAt(), c.getFinishedAt(),
                 c.getFailureReason(), c.getRemovedCount(), c.getReconciliationOutcome(), actor(c.getReconciledBy()), c.getReconciledAt(),
-                c.getTaskId(), c.getParentCommandId(), c.getBowlCount(), c.getBowlCount() != null && c.getRemovedCount() != null && !c.getBowlCount().equals(c.getRemovedCount()),
-                c.getHandedToOrderId());
+                c.getTaskId(), c.getParentCommandId(), c.getBowlCount(), c.isCountMismatch(), c.getHandedToOrderId(),
+                c.getLoads().stream().map(l -> new MaintenanceCommandResponse.MaintenanceLoad(l.getRestockLineId(), l.getBatchId(), l.getBatch().getBatchCode(), l.getQuantity())).toList());
     }
 
     private static MaintenanceCommandResponse.MaintenanceActor actor(User user) {

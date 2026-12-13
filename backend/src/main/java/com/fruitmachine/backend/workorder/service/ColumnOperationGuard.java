@@ -13,7 +13,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /**
- * Issue #89: a physical column operation (REMOVE_ITEM, EMPTY_COLUMN, OPEN_REFILL, CLOSE_REFILL, manual removal) needs an IN_PROGRESS work
+ * Issue #89: a physical column operation (a column control or a manual removal) needs an IN_PROGRESS work
  * order of the same machine. Issue #104: it is allowed to the assignee and to managers (WORK_ORDER_MANAGE, i.e. Admin); the command or
  * history row always records the real actor. The permission of each path (MAINTENANCE_COMMAND_EXECUTE, INVENTORY_REMOVE_EXECUTE) is
  * checked before, by method security.
