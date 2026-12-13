@@ -51,7 +51,7 @@ export function alertTypeHint(type: string | undefined): string {
  */
 export const ALERT_FILTER_KEYS = ['status', 'severity', 'type', 'machineId', 'from', 'to'] as const
 /** Label of the empty status option: what the list shows without a status. */
-export const ALERT_DEFAULT_STATUS_LABEL = 'Chưa đóng (đang mở và đã tiếp nhận)'
+export const ALERT_DEFAULT_STATUS_LABEL = 'Đang xử lý (đang mở và đã tiếp nhận)'
 
 export interface AlertFilters {
   status: typeof ALERT_STATUSES[number] | ''; severity: typeof ALERT_SEVERITIES[number] | ''; type: AlertType | ''

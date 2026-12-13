@@ -548,7 +548,7 @@ function DoneStep({ ticket, lines, view, machine }: { ticket: WorkOrder; lines: 
       <p className="font-medium">Cảnh báo liên kết với phiếu</p>
       <ul className="grid gap-1">
         {alerts.map(alert => {
-          const label = `${alertTypeLabel(alert.type)}${alert.title ? ` · ${alert.title}` : ''} (${alert.status === 'RESOLVED' ? 'đã đóng' : 'chưa đóng'})`
+          const label = `${alertTypeLabel(alert.type)}${alert.title ? ` · ${alert.title}` : ''} (${alert.status === 'RESOLVED' ? 'đã xử lý' : 'đang xử lý'})`
           return <li key={alert.id}>{canAlerts && alert.id ? <Link to={alertPath(alert.id)} className={cn(LINK, 'inline-flex min-h-11 items-center')}>{label}</Link> : label}</li>
         })}
       </ul>

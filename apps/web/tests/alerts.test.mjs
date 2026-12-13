@@ -103,7 +103,7 @@ test('URL filters keep only values the contract accepts; the query sends from/to
   // No status: the backend default (OPEN + ACKNOWLEDGED), so nothing is sent.
   const open = alertListQuery(readAlertFilters(new URLSearchParams('')), 20)
   assert.equal(open.status, undefined)
-  assert.match(ALERT_DEFAULT_STATUS_LABEL, /Chưa đóng/)
+  assert.match(ALERT_DEFAULT_STATUS_LABEL, /Đang xử lý/)
   assert.equal(readAlertFilters(new URLSearchParams('status=ALL')).status, '', 'there is no "all statuses" value')
 })
 test('dates: "Đến ngày" includes that day (to = next midnight, exclusive); an end before the start is not sent', () => {

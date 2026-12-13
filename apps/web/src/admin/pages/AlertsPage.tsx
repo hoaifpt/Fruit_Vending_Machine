@@ -101,14 +101,14 @@ function AlertsPage() {
         <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => update({ to: value })} />
       </FilterBar>
       <p className="mb-3! text-[13px] text-muted-foreground">
-        {filters.status === 'RESOLVED' ? 'Đang xem các cảnh báo đã đóng.' : filters.status ? '' : 'Mặc định chỉ hiện cảnh báo chưa đóng. Muốn xem cảnh báo đã đóng, chọn Trạng thái “Đã xử lý”.'}
+        {filters.status === 'RESOLVED' ? 'Đang xem các cảnh báo đã xử lý.' : filters.status ? '' : 'Mặc định chỉ hiện cảnh báo đang xử lý. Muốn xem cảnh báo đã xử lý xong, chọn Trạng thái “Đã xử lý”.'}
         {rangeInvalid && <span role="alert" className="block text-destructive">“Đến ngày” đang trước “Từ ngày” nên chưa áp dụng ngày kết thúc. Hãy chọn lại.</span>}
       </p>
     </>}
     <DataTable state={state} rows={rows} rowKey={alert => alert.id} caption="Danh sách cảnh báo"
       empty={activeFilterCount(ALERT_FILTER_KEYS.map(key => filters[key]))
         ? 'Không có cảnh báo khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.'
-        : 'Không có cảnh báo nào chưa đóng. Hệ thống tạo cảnh báo khi nhiệt độ, kết nối, phần cứng hoặc hàng trong ngăn bất thường.'}
+        : 'Không có cảnh báo nào đang xử lý. Hệ thống tạo cảnh báo khi nhiệt độ, kết nối, phần cứng hoặc hàng trong ngăn bất thường.'}
       columns={columns} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
     {action.value?.kind === 'acknowledge' && <AcknowledgeDialog alert={action.value.alert} close={action.close} changed={state.reload} />}
