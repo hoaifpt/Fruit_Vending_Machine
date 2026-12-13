@@ -30,7 +30,7 @@ export interface HistoryFilters {
 export const NO_FILTERS: HistoryFilters = { machineId: '', slotId: '', type: '', inventoryItemId: '', referenceId: '', page: 0 }
 
 export const FILTER_LABELS: Record<HistoryFilterKey | 'page', string> = {
-  machineId: 'Máy', slotId: 'Ngăn', type: 'Loại giao dịch', inventoryItemId: 'Mã hộp', referenceId: 'Phiếu nạp / đơn hàng', page: 'Trang',
+  machineId: 'Máy', slotId: 'Ngăn', type: 'Loại sự kiện', inventoryItemId: 'Mã hộp', referenceId: 'Phiếu nạp / đơn hàng', page: 'Trang',
 }
 
 /** A value of the URL that cannot be sent (not a UUID, unknown type, slot without machine…), with why. */
@@ -59,7 +59,7 @@ export function readHistoryFilters(params: URLSearchParams): { filters: HistoryF
   }
   const rawType = params.get('type') ?? ''
   const type = oneOf(rawType, TRANSACTION_TYPES) as TransactionType | ''
-  if (rawType && !type) ignored.push({ key: 'type', value: rawType, reason: 'không phải loại giao dịch đã biết' })
+  if (rawType && !type) ignored.push({ key: 'type', value: rawType, reason: 'không phải loại sự kiện đã biết' })
   const rawPage = params.get('page') ?? ''
   const pageNumber = Number(rawPage)
   const page = rawPage && Number.isSafeInteger(pageNumber) && pageNumber >= 0 ? pageNumber : 0
