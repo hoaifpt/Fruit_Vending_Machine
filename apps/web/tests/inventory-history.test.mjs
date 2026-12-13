@@ -17,9 +17,9 @@ const REF = '93000000-0000-0000-0000-000000000001'
 const read = search => readHistoryFilters(new URLSearchParams(search))
 
 test('every filter and the page are read from the URL; a reload of the same URL gives the same filters', () => {
-  const search = `?machineId=${MACHINE_2}&slotId=${SLOT}&type=RESERVE&inventoryItemId=${BOX}&referenceId=${REF}&page=2`
+  const search = `?machineId=${MACHINE_2}&slotId=${SLOT}&type=SALE&inventoryItemId=${BOX}&referenceId=${REF}&page=2`
   const { filters, ignored } = read(search)
-  assert.deepEqual(filters, { machineId: MACHINE_2, slotId: SLOT, type: 'RESERVE', inventoryItemId: BOX, referenceId: REF, page: 2 })
+  assert.deepEqual(filters, { machineId: MACHINE_2, slotId: SLOT, type: 'SALE', inventoryItemId: BOX, referenceId: REF, page: 2 })
   assert.deepEqual(ignored, [])
   // Written back in a fixed order and read again: nothing is lost (F5 / shared link).
   assert.equal(historySearch(filters), search)
@@ -55,7 +55,7 @@ test('the API query holds only contract parameters, without empty values', () =>
 })
 
 test('changing the machine clears the slot; other changes keep it; any filter change goes back to page 0', () => {
-  const current = { ...NO_FILTERS, machineId: MACHINE_2, slotId: SLOT, type: 'RESERVE', page: 3 }
+  const current = { ...NO_FILTERS, machineId: MACHINE_2, slotId: SLOT, type: 'REMOVE', page: 3 }
   assert.deepEqual(nextFilters(current, { machineId: MACHINE_1 }), { ...current, machineId: MACHINE_1, slotId: '', page: 0 })
   assert.deepEqual(nextFilters(current, { machineId: '' }), { ...current, machineId: '', slotId: '', page: 0 })
   assert.deepEqual(nextFilters(current, { type: 'SALE' }), { ...current, type: 'SALE', page: 0 })
@@ -112,7 +112,7 @@ test('list errors: 403 → no access, 400/404 → filter problem with clear, oth
   assert.deepEqual(describeHistoryError(new TypeError('Failed to fetch')), { kind: 'other' })
 })
 
-test('mock: machine 02 history has the RESERVE and ADJUSTMENT rows of the held / failed heads, filterable by box and order', async () => {
+test('mock: machine 02 history has the ADJUSTMENT row of the failed head (no RESERVE / RETURN rows), filterable by box and order', async () => {
   let token = null
   const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
   configureClient({ baseUrl: '', fetcher, getToken: () => token, onUnauthorized: () => {} })
@@ -122,15 +122,15 @@ test('mock: machine 02 history has the RESERVE and ADJUSTMENT rows of the held /
   {
     const all = await inventoryApi.history(historyQuery(read(`?machineId=${MACHINE_2}`).filters, 100))
     const types = new Set(all.content.map(row => row.type))
-    assert.ok(types.has('RESERVE') && types.has('ADJUSTMENT'), [...types].join(','))
+    assert.ok(types.has('ADJUSTMENT') && !types.has('RESERVE') && !types.has('RETURN'), [...types].join(','))
     const adjustment = all.content.find(row => row.type === 'ADJUSTMENT')
     assert.equal(adjustment.statusBefore, 'RESERVED')
     assert.equal(adjustment.statusAfter, 'DISPENSE_FAILED')
     assert.equal(referenceKind(adjustment), 'order')
     const box = await inventoryApi.history(historyQuery(read(`?inventoryItemId=${adjustment.inventoryItemId}`).filters, 20))
-    assert.deepEqual(box.content.map(row => row.type), ['ADJUSTMENT', 'RESERVE', 'LOAD'], 'newest first')
+    assert.deepEqual(box.content.map(row => row.type), ['ADJUSTMENT', 'LOAD'], 'newest first')
     const order = await inventoryApi.history(historyQuery(read(`?referenceId=${adjustment.referenceId}`).filters, 20))
-    assert.deepEqual(order.content.map(row => row.type).sort(), ['ADJUSTMENT', 'RESERVE'])
+    assert.deepEqual(order.content.map(row => row.type).sort(), ['ADJUSTMENT'])
     // Removing a box writes REMOVE with a fresh reference of its own, like InventoryService.remove.
     const removable = (await inventoryApi.list({ machineId: MACHINE_1, status: 'AVAILABLE', page: 0, size: 1 })).content[0]
     // #89: under staff's IN_PROGRESS work order of machine 01 (seeded before #93: free reason).
@@ -144,4 +144,13 @@ test('mock: machine 02 history has the RESERVE and ADJUSTMENT rows of the held /
     const codes = await loadSlotCodes([MACHINE_2, MACHINE_2, ''])
     assert.equal(codes[adjustment.slotId], 'A1')
   }
+})
+
+test('hold rows are left out: no RESERVE / RETURN in the type filter or the rows; a type from an old link is ignored', async () => {
+  const { TRANSACTION_TYPES, shownTransactions } = await import('../src/admin/inventory-history.ts')
+  assert.deepEqual([...TRANSACTION_TYPES], ['LOAD', 'SALE', 'EXPIRE', 'REMOVE', 'ADJUSTMENT'])
+  assert.deepEqual(shownTransactions([{ type: 'LOAD' }, { type: 'RESERVE' }, { type: 'RETURN' }, { type: 'SALE' }]).map(row => row.type), ['LOAD', 'SALE'])
+  const { filters, ignored } = read('?type=RESERVE')
+  assert.equal(filters.type, '')
+  assert.equal(ignored[0].key, 'type')
 })

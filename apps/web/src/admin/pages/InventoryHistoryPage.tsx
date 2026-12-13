@@ -19,7 +19,7 @@ import { formatDateTime } from '../../lib/format.ts'
 import { navigate, publicPath, useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
 import {
-  FILTER_LABELS, NO_FILTERS, REFERENCE_LABELS, TRANSACTION_TYPES, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError, eventText,
+  FILTER_LABELS, NO_FILTERS, REFERENCE_LABELS, TRANSACTION_TYPES, shownTransactions, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError, eventText,
   historyHref, historyKey, historyQuery, loadSlotCodes, performerText, readHistoryFilters, reasonText, referenceFilterable, referenceKind, shortId,
 } from '../inventory-history.ts'
 import type { HistoryFilters, HistoryPatch } from '../inventory-history.ts'
@@ -60,7 +60,7 @@ function InventoryHistoryPage() {
 
   const state = useApi(signal => inventoryApi.history(historyQuery(filters, PAGE_SIZE), signal), historyKey(filters))
   const data = state.data
-  const rows = data?.content
+  const rows = shownTransactions(data?.content)
   const machineList = useApi(signal => machinesApi.list({ page: 0, size: 100, sort: 'name,asc' }, signal), 'history-machines').data?.content ?? []
   const machines = machineList.filter(machine => machine.id).map(machine => ({ value: machine.id as string, label: `${machine.name} (${machine.code})`, code: machine.code ?? '' }))
   const machineNames: Record<string, string> = Object.fromEntries(machines.map(option => [option.value, option.label]))
@@ -140,7 +140,7 @@ function InventoryHistoryPage() {
   const slotKnown = slotOptions.some(option => option.value === filters.slotId)
   return <>
     <PageHead title="Lịch sử kho"
-      subtitle="Mỗi dòng là một sự kiện của một hộp: nạp vào ngăn, giữ chỗ cho đơn, bán, trả lại ngăn, rút hộp hoặc điều chỉnh khi máy nhả hàng thất bại. Nhật ký chỉ ghi thêm, không sửa hay xóa được; mới nhất ở trên. Bấm vào máy, ngăn, mã hộp hoặc mã phiếu trong bảng để lọc nhanh." />
+      subtitle="Mỗi dòng là một sự kiện của một hộp: nạp vào ngăn, bán, hết hạn, rút hộp hoặc nhả hàng lỗi. Nhật ký chỉ ghi thêm, không sửa hay xóa được; mới nhất ở trên. Bấm vào máy, ngăn, mã hộp hoặc mã phiếu trong bảng để lọc nhanh." />
     <InventoryTabs current="history" />
     {ignored.length > 0 && <div role="note" className="mb-4 flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
       <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

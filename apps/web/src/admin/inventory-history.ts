@@ -12,8 +12,18 @@ import { slotsApi } from '../api/resources.ts'
 import type { InventoryTransaction } from '../api/resources.ts'
 import { oneOf, uuidParam } from '../lib/table-query.ts'
 
-export const TRANSACTION_TYPES = ['LOAD', 'RESERVE', 'SALE', 'EXPIRE', 'REMOVE', 'RETURN', 'ADJUSTMENT'] as const
+/**
+ * Types shown (filter and rows). RESERVE (a box held while the kiosk waits for payment) and RETURN (the hold released)
+ * change no stock and only crowd the list, so the history leaves them out (BE spec 9d: the API stops listing them).
+ * The box status "Đã giữ chỗ" is still shown on the slot map and box list.
+ */
+export const TRANSACTION_TYPES = ['LOAD', 'SALE', 'EXPIRE', 'REMOVE', 'ADJUSTMENT'] as const
 export type TransactionType = (typeof TRANSACTION_TYPES)[number]
+const HIDDEN_TYPES: readonly string[] = ['RESERVE', 'RETURN']
+/** Rows of a page without the hidden types, until the backend stops listing them (its counts may still include them). */
+export function shownTransactions<T extends { type?: string }>(rows: readonly T[] | undefined): T[] | undefined {
+  return rows?.filter(row => !HIDDEN_TYPES.includes(row.type ?? ''))
+}
 
 /** URL keys of the filters, in the order they are written back (stable, shareable links). */
 export const HISTORY_FILTER_KEYS = ['machineId', 'slotId', 'type', 'inventoryItemId', 'referenceId'] as const

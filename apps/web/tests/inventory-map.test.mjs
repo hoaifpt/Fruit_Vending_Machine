@@ -240,22 +240,17 @@ test('loadMachineMap on the mock: expired head blocks B1, failed dispense and he
   assert.deepEqual(m1.state, { kind: 'blocked', reason: 'dispenseFailed', removable: false })
   assert.equal(m1.summary.headStatus, 'DISPENSE_FAILED')
   assert.equal(m2.state.kind, 'reserved')
-  // Their history matches (FE 4.4): RESERVE then ADJUSTMENT to DISPENSE_FAILED; RESERVE for the held box.
+  // Their history matches (FE 4.4): ADJUSTMENT to DISPENSE_FAILED after the load; the hold itself is not listed (BE spec 9d).
   const failedHistory = await inventoryApi.history({ inventoryItemId: m1.head.id })
-  assert.deepEqual(failedHistory.content.map(row => [row.type, row.statusBefore ?? null, row.statusAfter]), [['ADJUSTMENT', 'RESERVED', 'DISPENSE_FAILED'], ['RESERVE', 'AVAILABLE', 'RESERVED'], ['LOAD', null, 'AVAILABLE']])
-  assert.deepEqual((await inventoryApi.history({ inventoryItemId: m2.head.id })).content.map(row => row.type), ['RESERVE', 'LOAD'])
+  assert.deepEqual(failedHistory.content.map(row => [row.type, row.statusBefore ?? null, row.statusAfter]), [['ADJUSTMENT', 'RESERVED', 'DISPENSE_FAILED'], ['LOAD', null, 'AVAILABLE']], 'no RESERVE row (BE spec 9d)')
+  assert.deepEqual((await inventoryApi.history({ inventoryItemId: m2.head.id })).content.map(row => row.type), ['LOAD'], 'the held box: its hold is not listed')
   // Their orders exist (history "Mở đơn hàng" opens them): a failed dispense and a paid order still holding A2's box.
   const failedOrder = await ordersApi.get(failedHistory.content[0].referenceId)
   assert.equal(failedOrder.status, 'DISPENSE_FAILED')
   assert.equal(failedOrder.machineId, '20000000-0000-0000-0000-000000000002')
   assert.equal(failedOrder.items[0].allocations[0].inventoryItemId, m1.head.id)
   assert.equal(failedHistory.content[0].reason, 'DISPENSE_TIMEOUT')
-  const heldRef = (await inventoryApi.history({ inventoryItemId: m2.head.id })).content[0].referenceId
-  const heldOrder = await ordersApi.get(heldRef)
-  assert.equal(heldOrder.status, 'PAID')
-  assert.equal(heldOrder.items[0].allocations[0].status, 'RESERVED')
-  assert.equal(heldOrder.items[0].allocations[0].inventoryItemId, m2.head.id)
-  // RESERVE and LOAD rows carry no reason, like the backend.
+  // LOAD rows carry no reason, like the backend.
   assert.ok(failedHistory.content.filter(row => row.type !== 'ADJUSTMENT').every(row => row.reason == null))
   // The remove API refuses the failed dispense, as the locked button says.
   await assert.rejects(inventoryApi.remove(m1.head.id, { workOrderId: WO3, reason: 'Thử' }), error => error.status === 409)

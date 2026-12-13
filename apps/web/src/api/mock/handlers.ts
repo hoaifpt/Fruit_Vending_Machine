@@ -598,7 +598,8 @@ export const routes: Route[] = [
   }),
   route('GET', '/inventory/transactions', 'any', ctx => {
     const { query } = ctx
-    const rows = ctx.store.transactions.filter(row => eq(query, 'inventoryItemId', row.inventoryItemId) && eq(query, 'machineId', row.machineId) && eq(query, 'slotId', row.slotId) && eq(query, 'referenceId', row.referenceId) && eq(query, 'type', row.type))
+    // Draft (BE spec 9d): RESERVE / RETURN (a hold while the kiosk waits for payment, and its release) are not listed.
+    const rows = ctx.store.transactions.filter(row => row.type !== 'RESERVE' && row.type !== 'RETURN' && eq(query, 'inventoryItemId', row.inventoryItemId) && eq(query, 'machineId', row.machineId) && eq(query, 'slotId', row.slotId) && eq(query, 'referenceId', row.referenceId) && eq(query, 'type', row.type))
     return ok(paginate(rows, query, { sorts: { createdAt: row => row.createdAt }, defaultSort: 'createdAt,desc', fixedSort: true }))
   }),
   // Direct load without a work order: ADMIN only since backend #68 (INVENTORY_LOAD_DIRECT); STAFF load through a restock.
