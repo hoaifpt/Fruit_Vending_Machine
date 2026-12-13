@@ -827,6 +827,14 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(command));
         assertThat(transport.sent).hasSize(1);
+
+        // Issue #120: FEED_ONE with a gate of its column open on the machine (the flags here disagree): failed at once, never resent.
+        var feed = created(rig, rig.a(), body("FEED_ONE", null));
+        event(rig, "MAINTENANCE_FEED_ONE_REJECTED", feed.path("commandCode").asText(), Map.of("reason", "GATE_OPEN"));
+        assertThat(row(feed.path("commandCode").asText())).containsEntry("status", "FAILED").containsEntry("failure_reason", "GATE_OPEN");
+        clock.advance(Duration.ofSeconds(6));
+        service.expireOrResend(id(feed));
+        assertThat(transport.sent).hasSize(2);
     }
 
     @Autowired com.fruitmachine.backend.alert.service.MachineHealthCheckService healthChecks;

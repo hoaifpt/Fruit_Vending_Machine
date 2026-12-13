@@ -9,8 +9,10 @@ public final class MachineErrorCode {
     public enum Reason {
         BUSY, CONTROLLER_FAULT, INVALID_COMMAND_ID, INVALID_COLUMN, UNSUPPORTED_SCHEMA, MANUAL_STOP, NO_BOWL_DETECTED,
         MULTIPLE_BOWLS_DETECTED, INTERRUPTED_BY_REBOOT,
-        /** Issues #91, #118: a gate is open; only closes, RESET and controls of that column run. */
-        COLUMN_OPEN
+        /** Issues #91, #118: DISPENSE refused because a gate is open. */
+        COLUMN_OPEN,
+        /** Issue #120: MAINTENANCE_FEED_ONE refused because a gate of its column is open. */
+        GATE_OPEN
     }
 
     public enum Severity { WARNING, CRITICAL }

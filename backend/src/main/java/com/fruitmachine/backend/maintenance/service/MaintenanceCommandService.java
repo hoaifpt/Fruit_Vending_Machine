@@ -521,7 +521,7 @@ public class MaintenanceCommandService {
 
     /**
      * BUSY or a busy controller state: the command stays SENT and is re-sent. CONTROLLER_FAULT or the FAULT state: FAILED.
-     * INVALID_* / UNSUPPORTED_SCHEMA: FAILED and an ERROR (a backend bug). A rejection after ACCEPTED contradicts the machine's own
+     * COLUMN_OPEN / GATE_OPEN: FAILED, not re-sent. INVALID_* / UNSUPPORTED_SCHEMA: FAILED and an ERROR (a backend bug). A rejection after ACCEPTED contradicts the machine's own
      * report: Staff checks.
      */
     private Outcome rejected(MaintenanceCommand command, MaintenanceReport report, Instant now) {
@@ -529,8 +529,8 @@ public class MaintenanceCommandService {
         String reason = report.reason();
         boolean fault = MachineErrorCode.Reason.CONTROLLER_FAULT.name().equals(reason) || (reason == null && FAULT_STATE.equals(report.state()));
         boolean invalid = reason != null && NOT_EXECUTED_INVALID.contains(reason);
-        // Issue #91: the firmware has a gate open and refuses the command; not a backend bug, never re-sent.
-        boolean columnOpen = MachineErrorCode.Reason.COLUMN_OPEN.name().equals(reason);
+        // Issues #91, #120: the firmware has a gate open and refuses the command; not a backend bug, never re-sent.
+        boolean columnOpen = MachineErrorCode.Reason.COLUMN_OPEN.name().equals(reason) || MachineErrorCode.Reason.GATE_OPEN.name().equals(reason);
         if (!fault && !invalid && !columnOpen) return Outcome.IGNORED;
         if (command.getStatus() == MaintenanceCommandStatus.ACCEPTED) {
             finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, fault ? MachineErrorCode.Reason.CONTROLLER_FAULT.name() : reason, now);

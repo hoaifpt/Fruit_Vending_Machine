@@ -30,7 +30,7 @@ import time
 
 FIRMWARE = "0.5.0-sim"
 DISPENSE_REASONS_ABORT = ["MANUAL_STOP", "NO_BOWL_DETECTED", "INTERRUPTED_BY_REBOOT"]
-REJECT_REASONS = ["BUSY", "CONTROLLER_FAULT", "INVALID_COMMAND_ID", "INVALID_COLUMN", "UNSUPPORTED_SCHEMA", "COLUMN_OPEN"]
+REJECT_REASONS = ["BUSY", "CONTROLLER_FAULT", "INVALID_COMMAND_ID", "INVALID_COLUMN", "UNSUPPORTED_SCHEMA", "COLUMN_OPEN", "GATE_OPEN"]
 FAULT_CODES = ["SERVO_INIT_FAILED", "GATE_POSITION_UNKNOWN", "CONTROLLER_FAULT", "IR_SENSOR_STUCK", "IR_SENSOR_DISCONNECTED",
                "UNEXPECTED_BOWL_DETECTED", "TEMP_SENSOR_ERROR"]
 BOOT_REASONS = ["POWERON", "SOFTWARE", "WATCHDOG", "PANIC", "BROWNOUT", "UNKNOWN"]
@@ -348,20 +348,16 @@ class VirtualMachine:
         if self.running:
             self.event(prefix + "REJECTED", commandId=command_id, columnCode=column, state="BUSY", reason="BUSY")
             return
-        if self.locked(command_type, column):
+        if command_type == "DISPENSE" and self.open_gates:
             self.event(prefix + "REJECTED", commandId=command_id, columnCode=column, state="IDLE", reason="COLUMN_OPEN")
+            return
+        if command_type == "MAINTENANCE_FEED_ONE" and any(other == column for other, _ in self.open_gates):
+            self.event(prefix + "REJECTED", commandId=command_id, columnCode=column, state="IDLE", reason="GATE_OPEN")
             return
         if command_type == "DISPENSE":
             self.dispense(command_id, column)
         else:
             self.maintenance(command_type, command_id, column)
-
-    def locked(self, command_type, column):
-        """Contract 3.2: nothing is dispensed or fed while a gate is open; a lower gate open also locks the other column."""
-        if command_type in ("DISPENSE", "MAINTENANCE_FEED_ONE"):
-            return bool(self.open_gates)
-        opens = GATES[command_type][1]
-        return opens and any(gate == "LOWER" and other != column for other, gate in self.open_gates)
 
     def reported_gates(self):
         return [{"column": column, "gate": gate} for column, gate in sorted(self.open_gates)]
