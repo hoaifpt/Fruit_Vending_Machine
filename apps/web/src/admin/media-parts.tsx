@@ -149,3 +149,60 @@ export function ImagePanel({ owner, name, image, canWrite, upload, remove, onCha
       }} />}
   </section>
 }
+
+/**
+ * Image chosen in a create form, before the record exists: checked and previewed here, sent by the form right after
+ * the record is created (`onChange(null)` when the choice is dropped).
+ */
+export function ImagePicker({ owner, name, file, onChange }: { owner: ImageOwner; name: string; file: File | null; onChange: (file: File | null) => void }) {
+  const titleId = useId(), statusId = useId()
+  const input = useRef<HTMLInputElement>(null)
+  const [problem, setProblem] = useState('')
+  const [checking, setChecking] = useState(false)
+  const [url, setUrl] = useState<string | null>(null)
+  const noun = owner === 'product' ? 'sản phẩm' : 'máy'
+
+  // Preview URL follows the chosen file and is released when it changes or the form closes.
+  useEffect(() => {
+    if (!file) { setUrl(null); return }
+    const next = URL.createObjectURL(file)
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [file])
+
+  async function pick(chosen: File | undefined) {
+    if (input.current) input.current.value = ''
+    if (!chosen) return
+    setProblem(''); setChecking(true)
+    const check = await validateImageFile(chosen)
+    setChecking(false)
+    if (!check.ok) { setProblem(check.message); return }
+    onChange(chosen)
+  }
+
+  return <section aria-labelledby={titleId} aria-busy={checking} className="mb-4 rounded-lg border px-3.5 py-3">
+    <h3 id={titleId} className="mb-2.5 text-[13px] font-medium">Ảnh {noun} (không bắt buộc)</h3>
+    <div className="flex flex-wrap items-start gap-3.5">
+      <button type="button" onClick={() => input.current?.click()} aria-label={file ? `Chọn ảnh khác cho ${name || noun}` : `Chọn ảnh ${noun}`}
+        className="grid size-32 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-lg border border-dashed bg-muted outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/40 max-[420px]:size-28">
+        {url
+          ? <img src={url} alt="" className="size-full object-contain" />
+          : <span className="grid justify-items-center gap-1 text-xs text-muted-foreground"><ImagePlus aria-hidden="true" className="size-6" />Chọn ảnh</span>}
+      </button>
+      <div className="grid min-w-0 flex-1 basis-56 gap-2">
+        <p className="text-[13px] break-words text-muted-foreground">
+          {file ? `Đã chọn: ${file.name || 'ảnh'} (${formatBytes(file.size)}). Ảnh được tải lên ngay khi bấm nút lưu.` : `Chưa chọn ảnh. Có thể thêm sau bằng nút “Sửa”.`}
+        </p>
+        <input ref={input} type="file" accept={IMAGE_LIMITS.accept} hidden onChange={event => void pick(event.target.files?.[0])} />
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" className="max-sm:h-11" disabled={checking} aria-describedby={statusId} onClick={() => input.current?.click()}>
+            <ImagePlus aria-hidden="true" />{file ? 'Chọn ảnh khác' : 'Chọn ảnh'}</Button>
+          {file && <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={() => { onChange(null); setProblem('') }}>Bỏ chọn</Button>}
+        </div>
+        <p id={statusId} className="text-xs text-muted-foreground">JPEG hoặc PNG, tối đa {formatBytes(IMAGE_LIMITS.maxBytes)}.</p>
+        <p role="status" className="sr-only">{checking ? 'Đang kiểm tra ảnh…' : ''}</p>
+        {problem && <p role="alert" className="rounded-md border border-destructive/30 bg-destructive/8 px-3 py-2 text-[13px] text-destructive">{problem}</p>}
+      </div>
+    </div>
+  </section>
+}
