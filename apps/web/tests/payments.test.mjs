@@ -27,13 +27,13 @@ function contractParams(operationId) {
 
 test('payment filters: values the API would reject are dropped, the query only has contract parameters', NEEDS_CONTRACT, () => {
   const filters = readPaymentFilters(new URLSearchParams('status=NOPE&orderId=abc&machineId=<x>&from=2026-13&sort=qrCode,asc&page=-2&requiresAttention=yes&provider= payos '))
-  assert.deepEqual({ ...filters, sort: undefined }, { status: '', provider: 'payos', orderId: '', machineId: '', from: '', to: '', attention: false, sort: undefined, page: 0 })
+  assert.deepEqual({ ...filters, sort: undefined }, { status: '', orderId: '', machineId: '', from: '', to: '', attention: false, sort: undefined, page: 0 })
   assert.deepEqual(filters.sort, { field: 'createdAt', direction: 'desc' }, 'unknown sort falls back to the default')
 
   const full = readPaymentFilters(new URLSearchParams(`status=SUCCESS&orderId=${UUID}&from=2026-11-01&to=2026-11-02&sort=paidAt,asc&page=3&requiresAttention=true`))
   const query = paymentListQuery(full, 20)
   assert.deepEqual(query, {
-    page: 3, size: 20, sort: 'paidAt,asc', status: 'SUCCESS', provider: undefined, orderId: UUID, machineId: undefined,
+    page: 3, size: 20, sort: 'paidAt,asc', status: 'SUCCESS', orderId: UUID, machineId: undefined,
     createdFrom: '2026-10-31T17:00:00.000Z', createdTo: '2026-11-02T17:00:00.000Z', requiresAttention: true,
   })
   const allowed = contractParams('listPayments')

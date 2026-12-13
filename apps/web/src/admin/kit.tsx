@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, FormEvent, ReactNode, RefObject } from 'react'
 import { ApiError } from '../api/client.ts'
-import { ShieldAlert } from 'lucide-react'
+import { ShieldAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '../components/ui/alert-dialog.tsx'
 import { Button } from '../components/ui/button.tsx'
@@ -431,4 +431,12 @@ export function StatusDialog({ title, domain, current, options, close, onSubmit,
     </NativeSelect></Field>
     {note && <p className={HINT}>{note}</p>}
   </FormDialog>
+}
+
+/** A filter set by a link (a box, an order…) instead of a typed id: its short name and ✕ to drop it. */
+export function IdChip({ label, title, onClear }: { label: string; title: string; onClear: () => void }) {
+  return <span className="inline-flex min-h-9 items-center gap-1 self-end rounded-full border bg-muted/60 py-1 pr-1 pl-3 text-[13px]" title={title}>
+    <span className="font-medium">{label}</span>
+    <Button type="button" variant="ghost" size="icon-sm" className="size-7 rounded-full max-sm:size-11" aria-label={`Bỏ lọc: ${label}`} onClick={onClear}><X aria-hidden="true" /></Button>
+  </span>
 }

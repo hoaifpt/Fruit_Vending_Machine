@@ -22,6 +22,7 @@ import {
 } from '../order-detail.ts'
 import type { DispenseTally } from '../order-detail.ts'
 import type { AllocationRow, StepState, TimelineStep } from '../order-detail.ts'
+import { orderPaymentsPath } from '../payments.ts'
 import { refundEntry, refundPathFor, refundReasonLabel } from '../refunds.ts'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -183,6 +184,7 @@ function Timeline({ steps }: { steps: TimelineStep[] }) {
 function Payments({ order, canPayments }: { order: OrderDetail; canPayments: boolean }) {
   return <section className={PANEL} aria-labelledby="pay-title">
     <h2 id="pay-title" className={HEADING}>Thanh toán</h2>
+    {canPayments && order.id && <p className="mb-2! text-[14px]"><Link to={orderPaymentsPath(order.id)} className={LINK}>Xem thanh toán của đơn trong danh sách Thanh toán</Link></p>}
     {!canPayments && (order.payments?.length ?? 0) > 0 && <p className={HINT}>Chi tiết từng lần thanh toán (mã giao dịch, nhật ký) chỉ Quản trị viên xem được.</p>}
     <DataTable state={NONE} rows={order.payments ?? []} rowKey={payment => payment.id ?? ''} caption="Các lần thanh toán của đơn"
       empty="Chưa có lần thanh toán nào: khách chưa tạo mã QR cho đơn này." columns={[

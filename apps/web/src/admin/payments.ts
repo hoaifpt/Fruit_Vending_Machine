@@ -27,7 +27,8 @@ export const PAYMENT_SORT_RULE: SortRule = { fields: ['createdAt', 'amount', 'pa
 export const WEBHOOK_SORT_RULE: SortRule = { fields: ['receivedAt', 'provider'], fallback: 'receivedAt,desc' }
 /** URL key of the "Cần xử lý" view, same name as the contract query. */
 export const ATTENTION_PARAM = 'requiresAttention'
-export const PAYMENT_FILTER_KEYS = ['status', 'provider', 'orderId', 'machineId', 'from', 'to'] as const
+/** `orderId` is set by the order's link (shown as a chip), not typed; there is no provider filter (one gateway). */
+export const PAYMENT_FILTER_KEYS = ['status', 'orderId', 'machineId', 'from', 'to'] as const
 export const WEBHOOK_FILTER_KEYS = ['provider', 'verified', 'reference', 'from', 'to'] as const
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
@@ -38,7 +39,7 @@ const pageOf = (params: URLSearchParams) => {
 }
 
 export interface PaymentFilters {
-  status: PaymentStatus | ''; provider: string; orderId: string; machineId: string; from: string; to: string
+  status: PaymentStatus | ''; orderId: string; machineId: string; from: string; to: string
   attention: boolean; sort: SortState; page: number
 }
 
@@ -46,7 +47,6 @@ export interface PaymentFilters {
 export function readPaymentFilters(params: URLSearchParams): PaymentFilters {
   return {
     status: oneOf(params.get('status'), PAYMENT_STATUSES) as PaymentStatus | '',
-    provider: (params.get('provider') ?? '').trim(),
     orderId: uuidParam((params.get('orderId') ?? '').trim()),
     machineId: uuidParam((params.get('machineId') ?? '').trim()),
     from: dateParam(params.get('from')), to: dateParam(params.get('to')),
@@ -61,7 +61,7 @@ export function paymentListQuery(filters: PaymentFilters, size: number) {
   const range = dateRangeToInstants(filters.from, filters.to)
   return {
     page: filters.page, size, sort: formatSort(filters.sort),
-    status: filters.status || undefined, provider: filters.provider || undefined,
+    status: filters.status || undefined,
     orderId: filters.orderId || undefined, machineId: filters.machineId || undefined,
     createdFrom: range.from, createdTo: range.to,
     requiresAttention: filters.attention ? true : undefined,

@@ -10,7 +10,7 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
-import { Badge, DataTable, DateFilter, Link, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions } from '../kit.tsx'
+import { Badge, DataTable, DateFilter, IdChip, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions } from '../kit.tsx'
 import { shortId } from '../order-detail.ts'
 import { useMachineOptions } from '../options.ts'
 import { ATTENTION_PARAM, LIST_ANOMALY_TEXT, PAYMENT_FILTER_KEYS, PAYMENT_SORT_RULE, PAYMENT_STATUSES, listAnomalies, paymentListQuery, readPaymentFilters } from '../payments.ts'
@@ -72,11 +72,10 @@ function PaymentsPage() {
     </section>}
     {!forbidden && <FilterBar activeCount={activeFilterCount(PAYMENT_FILTER_KEYS.map(key => filters[key]))} onClear={() => update(clearFiltersPatch(PAYMENT_FILTER_KEYS))}>
       <SelectFilter label="Trạng thái" value={filters.status} onChange={value => update({ status: value })} options={enumOptions('payment', PAYMENT_STATUSES)} />
-      <SearchFilter label="Nhà cung cấp" value={filters.provider} onCommit={value => update({ provider: value })} placeholder="Ví dụ: PAYOS" />
       <SelectFilter label="Máy" value={filters.machineId} onChange={value => update({ machineId: value })} options={machines} />
-      <SearchFilter label="Mã đơn (UUID)" value={filters.orderId} onCommit={value => update({ orderId: value })} />
       <DateFilter label="Từ ngày" value={filters.from} onChange={value => update({ from: value })} />
       <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => update({ to: value })} />
+      {filters.orderId && <IdChip label={`Đang lọc đơn ${rows?.find(row => row.orderId === filters.orderId)?.orderCode ?? shortId(filters.orderId)}`} title={filters.orderId} onClear={() => update({ orderId: undefined })} />}
     </FilterBar>}
     <DataTable state={state} rows={rows} rowKey={payment => payment.id ?? ''} caption={filters.attention ? 'Thanh toán cần xử lý' : 'Danh sách thanh toán'}
       empty={filters.attention ? 'Không có thanh toán muộn hoặc trùng nào khớp bộ lọc. Không có khoản nào cần hoàn.' : 'Không có thanh toán phù hợp. Hãy đổi hoặc xóa bộ lọc.'}

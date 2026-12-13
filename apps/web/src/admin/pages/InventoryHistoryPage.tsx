@@ -7,7 +7,7 @@
 // Names shown for ids (machine, slot, product through the batch, person) come from the first 100 records of each list.
 import { useRef } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
-import { ArrowRight, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, TriangleAlert } from 'lucide-react'
 import { batchesApi, inventoryApi, machinesApi, slotsApi, usersApi } from '../../api/resources.ts'
 import type { InventoryTransaction } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
@@ -23,7 +23,7 @@ import {
   historyHref, historyKey, historyQuery, loadSlotCodes, performerText, readHistoryFilters, reasonText, referenceFilterable, referenceKind, shortId,
 } from '../inventory-history.ts'
 import type { HistoryFilters, HistoryPatch } from '../inventory-history.ts'
-import { Badge, DataTable, Forbidden, PAGE_SIZE, PageHead, Pagination } from '../kit.tsx'
+import { Badge, DataTable, Forbidden, IdChip, PAGE_SIZE, PageHead, Pagination } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -242,11 +242,4 @@ function Reference({ row, filters, hrefFor, canSeeOrders, link }: {
  * full UUID stays in the field with an error and is never sent (no raw 400).
  */
 /** An active box or load / order filter (set from the table), with ✕ to drop it. */
-function IdChip({ label, title, onClear }: { label: string; title: string; onClear: () => void }) {
-  return <span className="inline-flex min-h-9 items-center gap-1 self-end rounded-full border bg-muted/60 py-1 pr-1 pl-3 text-[13px]" title={title}>
-    <span className="font-medium">{label}</span>
-    <Button type="button" variant="ghost" size="icon-sm" className="size-7 rounded-full max-sm:size-11" aria-label={`Bỏ lọc: ${label}`} onClick={onClear}><X aria-hidden="true" /></Button>
-  </span>
-}
-
 export default InventoryHistoryPage
