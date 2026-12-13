@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.9.0
+Contract version:        1.10.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -41,6 +41,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.8.0 | 2026-12-06 | Event `LIMIT_SWITCH_TRIGGERED` (§4.2): a gate limit switch became active; stored in the machine history like `BOWL_SENSOR_TRIGGERED`. No other message changed. |
 | 1.8.1 | 2026-12-07 | Statuses updated to firmware 0.4.0 on `dev`: columnCode, heartbeat, telemetry, maintenance and RESET commands, reasons, FAULT / FAULT_CLEARED / BOOT are IMPLEMENTED; last 16 command IDs; the heartbeat also carries `lastError`. No message shape changed. |
 | 1.9.0 | 2026-12-07 | Issue #91, two-step column emptying: `MAINTENANCE_EMPTY_COLUMN` opens the lower then the upper gate and leaves both open; new command `MAINTENANCE_CLOSE_COLUMN` (upper then lower closes, `COMPLETED` carries `details.bowlCount`); while a column is open the firmware rejects everything but `MAINTENANCE_CLOSE_COLUMN` and `RESET` with reason `COLUMN_OPEN` (§6.1); `BOOT` carries `details.openColumns`. Backend IMPLEMENTED, firmware FIRMWARE_PENDING ("[FW] Two-step Empty Column"). |
+| 1.10.0 | 2026-12-13 | Issue #118, six column controls: new commands `MAINTENANCE_OPEN_LOWER`, `MAINTENANCE_CLOSE_LOWER` and `MAINTENANCE_FEED_ONE`; `MAINTENANCE_CLOSE_LOWER_COMPLETED` carries `bowlCount`; `BOOT` carries `details.openGates` (replaces `openColumns`); `MAINTENANCE_REMOVE_ITEM` is no longer sent. The backend sends the new commands and the two-step open / close only to firmware 0.5.0 or newer. Backend IMPLEMENTED, firmware FIRMWARE_PENDING (0.5.0). |
 
 ## Versioning rules
 
@@ -118,11 +119,14 @@ Gate timings (`include/app_config.h`): open 600 ms, close 700 ms; the two gates 
 | Command type | Payload | Status |
 | --- | --- | --- |
 | `DISPENSE` | `{"type":"DISPENSE","commandId":"D-…","columnCode":"B"}` | IMPLEMENTED (`columnCode` since #52 and firmware 0.4.0) |
-| `MAINTENANCE_REMOVE_ITEM` | `{"type":"MAINTENANCE_REMOVE_ITEM","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
-| `MAINTENANCE_EMPTY_COLUMN` | `{"type":"MAINTENANCE_EMPTY_COLUMN","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, two-step since #91); two-step cycle FIRMWARE_PENDING (firmware 0.4.0 still runs the one-step cycle) |
+| `MAINTENANCE_REMOVE_ITEM` | `{"type":"MAINTENANCE_REMOVE_ITEM","commandId":"MC-…","columnCode":"A"}` | firmware 0.4.0; no longer sent by the backend since #118 |
+| `MAINTENANCE_EMPTY_COLUMN` | `{"type":"MAINTENANCE_EMPTY_COLUMN","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, two-step since #91); two-step cycle FIRMWARE_PENDING (0.5.0; firmware 0.4.0 still runs the one-step cycle, so the backend does not send it there) |
 | `MAINTENANCE_CLOSE_COLUMN` | `{"type":"MAINTENANCE_CLOSE_COLUMN","commandId":"MC-…","columnCode":"A"}` | backend IMPLEMENTED (#91); FIRMWARE_PENDING |
 | `MAINTENANCE_OPEN_REFILL` | `{"type":"MAINTENANCE_OPEN_REFILL","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
 | `MAINTENANCE_CLOSE_REFILL` | `{"type":"MAINTENANCE_CLOSE_REFILL","commandId":"MC-…","columnCode":"A"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_OPEN_LOWER` | `{"type":"MAINTENANCE_OPEN_LOWER","commandId":"MC-…","columnCode":"A"}` | backend IMPLEMENTED (#118); FIRMWARE_PENDING (0.5.0) |
+| `MAINTENANCE_CLOSE_LOWER` | `{"type":"MAINTENANCE_CLOSE_LOWER","commandId":"MC-…","columnCode":"A"}` | backend IMPLEMENTED (#118); FIRMWARE_PENDING (0.5.0) |
+| `MAINTENANCE_FEED_ONE` | `{"type":"MAINTENANCE_FEED_ONE","commandId":"MC-…","columnCode":"A"}` | backend IMPLEMENTED (#118); FIRMWARE_PENDING (0.5.0) |
 | `RESET` | `{"type":"RESET","commandId":"MC-…"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
 ### 3.1 DISPENSE
@@ -146,22 +150,24 @@ cycle       (dev) upper gate locked 250 ms → lower opens 600 ms → hold 700 m
 | `MAINTENANCE_EMPTY_COLUMN` | #91 (FIRMWARE_PENDING): lower opens → stop → upper opens → stop; **both stay open**; the column is marked open (NVS), the bowl counter of the column is reset; then `COMPLETED`. Firmware 0.4.0 still runs the old cycle (lower opens, hold 5 s, lower closes) |
 | `MAINTENANCE_CLOSE_COLUMN` | #91 (FIRMWARE_PENDING): upper closes → stop → lower closes → stop; the column is marked closed (NVS); `COMPLETED` with `details.bowlCount` = bowls counted since the column opened (optional, integer ≥ 0). Accepted even if the column is already closed |
 | `MAINTENANCE_OPEN_REFILL` | upper opens and **stays open** (staff drops the first bowl into selling position) |
-| `MAINTENANCE_CLOSE_REFILL` | upper closes (staff then fills the rest of the column on top of it) |
+| `MAINTENANCE_CLOSE_REFILL` | upper closes; since #118 the bowls are loaded while it is open |
+| `MAINTENANCE_OPEN_LOWER` | #118 (FIRMWARE_PENDING): lower opens and **stays open**; the bowl counter of the column is reset |
+| `MAINTENANCE_CLOSE_LOWER` | #118 (FIRMWARE_PENDING): lower closes; `COMPLETED` with `details.bowlCount` = bowls counted since it opened (optional). Accepted even if it is already closed |
+| `MAINTENANCE_FEED_ONE` | #118 (FIRMWARE_PENDING): both gates closed: upper opens → hold `REFILL_HOLD_MS` 700 ms (one bowl falls into position) → upper closes; the lower gate does not move |
 
-Backend rules (implemented in #64, `docs/maintenance-commands.md`):
+Backend rules (implemented in #64, #91, #118; [docs/machine-maintenance.md](../docs/machine-maintenance.md)):
 
 ```text
 commandId   MC-<32 lowercase hex>, re-sends use the same code (every 5 s while PENDING/SENT)
-REMOVE_ITEM releases the BOTTOM bowl of the column → the backend removes the slot head captured when the command was created,
-            never a staff-chosen item; if the head changed meanwhile nothing is removed (NEEDS_RECONCILIATION)
-EMPTY_COLUMN (#91) opens the column: slot column_open = true, NO inventory change; it needs a reason and at least one bowl
-CLOSE_COLUMN (#91) closes it: every AVAILABLE, EXPIRED and DISPENSE_FAILED bowl of the slot becomes REMOVED (reason and note
-            inherited from the EMPTY_COLUMN = parent), column_open = false, refill-gate flag cleared; bowlCount is stored and
-            compared with the bowls removed (a difference is only flagged, never blocking)
-            allowed while the column is open, or as a safety close after an accepted EMPTY_COLUMN whose result is uncertain
-column open while any slot of the machine has column_open: every maintenance command except CLOSE_COLUMN (and RESET) is
-            409 COLUMN_OPEN, the slot does not sell, no slot or machine is activated, no dispense is published
-OPEN_REFILL / CLOSE_REFILL set / clear the slot's refill-gate flag; a slot with the gate open never sells
+operation   OPEN_LOWER, CLOSE_LOWER → MAINTENANCE_OPEN_LOWER, MAINTENANCE_CLOSE_LOWER     OPEN_UPPER, CLOSE_UPPER → …_OPEN_REFILL, …_CLOSE_REFILL
+            OPEN_ALL, CLOSE_ALL → MAINTENANCE_EMPTY_COLUMN, MAINTENANCE_CLOSE_COLUMN      FEED_ONE → MAINTENANCE_FEED_ONE
+firmware    below 0.5.0 (or unknown) only OPEN_UPPER and CLOSE_UPPER are sent (409 FIRMWARE_UNSUPPORTED)
+open        sets the flags of its gates, no inventory change
+close       clears them and books what the person entered: bowls taken out (head first), the jammed bowl handed to its customer, or the
+            loads of restock lines. bowlCount is stored and compared (countMismatch), never used as the stock change
+FEED_ONE    marks the selling position as filled (head_ready); no inventory change
+gate open   any gate of the machine: nothing is sold or dispensed, no slot or machine is activated, no check-out (409 GATES_OPEN).
+            lower gate open: no other column is opened or fed (shared bowl sensor). Closing is never refused
 inventory changes only after *_COMPLETED (or Staff reconciliation DONE), never after *_ACCEPTED, exactly once
 maintenance commands only while the machine is MAINTENANCE and online; one unfinished command per machine; dispense and
             maintenance never overlap (shared per-machine command lock)
@@ -171,10 +177,10 @@ maintenance commands only while the machine is MAINTENANCE and online; one unfin
 late *_COMPLETED (after FAILED / NEEDS_RECONCILIATION) → applied once
 ```
 
-Column-open lock (#91, FIRMWARE_PENDING): while any column is open the firmware rejects `DISPENSE`, `MAINTENANCE_REMOVE_ITEM`,
-`MAINTENANCE_EMPTY_COLUMN`, `MAINTENANCE_OPEN_REFILL` and `MAINTENANCE_CLOSE_REFILL` with `*_REJECTED`, `details.reason = "COLUMN_OPEN"`;
-only `MAINTENANCE_CLOSE_COLUMN` and `RESET` run. The open state survives a reboot (NVS) and is reported in `BOOT` (§4.2); the
-continuous-rotation servos cannot report their position, so the firmware never closes a column by itself.
+Gate lock (#91, #118, FIRMWARE_PENDING): while any gate is open the firmware rejects `DISPENSE` and `MAINTENANCE_FEED_ONE` with `*_REJECTED`,
+`details.reason = "COLUMN_OPEN"`; while a lower gate is open it also rejects opening a gate of the other column. Closes and `RESET` always
+run. The gate states survive a reboot (NVS) and are reported in `BOOT` (§4.2); the
+continuous-rotation servos cannot report their position, so the firmware never closes a gate by itself.
 
 ### 3.3 RESET
 
@@ -211,6 +217,9 @@ of a finished one with its remembered result (last 16 command IDs, in RAM).
 | `MAINTENANCE_CLOSE_COLUMN` | `MAINTENANCE_CLOSE_COLUMN_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | backend IMPLEMENTED (#91; COMPLETED carries `bowlCount`); FIRMWARE_PENDING |
 | `MAINTENANCE_OPEN_REFILL` | `MAINTENANCE_OPEN_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
 | `MAINTENANCE_CLOSE_REFILL` | `MAINTENANCE_CLOSE_REFILL_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
+| `MAINTENANCE_OPEN_LOWER` | `MAINTENANCE_OPEN_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | backend IMPLEMENTED (#118); FIRMWARE_PENDING (0.5.0) |
+| `MAINTENANCE_CLOSE_LOWER` | `MAINTENANCE_CLOSE_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | backend IMPLEMENTED (#118; COMPLETED carries `bowlCount`); FIRMWARE_PENDING (0.5.0) |
+| `MAINTENANCE_FEED_ONE` | `MAINTENANCE_FEED_ONE_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | backend IMPLEMENTED (#118); FIRMWARE_PENDING (0.5.0) |
 | `RESET` | `RESET_` | ACCEPTED, REJECTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
 | Phase | Meaning | `details` (firmware 0.4.0) |
@@ -220,7 +229,8 @@ of a finished one with its remembered result (last 16 command IDs, in RAM).
 | `COMPLETED` | cycle finished | `commandId`, `columnCode`; `bowlCount` (+ `reason` MULTIPLE_BOWLS_DETECTED) for dispense, `operation` for maintenance |
 | `ABORTED` | cycle stopped (STOP, fault, no bowl) | `commandId`, `columnCode`, `reason` (§6.1); `bowlCount` for dispense, `operation` for maintenance |
 
-`operation` is the command type without `MAINTENANCE_` (`REMOVE_ITEM`, `EMPTY_COLUMN`, `CLOSE_COLUMN`, `OPEN_REFILL`, `CLOSE_REFILL`).
+`operation` is informational: the command type without `MAINTENANCE_` (`EMPTY_COLUMN`, `OPEN_LOWER`, …) or the backend name (`OPEN_ALL`, …);
+the backend goes by the event type.
 
 Backend handling of the dispense lifecycle (implemented, #52):
 
@@ -248,7 +258,7 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 | `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit` (`A_TOP`, `A_BOTTOM`, `B_TOP`, `B_BOTTOM`), `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
 | `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | IMPLEMENTED (firmware 0.4.0 sends CONTROLLER_FAULT, SERVO_INIT_FAILED, TEMP_SENSOR_ERROR) — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
 | `FAULT_CLEARED` | the fault was cleared by RESET | `code` | IMPLEMENTED (firmware 0.4.0) — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
-| `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion`; #91: `openColumns` (`["A"]` / `[]`, columns open in NVS) | IMPLEMENTED (firmware 0.4.0, queued at boot and sent after the first connection) — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58). `openColumns`: backend IMPLEMENTED (#91), FIRMWARE_PENDING: a listed column the backend holds closed is marked open (WARN, history event `BACKEND_COLUMN_OPEN_AT_BOOT`); a column open in the backend but not listed stays open (only a `CLOSE_COLUMN` result closes it); a missing field changes nothing |
+| `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion`; #118: `openGates` (`[{"column":"A","gate":"LOWER"}]` / `[]`, every gate open in NVS, `gate` `LOWER` or `UPPER`); #91, before 0.5.0: `openColumns` (`["A"]`) | IMPLEMENTED (firmware 0.4.0, queued at boot and sent after the first connection) — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58). `openGates`: backend IMPLEMENTED (#118), FIRMWARE_PENDING (0.5.0): the backend takes over the gates in both directions (WARN, history event `BACKEND_GATES_CHANGED_AT_BOOT`); with an unreadable entry nothing is closed. `openColumns`: a listed column gets both gates open, nothing is closed. Neither field: no change |
 
 ---
 
@@ -323,7 +333,7 @@ already sends the codes marked "sent by firmware 0.4.0"; the others are not sent
 | `NO_BOWL_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | cycle done, drop sensor counted 0 bowls | ABORTED: FAILED; order DISPENSE_FAILED; machine MAINTENANCE (implemented #52) |
 | `MULTIPLE_BOWLS_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | drop sensor counted more than 1 bowl | COMPLETED: SUCCESS for this bowl; machine MAINTENANCE (implemented #52); CRITICAL HARDWARE_FAULT alert `MULTIPLE_BOWLS_DETECTED` (#58); staff reconciles stock |
 | `INTERRUPTED_BY_REBOOT` | PROPOSED — awaiting firmware sign-off | reboot during a command (from NVS) | ABORTED: unsafe failure, never resent (implemented #52) |
-| `COLUMN_OPEN` | PROPOSED — awaiting firmware sign-off (#91) | a column is open; only `MAINTENANCE_CLOSE_COLUMN` and `RESET` run | REJECTED: maintenance command FAILED (`COLUMN_OPEN`), never resent; DISPENSE: safe failure (bowl returned) and machine MAINTENANCE (implemented #91) |
+| `COLUMN_OPEN` | PROPOSED — awaiting firmware sign-off (#91) | a gate is open (§3.2, gate lock) | REJECTED: maintenance command FAILED (`COLUMN_OPEN`), never resent; DISPENSE: safe failure (bowl returned) and machine MAINTENANCE (implemented #91) |
 
 ### 6.2 `FAULT` event `details.code`
 
@@ -427,7 +437,10 @@ Backend tests parse every example on each build; the firmware team may use them 
 | File | Message | Status |
 | --- | --- | --- |
 | `command-dispense.json` | DISPENSE with `columnCode` | IMPLEMENTED |
-| `command-maintenance-remove-item.json` | MAINTENANCE_REMOVE_ITEM | IMPLEMENTED |
+| `command-maintenance-open-lower.json` | MAINTENANCE_OPEN_LOWER (#118) | backend IMPLEMENTED; FIRMWARE_PENDING |
+| `command-maintenance-feed-one.json` | MAINTENANCE_FEED_ONE (#118) | backend IMPLEMENTED; FIRMWARE_PENDING |
+| `event-maintenance-close-lower-completed.json` | MAINTENANCE_CLOSE_LOWER_COMPLETED with `bowlCount` (#118) | backend IMPLEMENTED; FIRMWARE_PENDING |
+| `event-boot-open-gates.json` | BOOT with `openGates` (#118) | backend IMPLEMENTED; FIRMWARE_PENDING |
 | `event-dispense-accepted.json` | DISPENSE_ACCEPTED | IMPLEMENTED |
 | `event-dispense-completed.json` | DISPENSE_COMPLETED | IMPLEMENTED |
 | `event-dispense-aborted-no-bowl.json` | DISPENSE_ABORTED with reason NO_BOWL_DETECTED | IMPLEMENTED |

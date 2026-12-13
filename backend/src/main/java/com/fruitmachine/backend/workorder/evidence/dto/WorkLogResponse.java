@@ -28,7 +28,10 @@ public record WorkLogResponse(
     public record WorkLogWorkOrder(UUID id, String code, WorkOrderType type, WorkOrderStatus status, String machineCode) { }
 
     public record WorkLogCommand(@Schema(nullable = true) String slotCode, String operation, String status, Instant createdAt,
-            @Schema(nullable = true) Instant finishedAt, @Schema(nullable = true) String failureReason) { }
+            @Schema(nullable = true) Instant finishedAt, @Schema(nullable = true) String failureReason,
+            @Schema(nullable = true, description = "Bowls the person entered when the gate was closed (issue #118).") Integer removedCount,
+            @Schema(nullable = true, description = "Bowls the sensor counted while the gate was open.") Integer bowlCount,
+            @Schema(description = "Issue #118: the sensor or the stock differs from what was entered; to be checked.") boolean countMismatch) { }
 
     public record WorkLogStock(String slotCode, long loaded, long removed,
             @Schema(description = "Jammed bowls handed to their customers (issue #116).") long handedOver,

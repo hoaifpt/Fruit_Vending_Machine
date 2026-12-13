@@ -60,7 +60,7 @@ public class MachineHealthCheckService {
         environment(machine, now);
         slots(machine, now);
         // Issue #91: a column left open too long is reminded once; it is never closed automatically.
-        maintenance.remindOpenColumns(machine.getId(), now);
+        maintenance.remindOpenGates(machine.getId(), now);
     }
 
     private void offline(Machine machine, Instant now) {

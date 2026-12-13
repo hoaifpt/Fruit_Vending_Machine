@@ -39,7 +39,7 @@ tags:
   - name: "Machines"
     description: "Machine management. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No public kiosk API."
   - name: "Maintenance Commands"
-    description: "Remote column maintenance while a machine is in MAINTENANCE: remove the head bowl, empty a column in two steps (EMPTY_COLUMN opens both gates and leaves them open, CLOSE_COLUMN closes them and removes the column's bowls, issue #91), open or close the refill gate (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee or a manager, issues #89, #104), and RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Inventory changes only when the machine reports COMPLETED, or when an uncertain command is reconciled as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, NOT_HEAD_ITEM, HEAD_NOT_REMOVABLE, REFILL_GATE_OPEN, IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, COLUMN_OPEN, COLUMN_NOT_OPEN, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED."
+    description: "Remote column controls while a machine is in MAINTENANCE (issue #118): open and close the lower gate, the upper gate or both, and FEED_ONE, which drops one bowl into the selling position (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee or a manager, issues #89, #104), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Stock changes only by what is entered when a gate is closed, once the machine reports COMPLETED or an uncertain command is reconciled as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, GATES_OPEN, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED."
   - name: "Maintenance Plans"
     description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Finishing it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
@@ -65,11 +65,11 @@ tags:
   - name: "Reports"
     description: "Sales reports (issue #76), ADMIN only. Amounts in whole VND; days and hours in the business zone (Asia/Ho_Chi_Minh). A sale is a delivered order, attributed to completed_at; refunds are attributed to refunded_at; discounts and refunds are shown separately. Definitions: docs/reports.md. Common filters: from, to (inclusive dates, at most 366 days), machineId and productId (repeatable, at most 20; unknown id is 400)."
   - name: "Restock"
-    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, REFILL_GATE_OPEN."
+    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, USE_CLOSE_UPPER."
   - name: "Users"
     description: "Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403."
   - name: "Work Orders"
-    description: "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, REFILL_GATE_OPEN, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED."
+    description: "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. 409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, GATES_OPEN, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED."
 paths:
   "/api/v1/inventory/transactions":
     "get":
@@ -1122,7 +1122,7 @@ paths:
       "tags":
         - "Inventory"
       "summary": "Record a bowl taken out by hand (Staff or Admin, work order)"
-      "description": "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager (WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. A DISPENSE_FAILED bowl may be handed to the customer of its order instead (handedToCustomer, issue #116): -> SOLD, one SALE history row, order COMPLETED. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference."
+      "description": "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager (WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Stock corrections without moving a gate (issue #118). A DISPENSE_FAILED bowl may be handed to the customer of its order instead (handedToCustomer, issue #116): -> SOLD, one SALE history row, order COMPLETED. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the default reason (issue #118; OTHER needs a note), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference."
       "operationId": "removeInventory"
       "parameters":
         -
@@ -1161,16 +1161,16 @@ paths:
                   "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                   "expiresAt": "2026-10-12T01:00:00Z"
                   "productName": "Mango Fruit Box"
-                  "createdAt": "2026-10-10T02:00:00Z"
                   "loadedAt": "2026-10-10T02:00:00Z"
+                  "createdAt": "2026-10-10T02:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "expired": false
                   "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                   "removedAt": "2026-10-10T02:00:00Z"
-                  "status": "REMOVED"
                   "slotCode": "A"
                   "updatedAt": "2026-10-10T02:00:00Z"
+                  "status": "REMOVED"
                 "timestamp": "2026-10-10T02:00:00Z"
         "400":
           "description": "Invalid parameters, malformed/unknown JSON or validation failure"
@@ -1179,11 +1179,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 400
                 "message": "Request body is missing or malformed"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Bad Request"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 400
         "403":
           "description": "Authenticated account lacks ADMIN/STAFF role"
           "content":
@@ -1191,11 +1191,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 403
                 "message": "Access denied"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Forbidden"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 403
         "404":
           "description": "Requested item, batch, machine or scoped slot not found"
           "content":
@@ -1203,11 +1203,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 404
                 "message": "Inventory item not found"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Not Found"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 404
         "409":
           "description": "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, HAND_OVER_NOT_ALLOWED, invalid transition or database conflict"
           "content":
@@ -1215,11 +1215,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 409
                 "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Conflict"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 409
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -1232,11 +1232,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 401
                 "message": "Authentication required or access token invalid"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Unauthorized"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 401
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -1244,11 +1244,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/inventory/{id}/remove"
-                "status": 500
                 "message": "An unexpected error occurred"
                 "timestamp": "2026-10-10T02:00:00Z"
                 "error": "Internal Server Error"
+                "path": "/api/v1/inventory/{id}/remove"
+                "status": 500
       "security":
         -
           "bearerAuth": []
@@ -2172,7 +2172,7 @@ paths:
       "tags":
         - "Machine Slots"
       "summary": "Change slot status"
-      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 REFILL_GATE_OPEN while the refill gate is open; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
+      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118)."
       "operationId": "updateMachineSlotStatus"
       "parameters":
         -
@@ -2207,11 +2207,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Request body is missing or malformed"
-                "status": 400
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                "status": 400
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2224,11 +2224,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Authentication required or access token invalid"
-                "status": 401
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                "status": 401
         "403":
           "description": "Authenticated account lacks required role"
           "content":
@@ -2236,11 +2236,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Access denied"
-                "status": 403
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                "status": 403
         "404":
           "description": "Machine not found or slot not found in the specified machine"
           "content":
@@ -2248,11 +2248,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Not Found"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Slot not found in specified machine"
-                "status": 404
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Not Found"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                "status": 404
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2260,11 +2260,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "An unexpected error occurred"
-                "status": 500
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
                 "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                "status": 500
         "200":
           "description": "Slot with current status"
           "headers":
@@ -2277,15 +2277,15 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineSlotResponse"
               "example":
+                "message": "Machine slot status updated"
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
-                  "slotCode": "A"
                   "capacity": 6
-                  "updatedAt": "2026-10-10T00:00:00Z"
+                  "slotCode": "A"
                   "status": "INACTIVE"
-                "message": "Machine slot status updated"
+                  "updatedAt": "2026-10-10T00:00:00Z"
                 "timestamp": "2026-10-10T00:00:00Z"
       "security":
         -
@@ -2844,7 +2844,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Change administrative machine status"
-      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS; 409 COLUMN_OPEN while a column of the machine is open (issue #91)."
+      "description": "ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS; 409 GATES_OPEN while a gate of the machine is open (issue #118)."
       "operationId": "updateMachineStatus"
       "parameters":
         -
@@ -2876,7 +2876,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiResponseMachineResponse"
               "example":
-                "timestamp": "2026-10-10T00:00:00Z"
+                "message": "Machine status updated"
                 "data":
                   "maxTemperature": 8.0
                   "lastSeenAt": null
@@ -2898,19 +2898,19 @@ paths:
                   "status": "MAINTENANCE"
                   "thumbnailUrl": null
                   "updatedAt": "2026-10-10T00:00:00Z"
-                "message": "Machine status updated"
+                "timestamp": "2026-10-10T00:00:00Z"
         "409":
-          "description": "WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message)"
+          "description": "WORK_ORDER_IN_PROGRESS or GATES_OPEN (code at the start of the message)"
           "content":
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 409
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Conflict"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Machine code is already in use"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Conflict"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 409
         "404":
           "description": "Machine not found"
           "content":
@@ -2918,11 +2918,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 404
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Not Found"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Machine not found"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Not Found"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 404
         "400":
           "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
           "content":
@@ -2930,11 +2930,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Bad Request"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Request body is missing or malformed"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Bad Request"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 400
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -2947,11 +2947,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Unauthorized"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Authentication required or access token invalid"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Unauthorized"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 401
         "403":
           "description": "Authenticated account lacks the required role"
           "content":
@@ -2959,11 +2959,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Forbidden"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "Access denied"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Forbidden"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 403
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -2971,11 +2971,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
-                "path": "/api/v1/machines/{id}/status"
-                "error": "Internal Server Error"
-                "timestamp": "2026-10-10T00:00:00Z"
                 "message": "An unexpected error occurred"
+                "timestamp": "2026-10-10T00:00:00Z"
+                "error": "Internal Server Error"
+                "path": "/api/v1/machines/{id}/status"
+                "status": 500
       "security":
         -
           "bearerAuth": []
@@ -7357,7 +7357,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee or a manager (WORK_ORDER_MANAGE, issue #104) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; REMOVE_ITEM of a jammed head may hand the bowl to its customer (handedToCustomer, issue #116; else 409 HAND_OVER_NOT_ALLOWED); the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee or a manager (WORK_ORDER_MANAGE, issue #104) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN), and an OPEN task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. The sensor count is only compared (countMismatch). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -7557,12 +7557,15 @@ paths:
           "schema":
             "type": "string"
             "enum":
-              - "REMOVE_ITEM"
-              - "EMPTY_COLUMN"
-              - "CLOSE_COLUMN"
-              - "OPEN_REFILL"
-              - "CLOSE_REFILL"
+              - "OPEN_LOWER"
+              - "CLOSE_LOWER"
+              - "OPEN_UPPER"
+              - "CLOSE_UPPER"
+              - "OPEN_ALL"
+              - "CLOSE_ALL"
+              - "FEED_ONE"
               - "RESET"
+              - "REMOVE_ITEM"
         -
           "name": "status"
           "in": "query"
@@ -9117,8 +9120,8 @@ paths:
     "post":
       "tags":
         - "Restock"
-      "summary": "Load bowls against a restock line"
-      "description": "RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line."
+      "summary": "Load bowls against a restock line (machines without a remote upper gate)"
+      "description": "Issue #118: kept for one release; 409 USE_CLOSE_UPPER when the machine runs firmware 0.4.0 or newer: the loads are sent with CLOSE_UPPER. RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line."
       "operationId": "loadRestockLine"
       "parameters":
         -
@@ -13198,7 +13201,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "List the tasks of a work order"
-      "description": "WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, requiresEmptyColumn, the maintenance command operations the command endpoint would accept now (allowedOperations) or why none (blockedReason), and the commands done for it. Ordered by slot code, then type."
+      "description": "WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, the gates (lowerOpen, upperOpen, headReady), the column controls that make sense now (allowedOperations) or why none (blockedReason), and the commands done for it. Ordered by slot code, then type."
       "operationId": "listWorkOrderTasks"
       "parameters":
         -
@@ -13254,7 +13257,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Add a task to a work order"
-      "description": "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task)."
+      "description": "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; the older types are 400 TASK_TYPE_RETIRED."
       "operationId": "addWorkOrderTask"
       "parameters":
         -
@@ -13466,7 +13469,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Mark a task done"
-      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). REMOVE_DAMAGED: always; GATE_SERVICE: refill gate closed; REMOVE_EXPIRED / REMOVE_JAMMED / EMPTY_COLUMN only when their condition holds (no bowl left in scope; EMPTY_COLUMN also closed), else 409 TASK_CONDITION_NOT_MET with the remaining bowls. Those three also complete automatically when their condition is met."
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). Issue #118: the gates of the column must be closed; REFILL and REMOVE may then be marked done by hand, CLEAR_JAM only without a jammed bowl and with a bowl in the selling position, else 409 TASK_CONDITION_NOT_MET. Tasks also complete by themselves: REFILL when its restock lines are loaded as planned, REMOVE when no bowl of its hint is left (no hint: the column is empty), CLEAR_JAM as above."
       "operationId": "completeWorkOrderTask"
       "parameters":
         -
@@ -14258,7 +14261,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Check out and finish the work order"
-      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). 409 COLUMN_OPEN / REFILL_GATE_OPEN while a column or refill gate of the machine is open, MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified."
+      "description": "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). 409 GATES_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified."
       "operationId": "checkOutWorkOrder"
       "parameters":
         -
@@ -14888,7 +14891,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Take the batch of a report off sale"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with an EMPTY_COLUMN task per column. Audited. POST /product-batches/{id}/unblock-sale ends it."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with a REMOVE task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it."
       "operationId": "checkCustomerReportBatch"
       "parameters":
         -
@@ -14952,7 +14955,6 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "CUSTOMER_REPORT_MANAGE"
-
 components:
   securitySchemes:
     bearerAuth:
@@ -15255,7 +15257,7 @@ components:
     "RemoveInventoryRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (REMOVE_EXPIRED: an expired bowl; REMOVE_JAMMED: a DISPENSE_FAILED bowl; EMPTY_COLUMN, REMOVE_DAMAGED: any), else 409 OPERATION_NOT_IN_TASKS; the task gives the reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled."
+      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (issue #118: REMOVE, with the hint EXPIRED or BATCH_BLOCKED only such bowls; CLEAR_JAM: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled."
       "properties":
         "workOrderId":
           "type": "string"
@@ -15265,7 +15267,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Issue #93: optional; when sent it must equal the task's reason (EXPIRED, DISPENSE_FAILED, DAMAGED, RESTOCK, INSPECTION), else 400 REASON_MISMATCH. Required (nonblank, at most 500 characters) under a work order started before tasks existed."
+          "description": "Issue #118: EXPIRED, DAMAGED, DISPENSE_FAILED, RESTOCK, INSPECTION, BATCH_BLOCKED or OTHER (needs a note); left out: the default of the task. Free text and required (nonblank, at most 500 characters) under a work order started before tasks existed."
           "example": "EXPIRED"
           "maxLength": 500
           "minLength": 1
@@ -15279,13 +15281,13 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Issue #93: what was found; required for a REMOVE_DAMAGED task (400 NOTE_REQUIRED). Stored after the reason in the history."
+          "description": "Issue #93: what was found; required with reason OTHER. Stored after the reason in the history."
           "maxLength": 450
           "minLength": 0
         "handedToCustomer":
           "type": "null"
           "$ref": "#/components/schemas/HandedToCustomer"
-          "description": "Issue #116, DISPENSE_FAILED bowl only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
+          "description": "Issue #116, DISPENSE_FAILED bowl of a CLEAR_JAM task only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
       "required":
         - "workOrderId"
     "ApiResponseProductBatchPageResponse":
@@ -15507,12 +15509,15 @@ components:
             - "ACTIVE"
             - "INACTIVE"
             - "ERROR"
-        "refillGateOpen":
+        "lowerOpen":
           "type": "boolean"
-          "description": "Issue #64: the refill (upper) gate is open; the slot does not sell and cannot be set ACTIVE until CLOSE_REFILL completes."
-        "columnOpen":
+          "description": "Issue #118: the lower gate is open. While any gate of the machine is open it sells nothing, and no slot or machine can be activated."
+        "upperOpen":
           "type": "boolean"
-          "description": "Issue #91: both gates of the column are open (EMPTY_COLUMN completed); the slot does not sell, the machine runs no other command and no slot or machine can be activated until CLOSE_COLUMN completes."
+          "description": "Issue #118: the upper gate is open."
+        "headReady":
+          "type": "boolean"
+          "description": "Issue #118: false when the column holds bowls but none lies in the selling position; the slot does not sell until FEED_ONE."
         "createdAt":
           "type": "string"
           "format": "date-time"
@@ -15523,16 +15528,17 @@ components:
           "description": "Modification instant, UTC."
       "required":
         - "capacity"
-        - "columnOpen"
         - "createdAt"
         - "effectiveLowStockThreshold"
         - "effectiveRefillTarget"
+        - "headReady"
         - "id"
+        - "lowerOpen"
         - "machineId"
-        - "refillGateOpen"
         - "slotCode"
         - "status"
         - "updatedAt"
+        - "upperOpen"
     "CreateMachineSlotRequest":
       "type": "object"
       "additionalProperties": false
@@ -17869,57 +17875,72 @@ components:
     "CreateMaintenanceCommandRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "A maintenance command for one column. RESET is not accepted here (POST /api/v1/machines/{machineId}/reset). Unknown fields are rejected."
+      "description": "A control of one column (issue #118). Stock changes only through what is entered when a gate is closed, once the machine confirms. RESET is not accepted here (POST /api/v1/machines/{machineId}/reset); REMOVE_ITEM is 400 OPERATION_RETIRED. Unknown fields are rejected."
       "properties":
         "operation":
           "type": "string"
           "enum":
-            - "REMOVE_ITEM"
-            - "EMPTY_COLUMN"
-            - "CLOSE_COLUMN"
-            - "OPEN_REFILL"
-            - "CLOSE_REFILL"
-          "example": "REMOVE_ITEM"
+            - "OPEN_LOWER"
+            - "CLOSE_LOWER"
+            - "OPEN_UPPER"
+            - "CLOSE_UPPER"
+            - "OPEN_ALL"
+            - "CLOSE_ALL"
+            - "FEED_ONE"
+          "example": "CLOSE_ALL"
+        "removedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "CLOSE_ALL: required, the bowls taken out (the head first). CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise."
+          "example": 3
+          "maximum": 1000
+          "minimum": 0
         "reason":
           "type":
             - "string"
             - "null"
-          "description": "REMOVE_ITEM and EMPTY_COLUMN: issue #93, derived from the work order task (EXPIRED, DISPENSE_FAILED, DAMAGED; EMPTY_COLUMN: RESTOCK in a RESTOCK work order, else INSPECTION); optional, a different value is 400 REASON_MISMATCH. Required under a work order started before tasks existed. CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (sending them: 400), except when the column was reported open without one (then required). Not allowed otherwise."
+          "description": "Why the bowls were taken out; only with removedCount > 0. Left out: the hint of the task, DISPENSE_FAILED for CLEAR_JAM, else RESTOCK in a RESTOCK work order and INSPECTION otherwise. Required under a work order started before tasks existed."
           "enum":
             - "EXPIRED"
             - "DAMAGED"
             - "DISPENSE_FAILED"
             - "RESTOCK"
             - "INSPECTION"
+            - "BATCH_BLOCKED"
             - "OTHER"
-          "example": "DAMAGED"
+          "example": "EXPIRED"
         "note":
           "type":
             - "string"
             - "null"
-          "description": "Optional, at most 500 characters; required when reason is OTHER and for a REMOVE_DAMAGED task. Blank means none."
+          "description": "Optional, at most 500 characters; required when reason is OTHER. Blank means none."
           "maxLength": 500
           "minLength": 0
-        "inventoryItemId":
+        "handedToCustomer":
+          "type": "null"
+          "$ref": "#/components/schemas/HandedToCustomer"
+          "description": "Issues #116, #118, CLOSE_LOWER only, instead of removedCount: the jammed bowl was given to the customer of this order; once the machine confirms (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Discarded instead: removedCount 1, the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
+        "loads":
           "type":
-            - "string"
+            - "array"
             - "null"
-          "format": "uuid"
-          "description": "REMOVE_ITEM only, optional: must be the current head bowl of the column (409 NOT_HEAD_ITEM otherwise)."
+          "description": "CLOSE_UPPER only, may be left out or empty: the bowls loaded per restock line of this slot, in loading order (403 without RESTOCK_EXECUTE)."
+          "items":
+            "$ref": "#/components/schemas/MaintenanceLoadInput"
+          "maxItems": 50
+          "minItems": 0
         "workOrderId":
           "type": "string"
           "format": "uuid"
-          "description": "Issue #89, required: the IN_PROGRESS work order of this machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS)."
+          "description": "Issue #89, required: the IN_PROGRESS work order of this machine; the caller is its assignee or a manager (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS)."
         "taskId":
           "type":
             - "string"
             - "null"
           "format": "uuid"
-          "description": "Issue #93, optional: the task of this work order and slot the operation is for, when several fit (e.g. REMOVE_EXPIRED and REMOVE_DAMAGED). Without it the backend picks one. An operation no OPEN task allows is 409 OPERATION_NOT_IN_TASKS (CLOSE_COLUMN and CLOSE_REFILL are always allowed). REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED)."
-        "handedToCustomer":
-          "type": "null"
-          "$ref": "#/components/schemas/HandedToCustomer"
-          "description": "Issue #116, REMOVE_ITEM for a REMOVE_JAMMED task only: the jammed head bowl is given to the customer of this order; once the machine reports COMPLETED (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Left out: the bowl is discarded and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
+          "description": "Issue #93, optional: the task of this work order and slot the control is used for, when several fit. Without it the backend picks one. An opening no OPEN task allows is 409 OPERATION_NOT_IN_TASKS; closing is always allowed."
       "required":
         - "operation"
         - "workOrderId"
@@ -17935,7 +17956,7 @@ components:
           "$ref": "#/components/schemas/MaintenanceCommandResponse"
     "MaintenanceCommandResponse":
       "type": "object"
-      "description": "A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #91: EMPTY_COLUMN never changes inventory (it opens the column), CLOSE_COLUMN removes the column's bowls."
+      "description": "A column control and where it stands. Gates and stock changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #118: only closes change stock, by what the person entered. REMOVE_ITEM is history from before issue #118."
       "properties":
         "id":
           "type": "string"
@@ -17962,12 +17983,15 @@ components:
         "operation":
           "type": "string"
           "enum":
-            - "REMOVE_ITEM"
-            - "EMPTY_COLUMN"
-            - "CLOSE_COLUMN"
-            - "OPEN_REFILL"
-            - "CLOSE_REFILL"
+            - "OPEN_LOWER"
+            - "CLOSE_LOWER"
+            - "OPEN_UPPER"
+            - "CLOSE_UPPER"
+            - "OPEN_ALL"
+            - "CLOSE_ALL"
+            - "FEED_ONE"
             - "RESET"
+            - "REMOVE_ITEM"
         "status":
           "type": "string"
           "enum":
@@ -17988,6 +18012,7 @@ components:
             - "DISPENSE_FAILED"
             - "RESTOCK"
             - "INSPECTION"
+            - "BATCH_BLOCKED"
             - "OTHER"
         "note":
           "type":
@@ -17996,7 +18021,7 @@ components:
         "targetItem":
           "type": "null"
           "$ref": "#/components/schemas/MaintenanceTargetItem"
-          "description": "REMOVE_ITEM: the head bowl when the command was created."
+          "description": "REMOVE_ITEM (history only): the head bowl when the command was created."
         "requestedBy":
           "$ref": "#/components/schemas/MaintenanceActor"
         "workOrderId":
@@ -18031,13 +18056,13 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason."
+          "description": "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, LOADS_NOT_POSSIBLE (issue #118: the batch or the column changed meanwhile), ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason."
         "removedCount":
           "type":
             - "integer"
             - "null"
           "format": "int32"
-          "description": "Bowls taken out of inventory by this command."
+          "description": "Issue #118: bowls taken out, as entered when the gate was closed; limited to the stock of the column when it took effect."
         "reconciliationOutcome":
           "type":
             - "string"
@@ -18058,30 +18083,35 @@ components:
             - "string"
             - "null"
           "format": "uuid"
-          "description": "Issue #93: the work order task the command was done for; null under a work order started before tasks existed, or for a safety command (CLOSE_COLUMN, CLOSE_REFILL) or a restock-line OPEN_REFILL without a task."
+          "description": "Issue #93: the work order task the command was done for; null under a work order started before tasks existed, or for a restock line or a close without a task."
         "parentCommandId":
           "type":
             - "string"
             - "null"
           "format": "uuid"
-          "description": "Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when the column was reported open at BOOT without an EMPTY_COLUMN."
+          "description": "Closes only: the open they finish; null when the gate was reported open at BOOT or was closed already."
         "bowlCount":
           "type":
             - "integer"
             - "null"
           "format": "int32"
-          "description": "Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open (informational; stacked bowls may count as one)."
-        "bowlCountMismatch":
+          "description": "CLOSE_LOWER and CLOSE_ALL: bowls the machine's sensor counted while the gate was open (informational; stacked bowls may count as one)."
+        "countMismatch":
           "type": "boolean"
-          "description": "Issue #91: bowlCount and removedCount are both known and differ. Not blocking: to be checked on site."
+          "description": "Issue #118: the sensor count, or the stock of the column, differs from what the person entered. Not blocking: to be checked on site."
         "handedToOrderId":
           "type":
             - "string"
             - "null"
           "format": "uuid"
-          "description": "Issue #116: REMOVE_ITEM that hands the jammed bowl to the customer of this order."
+          "description": "The jammed bowl was given to the customer of this order (issue #116)."
+        "loads":
+          "type": "array"
+          "description": "CLOSE_UPPER: what was loaded, in loading order; empty otherwise."
+          "items":
+            "$ref": "#/components/schemas/MaintenanceLoad"
       "required":
-        - "bowlCountMismatch"
+        - "countMismatch"
     "MaintenanceTargetItem":
       "type": "object"
       "properties":
@@ -18383,7 +18413,7 @@ components:
           "type":
             - "array"
             - "null"
-          "description": "Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); a warning, the cancel succeeded. null otherwise."
+          "description": "Issue #91, cancel response only: columns of the machine with a gate still open (issue #118); a warning, the cancel succeeded. null otherwise."
           "example":
             - "A"
           "items":
@@ -18780,8 +18810,13 @@ components:
           "format": "int32"
         "slotStatus":
           "type": "string"
-        "refillGateOpen":
+        "lowerOpen":
           "type": "boolean"
+        "upperOpen":
+          "type": "boolean"
+        "headReady":
+          "type": "boolean"
+          "description": "Issue #118: false: bowls in the column but none in the selling position (FEED_ONE)."
         "physicalCount":
           "type": "integer"
           "format": "int64"
@@ -21209,11 +21244,27 @@ components:
         "type":
           "type": "string"
           "enum":
+            - "REFILL"
+            - "REMOVE"
+            - "CLEAR_JAM"
             - "REMOVE_EXPIRED"
             - "REMOVE_JAMMED"
             - "REMOVE_DAMAGED"
             - "EMPTY_COLUMN"
             - "GATE_SERVICE"
+        "reasonHint":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #118, REMOVE: EXPIRED, DAMAGED or BATCH_BLOCKED; null: the whole column."
+          "enum":
+            - "EXPIRED"
+            - "DAMAGED"
+            - "DISPENSE_FAILED"
+            - "RESTOCK"
+            - "INSPECTION"
+            - "BATCH_BLOCKED"
+            - "OTHER"
         "status":
           "type": "string"
           "enum":
@@ -21233,7 +21284,7 @@ components:
             - "integer"
             - "null"
           "format": "int64"
-          "description": "Bowls still in scope (expired / DISPENSE_FAILED / physical); null for REMOVE_DAMAGED and GATE_SERVICE."
+          "description": "Bowls still in scope (expired / off sale / DISPENSE_FAILED / every bowl); null when only the Staff can tell (REFILL, damaged bowls)."
         "headStatus":
           "type":
             - "string"
@@ -21246,26 +21297,35 @@ components:
             - "EXPIRED"
             - "REMOVED"
             - "DISPENSE_FAILED"
-        "requiresEmptyColumn":
+        "lowerOpen":
           "type": "boolean"
-          "description": "REMOVE_EXPIRED / REMOVE_JAMMED: an in-scope bowl sits behind a bowl out of scope, so REMOVE_ITEM cannot reach it; add an EMPTY_COLUMN task."
+          "description": "Issue #118: the lower gate of the column is open."
+        "upperOpen":
+          "type": "boolean"
+          "description": "Issue #118: the upper gate of the column is open."
+        "headReady":
+          "type": "boolean"
+          "description": "Issue #118: false when the column holds bowls but none lies in the selling position: FEED_ONE is needed."
         "allowedOperations":
           "type": "array"
           "description": "Maintenance command operations the command endpoint would accept for this task right now (empty when none)."
           "items":
             "type": "string"
             "enum":
-              - "REMOVE_ITEM"
-              - "EMPTY_COLUMN"
-              - "CLOSE_COLUMN"
-              - "OPEN_REFILL"
-              - "CLOSE_REFILL"
+              - "OPEN_LOWER"
+              - "CLOSE_LOWER"
+              - "OPEN_UPPER"
+              - "CLOSE_UPPER"
+              - "OPEN_ALL"
+              - "CLOSE_ALL"
+              - "FEED_ONE"
               - "RESET"
+              - "REMOVE_ITEM"
         "blockedReason":
           "type":
             - "string"
             - "null"
-          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, COLUMN_OPEN, REFILL_GATE_OPEN, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, HEAD_NOT_IN_SCOPE."
+          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column), SLOT_HAS_RESERVED_ITEM."
         "commands":
           "type": "array"
           "description": "Maintenance commands done for this task, oldest first."
@@ -21305,12 +21365,15 @@ components:
         "operation":
           "type": "string"
           "enum":
-            - "REMOVE_ITEM"
-            - "EMPTY_COLUMN"
-            - "CLOSE_COLUMN"
-            - "OPEN_REFILL"
-            - "CLOSE_REFILL"
+            - "OPEN_LOWER"
+            - "CLOSE_LOWER"
+            - "OPEN_UPPER"
+            - "CLOSE_UPPER"
+            - "OPEN_ALL"
+            - "CLOSE_ALL"
+            - "FEED_ONE"
             - "RESET"
+            - "REMOVE_ITEM"
         "status":
           "type": "string"
           "enum":
@@ -21342,13 +21405,21 @@ components:
           "description": "A slot of the work order's machine."
         "type":
           "type": "string"
+          "description": "Issue #118. The older types are 400 TASK_TYPE_RETIRED."
           "enum":
-            - "REMOVE_EXPIRED"
-            - "REMOVE_JAMMED"
-            - "REMOVE_DAMAGED"
-            - "EMPTY_COLUMN"
-            - "GATE_SERVICE"
-          "example": "REMOVE_EXPIRED"
+            - "REFILL"
+            - "REMOVE"
+            - "CLEAR_JAM"
+          "example": "REMOVE"
+        "reasonHint":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #118, REMOVE only: which bowls to take out; the default reason when they are removed, and when the task is met (no such bowl left; DAMAGED: marked by hand). Left out: the whole column."
+          "enum":
+            - "EXPIRED"
+            - "DAMAGED"
+            - "BATCH_BLOCKED"
         "instructions":
           "type":
             - "string"
@@ -21372,13 +21443,10 @@ components:
           "$ref": "#/components/schemas/WorkOrderTaskAddedResponse"
     "WorkOrderTaskAddedResponse":
       "type": "object"
-      "description": "Issue #93: the added task, with a warning when REMOVE_ITEM cannot reach every in-scope bowl."
+      "description": "Issue #93: the added task."
       "properties":
         "task":
           "$ref": "#/components/schemas/WorkOrderTaskResponse"
-        "requiresEmptyColumn":
-          "type": "boolean"
-          "description": "Same as task.requiresEmptyColumn: the Admin should add an EMPTY_COLUMN task on this slot."
     "UpdateWorkOrderTaskRequest":
       "type": "object"
       "additionalProperties": false
@@ -21446,11 +21514,27 @@ components:
         "type":
           "type": "string"
           "enum":
+            - "REFILL"
+            - "REMOVE"
+            - "CLEAR_JAM"
             - "REMOVE_EXPIRED"
             - "REMOVE_JAMMED"
             - "REMOVE_DAMAGED"
             - "EMPTY_COLUMN"
             - "GATE_SERVICE"
+        "reasonHint":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #118, REMOVE: which bowls; null: the whole column."
+          "enum":
+            - "EXPIRED"
+            - "DAMAGED"
+            - "DISPENSE_FAILED"
+            - "RESTOCK"
+            - "INSPECTION"
+            - "BATCH_BLOCKED"
+            - "OTHER"
         "instructions":
           "type":
             - "string"
@@ -21809,10 +21893,13 @@ components:
         "belowThreshold":
           "type": "boolean"
           "description": "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. Unlike counts.sellable it does not depend on the machine being ACTIVE."
-        "refillGateOpen":
+        "lowerOpen":
           "type": "boolean"
-        "columnOpen":
+        "upperOpen":
           "type": "boolean"
+        "headReady":
+          "type": "boolean"
+          "description": "Issue #118: false when the column holds bowls but none lies in the selling position: not sellable until FEED_ONE."
         "counts":
           "$ref": "#/components/schemas/StockMapCounts"
         "head":
@@ -21929,6 +22016,21 @@ components:
           "type":
             - "string"
             - "null"
+        "removedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Bowls the person entered when the gate was closed (issue #118)."
+        "bowlCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Bowls the sensor counted while the gate was open."
+        "countMismatch":
+          "type": "boolean"
+          "description": "Issue #118: the sensor or the stock differs from what was entered; to be checked."
     "WorkLogNote":
       "type": "object"
       "properties":
@@ -22519,3 +22621,46 @@ components:
           "format": "uuid"
         "fullName":
           "type": "string"
+    "MaintenanceLoad":
+      "type": "object"
+      "properties":
+        "lineId":
+          "type": "string"
+          "format": "uuid"
+        "batchId":
+          "type": "string"
+          "format": "uuid"
+        "batchCode":
+          "type": "string"
+        "quantity":
+          "type": "integer"
+          "format": "int32"
+    "MaintenanceLoadInput":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #118, CLOSE_UPPER: bowls put into the column for one restock line, from one batch, in loading order."
+      "properties":
+        "lineId":
+          "type": "string"
+          "format": "uuid"
+          "description": "A restock line of the work order on this slot."
+        "batchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "The batch that was loaded. Left out: the sellable batch of the line's product that expires first and has bowls left; 409 BATCH_REQUIRED when it has fewer than quantity."
+        "quantity":
+          "type": "integer"
+          "format": "int32"
+          "example": 4
+          "maximum": 1000
+          "minimum": 1
+        "acknowledgeExpiryInversion":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Load anyway although the batch expires earlier than bowls below it. Default false: 409 EXPIRY_INVERSION."
+      "required":
+        - "lineId"
+        - "quantity"

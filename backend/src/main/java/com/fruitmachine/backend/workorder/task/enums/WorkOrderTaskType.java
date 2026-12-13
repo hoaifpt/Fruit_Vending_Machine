@@ -1,28 +1,37 @@
 package com.fruitmachine.backend.workorder.task.enums;
 
-import com.fruitmachine.backend.maintenance.enums.MaintenanceReason;
+import com.fruitmachine.backend.maintenance.enums.MaintenanceOperation;
+import java.util.EnumSet;
+import java.util.Set;
 
-/** Issue #93: one physical job on one slot; what it allows and the reason it records are decided in TaskScope. */
+/** Issue #118: one physical job on one slot and the column controls it allows. The old types only exist on finished tasks. */
 public enum WorkOrderTaskType {
-    /** EXPIRED bowls (status EXPIRED, or AVAILABLE past the batch expiry): REMOVE_ITEM while the head is expired, manual removal. */
-    REMOVE_EXPIRED,
-    /** DISPENSE_FAILED bowls: REMOVE_ITEM while the head is DISPENSE_FAILED, manual removal. */
-    REMOVE_JAMMED,
-    /** Any physical bowl the Staff finds damaged (note required on each removal); done only by the Staff. */
-    REMOVE_DAMAGED,
-    /** Every physical bowl: EMPTY_COLUMN + CLOSE_COLUMN, manual removal of any bowl. */
-    EMPTY_COLUMN,
-    /** The refill gate: OPEN_REFILL / CLOSE_REFILL, no stock change. */
-    GATE_SERVICE;
+    /** Load bowls through the upper gate. */
+    REFILL(MaintenanceOperation.OPEN_UPPER, MaintenanceOperation.CLOSE_UPPER, MaintenanceOperation.FEED_ONE),
+    /** Take bowls out; the hint says which (expired, damaged, batch off sale; none: the whole column). */
+    REMOVE(MaintenanceOperation.OPEN_ALL, MaintenanceOperation.CLOSE_ALL, MaintenanceOperation.OPEN_LOWER, MaintenanceOperation.CLOSE_LOWER,
+            MaintenanceOperation.FEED_ONE),
+    /** A jammed bowl: discarded or handed to its customer when the lower gate is closed. */
+    CLEAR_JAM(MaintenanceOperation.OPEN_LOWER, MaintenanceOperation.CLOSE_LOWER, MaintenanceOperation.FEED_ONE),
 
-    /** The reason recorded on removals of this task; null for GATE_SERVICE. EMPTY_COLUMN depends on the work order type. */
-    public MaintenanceReason reason(boolean restock) {
-        return switch (this) {
-            case REMOVE_EXPIRED -> MaintenanceReason.EXPIRED;
-            case REMOVE_JAMMED -> MaintenanceReason.DISPENSE_FAILED;
-            case REMOVE_DAMAGED -> MaintenanceReason.DAMAGED;
-            case EMPTY_COLUMN -> restock ? MaintenanceReason.RESTOCK : MaintenanceReason.INSPECTION;
-            case GATE_SERVICE -> null;
-        };
+    REMOVE_EXPIRED, REMOVE_JAMMED, REMOVE_DAMAGED, EMPTY_COLUMN, GATE_SERVICE;
+
+    private final Set<MaintenanceOperation> operations;
+
+    WorkOrderTaskType(MaintenanceOperation... operations) {
+        this.operations = operations.length == 0 ? Set.of() : java.util.Collections.unmodifiableSet(EnumSet.copyOf(java.util.List.of(operations)));
+    }
+
+    /** In the order of the enum: lower, upper, all, feed. */
+    public Set<MaintenanceOperation> operations() {
+        return operations;
+    }
+
+    public boolean allows(MaintenanceOperation operation) {
+        return operations.contains(operation);
+    }
+
+    public boolean retired() {
+        return operations.isEmpty();
     }
 }

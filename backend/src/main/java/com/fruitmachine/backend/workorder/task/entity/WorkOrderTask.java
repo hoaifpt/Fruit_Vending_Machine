@@ -47,6 +47,12 @@ public class WorkOrderTask extends UpdatedEntity {
     @Column(name = "status", length = 16, nullable = false)
     private WorkOrderTaskStatus status = WorkOrderTaskStatus.OPEN;
 
+    /** Issue #118, REMOVE only: EXPIRED, DAMAGED or BATCH_BLOCKED, the default reason and the condition of the task; null: every bowl. */
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "reason_hint", length = 32, updatable = false)
+    private com.fruitmachine.backend.maintenance.enums.MaintenanceReason reasonHint;
+
     @Column(name = "instructions", length = 500)
     private String instructions;
 

@@ -318,28 +318,26 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var order = restockOrder(rig, staff.id(), List.of(line(rig.a(), rig.product(), 6), line(rig.b(), rig.product(), 3)));
         String woId = order.path("id").asText();
         online(rig.machine());
-        jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", rig.machine());
-        // Issue #93: the Admin plans the emptying as a task; in a RESTOCK work order its reason is RESTOCK (sending EXPIRED is 400).
-        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201).path("task");
+        jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0' WHERE id = ?", rig.machine());
+        // Issue #93: the Admin plans the emptying as a task; in a RESTOCK work order its default reason is RESTOCK.
+        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "REMOVE"), admin.token(), 201).path("task");
         assertThat(emptyTask.path("status").asText()).isEqualTo("OPEN");
-        var empty = Map.<String, Object>of("operation", "EMPTY_COLUMN", "workOrderId", woId);
+        var empty = Map.<String, Object>of("operation", "OPEN_ALL", "workOrderId", woId);
         assertThat(conflictCode(maintenanceCommand(rig, rig.a(), empty, 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         fixtures.startWork(order.path("id").asText(), staff.token());
         var elsewhere = rig(6, 6);
         online(elsewhere.machine());
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE' WHERE id = ?", elsewhere.machine());
-        assertThat(conflictCode(maintenanceCommand(elsewhere, elsewhere.a(), Map.of("operation", "OPEN_REFILL", "workOrderId", woId), 409)))
+        assertThat(conflictCode(maintenanceCommand(elsewhere, elsewhere.a(), Map.of("operation", "OPEN_UPPER", "workOrderId", woId), 409)))
                 .isEqualTo("WORK_ORDER_OTHER_MACHINE");
 
-        assertThat(maintenanceCommand(rig, rig.a(), Map.of("operation", "EMPTY_COLUMN", "reason", "EXPIRED", "workOrderId", woId), 400)
-                .path("message").asText()).startsWith("REASON_MISMATCH");
         var command = maintenanceCommand(rig, rig.a(), empty, 201).path("data");
         assertThat(command.path("workOrderId").asText()).isEqualTo(woId);
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
         // Issue #91: the column is open, nothing removed yet, and the work order cannot be checked out until it is closed.
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
-        assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
-        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_COLUMN", "workOrderId", woId), 201).path("data");
+        assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("GATES_OPEN");
+        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_ALL", "removedCount", 2, "workOrderId", woId), 201).path("data");
         assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
         assertThat(close.path("reason").asText()).isEqualTo("RESTOCK");
         assertThat(close.path("taskId").asText()).isEqualTo(emptyTask.path("id").asText());
@@ -357,16 +355,18 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var lineA = planned.get(0);
         var lineB = planned.get(1);
         UUID batch = batch(rig.product(), 20, 5);
-        fixtures.api("POST", loads(order, lineA), Map.of("batchId", batch, "quantity", 5), staff.token(), 201);
-        fixtures.api("POST", loads(order, lineB), Map.of("batchId", batch, "quantity", 3), staff.token(), 201);
+        // Issue #118: this machine opens its upper gate on command, so the loads come with CLOSE_UPPER.
+        assertThat(conflictCode(fixtures.response("POST", loads(order, lineA), Map.of("batchId", batch, "quantity", 5), staff.token(), 409))).isEqualTo("USE_CLOSE_UPPER");
+        fill(rig, rig.a(), woId, List.of(Map.of("lineId", lineA.path("id").asText(), "batchId", batch, "quantity", 5)));
+        fill(rig, rig.b(), woId, List.of(Map.of("lineId", lineB.path("id").asText(), "batchId", batch, "quantity", 3)));
 
         var missing = fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409);
         assertThat(conflictCode(missing)).isEqualTo("RESTOCK_VARIANCE_REASON_REQUIRED");
         assertThat(missing.path("message").asText()).contains(lineA.path("id").asText()).doesNotContain(lineB.path("id").asText());
         var variance = Map.of("resultNote", "Đã nạp", "lineVariances", List.of(Map.of("lineId", lineA.path("id").asText(), "reason", "Lô mới chỉ đủ 5 tô")));
-        jdbc.update("UPDATE machine_slots SET refill_gate_open = TRUE WHERE id = ?", rig.b());
-        assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("REFILL_GATE_OPEN");
-        jdbc.update("UPDATE machine_slots SET refill_gate_open = FALSE WHERE id = ?", rig.b());
+        jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", rig.b());
+        assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("GATES_OPEN");
+        jdbc.update("UPDATE machine_slots SET upper_open = FALSE, gates_opened_at = NULL WHERE id = ?", rig.b());
         var done = fixtures.checkOut(woId, variance, staff.token(), 200).path("data");
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("restockSummary").path("varianceLines").asInt()).isEqualTo(1);
@@ -382,5 +382,114 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(alert.get("status")).isEqualTo("RESOLVED");
         assertThat(alert.get("resolved_by")).isNull();
         assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, rig.machine())).isEqualTo("ACTIVE");
+    }
+
+    // ---- issue #118: loads entered with CLOSE_UPPER ----
+
+    Map<String, Object> closeUpper(String workOrder, List<Map<String, Object>> loads) {
+        return Map.of("operation", "CLOSE_UPPER", "workOrderId", workOrder, "loads", loads);
+    }
+
+    void complete(Rig rig, JsonNode command, String type) {
+        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(type + "_ACCEPTED", command.path("commandCode").asText(), null, null));
+        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(type + "_COMPLETED", command.path("commandCode").asText(), null, null));
+        online(rig.machine());
+    }
+
+    JsonNode fill(Rig rig, UUID slot, String workOrder, List<Map<String, Object>> loads) throws Exception {
+        complete(rig, maintenanceCommand(rig, slot, Map.of("operation", "OPEN_UPPER", "workOrderId", workOrder), 201).path("data"), "MAINTENANCE_OPEN_REFILL");
+        var close = maintenanceCommand(rig, slot, closeUpper(workOrder, loads), 201).path("data");
+        complete(rig, close, "MAINTENANCE_CLOSE_REFILL");
+        return fixtures.api("GET", "/api/v1/maintenance-commands/" + close.path("id").asText(), null, staff.token(), 200);
+    }
+
+    /** An IN_PROGRESS restock of the staff on a machine with firmware 0.5.0. */
+    JsonNode started(Rig rig, List<Map<String, Object>> plan) throws Exception {
+        jdbc.update("UPDATE machines SET firmware_version = '0.5.0' WHERE id = ?", rig.machine());
+        var order = restockOrder(rig, staff.id(), plan);
+        fixtures.startWork(order.path("id").asText(), staff.token());
+        online(rig.machine());
+        return order;
+    }
+
+    long present(UUID slot) {
+        return jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE'", Long.class, slot);
+    }
+
+    @Test
+    void closingTheUpperGateBooksTheLoadsOfTheRestockLines() throws Exception {
+        var rig = rig(6, 6);
+        var order = started(rig, List.of(line(rig.a(), rig.product(), 5), line(rig.b(), rig.product(), 2)));
+        String woId = order.path("id").asText();
+        UUID refill = UUID.fromString(fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "REFILL"), admin.token(), 201).path("task").path("id").asText());
+        var lineA = lines(order).get(0);
+        UUID early = batch(rig.product(), 3, 4), late = batch(rig.product(), 10, 8);
+        jdbc.update("UPDATE machine_slots SET head_ready = FALSE WHERE id = ?", rig.a());
+        complete(rig, maintenanceCommand(rig, rig.a(), Map.of("operation", "OPEN_UPPER", "workOrderId", woId), 201).path("data"), "MAINTENANCE_OPEN_REFILL");
+        // Without batchId: the batch that expires first; it has only 3 bowls.
+        var unnamed = Map.<String, Object>of("lineId", lineA.path("id").asText(), "quantity", 4);
+        assertThat(conflictCode(maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(unnamed)), 409))).isEqualTo("BATCH_REQUIRED");
+        var loads = List.<Map<String, Object>>of(Map.of("lineId", lineA.path("id").asText(), "quantity", 3),
+                Map.of("lineId", lineA.path("id").asText(), "batchId", late, "quantity", 2));
+        var close = maintenanceCommand(rig, rig.a(), closeUpper(woId, loads), 201).path("data");
+        assertThat(close.path("loads")).hasSize(2);
+        assertThat(close.at("/loads/0/batchId").asText()).isEqualTo(early.toString());
+        assertThat(close.path("taskId").asText()).isEqualTo(refill.toString());
+        assertThat(present(rig.a())).as("nothing before the machine confirms").isZero();
+        complete(rig, close, "MAINTENANCE_CLOSE_REFILL");
+        complete(rig, close, "MAINTENANCE_CLOSE_REFILL");
+
+        assertThat(jdbc.queryForList("SELECT batch_id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at", UUID.class, rig.a())).containsExactly(early, early, early, late, late);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE type = 'LOAD' AND reference_id = ? AND performed_by = ?", Long.class,
+                UUID.fromString(lineA.path("id").asText()), staff.id())).isEqualTo(5);
+        assertThat(lines(order).get(0).path("loadedQuantity").asInt()).isEqualTo(5);
+        assertThat(jdbc.queryForMap("SELECT lower_open, upper_open, head_ready FROM machine_slots WHERE id = ?", rig.a()))
+                .containsEntry("lower_open", false).containsEntry("upper_open", false).containsEntry("head_ready", true);
+        assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, refill)).isEqualTo("DONE");
+        assertThat(fixtures.api("GET", wo(order, "events") + "?size=100", null, admin.token(), 200).path("content").findValuesAsText("note"))
+                .filteredOn(n -> n.startsWith("Loaded ")).hasSize(2);
+
+        // The gate may also be closed without loading.
+        assertThat(fill(rig, rig.b(), woId, List.of()).path("status").asText()).isEqualTo("COMPLETED");
+        assertThat(present(rig.b())).isZero();
+    }
+
+    @Test
+    void theLoadingRulesHoldWhenTheGateIsClosedAndAgainWhenTheMachineConfirms() throws Exception {
+        var rig = rig(6, 6);
+        var order = started(rig, List.of(line(rig.a(), rig.product(), 5), line(rig.b(), rig.product(), 2)));
+        String woId = order.path("id").asText();
+        String lineA = lines(order).get(0).path("id").asText(), lineB = lines(order).get(1).path("id").asText();
+        UUID batch = batch(rig.product(), 4, 4), big = batch(rig.product(), 20, 8), foreign = batch(createProduct("Thanh long", "35000"), 5, 4), blocked = batch(rig.product(), 5, 6);
+        jdbc.update("UPDATE product_batches SET sale_blocked = TRUE, sale_blocked_at = now(), sale_block_reason = 'x' WHERE id = ?", blocked);
+        complete(rig, maintenanceCommand(rig, rig.a(), Map.of("operation", "OPEN_UPPER", "workOrderId", woId), 201).path("data"), "MAINTENANCE_OPEN_REFILL");
+        for (var wrong : Map.of(foreign, "BATCH_PRODUCT_MISMATCH", blocked, "BATCH_SALE_BLOCKED").entrySet())
+            assertThat(conflictCode(maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", wrong.getKey(), "quantity", 1))), 409)))
+                    .isEqualTo(wrong.getValue());
+        assertThat(conflictCode(maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", batch, "quantity", 5))), 409)))
+                .isEqualTo("BATCH_QUANTITY_EXCEEDED");
+        // Counted together: 4 + 3 bowls for 6 places; a batch loaded on top of one that expires later.
+        assertThat(conflictCode(maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", batch, "quantity", 4),
+                Map.of("lineId", lineA, "batchId", big, "quantity", 3))), 409))).isEqualTo("SLOT_CAPACITY_EXCEEDED");
+        assertThat(conflictCode(maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", big, "quantity", 1),
+                Map.of("lineId", lineA, "batchId", batch, "quantity", 1))), 409))).isEqualTo("EXPIRY_INVERSION");
+        maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineB, "batchId", batch, "quantity", 1))), 404);
+        maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "quantity", 0))), 400);
+        maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", batch, "quantity", 1), Map.of("lineId", lineA, "batchId", batch, "quantity", 1))), 400);
+
+        // Taken off sale while the gate was closing: nothing is booked, the gate stays open here, and Staff cannot confirm it either.
+        var close = maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", batch, "quantity", 2))), 201).path("data");
+        jdbc.update("UPDATE product_batches SET sale_blocked = TRUE, sale_blocked_at = now(), sale_block_reason = 'x' WHERE id = ?", batch);
+        complete(rig, close, "MAINTENANCE_CLOSE_REFILL");
+        String path = "/api/v1/maintenance-commands/" + close.path("id").asText();
+        var refused = fixtures.api("GET", path, null, staff.token(), 200);
+        assertThat(refused.path("status").asText()).isEqualTo("NEEDS_RECONCILIATION");
+        assertThat(refused.path("failureReason").asText()).isEqualTo("LOADS_NOT_POSSIBLE");
+        assertThat(present(rig.a())).isZero();
+        assertThat(jdbc.queryForObject("SELECT upper_open FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isTrue();
+        assertThat(conflictCode(fixtures.response("POST", path + "/reconcile", Map.of("outcome", "DONE"), staff.token(), 409))).isEqualTo("EFFECT_NOT_POSSIBLE");
+        fixtures.api("POST", path + "/reconcile", Map.of("outcome", "NOT_DONE"), staff.token(), 200);
+        complete(rig, maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", big, "quantity", 5))), 201).path("data"), "MAINTENANCE_CLOSE_REFILL");
+        assertThat(present(rig.a())).isEqualTo(5);
     }
 }

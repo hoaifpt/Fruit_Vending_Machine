@@ -18,7 +18,8 @@ public record RestockSuggestionResponse(UUID machineId, String machineCode,
     public record SuggestedBatch(UUID id, String code, Instant expiresAt,
             @Schema(description = "Declared quantity minus the bowls already loaded.") long remaining) { }
 
-    public record SlotSuggestion(UUID slotId, String slotCode, int capacity, String slotStatus, boolean refillGateOpen,
+    public record SlotSuggestion(UUID slotId, String slotCode, int capacity, String slotStatus, boolean lowerOpen, boolean upperOpen,
+            @Schema(description = "Issue #118: false: bowls in the column but none in the selling position (FEED_ONE).") boolean headReady,
             @Schema(description = "Bowls in the column (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED).") long physicalCount,
             @Schema(description = "Bowls a customer can buy now (0 when the head blocks the column).") long sellableCount,
             long expiredCount, long expiringTodayCount, long dispenseFailedCount,

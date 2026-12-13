@@ -18,7 +18,8 @@ public record StockMapResponse(UUID machineId, String machineCode,
             @Schema(nullable = true, description = "Issue #110: refill target set for the slot; null = capacity.") Integer refillTarget, int effectiveRefillTarget,
             @Schema(description = "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. "
                     + "Unlike counts.sellable it does not depend on the machine being ACTIVE.") boolean belowThreshold,
-            boolean refillGateOpen, boolean columnOpen,
+            boolean lowerOpen, boolean upperOpen,
+            @Schema(description = "Issue #118: false when the column holds bowls but none lies in the selling position: not sellable until FEED_ONE.") boolean headReady,
             StockMapCounts counts,
             @Schema(nullable = true, description = "The bowl above the lower gate, the next one out (earliest loaded); null for an empty column.") StockMapHead head,
             @Schema(description = "Bowls present per product, by name; more than one only while a column is being changed over.") List<StockMapProduct> products) {

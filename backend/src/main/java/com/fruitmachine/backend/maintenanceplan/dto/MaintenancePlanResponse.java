@@ -48,5 +48,6 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
     public record PlanWorkOrder(UUID id, String code, String status) { }
 
     public record PlanTaskResponse(UUID id, UUID slotId, String slotCode, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type,
+            @Schema(nullable = true, description = "Issue #118, REMOVE: which bowls; null: the whole column.") com.fruitmachine.backend.maintenance.enums.MaintenanceReason reasonHint,
             @Schema(nullable = true) String instructions) { }
 }

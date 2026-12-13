@@ -32,23 +32,24 @@ public interface MachineSlotRepository extends JpaRepository<MachineSlot, UUID> 
     @Query("select s from MachineSlot s where s.id in :ids and s.machineId = :machineId order by s.id")
     List<MachineSlot> findAllForUpdateByIdInAndMachineId(@Param("ids") Collection<UUID> ids, @Param("machineId") UUID machineId);
 
-    /** Issue #91: codes of the machine's slots whose column is open (both gates), in slot-code order. */
-    @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId and s.columnOpen = true order by s.slotCode")
-    List<String> findOpenColumnCodes(@Param("machineId") UUID machineId);
+    /** Issue #118: slots of the machine with a gate open, in slot-code order. While there is one, nothing is sold and nobody checks out. */
+    @Query("select s from MachineSlot s where s.machineId = :machineId and (s.lowerOpen = true or s.upperOpen = true) order by s.slotCode")
+    List<MachineSlot> findWithOpenGates(@Param("machineId") UUID machineId);
 
-    /** Issue #109: codes of the machine's slots whose refill gate is open, in slot-code order. */
-    @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId and s.refillGateOpen = true order by s.slotCode")
-    List<String> findOpenRefillGateCodes(@Param("machineId") UUID machineId);
-
-    boolean existsByMachineIdAndColumnOpenTrue(UUID machineId);
+    /** Issue #118: codes of the slots that hold bowls but none in the selling position. */
+    @Query("""
+            select s.slotCode from MachineSlot s where s.machineId = :machineId and s.headReady = false and exists (
+                select 1 from InventoryItem i where i.slotId = s.id and i.status in (com.fruitmachine.backend.inventory.enums.InventoryStatus.AVAILABLE,
+                    com.fruitmachine.backend.inventory.enums.InventoryStatus.RESERVED, com.fruitmachine.backend.inventory.enums.InventoryStatus.EXPIRED,
+                    com.fruitmachine.backend.inventory.enums.InventoryStatus.DISPENSE_FAILED)) order by s.slotCode""")
+    List<String> findHeadNotReadyCodes(@Param("machineId") UUID machineId);
 
     /** Issue #91: slots of the machine locked in id order (BOOT reconciliation). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from MachineSlot s where s.machineId = :machineId order by s.id")
     List<MachineSlot> findAllForUpdateByMachineId(@Param("machineId") UUID machineId);
 
-    /** Issue #91: open columns of the machine opened before {@code openedBefore} whose reminder was not sent yet. */
-    @Query("select s.id from MachineSlot s where s.machineId = :machineId and s.columnOpen = true and s.columnOpenRemindedAt is null "
-            + "and s.columnOpenedAt < :openedBefore order by s.slotCode")
-    List<UUID> findColumnReminderDue(@Param("machineId") UUID machineId, @Param("openedBefore") java.time.Instant openedBefore);
+    /** Issues #91, #118: slots of the machine with a gate open since before {@code openedBefore} whose reminder was not sent yet. */
+    @Query("select s.id from MachineSlot s where s.machineId = :machineId and s.gatesOpenRemindedAt is null and s.gatesOpenedAt < :openedBefore order by s.slotCode")
+    List<UUID> findGateReminderDue(@Param("machineId") UUID machineId, @Param("openedBefore") java.time.Instant openedBefore);
 }

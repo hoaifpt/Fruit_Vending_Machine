@@ -121,19 +121,38 @@ public class MachineMessageHandler {
                 log.error("Machine {} {} could not be turned into an alert", envelope.machineCode(), eventType, ex);
             }
             if (MachineEventType.BOOT.equals(eventType)) {
-                // Issue #91: the columns the firmware remembers open; a missing field (older firmware) changes nothing.
                 try {
-                    JsonNode open = details.path(MachineEventType.OPEN_COLUMNS_FIELD);
-                    if (open.isArray()) {
-                        var codes = new java.util.ArrayList<String>();
-                        open.forEach(code -> { if (code.isTextual()) codes.add(code.asText()); });
-                        maintenance.onBootOpenColumns(machineId, envelope.machineCode(), codes, now);
-                    }
+                    bootGates(machineId, envelope.machineCode(), details, now);
                 } catch (RuntimeException ex) {
-                    log.error("Machine {} BOOT open columns could not be applied", envelope.machineCode(), ex);
+                    log.error("Machine {} BOOT gates could not be applied", envelope.machineCode(), ex);
                 }
             }
         }
+    }
+
+    /**
+     * Issues #91, #118: the gates the firmware remembers (NVS). openGates (0.5.0) lists every open gate, so the others are closed, unless an
+     * entry cannot be read; openColumns (older) names columns with both gates open and closes nothing; neither field changes nothing.
+     */
+    private void bootGates(UUID machineId, String machineCode, JsonNode details, Instant now) {
+        var lower = new java.util.HashSet<String>();
+        var upper = new java.util.HashSet<String>();
+        JsonNode gates = details.path(MachineEventType.OPEN_GATES_FIELD), columns = details.path(MachineEventType.OPEN_COLUMNS_FIELD);
+        boolean complete = gates.isArray();
+        if (gates.isArray()) {
+            for (JsonNode entry : gates) {
+                String column = entry.path(MachineEventType.COLUMN_FIELD).asText(""), gate = entry.path(MachineEventType.GATE_FIELD).asText("");
+                if (!column.isEmpty() && MachineEventType.GATE_LOWER.equals(gate)) lower.add(column);
+                else if (!column.isEmpty() && MachineEventType.GATE_UPPER.equals(gate)) upper.add(column);
+                else complete = false;
+            }
+        } else if (columns.isArray()) {
+            columns.forEach(code -> { if (code.isTextual()) lower.add(code.asText()); });
+            upper.addAll(lower);
+        } else {
+            return;
+        }
+        maintenance.onBootGates(machineId, machineCode, lower, upper, complete, now);
     }
 
     /** Contract §5.1: ONLINE on every connect (with optional diagnostics), OFFLINE as the Last Will. */

@@ -31,14 +31,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
-/** Issue #116: the jammed bowl of a paid order is handed to its customer, by a REMOVE_ITEM command or by hand, or discarded as before. */
+/** Issue #116: the jammed bowl of a paid order is handed to its customer, with CLOSE_LOWER (issue #118) or by hand, or discarded as before. */
 @Import(HandOverIntegrationTest.ConnectedTransport.class)
 class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     @Autowired DispenseService dispense;
     @Autowired MaintenanceCommandService maintenance;
     @Autowired SlidingWindowRateLimiter limiter;
 
-    /** A paid order whose bowl is stuck, and an IN_PROGRESS work order of the staff with a REMOVE_JAMMED task. */
+    /** A paid order whose bowl is stuck, and an IN_PROGRESS work order of the staff with a CLEAR_JAM task. */
     record Jam(PlacedOrder order, UUID bowl, UUID workOrder, UUID task) {
         UUID machine() {
             return order.shop().machineId();
@@ -54,9 +54,10 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         dispense.handleMachineEvent(machineCode(order), DispenseService.EVENT_ABORTED, dispenseCommand(order));
         assertThat(orderStatus(order.orderId())).isEqualTo("DISPENSE_FAILED");
         UUID workOrder = WorkOrderFixtures.scoped(jdbc, order.shop().machineId(), staff.id());
-        UUID task = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/tasks", Map.of("slotId", order.shop().slotId(), "type", "REMOVE_JAMMED"),
+        UUID task = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/tasks", Map.of("slotId", order.shop().slotId(), "type", "CLEAR_JAM"),
                 admin.token(), 201).path("task").path("id").asText());
         online(order.shop().machineId());
+        jdbc.update("UPDATE machines SET firmware_version = '0.5.0' WHERE id = ?", order.shop().machineId());
         return new Jam(order, bowl(order), workOrder, task);
     }
 
@@ -91,12 +92,26 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         return json.readTree(result.getContentAsString());
     }
 
-    JsonNode removeItem(Jam jam, Map<String, Object> more, int expected) throws Exception {
-        return command(jam, "REMOVE_ITEM", more, "ho-" + UUID.randomUUID().toString().substring(0, 12), expected);
+    /** The lower gate is closed on the empty selling position: the bowl handed over, or (nothing said) discarded. */
+    JsonNode closeLower(Jam jam, Map<String, Object> more, int expected) throws Exception {
+        var body = new HashMap<String, Object>(more);
+        if (!body.containsKey("handedToCustomer")) body.put("removedCount", 1);
+        return command(jam, "CLOSE_LOWER", body, "ho-" + UUID.randomUUID().toString().substring(0, 12), expected);
     }
 
     void report(Jam jam, JsonNode command, String phase) {
-        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_REMOVE_ITEM_" + phase, command.path("data").path("commandCode").asText(), null, null));
+        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_CLOSE_LOWER_" + phase, command.path("data").path("commandCode").asText(), null, null));
+    }
+
+    /** One bowl is dropped into the empty selling position, which also finishes CLEAR_JAM. */
+    void feed(Jam jam) throws Exception {
+        online(jam.machine());
+        JsonNode created = command(jam, "FEED_ONE", Map.of(), "feed-" + UUID.randomUUID().toString().substring(0, 12), 201);
+        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_FEED_ONE_COMPLETED", created.path("data").path("commandCode").asText(), null, null));
+    }
+
+    boolean headReady(Jam jam) {
+        return jdbc.queryForObject("SELECT head_ready FROM machine_slots WHERE id = ?", Boolean.class, jam.order().shop().slotId());
     }
 
     JsonNode byHand(Jam jam, UUID bowl, Map<String, Object> more, int expected) throws Exception {
@@ -157,22 +172,27 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     // ---- command ----
 
     @Test
-    void aRemoveItemHandsTheJammedBowlToItsCustomerOnceTheMachineConfirms() throws Exception {
+    void aCloseLowerHandsTheJammedBowlToItsCustomerOnceTheMachineConfirms() throws Exception {
         Jam jam = jam();
         UUID report = customerReport(jam);
         assertThat(refundCandidate(jam)).isTrue();
-        JsonNode created = command(jam, "REMOVE_ITEM", handTo(jam.order().orderId()), "hand-over-1", 201);
+        JsonNode created = command(jam, "CLOSE_LOWER", handTo(jam.order().orderId()), "hand-over-1", 201);
         assertThat(created.path("data").path("handedToOrderId").asText()).isEqualTo(jam.order().orderId().toString());
         assertThat(created.path("data").path("reason").asText()).isEqualTo("DISPENSE_FAILED");
         // Nothing before the machine confirms; the same key is the same hand-over only.
         assertThat(bowlStatus(jam.bowl())).isEqualTo("DISPENSE_FAILED");
         assertThat(orderStatus(jam.order().orderId())).isEqualTo("DISPENSE_FAILED");
-        command(jam, "REMOVE_ITEM", handTo(jam.order().orderId()), "hand-over-1", 200);
-        assertThat(code(command(jam, "REMOVE_ITEM", Map.of(), "hand-over-1", 409))).isEqualTo("IDEMPOTENCY_KEY_REUSED");
+        command(jam, "CLOSE_LOWER", handTo(jam.order().orderId()), "hand-over-1", 200);
+        assertThat(code(command(jam, "CLOSE_LOWER", Map.of("removedCount", 1), "hand-over-1", 409))).isEqualTo("IDEMPOTENCY_KEY_REUSED");
 
         report(jam, created, "ACCEPTED");
         report(jam, created, "COMPLETED");
         UUID command = UUID.fromString(created.path("data").path("id").asText());
+        // The bowl is gone, the next one is not in the selling position yet: the task waits for FEED_ONE.
+        assertThat(headReady(jam)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, jam.task())).isEqualTo("OPEN");
+        feed(jam);
+        assertThat(headReady(jam)).isTrue();
         assertHandedOver(jam, command, report);
         assertThat(jdbc.queryForMap("SELECT status, removed_count FROM maintenance_commands WHERE id = ?", command)).containsEntry("status", "COMPLETED").containsEntry("removed_count", 1);
         // Reported twice, or the drop reported late by the machine: nothing changes.
@@ -186,12 +206,13 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     void anAbortedCommandHandsTheBowlOverOnceWhenStaffConfirmsIt() throws Exception {
         Jam jam = jam();
         UUID report = customerReport(jam);
-        JsonNode created = removeItem(jam, handTo(jam.order().orderId()), 201);
+        JsonNode created = closeLower(jam, handTo(jam.order().orderId()), 201);
         report(jam, created, "ACCEPTED");
         report(jam, created, "ABORTED");
         assertThat(orderStatus(jam.order().orderId())).isEqualTo("DISPENSE_FAILED");
         String reconcile = "/api/v1/maintenance-commands/" + created.path("data").path("id").asText() + "/reconcile";
         fixtures.api("POST", reconcile, Map.of("outcome", "DONE"), staff.token(), 200);
+        feed(jam);
         assertHandedOver(jam, UUID.fromString(created.path("data").path("id").asText()), report);
         fixtures.response("POST", reconcile, Map.of("outcome", "DONE"), staff.token(), 409);
         report(jam, created, "COMPLETED");
@@ -201,7 +222,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void anOrderRefundedWhileTheCommandRanIsNotDelivered() throws Exception {
         Jam jam = jam();
-        JsonNode created = removeItem(jam, handTo(jam.order().orderId()), 201);
+        JsonNode created = closeLower(jam, handTo(jam.order().orderId()), 201);
         fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(jam.order().orderId())) + "/refund",
                 Map.of("reason", "DISPENSE_FAILED", "transferReference", "FT-HAND-1"), admin.token(), 200);
         report(jam, created, "ACCEPTED");
@@ -250,10 +271,11 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     void discardingKeepsTheOrderWaitingForItsRefund() throws Exception {
         Jam command = jam(), hand = jam();
         UUID report = customerReport(command);
-        JsonNode created = removeItem(command, Map.of(), 201);
+        JsonNode created = closeLower(command, Map.of(), 201);
         assertThat(created.path("data").path("handedToOrderId").isNull()).isTrue();
         report(command, created, "ACCEPTED");
         report(command, created, "COMPLETED");
+        feed(command);
         byHand(hand, hand.bowl(), Map.of(), 200);
         for (Jam jam : List.of(command, hand)) {
             assertThat(bowlStatus(jam.bowl())).isEqualTo("REMOVED");
@@ -273,34 +295,33 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     void onlyTheJammedBowlOfThePaidOrderIsHandedOver() throws Exception {
         Jam jam = jam(), other = jam();
         for (UUID wrong : List.of(other.order().orderId(), UUID.randomUUID())) {
-            assertThat(code(removeItem(jam, handTo(wrong), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
+            assertThat(code(closeLower(jam, handTo(wrong), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
             assertThat(code(byHand(jam, jam.bowl(), handTo(wrong), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
         }
         // Malformed, or another operation.
-        removeItem(jam, Map.of("handedToCustomer", Map.of()), 400);
-        removeItem(jam, Map.of("handedToCustomer", Map.of("orderId", jam.order().orderId(), "x", 1)), 400);
+        closeLower(jam, Map.of("handedToCustomer", Map.of()), 400);
+        closeLower(jam, Map.of("handedToCustomer", Map.of("orderId", jam.order().orderId(), "x", 1)), 400);
         byHand(jam, jam.bowl(), Map.of("handedToCustomer", Map.of()), 400);
-        command(jam, "EMPTY_COLUMN", handTo(jam.order().orderId()), "hand-over-empty", 400);
+        command(jam, "CLOSE_ALL", handTo(jam.order().orderId()), "hand-over-empty", 400);
 
         // A bowl that is not jammed (a good one behind it), and a task that is not about jammed bowls.
-        fixtures.api("POST", "/api/v1/work-orders/" + jam.workOrder() + "/tasks", Map.of("slotId", jam.order().shop().slotId(), "type", "REMOVE_DAMAGED"), admin.token(), 201);
-        UUID damaged = jdbc.queryForObject("SELECT id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE_DAMAGED'", UUID.class, jam.workOrder());
+        fixtures.api("POST", "/api/v1/work-orders/" + jam.workOrder() + "/tasks", Map.of("slotId", jam.order().shop().slotId(), "type", "REMOVE", "reasonHint", "DAMAGED"), admin.token(), 201);
+        UUID damaged = jdbc.queryForObject("SELECT id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE'", UUID.class, jam.workOrder());
         UUID good = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' LIMIT 1", UUID.class, jam.order().shop().slotId());
         var damagedHandOver = new HashMap<String, Object>(handTo(jam.order().orderId()));
         damagedHandOver.putAll(Map.of("taskId", damaged, "note", "Nứt"));
         assertThat(code(byHand(jam, good, damagedHandOver, 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
-        assertThat(code(removeItem(jam, damagedHandOver, 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
 
         // An expired bowl is never given to a customer.
         UUID batch = jdbc.queryForObject("SELECT batch_id FROM inventory_items WHERE id = ?", UUID.class, other.bowl());
         jdbc.update("UPDATE product_batches SET manufactured_at = now() - interval '3 days', expires_at = now() - interval '1 minute' WHERE id = ?", batch);
-        assertThat(code(removeItem(other, handTo(other.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
+        assertThat(code(closeLower(other, handTo(other.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
         assertThat(code(byHand(other, other.bowl(), handTo(other.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
 
         // Already refunded.
         fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(jam.order().orderId())) + "/refund",
                 Map.of("reason", "DISPENSE_FAILED", "transferReference", "FT-HAND-3"), admin.token(), 200);
-        assertThat(code(removeItem(jam, handTo(jam.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
+        assertThat(code(closeLower(jam, handTo(jam.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
         assertThat(code(byHand(jam, jam.bowl(), handTo(jam.order().orderId()), 409))).isEqualTo("HAND_OVER_NOT_ALLOWED");
         for (Jam j : List.of(jam, other)) assertThat(bowlStatus(j.bowl())).isEqualTo("DISPENSE_FAILED");
 

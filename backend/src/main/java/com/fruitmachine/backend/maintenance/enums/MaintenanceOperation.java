@@ -2,35 +2,58 @@ package com.fruitmachine.backend.maintenance.enums;
 
 import com.fruitmachine.backend.mqtt.contract.MachineCommandType;
 
-/** What the machine is asked to do; {@link #commandType()} is the MQTT {@code payload.type} (contract §3.2, §3.3). */
+/**
+ * What the machine is asked to do (issue #118: six column controls and FEED_ONE); {@link #commandType()} is the MQTT {@code payload.type}
+ * (contract §3.2, §3.3). The upper gate and both gates keep the names the firmware knows since 0.4.0.
+ */
 public enum MaintenanceOperation {
-    REMOVE_ITEM(MachineCommandType.MAINTENANCE_REMOVE_ITEM),
-    EMPTY_COLUMN(MachineCommandType.MAINTENANCE_EMPTY_COLUMN),
-    CLOSE_COLUMN(MachineCommandType.MAINTENANCE_CLOSE_COLUMN),
-    OPEN_REFILL(MachineCommandType.MAINTENANCE_OPEN_REFILL),
-    CLOSE_REFILL(MachineCommandType.MAINTENANCE_CLOSE_REFILL),
-    RESET(MachineCommandType.RESET);
+    OPEN_LOWER(MachineCommandType.MAINTENANCE_OPEN_LOWER, true, false),
+    CLOSE_LOWER(MachineCommandType.MAINTENANCE_CLOSE_LOWER, true, false),
+    OPEN_UPPER(MachineCommandType.MAINTENANCE_OPEN_REFILL, false, true),
+    CLOSE_UPPER(MachineCommandType.MAINTENANCE_CLOSE_REFILL, false, true),
+    OPEN_ALL(MachineCommandType.MAINTENANCE_EMPTY_COLUMN, true, true),
+    CLOSE_ALL(MachineCommandType.MAINTENANCE_CLOSE_COLUMN, true, true),
+    /** The upper gate lets one bowl fall into the empty selling position; no stock change. */
+    FEED_ONE(MachineCommandType.MAINTENANCE_FEED_ONE, false, false),
+    RESET(MachineCommandType.RESET, false, false),
+    /** History only (before issue #118): cannot be requested any more. */
+    REMOVE_ITEM(MachineCommandType.MAINTENANCE_REMOVE_ITEM, false, false);
 
     private final String commandType;
+    private final boolean lower;
+    private final boolean upper;
 
-    MaintenanceOperation(String commandType) {
+    MaintenanceOperation(String commandType, boolean lower, boolean upper) {
         this.commandType = commandType;
+        this.lower = lower;
+        this.upper = upper;
     }
 
     public String commandType() {
         return commandType;
     }
 
-    /**
-     * Issue #91: REMOVE_ITEM and CLOSE_COLUMN take bowls out of stock. EMPTY_COLUMN only opens the column, but its reason is the one
-     * CLOSE_COLUMN inherits, so it is required there (see {@link #needsReason()}).
-     */
-    public boolean removesBowls() {
-        return this == REMOVE_ITEM || this == CLOSE_COLUMN;
+    /** Moves the lower gate. */
+    public boolean lower() {
+        return lower;
     }
 
-    /** The request must carry a reason: REMOVE_ITEM and EMPTY_COLUMN (CLOSE_COLUMN inherits it from its EMPTY_COLUMN). */
-    public boolean needsReason() {
-        return this == REMOVE_ITEM || this == EMPTY_COLUMN;
+    /** Moves the upper gate. */
+    public boolean upper() {
+        return upper;
+    }
+
+    public boolean opens() {
+        return this == OPEN_LOWER || this == OPEN_UPPER || this == OPEN_ALL;
+    }
+
+    /** Safe at any time: never refused because of the state of the column or the tasks. */
+    public boolean closes() {
+        return this == CLOSE_LOWER || this == CLOSE_UPPER || this == CLOSE_ALL;
+    }
+
+    /** Firmware 0.4.0 only moves the upper gate on command; its EMPTY_COLUMN is a timed cycle. */
+    public boolean needsColumnControls() {
+        return lower || this == FEED_ONE;
     }
 }

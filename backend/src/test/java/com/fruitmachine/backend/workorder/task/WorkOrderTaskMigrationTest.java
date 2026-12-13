@@ -48,17 +48,17 @@ class WorkOrderTaskMigrationTest {
         }
 
         var flyway = Flyway.configure().dataSource(datasource).schemas("v31tasks").load();
-        assertThat(flyway.migrate().migrationsExecuted).as("V32, V33 (#101), V34 (#104), V35 (#106), V36 (#109), V37 (#110), V38 (#113), V39 (#114) and V40 (#116)").isEqualTo(9);
+        assertThat(flyway.migrate().migrationsExecuted).as("V32, V33 (#101), V34 (#104), V35 (#106), V36 (#109), V37 (#110), V38 (#113), V39 (#114), V40 (#116) and V41 (#118)").isEqualTo(10);
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
         ids.forEach((status, id) -> assertThat(jdbc.queryForObject("SELECT legacy_column_scope FROM work_orders WHERE id = ?", Boolean.class, id))
                 .as(status).isEqualTo(!status.equals("DONE") && !status.equals("CANCELLED")));
         UUID workOrder = ids.get("IN_PROGRESS");
 
         String task = "INSERT INTO work_order_tasks (work_order_id, machine_id, slot_id, type) VALUES (?, ?, ?, ?)";
-        jdbc.update(task, workOrder, machine, slot, "REMOVE_EXPIRED");
+        jdbc.update(task, workOrder, machine, slot, "REMOVE");
         // One per slot and type; a slot of another machine; an unknown type; DONE needs done_at; SKIPPED needs a reason.
-        assertThatThrownBy(() -> jdbc.update(task, workOrder, machine, slot, "REMOVE_EXPIRED")).isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.update(task, workOrder, other, slot, "REMOVE_JAMMED")).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(task, workOrder, machine, slot, "REMOVE")).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update(task, workOrder, other, slot, "CLEAR_JAM")).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update(task, workOrder, machine, slot, "FIX_SERVO")).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update("UPDATE work_order_tasks SET status = 'DONE'")).isInstanceOf(DataIntegrityViolationException.class);
         assertThatThrownBy(() -> jdbc.update("UPDATE work_order_tasks SET status = 'SKIPPED', skip_reason = ' '")).isInstanceOf(DataIntegrityViolationException.class);

@@ -337,7 +337,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(accepted.path("title").asText()).isEqualTo("Core test staff đã nhận " + order.path("code").asText());
         assertThat(mine(boss, NotificationType.WORK_ORDER_ACCEPTED)).as("the creator only").isEmpty();
         fixtures.checkIn(id, staff.token(), 200);
-        fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "GATE_SERVICE"), admin.token(), 201);
+        fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "REFILL"), admin.token(), 201);
         assertNotification(only(staff, NotificationType.WORK_ORDER_TASK_ADDED), NotificationTargetType.WORK_ORDER, id, staffPath);
         jdbc.update("UPDATE work_order_tasks SET status = 'DONE', done_at = now() WHERE work_order_id = ?", id);
         fixtures.finishWork(id, "Xong", staff.token());
@@ -392,7 +392,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     // ---- machine and commands ----
 
     JsonNode command(UUID machine, String path, Map<String, Object> body, TestDataFactory.Account as) throws Exception {
-        jdbc.update("UPDATE machines SET status = 'MAINTENANCE', last_seen_at = ?, last_offline_at = NULL WHERE id = ?", Timestamp.from(clock.instant()), machine);
+        jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0', last_seen_at = ?, last_offline_at = NULL WHERE id = ?", Timestamp.from(clock.instant()), machine);
         var builder = request(org.springframework.http.HttpMethod.POST, "/api/v1/machines/" + machine + path).contentType("application/json")
                 .header("Authorization", "Bearer " + as.token()).header("Idempotency-Key", "n-" + UUID.randomUUID().toString().substring(0, 12));
         if (body != null) builder.content(json.writeValueAsString(body));
@@ -402,7 +402,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     }
 
     void event(UUID machine, JsonNode command, String outcome) throws Exception {
-        String prefix = command.path("operation").asText().equals("RESET") ? "RESET_" : "MAINTENANCE_" + command.path("operation").asText() + "_";
+        String prefix = com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(command.path("operation").asText()).commandType() + "_";
         var envelope = Map.of("schemaVersion", 1, "messageId", "n-" + UUID.randomUUID().toString().substring(0, 12), "machineCode", machineCode(machine),
                 "payload", Map.of("eventType", prefix + outcome, "details", Map.of("commandId", command.path("commandCode").asText())));
         messages.handle(machineCode(machine), "events", json.writeValueAsBytes(envelope));
@@ -415,7 +415,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         load(fixtures.batch(createProduct("Notice bowl", "35000"), 2, staff.token()), slot, 2);
         UUID order = WorkOrderFixtures.inProgress(jdbc, machine, staff.id());
         String column = "/slots/" + slot + "/maintenance-commands";
-        var aborted = command(machine, column, Map.of("operation", "CLOSE_REFILL", "workOrderId", order), staff);
+        var aborted = command(machine, column, Map.of("operation", "CLOSE_UPPER", "workOrderId", order), staff);
         event(machine, aborted, "ABORTED");
         event(machine, aborted, "ABORTED");
         assertNotification(only(staff, NotificationType.COMMAND_ATTENTION), NotificationTargetType.MAINTENANCE_COMMAND, id(aborted), "/admin/my-work/" + order);
@@ -423,12 +423,12 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile", Map.of("outcome", "NOT_DONE"), staff.token(), 200);
 
         // Requested by an Admin under the Staff member's work order: the Admin page.
-        var byAdmin = command(machine, column, Map.of("operation", "CLOSE_REFILL", "workOrderId", order), admin);
+        var byAdmin = command(machine, column, Map.of("operation", "CLOSE_UPPER", "workOrderId", order), admin);
         event(machine, byAdmin, "ABORTED");
         assertNotification(only(admin, NotificationType.COMMAND_ATTENTION), NotificationTargetType.MAINTENANCE_COMMAND, id(byAdmin), "/admin/tickets/" + order);
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(byAdmin) + "/reconcile", Map.of("outcome", "NOT_DONE"), admin.token(), 200);
 
-        var empty = command(machine, column, Map.of("operation", "EMPTY_COLUMN", "reason", "INSPECTION", "workOrderId", order), staff);
+        var empty = command(machine, column, Map.of("operation", "OPEN_ALL", "workOrderId", order), staff);
         event(machine, empty, "ACCEPTED");
         event(machine, empty, "COMPLETED");
         clock.advance(Duration.ofMinutes(16));

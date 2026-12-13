@@ -181,6 +181,7 @@ public class MaintenancePlanService {
         for (var input : request.tasks()) {
             if (slots.findByIdAndMachineId(input.slotId(), plan.getMachineId()).isEmpty())
                 throw new BadRequestException("slotId must be a slot of the plan's machine");
+            com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.requireUsable(input);
             if (!seen.add(input.slotId() + "/" + input.type())) throw new BadRequestException("one task per slot and type");
         }
         // Issue #101: column work needs a default assignee who may operate the columns.
@@ -195,6 +196,7 @@ public class MaintenancePlanService {
             template.setMachineId(plan.getMachineId());
             template.setSlotId(input.slotId());
             template.setType(input.type());
+            template.setReasonHint(input.reasonHint());
             template.setInstructions(input.instructions());
             taskTemplates.save(template);
         }
@@ -288,7 +290,7 @@ public class MaintenancePlanService {
         Map<UUID, List<MaintenancePlanResponse.PlanTaskResponse>> planTasks = taskTemplates.findByPlanIds(page.stream().map(MaintenancePlan::getId).toList()).stream()
                 .collect(Collectors.groupingBy(com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanTaskTemplate::getPlanId, Collectors.mapping(
                         t -> new MaintenancePlanResponse.PlanTaskResponse(t.getId(), t.getSlotId(),
-                                slotCodes.computeIfAbsent(t.getSlotId(), s -> slots.findById(s).map(x -> x.getSlotCode()).orElse(null)), t.getType(), t.getInstructions()),
+                                slotCodes.computeIfAbsent(t.getSlotId(), s -> slots.findById(s).map(x -> x.getSlotCode()).orElse(null)), t.getType(), t.getReasonHint(), t.getInstructions()),
                         Collectors.toList())));
         java.time.Instant now = java.time.Instant.now(clock);
         return page.stream().map(p -> {

@@ -53,14 +53,15 @@ public interface WorkOrderTaskRepository extends JpaRepository<WorkOrderTask, UU
 
     /** Bowls of a slot by task scope: expired (status EXPIRED, or AVAILABLE past the batch expiry), DISPENSE_FAILED, physical. */
     interface SlotCounts {
-        long getExpired(); long getJammed(); long getPhysical(); long getReserved();
+        long getExpired(); long getJammed(); long getPhysical(); long getReserved(); long getBlocked();
     }
 
     @Query(value = """
             SELECT count(*) FILTER (WHERE i.status = 'EXPIRED' OR (i.status = 'AVAILABLE' AND b.expires_at <= :now)) AS "expired",
                    count(*) FILTER (WHERE i.status = 'DISPENSE_FAILED') AS "jammed",
                    count(*) AS "physical",
-                   count(*) FILTER (WHERE i.status = 'RESERVED') AS "reserved"
+                   count(*) FILTER (WHERE i.status = 'RESERVED') AS "reserved",
+                   count(*) FILTER (WHERE b.sale_blocked) AS "blocked"
             FROM inventory_items i JOIN product_batches b ON b.id = i.batch_id
             WHERE i.slot_id = :slotId AND i.status IN ('AVAILABLE', 'RESERVED', 'EXPIRED', 'DISPENSE_FAILED')""", nativeQuery = true)
     SlotCounts countSlot(@Param("slotId") UUID slotId, @Param("now") java.time.Instant now);
@@ -68,6 +69,11 @@ public interface WorkOrderTaskRepository extends JpaRepository<WorkOrderTask, UU
     /** A RESTOCK line of the work order plans this slot (the refill gate may then be opened for loading without a task). */
     @Query(value = "SELECT EXISTS (SELECT 1 FROM restock_lines WHERE work_order_id = :workOrderId AND slot_id = :slotId)", nativeQuery = true)
     boolean hasRestockLine(@Param("workOrderId") UUID workOrderId, @Param("slotId") UUID slotId);
+
+    /** Issue #118: every restock line of the work order on this slot is loaded as planned; false without a line. */
+    @Query(value = "SELECT coalesce(bool_and(loaded_quantity >= planned_quantity), FALSE) FROM restock_lines WHERE work_order_id = :workOrderId AND slot_id = :slotId",
+            nativeQuery = true)
+    boolean restockLinesLoaded(@Param("workOrderId") UUID workOrderId, @Param("slotId") UUID slotId);
 
     /** A command or a manual removal refers to the task (it can then no longer be deleted). */
     @Query(value = """

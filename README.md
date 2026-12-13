@@ -221,8 +221,14 @@ mã giao dịch; payment (và order khi phù hợp) thành `REFUNDED`, có audit
 
 ## Giao tay tô bị kẹt cho khách — Issue #116
 
-Máy nhả lỗi nhưng khách còn ở đó: Staff lấy tô kẹt ra (lệnh REMOVE_ITEM hoặc gỡ bằng tay) kèm `handedToCustomer: {orderId}`. Đơn thành `COMPLETED`
+Máy nhả lỗi nhưng khách còn ở đó: Staff lấy tô kẹt ra (`OPEN_LOWER` rồi `CLOSE_LOWER`, hoặc gỡ bằng tay) kèm `handedToCustomer: {orderId}`. Đơn thành `COMPLETED`
 (đã giao tay), rời danh sách cần hoàn tiền, phản ánh của đơn tự đóng. Không gửi trường này thì tô bị bỏ và đơn chờ hoàn tiền như trước.
+
+## Sáu nút điều khiển cột (issue #118)
+
+Mở / đóng cửa dưới, cửa trên, cả hai, và thả một tô; khi đóng cửa thì nhập số tô đã lấy, đã nạp hoặc đã giao. Cần firmware 0.5.0 (trừ cửa trên). Chi tiết:
+[docs/machine-maintenance.md](docs/machine-maintenance.md). **Trước khi triển khai V41**: không được còn lệnh bảo trì đang chạy hoặc chờ đối soát, nếu không
+migration dừng và backend không khởi động.
 
 ## Phản ánh sự cố của khách — Issue #74
 

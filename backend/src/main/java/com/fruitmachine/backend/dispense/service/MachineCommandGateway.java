@@ -11,7 +11,7 @@ public interface MachineCommandGateway {
     /**
      * Issue #64: a maintenance command for one column.
      *
-     * @param commandType MAINTENANCE_REMOVE_ITEM, MAINTENANCE_EMPTY_COLUMN, MAINTENANCE_OPEN_REFILL or MAINTENANCE_CLOSE_REFILL
+     * @param commandType the MAINTENANCE_* type of a column control (contract §3.2)
      * @return true when the transport accepted it for delivery; transports without maintenance support return false
      */
     default boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {

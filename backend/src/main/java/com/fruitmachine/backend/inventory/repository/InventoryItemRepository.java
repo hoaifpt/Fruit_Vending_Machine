@@ -29,7 +29,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
      * Products that can be dispensed now, as one aggregate statement (nothing is counted in Java). A slot's head is its
      * physically present bowl (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED) with the earliest loaded_at, tie-break id;
      * a slot sells a product only when that head is an AVAILABLE bowl of the product outliving the hold deadline in an
-     * ACTIVE slot. Issue #114: a bowl of a batch taken off sale is never sold; at the head it blocks its column like an expired one.
+     * ACTIVE slot with a bowl in the selling position, while every gate of the machine is closed (issue #118). Issue #114: a bowl of a batch taken off sale is never sold; at the head it blocks its column like an expired one.
      * availableQuantity counts AVAILABLE, unexpired bowls of the product in exactly those slots.
      *
      * <p>Issue #61: price is the price of the bowl that would be reserved now, the FEFO head among the sellable heads in the
@@ -46,7 +46,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         ), sellable as (
             select h.slot_id, hb.product_id, hb.expires_at as head_expires_at, h.loaded_at, s.slot_code
             from heads h join product_batches hb on hb.id = h.batch_id join machine_slots s on s.id = h.slot_id
-            where h.status = 'AVAILABLE' and not hb.sale_blocked and hb.expires_at > :holdDeadline and s.status = 'ACTIVE' and not s.refill_gate_open and not s.column_open
+            where h.status = 'AVAILABLE' and not hb.sale_blocked and hb.expires_at > :holdDeadline and s.status = 'ACTIVE' and s.head_ready and not exists (select 1 from machine_slots g where g.machine_id = s.machine_id and (g.lower_open or g.upper_open))
         ), next_bowl as (
             select distinct on (x.product_id) x.product_id,
                    (cast(:enabled as boolean) and x.head_expires_at >= :dayStart and x.head_expires_at < :dayEnd) as eligible
@@ -104,7 +104,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         join product_batches b on b.id = h.batch_id
         join machine_slots s on s.id = h.slot_id
         where h.status = 'AVAILABLE' and b.product_id = :productId and b.expires_at > :holdDeadline and not b.sale_blocked
-          and s.status = 'ACTIVE' and not s.refill_gate_open and not s.column_open and s.machine_id = :machineId
+          and s.status = 'ACTIVE' and s.head_ready and not exists (select 1 from machine_slots g where g.machine_id = s.machine_id and (g.lower_open or g.upper_open)) and s.machine_id = :machineId
         order by b.expires_at, h.loaded_at, s.slot_code, s.id
         limit 1
         """, nativeQuery = true)
@@ -119,7 +119,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         """)
     List<InventoryItem> findHeadCandidates(@Param("slotId") UUID slotId, @Param("physical") Collection<InventoryStatus> physical, Pageable pageable);
 
-    /** Issue #64: bowls of a slot in the given states, locked in id order (EMPTY_COLUMN). */
+    /** Issue #64: bowls of a slot in the given states, locked in id order (closes). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InventoryItem i where i.slotId = :slotId and i.status in :statuses order by i.id")
     List<InventoryItem> findForUpdateBySlotIdAndStatusInOrderById(@Param("slotId") UUID slotId, @Param("statuses") Collection<InventoryStatus> statuses);
@@ -146,7 +146,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                coalesce(sum(case when i.status = :available and b.expiresAt > :now then 1 else 0 end),0) as available,
                coalesce(sum(case when i.status in :physical and (b.expiresAt <= :now or i.status = :expired) then 1 else 0 end),0) as expired,
                coalesce(sum(case when i.status = :reserved then 1 else 0 end),0) as reserved,
-               coalesce(sum(case when i.status = :available and b.expiresAt > :now and p.status = :active and b.saleBlocked = false then 1 else 0 end),0) as activeProductAvailable,
+               coalesce(sum(case when i.status = :available and b.expiresAt > :now and p.status = :active and b.saleBlocked = false and s.headReady = true then 1 else 0 end),0) as activeProductAvailable,
                s.capacity as capacity, s.status as slotStatus, m.status as machineStatus
         from MachineSlot s join s.machine m left join InventoryItem i on i.slotId = s.id
         left join i.batch b left join b.product p where s.id = :slotId
@@ -157,7 +157,7 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
             @Param("reserved") InventoryStatus reserved, @Param("active") ProductStatus active);
 
     interface StockMapRow {
-        String getMachineCode(); UUID getSlotId(); String getSlotCode(); String getSlotStatus(); Integer getCapacity(); Boolean getRefillGateOpen(); Boolean getColumnOpen();
+        String getMachineCode(); UUID getSlotId(); String getSlotCode(); String getSlotStatus(); Integer getCapacity(); Boolean getLowerOpen(); Boolean getUpperOpen(); Boolean getHeadReady();
         UUID getProductId(); String getProductName(); long getPresent(); long getAvailable(); long getReserved(); long getExpired(); long getDispenseFailed(); long getSellable();
         UUID getHeadId(); String getHeadStatus(); UUID getHeadProductId(); String getHeadProductName(); String getHeadBatchCode(); Instant getHeadExpiresAt();
         Integer getSlotThreshold(); Integer getMachineThreshold(); Integer getSystemThreshold(); Integer getRefillTarget(); long getLowStockSellable();
@@ -183,10 +183,10 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
             from present group by slot_id, product_id, product_name
         )
         select m.code as "machineCode", s.id as "slotId", s.slot_code as "slotCode", s.status as "slotStatus", s.capacity as "capacity",
-               s.refill_gate_open as "refillGateOpen", s.column_open as "columnOpen",
+               s.lower_open as "lowerOpen", s.upper_open as "upperOpen", s.head_ready as "headReady",
                k.product_id as "productId", k.product_name as "productName", coalesce(k.present, 0) as "present", coalesce(k.available, 0) as "available",
                coalesce(k.reserved, 0) as "reserved", coalesce(k.expired, 0) as "expired", coalesce(k.dispense_failed, 0) as "dispenseFailed",
-               case when m.status = 'ACTIVE' and s.status = 'ACTIVE' then coalesce(k.sellable, 0) else 0 end as "sellable",
+               case when m.status = 'ACTIVE' and s.status = 'ACTIVE' and s.head_ready then coalesce(k.sellable, 0) else 0 end as "sellable",
                h.id as "headId", h.status as "headStatus", h.product_id as "headProductId", h.product_name as "headProductName",
                h.batch_code as "headBatchCode", h.expires_at as "headExpiresAt",
                s.low_stock_threshold as "slotThreshold", m.low_stock_threshold as "machineThreshold", s.refill_target as "refillTarget",

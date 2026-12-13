@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.inventory.service;
 
+import java.util.Optional;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.entity.InventoryTransaction;
@@ -42,22 +43,32 @@ public class InventoryLoader {
     private final InventoryTransactionRepository history;
 
     /**
+     * Why the slot cannot take the bowls, code first; empty when it can. Issue #114: the block takes the batch row lock too, so under it this is final.
+     *
+     * @param intoSlot  bowls for the slot, earlier loads of the same command included
+     * @param fromBatch of which from this batch
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<String> problem(ProductBatch batch, MachineSlot slot, int intoSlot, int fromBatch) {
+        if (batch.isSaleBlocked()) return Optional.of(BATCH_SALE_BLOCKED + ": batch " + batch.getBatchCode() + " is off sale; load another batch");
+        var others = items.findOtherProductNamesInSlot(slot.getId(), batch.getProduct().getId(), PHYSICAL);
+        if (!others.isEmpty())
+            return Optional.of(SLOT_HOLDS_ANOTHER_PRODUCT + ": slot " + slot.getSlotCode() + " still holds bowls of " + String.join(", ", others)
+                    + "; a slot holds one product, remove those bowls first");
+        if (items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) + intoSlot > slot.getCapacity()) return Optional.of(SLOT_CAPACITY_EXCEEDED + ": Slot capacity exceeded");
+        if (items.countByBatchId(batch.getId()) + fromBatch > batch.getQuantity())
+            return Optional.of(BATCH_QUANTITY_EXCEEDED + ": Batch declared quantity exceeded");
+        return Optional.empty();
+    }
+
+    /**
      * @param strictOrder give each bowl its own loaded_at (now + i microseconds), so the column's FIFO order is the loading order and
      *                    never a UUID tie-break
      */
     @Transactional(propagation = Propagation.MANDATORY)
     public List<InventoryItem> load(ProductBatch batch, MachineSlot slot, UUID machineId, int quantity, User actor, UUID referenceId, String reason,
             Instant now, boolean strictOrder) {
-        // Issue #114: the caller holds the batch row lock, which the block takes too.
-        if (batch.isSaleBlocked()) throw new ConflictException(BATCH_SALE_BLOCKED + ": batch " + batch.getBatchCode() + " is off sale; load another batch");
-        var others = items.findOtherProductNamesInSlot(slot.getId(), batch.getProduct().getId(), PHYSICAL);
-        if (!others.isEmpty())
-            throw new ConflictException(SLOT_HOLDS_ANOTHER_PRODUCT + ": slot " + slot.getSlotCode() + " still holds bowls of " + String.join(", ", others)
-                    + "; a slot holds one product, remove those bowls first");
-        long occupied = items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL);
-        if (occupied + quantity > slot.getCapacity()) throw new ConflictException(SLOT_CAPACITY_EXCEEDED + ": Slot capacity exceeded");
-        if (items.countByBatchId(batch.getId()) + quantity > batch.getQuantity())
-            throw new ConflictException(BATCH_QUANTITY_EXCEEDED + ": Batch declared quantity exceeded");
+        problem(batch, slot, quantity, quantity).ifPresent(p -> { throw new ConflictException(p); });
         var loaded = new ArrayList<InventoryItem>();
         for (int n = 0; n < quantity; n++) {
             var item = new InventoryItem();

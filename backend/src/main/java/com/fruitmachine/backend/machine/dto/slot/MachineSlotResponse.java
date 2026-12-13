@@ -16,8 +16,10 @@ public record MachineSlotResponse(
         @Schema(description = "Issue #110: refill target set for this slot; null = capacity.", types = {"integer", "null"}, format = "int32") Integer refillTarget,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #110: bowls the column should hold after a refill.") int effectiveRefillTarget,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Administrative slot status; independent of machine status.") SlotStatus status,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #64: the refill (upper) gate is open; the slot does not sell and cannot be set ACTIVE until CLOSE_REFILL completes.") boolean refillGateOpen,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #91: both gates of the column are open (EMPTY_COLUMN completed); the "
-                + "slot does not sell, the machine runs no other command and no slot or machine can be activated until CLOSE_COLUMN completes.") boolean columnOpen,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: the lower gate is open. While any gate of the machine is open it sells nothing, "
+                + "and no slot or machine can be activated.") boolean lowerOpen,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: the upper gate is open.") boolean upperOpen,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: false when the column holds bowls but none lies in the selling position; the slot "
+                + "does not sell until FEED_ONE.") boolean headReady,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant, UTC.") Instant createdAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt) {}

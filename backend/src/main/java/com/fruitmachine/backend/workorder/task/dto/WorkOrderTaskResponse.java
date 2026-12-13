@@ -15,17 +15,20 @@ import java.util.UUID;
 public record WorkOrderTaskResponse(
         UUID id, UUID workOrderId, UUID slotId,
         @Schema(example = "A") String slotCode,
-        WorkOrderTaskType type, WorkOrderTaskStatus status,
+        WorkOrderTaskType type,
+        @Schema(nullable = true, description = "Issue #118, REMOVE: EXPIRED, DAMAGED or BATCH_BLOCKED; null: the whole column.") com.fruitmachine.backend.maintenance.enums.MaintenanceReason reasonHint,
+        WorkOrderTaskStatus status,
         @Schema(nullable = true) String instructions,
         @Schema(description = "Bowls removed for this task (commands applied once, manual removals).") int removedCount,
-        @Schema(nullable = true, description = "Bowls still in scope (expired / DISPENSE_FAILED / physical); null for REMOVE_DAMAGED and GATE_SERVICE.") Long remaining,
+        @Schema(nullable = true, description = "Bowls still in scope (expired / off sale / DISPENSE_FAILED / every bowl); null when only the Staff can tell (REFILL, damaged bowls).") Long remaining,
         @Schema(nullable = true, description = "Status of the head bowl of the column (EXPIRED also when past the batch expiry); null when empty.") InventoryStatus headStatus,
-        @Schema(description = "REMOVE_EXPIRED / REMOVE_JAMMED: an in-scope bowl sits behind a bowl out of scope, so REMOVE_ITEM cannot reach it; "
-                + "add an EMPTY_COLUMN task.") boolean requiresEmptyColumn,
+        @Schema(description = "Issue #118: the lower gate of the column is open.") boolean lowerOpen,
+        @Schema(description = "Issue #118: the upper gate of the column is open.") boolean upperOpen,
+        @Schema(description = "Issue #118: false when the column holds bowls but none lies in the selling position: FEED_ONE is needed.") boolean headReady,
         @Schema(description = "Maintenance command operations the command endpoint would accept for this task right now (empty when none).")
         List<MaintenanceOperation> allowedOperations,
         @Schema(nullable = true, description = "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, "
-                + "MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, COLUMN_OPEN, REFILL_GATE_OPEN, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, HEAD_NOT_IN_SCOPE.")
+                + "MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column), SLOT_HAS_RESERVED_ITEM.")
         String blockedReason,
         @Schema(description = "Maintenance commands done for this task, oldest first.") List<TaskCommand> commands,
         @Schema(nullable = true) String skipReason,

@@ -153,10 +153,10 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         com.fruitmachine.backend.support.WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
         UUID slot = createSlot(machine, "A", 6);
         var limitedPlan = create(machine, 7, 0, today().plusDays(5), limited.id());
-        assertThat(code(fixtures.response("PUT", path(limitedPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))),
+        assertThat(code(fixtures.response("PUT", path(limitedPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         var staffPlan = create(machine, 7, 0, today().plusDays(5), staff.id());
-        var withTasks = fixtures.api("PUT", path(staffPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))), admin.token(), 200);
+        var withTasks = fixtures.api("PUT", path(staffPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))), admin.token(), 200);
         assertThat(code(fixtures.response("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", limited.id()),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         withTasks = fixtures.api("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", admin.id()),

@@ -52,7 +52,7 @@ public record WorkOrderResponse(
         @Schema(description = "Issue #82: checklist items in order (empty when the work order has none).") List<WorkOrderChecklistItemResponse> checklist,
         @Schema(description = "Issue #93: how many tasks are open, done and skipped (all 0 without tasks).") com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary taskSummary,
         @Schema(description = "Issue #93: started before tasks existed; column operations need no task and the Staff chooses the reason.") boolean legacyColumnScope,
-        @Schema(nullable = true, description = "Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); "
+        @Schema(nullable = true, description = "Issue #91, cancel response only: columns of the machine with a gate still open (issue #118); "
                 + "a warning, the cancel succeeded. null otherwise.", example = "[\"A\"]") List<String> columnOpen,
         long version, Instant createdAt, Instant updatedAt) {
 

@@ -242,9 +242,9 @@ public class DispenseService {
             log.debug("Dispense command {} waits: machine {} has an unfinished maintenance command", command.getCommandCode(), machine.getCode());
             return;
         }
-        if (machineSlots.existsByMachineIdAndColumnOpenTrue(machine.getId())) {
-            // Issue #91 (defence in depth): nothing is dispensed while a column of the machine is open.
-            log.debug("Dispense command {} waits: machine {} has an open column", command.getCommandCode(), machine.getCode());
+        if (!machineSlots.findWithOpenGates(machine.getId()).isEmpty()) {
+            // Issues #91, #118 (defence in depth): nothing is dispensed while a gate of the machine is open.
+            log.debug("Dispense command {} waits: machine {} has an open gate", command.getCommandCode(), machine.getCode());
             return;
         }
         if (commands.existsOtherByMachineIdAndStatusIn(machine.getId(), IN_FLIGHT, command.getId())) {

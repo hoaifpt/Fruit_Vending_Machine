@@ -51,7 +51,7 @@ public class WorkOrderController {
             + "puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
             + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, "
-            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, REFILL_GATE_OPEN, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
+            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, GATES_OPEN, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
 
     private final WorkOrderService service;
     private final CheckInOutService checkInOut;
@@ -241,7 +241,7 @@ public class WorkOrderController {
     @Operation(operationId = "checkOutWorkOrder", summary = "Check out and finish the work order",
             description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data: `photo` (required; missing: 400 "
                     + "CHECK_OUT_PHOTO_REQUIRED) and the JSON part `data` (application/json: resultNote, lineVariances for RESTOCK lines loaded differently than planned). "
-                    + "409 COLUMN_OPEN / REFILL_GATE_OPEN while a column or refill gate of the machine is open, MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, "
+                    + "409 GATES_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, "
                     + "TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors "
                     + "CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is "
                     + "IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.")

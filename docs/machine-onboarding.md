@@ -107,7 +107,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 ### B5. Nạp hàng cho khớp thực tế
 
 1. Chuyển máy sang **MAINTENANCE** (Admin).
-2. Với từng cột: lệnh bảo trì `OPEN_REFILL` (cửa trên mở) → đặt tô đầu tiên vào vị trí bán → `CLOSE_REFILL` → xếp các tô còn lại.
+2. Với từng cột: lệnh `OPEN_UPPER` (cửa trên mở) → nạp tô → `CLOSE_UPPER` kèm `loads` ([machine-maintenance.md](machine-maintenance.md)).
 3. Ghi nhận trên web: tạo lô sản phẩm (hạn dùng thật), nạp vào khay A / B (work order RESTOCK, hoặc nạp trực tiếp với quyền ADMIN).
 4. [ ] Số tô trên hệ thống = số tô thật trong từng cột, đúng sản phẩm từng cột.
 

@@ -81,10 +81,6 @@ public class WorkOrderService {
     public static final String MACHINE_INACTIVE = "MACHINE_INACTIVE";
     public static final String MACHINE_HAS_ACTIVE_ORDERS = "MACHINE_HAS_ACTIVE_ORDERS";
     public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
-    /** Issue #91: a column of the machine is open (EMPTY_COLUMN done, CLOSE_COLUMN not). */
-    public static final String COLUMN_OPEN = "COLUMN_OPEN";
-    /** Issue #109: the refill gate of a column is open. */
-    public static final String REFILL_GATE_OPEN = "REFILL_GATE_OPEN";
     public static final String ALERT_ALREADY_HANDLED = "ALERT_ALREADY_HANDLED";
     public static final String ALERT_RESOLVED = "ALERT_RESOLVED";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
@@ -116,6 +112,7 @@ public class WorkOrderService {
     private final DispenseCommandRepository dispenseCommands;
     private final MaintenanceCommandRepository maintenanceCommands;
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository machineSlots;
+    private final com.fruitmachine.backend.machine.service.Gates gates;
     private final AlertRepository alerts;
     private final UserRepository users;
     private final ApplicationEventPublisher events;
@@ -415,7 +412,7 @@ public class WorkOrderService {
         notice(order, WorkOrderNotice.Kind.CANCELLED, actor);
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCancelledEvent(order.getId(), order.getMachineId(), order.getType()));
         // Issue #91: cancelling is allowed with a column open, but the caller is warned (columnOpen in the response).
-        List<String> openColumns = machineSlots.findOpenColumnCodes(order.getMachineId());
+        List<String> openColumns = machineSlots.findWithOpenGates(order.getMachineId()).stream().map(com.fruitmachine.backend.machine.entity.MachineSlot::getSlotCode).toList();
         return toResponses(List.of(workOrders.findDetailsById(id).orElseThrow()), openColumns.isEmpty() ? null : openColumns).getFirst();
     }
 
@@ -531,7 +528,7 @@ public class WorkOrderService {
     }
 
     /**
-     * Issue #109: IN_PROGRESS -> DONE by the assignee. Refused while a column or refill gate of the machine is open, a maintenance command
+     * Issue #109: IN_PROGRESS -> DONE by the assignee. Refused while a gate of the machine is open or a selling position is empty (issue #118), a maintenance command
      * runs, or the typed checks (tasks, restock variances) and the checklist of a planned work order are not met.
      */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -541,12 +538,7 @@ public class WorkOrderService {
         lockLinkedAlerts(id);
         WorkOrder order = lockAsAssignee(id, actor);
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS) throw transition(order, "check out of");
-        List<String> openColumns = machineSlots.findOpenColumnCodes(machine.getId());
-        if (!openColumns.isEmpty())
-            throw conflict(COLUMN_OPEN, "column " + String.join(", ", openColumns) + " of the machine is open; close it (CLOSE_COLUMN) first");
-        List<String> openGates = machineSlots.findOpenRefillGateCodes(machine.getId());
-        if (!openGates.isEmpty())
-            throw conflict(REFILL_GATE_OPEN, "the refill gate of column " + String.join(", ", openGates) + " is open; close it (CLOSE_REFILL) first");
+        gates.requireReadyToSell(machine.getId());
         if (maintenanceCommands.existsByMachineIdAndStatusIn(machine.getId(), MaintenanceCommandStatus.UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order, request));
@@ -589,11 +581,11 @@ public class WorkOrderService {
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCompletedEvent(order.getId(), order.getMachineId(), order.getType()));
     }
 
-    /** The last one to finish gives the machine back; never with a column or refill gate open. */
+    /** The last one to finish gives the machine back; never with a gate open. */
     private boolean reactivate(WorkOrder order) {
         UUID machineId = order.getMachineId();
         if (workOrders.existsByMachineIdAndStatusIn(machineId, EnumSet.of(WorkOrderStatus.IN_PROGRESS))
-                || !machineSlots.findOpenColumnCodes(machineId).isEmpty() || !machineSlots.findOpenRefillGateCodes(machineId).isEmpty()) return false;
+                || gates.anyOpen(machineId)) return false;
         return machineService.activateBySystem(machineId, "WORK_ORDER " + order.getCode());
     }
 
@@ -698,6 +690,12 @@ public class WorkOrderService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordNote(WorkOrder order, String note, JsonNode details) {
         record(order, WorkOrderEventType.NOTE, order.getStatus(), order.getStatus(), actor(), note, details);
+    }
+
+    /** Issue #118: the same for work done by {@code actor} and confirmed by the machine, outside a request. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordNote(WorkOrder order, User actor, String note, JsonNode details) {
+        record(order, WorkOrderEventType.NOTE, order.getStatus(), order.getStatus(), actor, note, details);
     }
 
     /** Issue #74: a history row written by the system (no actor), e.g. a customer report joining this work order. */

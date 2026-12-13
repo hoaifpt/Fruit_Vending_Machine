@@ -112,7 +112,7 @@ public class ReportActionService {
             var order = workOrders.createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.CUSTOMER_REPORT, machineId, "Thu hồi lô " + batch.getBatchCode(),
                     "Lô " + batch.getBatchCode() + " tạm ngừng bán (" + report.getCode() + "): " + request.reason() + "\nXả ngăn " + String.join(", ", codes)
                             + " và lấy hết tô của lô này ra.", WorkOrderPriority.HIGH, null, List.of());
-            tasks.emptyColumns(order, slots.stream().map(row -> (UUID) row[2]).toList(), "Lấy tô của lô " + batch.getBatchCode());
+            tasks.recallBatch(order, slots.stream().map(row -> (UUID) row[2]).toList(), "Lấy tô của lô " + batch.getBatchCode());
             created.add(new BatchCheckResponse.RecallWorkOrder(order.getId(), order.getCode(), machineId, (String) slots.getFirst()[1], codes));
         });
         return new BatchCheckResponse(batchMapper.toResponse(batch), created);
