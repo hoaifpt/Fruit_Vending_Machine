@@ -6,7 +6,7 @@ import { authApi, productsApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import {
-  PRICE_TEXT, PRODUCT_CONFLICT, PRODUCT_SORT, SKU_TAKEN, createProductBody, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
+  PRICE_TEXT, PRODUCT_CONFLICT, PRODUCT_SORT, SKU_TAKEN, createProductBody, generateSku, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
   productListQuery, readProductFilters, statusAction, translateFieldError, updateProductBody, validateProduct,
 } from '../src/admin/products.ts'
 
@@ -160,4 +160,13 @@ test('mock /products follows the contract: search on name/SKU only, 409 duplicat
   await assert.doesNotReject(productsApi.list({}))
   await assert.rejects(productsApi.setStatus(created.id, 'INACTIVE'), error => error.status === 403)
   await assert.rejects(productsApi.update(created.id, updateProductBody(values())), error => error.status === 403)
+})
+
+test('the SKU is generated, not typed: SP-YYMMDD-XXXX in Vietnam date, no look-alike characters', () => {
+  const now = Date.parse('2026-12-12T18:30:00Z') // 13/12/2026 01:30 in Vietnam
+  assert.equal(generateSku(now, () => 0), 'SP-261213-2222')
+  assert.equal(generateSku(now, () => 0.999999), 'SP-261213-ZZZZ')
+  const codes = new Set(Array.from({ length: 200 }, () => generateSku(now)))
+  for (const code of codes) assert.match(code, /^SP-261213-[2-9A-HJ-NP-Z]{4}$/)
+  assert.ok(codes.size > 190)
 })

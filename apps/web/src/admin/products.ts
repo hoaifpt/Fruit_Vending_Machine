@@ -97,6 +97,18 @@ export function priceInputValue(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value) ? priceNumber.format(value) : ''
 }
 
+/** Letters and digits of a generated SKU: no 0/O or 1/I, so a code read aloud or copied by hand stays unambiguous. */
+const SKU_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+/**
+ * SKU generated when the "Thêm sản phẩm" form opens (the person does not type it): `SP-YYMMDD-XXXX`, the Vietnam date
+ * and 4 random characters (32^4 ≈ 1 million codes a day). A taken code is replaced and the create sent again.
+ */
+export function generateSku(now = Date.now(), random: () => number = Math.random): string {
+  const day = new Date(now + 7 * 3_600_000).toISOString().slice(2, 10).replace(/-/g, '')
+  const tail = Array.from({ length: 4 }, () => SKU_CHARS[Math.floor(random() * SKU_CHARS.length) % SKU_CHARS.length]).join('')
+  return `SP-${day}-${tail}`
+}
+
 export type ProductValues = { sku: string; name: string; description: string; price: string; imageUrl: string }
 
 /** Checks the backend would also make, shown beside the fields without a round trip. `sku` only when creating. */
@@ -144,7 +156,7 @@ export function statusAction(status: ProductStatus): { next: ProductStatus; labe
   return status === 'ACTIVE' ? { next: 'INACTIVE', label: 'Ngừng bán' } : { next: 'ACTIVE', label: 'Mở bán lại' }
 }
 
-export const SKU_TAKEN = 'SKU này đã được dùng cho một sản phẩm khác (không phân biệt hoa thường). Hãy nhập SKU khác.'
+export const SKU_TAKEN = 'Mã SKU tự sinh bị trùng nhiều lần liên tiếp. Hãy bấm lại “Thêm sản phẩm”.'
 /** Any other 409 of PUT /products/{id} (the backend's generic "Request conflicts with existing data" is English). */
 export const PRODUCT_CONFLICT = 'Máy chủ từ chối vì dữ liệu sản phẩm vừa bị thay đổi ở nơi khác. Hãy tải lại danh sách rồi thử lại.'
 const FORM_FIELDS = ['sku', 'name', 'description', 'price', 'imageUrl'] as const
