@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.10.0
+Contract version:        1.10.1
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -42,6 +42,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.8.1 | 2026-12-07 | Statuses updated to firmware 0.4.0 on `dev`: columnCode, heartbeat, telemetry, maintenance and RESET commands, reasons, FAULT / FAULT_CLEARED / BOOT are IMPLEMENTED; last 16 command IDs; the heartbeat also carries `lastError`. No message shape changed. |
 | 1.9.0 | 2026-12-07 | Issue #91, two-step column emptying: `MAINTENANCE_EMPTY_COLUMN` opens the lower then the upper gate and leaves both open; new command `MAINTENANCE_CLOSE_COLUMN` (upper then lower closes, `COMPLETED` carries `details.bowlCount`); while a column is open the firmware rejects everything but `MAINTENANCE_CLOSE_COLUMN` and `RESET` with reason `COLUMN_OPEN` (§6.1); `BOOT` carries `details.openColumns`. Backend IMPLEMENTED, firmware FIRMWARE_PENDING ("[FW] Two-step Empty Column"). |
 | 1.10.0 | 2026-12-13 | Issue #118, six column controls: new commands `MAINTENANCE_OPEN_LOWER`, `MAINTENANCE_CLOSE_LOWER` and `MAINTENANCE_FEED_ONE`; `MAINTENANCE_CLOSE_LOWER_COMPLETED` carries `bowlCount`; `BOOT` carries `details.openGates` (replaces `openColumns`); `MAINTENANCE_REMOVE_ITEM` is no longer sent. The backend sends the new commands and the two-step open / close only to firmware 0.5.0 or newer. Backend IMPLEMENTED, firmware FIRMWARE_PENDING (0.5.0). |
+| 1.10.1 | 2026-12-13 | Issue #120: `MAINTENANCE_FEED_ONE` is rejected with the new reason `GATE_OPEN` (§6.1), `DISPENSE` with `COLUMN_OPEN` as before; the firmware does not lock the other column (§3.2). |
 
 ## Versioning rules
 
@@ -177,9 +178,10 @@ maintenance commands only while the machine is MAINTENANCE and online; one unfin
 late *_COMPLETED (after FAILED / NEEDS_RECONCILIATION) → applied once
 ```
 
-Gate lock (#91, #118, FIRMWARE_PENDING): while any gate is open the firmware rejects `DISPENSE` and `MAINTENANCE_FEED_ONE` with `*_REJECTED`,
-`details.reason = "COLUMN_OPEN"`; while a lower gate is open it also rejects opening a gate of the other column. Closes and `RESET` always
-run. The gate states survive a reboot (NVS) and are reported in `BOOT` (§4.2); the
+Gate lock (#91, #118, #120, FIRMWARE_PENDING): while any gate is open the firmware rejects `DISPENSE` with `DISPENSE_REJECTED`,
+`details.reason = "COLUMN_OPEN"`; `MAINTENANCE_FEED_ONE` runs only with both gates of its column closed, else `MAINTENANCE_FEED_ONE_REJECTED`,
+`details.reason = "GATE_OPEN"`. Gate commands and `RESET` run in any order: the firmware does not lock the other column (the backend refuses to
+open a column while another one has its lower gate open, because they share the bowl sensor). The gate states survive a reboot (NVS) and are reported in `BOOT` (§4.2); the
 continuous-rotation servos cannot report their position, so the firmware never closes a gate by itself.
 
 ### 3.3 RESET
@@ -333,7 +335,8 @@ already sends the codes marked "sent by firmware 0.4.0"; the others are not sent
 | `NO_BOWL_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | cycle done, drop sensor counted 0 bowls | ABORTED: FAILED; order DISPENSE_FAILED; machine MAINTENANCE (implemented #52) |
 | `MULTIPLE_BOWLS_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | drop sensor counted more than 1 bowl | COMPLETED: SUCCESS for this bowl; machine MAINTENANCE (implemented #52); CRITICAL HARDWARE_FAULT alert `MULTIPLE_BOWLS_DETECTED` (#58); staff reconciles stock |
 | `INTERRUPTED_BY_REBOOT` | PROPOSED — awaiting firmware sign-off | reboot during a command (from NVS) | ABORTED: unsafe failure, never resent (implemented #52) |
-| `COLUMN_OPEN` | PROPOSED — awaiting firmware sign-off (#91) | a gate is open (§3.2, gate lock) | REJECTED: maintenance command FAILED (`COLUMN_OPEN`), never resent; DISPENSE: safe failure (bowl returned) and machine MAINTENANCE (implemented #91) |
+| `COLUMN_OPEN` | PROPOSED — awaiting firmware sign-off (#91) | DISPENSE while a gate is open (§3.2, gate lock) | REJECTED: maintenance command FAILED (`COLUMN_OPEN`), never resent; DISPENSE: safe failure (bowl returned) and machine MAINTENANCE (implemented #91) |
+| `GATE_OPEN` | PROPOSED — awaiting firmware sign-off (#120) | MAINTENANCE_FEED_ONE while a gate of its column is open | REJECTED: command FAILED (`GATE_OPEN`), never resent (implemented #120) |
 
 ### 6.2 `FAULT` event `details.code`
 

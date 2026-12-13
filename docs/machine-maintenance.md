@@ -1,6 +1,6 @@
 # Bảo trì cột của máy (issue #118)
 
-Hợp đồng MQTT: [api-contract/mqtt-contract.md](../api-contract/mqtt-contract.md) (1.10.0, §3.2). REST: `api-contract/api.yaml`, nhóm *Maintenance Commands*.
+Hợp đồng MQTT: [api-contract/mqtt-contract.md](../api-contract/mqtt-contract.md) (1.10.1, §3.2). REST: `api-contract/api.yaml`, nhóm *Maintenance Commands*.
 
 Mỗi cột có **sáu nút** (mở / đóng cửa dưới, cửa trên, cả hai) và nút **Thả một tô** (`FEED_ONE`). Mở cửa không đổi tồn kho. Khi đóng cửa, người
 làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhận xong (`COMPLETED`, hoặc đối soát `DONE`) thì backend ghi đúng số đó. Cảm biến chỉ
