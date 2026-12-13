@@ -101,7 +101,7 @@ function AlertsPage() {
         <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => update({ to: value })} />
       </FilterBar>
       <p className="mb-3! text-[13px] text-muted-foreground">
-        {filters.status === 'RESOLVED' ? 'Đang xem các cảnh báo đã đóng.' : filters.status ? '' : 'Mặc định chỉ hiện cảnh báo chưa đóng. Muốn xem cảnh báo đã đóng, chọn Trạng thái “Đã đóng”.'}
+        {filters.status === 'RESOLVED' ? 'Đang xem các cảnh báo đã đóng.' : filters.status ? '' : 'Mặc định chỉ hiện cảnh báo chưa đóng. Muốn xem cảnh báo đã đóng, chọn Trạng thái “Đã xử lý”.'}
         {rangeInvalid && <span role="alert" className="block text-destructive">“Đến ngày” đang trước “Từ ngày” nên chưa áp dụng ngày kết thúc. Hãy chọn lại.</span>}
       </p>
     </>}

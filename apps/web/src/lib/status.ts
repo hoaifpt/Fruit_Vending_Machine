@@ -63,7 +63,7 @@ export const STATUS_CATALOG = {
   alert: {
     OPEN: { label: 'Đang mở', tone: 'warning', icon: 'alert', description: 'Cảnh báo chưa có người tiếp nhận.' },
     ACKNOWLEDGED: { label: 'Đã tiếp nhận', tone: 'info', icon: 'received', description: 'Đã có người tiếp nhận và đang xử lý cảnh báo.' },
-    RESOLVED: { label: 'Đã đóng', tone: 'success', icon: 'active', description: 'Cảnh báo đã được đóng vì sự cố đã xử lý xong.' },
+    RESOLVED: { label: 'Đã xử lý', tone: 'success', icon: 'active', description: 'Sự cố của cảnh báo đã được xử lý xong.' },
   },
   alertSeverity: {
     INFO: { label: 'Thông tin', tone: 'info', icon: 'info', description: 'Chỉ để theo dõi, chưa cần xử lý ngay.' },
