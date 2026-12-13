@@ -14,7 +14,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components
 import { Skeleton } from '../components/ui/skeleton.tsx'
 import { StatusBadge } from '../components/ui/status-badge.tsx'
 import { cn } from '../lib/cn.ts'
-import { linkHandler } from '../lib/router.ts'
+import { linkHandler, publicPath } from '../lib/router.ts'
 import { STATUS_CATALOG, statusMeta } from '../lib/status.ts'
 import type { StatusDomain } from '../lib/status.ts'
 import type { SortState } from '../lib/table-query.ts'
@@ -57,7 +57,7 @@ export function Badge({ value, domain, explain }: { value: string | undefined; d
  */
 export function Link({ to, children, className, label, onClick, ...rest }: { to: string; children: ReactNode; className?: string; label?: string } & Omit<ComponentProps<'a'>, 'href' | 'children' | 'className'>) {
   const navigate = linkHandler(to)
-  return <a {...rest} href={to} className={className} aria-label={label ?? rest['aria-label']} onClick={event => { onClick?.(event); if (!event.defaultPrevented) navigate(event) }}>{children}</a>
+  return <a {...rest} href={publicPath(to)} className={className} aria-label={label ?? rest['aria-label']} onClick={event => { onClick?.(event); if (!event.defaultPrevented) navigate(event) }}>{children}</a>
 }
 
 export function PageHead({ title, subtitle, actions, back }: { title: string; subtitle?: string; actions?: ReactNode; back?: { to: string; label: string } }) {
@@ -134,7 +134,7 @@ export function Forbidden({ permission, page = false }: { permission?: Permissio
       Bạn đang đăng nhập với vai trò <strong className="font-medium text-foreground">{current}</strong>{session?.user.email ? <> ({session.user.email})</> : null}.
     </p>
     <p className="text-[13px] text-muted-foreground">Nếu công việc cần mục này, hãy liên hệ quản trị viên để được cấp quyền, rồi đăng nhập lại để quyền mới có hiệu lực.</p>
-    {home !== '/login' && <Button asChild variant="outline" size="sm" className="mt-1"><a href={home} onClick={linkHandler(home)}>Về trang đầu của bạn</a></Button>}
+    {home !== '/login' && <Button asChild variant="outline" size="sm" className="mt-1"><a href={publicPath(home)} onClick={linkHandler(home)}>Về trang đầu của bạn</a></Button>}
   </section>
 }
 

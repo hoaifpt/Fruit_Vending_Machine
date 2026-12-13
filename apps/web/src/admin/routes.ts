@@ -1,6 +1,7 @@
 // Management web routes. Each route and nav item names the permission it needs; who holds which permission is
 // decided only in permissions.ts. Pure data so it can be unit-tested; the backend still enforces every call.
 import type { Role } from '../api/session.ts'
+import { appPath } from '../lib/area.ts'
 import { can, rolesWith, worksOnSite } from './permissions.ts'
 import type { Permission, Subject } from './permissions.ts'
 
@@ -60,7 +61,8 @@ const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
 ]
 
 export function matchRoute(pathname: string): RouteMatch | undefined {
-  const path = pathname.replace(/\/+$/, '') || '/'
+  // `/staff/...` is how staff see the same screens in the address bar.
+  const path = appPath(pathname.replace(/\/+$/, '') || '/')
   for (const route of ROUTES) {
     const match = route.pattern.exec(path)
     if (match) return { page: route.page, id: match[1] ? decodeURIComponent(match[1]) : undefined, permission: route.permission, roles: rolesWith(route.permission) }

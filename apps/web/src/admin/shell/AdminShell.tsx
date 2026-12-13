@@ -12,7 +12,7 @@ import { Toaster } from '../../components/ui/sonner.tsx'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../components/ui/tooltip.tsx'
 import { cn } from '../../lib/cn.ts'
 import { commandScore } from '../../lib/command-filter.ts'
-import { linkHandler, navigate } from '../../lib/router.ts'
+import { linkHandler, navigate, publicPath } from '../../lib/router.ts'
 import { useTheme } from '../../lib/theme.ts'
 import type { ThemeChoice } from '../../lib/theme.ts'
 import { breadcrumbFor } from '../routes.ts'
@@ -125,7 +125,7 @@ function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route
           {nav.filter(item => item.group === group).map(item => {
             const current = !!route && item.match.includes(route.page)
             const Icon = NAV_ICONS[item.to]
-            const link = <a href={item.to} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined}
+            const link = <a href={publicPath(item.to)} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined}
               className={cn('group/nav relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150',
                 collapsed && 'justify-center px-0',
                 current ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-foreground')}>
@@ -172,7 +172,7 @@ function Breadcrumb({ route }: { route: RouteMatch | undefined }) {
         return <Fragment key={crumb.label}>
           {index > 0 && <ChevronRight className={cn('size-3.5 shrink-0', index === 1 && 'hidden md:block')} aria-hidden="true" />}
           <li className={cn('truncate', index === 0 && 'hidden md:block', last && 'font-medium text-foreground')} aria-current={last ? 'page' : undefined}>
-            {crumb.to && !last ? <a href={crumb.to} onClick={linkHandler(crumb.to)} className="transition-colors hover:text-foreground">{crumb.label}</a> : crumb.label}
+            {crumb.to && !last ? <a href={publicPath(crumb.to)} onClick={linkHandler(crumb.to)} className="transition-colors hover:text-foreground">{crumb.label}</a> : crumb.label}
           </li>
         </Fragment>
       })}

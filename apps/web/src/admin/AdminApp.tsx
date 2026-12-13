@@ -3,10 +3,10 @@ import type { ReactNode } from 'react'
 import '@fontsource-variable/inter/wght.css'
 import { endSession, expireSession, loadMe, loginPathFor, setLoginRedirect } from '../api/session.ts'
 import { ROUTE_MESSAGE } from '../lib/route-message.ts'
-import { confirmLeave, navigate, useLocation } from '../lib/router.ts'
+import { areaOf, confirmLeave, navigate, publicPath, setArea, useLocation } from '../lib/router.ts'
 import { Forbidden, Link, PageSkeleton } from './kit.tsx'
 import { canOpen, homeFor, matchRoute, navFor } from './routes.ts'
-import { can } from './permissions.ts'
+import { can, worksOnSite } from './permissions.ts'
 import { AdminShell } from './shell/AdminShell.tsx'
 import { NotificationBell } from './shell/NotificationBell.tsx'
 import { useSession } from './useSession.ts'
@@ -47,6 +47,9 @@ function AdminApp() {
   const { pathname, search } = useLocation()
   const { session, roles, subject } = useSession()
   const route = matchRoute(pathname)
+  // Staff (field work) see their screens as /staff/...; everyone else as /admin/... (lib/area.ts).
+  const area = session && worksOnSite(subject) ? '/staff' : '/admin'
+  setArea(area)
 
   // Session expiry (401 or token exp) goes through the SPA router: one redirect to /login?next=<this page>.
   useEffect(() => {
@@ -66,8 +69,10 @@ function AdminApp() {
 
   useEffect(() => {
     if (!session) navigate(loginPathFor(pathname, search), { replace: true, force: true })
-    else if (pathname.replace(/\/+$/, '') === '/admin' || pathname === '/staff') navigate(homeFor(subject), { replace: true })
-  }, [session, pathname, search, subject])
+    else if (pathname.replace(/\/+$/, '') === '/admin') navigate(homeFor(subject), { replace: true })
+    // The other area's URL (a staff account on /admin/..., an admin on /staff/...): same screen, this account's area.
+    else if (areaOf(window.location.pathname) !== area) navigate(publicPath(pathname) + search, { replace: true, force: true })
+  }, [session, pathname, search, subject, area])
   // Move focus to the new screen after client-side navigation, like a full page load would.
   useEffect(() => { document.getElementById('admin-main')?.focus({ preventScroll: true }); window.scrollTo({ top: 0 }) }, [pathname])
 
@@ -75,7 +80,7 @@ function AdminApp() {
 
   let content: ReactNode
   if (KitPage && pathname.replace(/\/+$/, '') === '/admin/_kit') content = <KitPage />
-  else if (!route) content = pathname.replace(/\/+$/, '') === '/admin' || pathname === '/staff' ? <PageSkeleton /> : <NotFound />
+  else if (!route) content = pathname.replace(/\/+$/, '') === '/admin' ? <PageSkeleton /> : <NotFound />
   else if (!canOpen(subject, route)) content = <Forbidden page permission={can(subject, route.permission) ? undefined : route.permission} />
   else {
     const id = route.id ?? ''

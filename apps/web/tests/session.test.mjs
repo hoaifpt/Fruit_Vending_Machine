@@ -86,9 +86,36 @@ test('the client reports the token a failed request sent, so the session can tel
   assert.deepEqual(seen, ['token-a'])
 })
 
-test('the /staff alias is a valid return target; look-alikes are not', () => {
+test('/staff and its screens are valid return targets; look-alikes are not', () => {
   assert.equal(safeNext('/staff'), '/staff')
   assert.equal(safeNext('/staff?x=1'), '/staff?x=1')
+  assert.equal(safeNext('/staff/my-work'), '/staff/my-work')
   assert.equal(loginPathFor('/staff'), '/login?next=%2Fstaff')
-  for (const bad of ['/staffx', '/staff/evil', '/staff//evil.test', '//staff']) assert.equal(safeNext(bad), '/admin', bad)
+  assert.equal(loginPathFor('/staff/maintenance-schedules'), '/login?next=%2Fstaff%2Fmaintenance-schedules')
+  for (const bad of ['/staffx', '/staff//evil.test', '//staff', '/staff\\evil']) assert.equal(safeNext(bad), '/admin', bad)
+})
+
+test('staff see the management screens as /staff/...; the app keeps /admin/... inside', async () => {
+  const { appPath, areaOf, publicPath, setArea } = await import('../src/lib/area.ts')
+  const { matchRoute, landingFor } = await import('../src/admin/routes.ts')
+  const { resolvePage } = await import('../src/routing.ts')
+  try {
+    setArea('/staff')
+    assert.equal(publicPath('/admin/maintenance-schedules'), '/staff/maintenance-schedules')
+    assert.equal(publicPath('/admin?x=1'), '/staff?x=1')
+    assert.equal(publicPath('/administrator'), '/administrator')
+    assert.equal(publicPath('/login'), '/login')
+    setArea('/admin')
+    assert.equal(publicPath('/admin/tickets'), '/admin/tickets')
+  } finally { setArea('/admin') }
+  assert.equal(appPath('/staff/tickets/7'), '/admin/tickets/7')
+  assert.equal(appPath('/staffx'), '/staffx')
+  assert.equal(areaOf('/staff/my-work'), '/staff')
+  assert.equal(areaOf('/admin'), '/admin')
+  assert.equal(areaOf('/login'), undefined)
+  assert.equal(matchRoute('/staff/maintenance-schedules')?.page, 'maintenance-schedules')
+  assert.equal(matchRoute('/staff/tickets/abc')?.id, 'abc')
+  assert.equal(landingFor(['STAFF'], '/staff/users'), '/admin/my-work')
+  assert.equal(resolvePage('/staff/my-work'), 'admin')
+  assert.equal(resolvePage('/staffx'), 'not-found')
 })

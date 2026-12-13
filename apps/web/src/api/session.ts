@@ -122,8 +122,8 @@ export function loginPathFor(pathname: string, search = ''): string {
   return isReturnTarget(target) ? `/login?next=${encodeURIComponent(target)}` : '/login'
 }
 
-/** /admin and its screens, or the /staff alias that AdminApp sends to the account's first screen. */
-const ADMIN_PATH = /^\/(?:admin(?:[/?#]|$)|staff\/?(?:[?#]|$))/
+/** /admin and its screens, or /staff and the same screens as staff (field work) see them in the address bar. */
+const ADMIN_PATH = /^\/(?:admin|staff)(?:[/?#]|$)/
 /** Backslash, whitespace and control characters (browsers strip or reinterpret them in URLs). */
 const UNSAFE_CHARS = new RegExp('[\\\\\\s\\u0000-\\u001f\\u007f]')
 /** Internal management path only: /admin… or /staff, no scheme, no `//` or `\`, no control characters or spaces. */

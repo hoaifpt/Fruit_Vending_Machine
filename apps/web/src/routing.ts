@@ -10,5 +10,5 @@ const LEGACY_INCIDENT_PATH = '/bao-su-co'
 export function resolvePage(pathname: string): 'home' | 'login' | 'admin' | 'purchase' | 'incident' | 'not-found' {
   const path = pathname.replace(/\/+$/, '') || '/'
   if (path === INCIDENT_PAGE_PATH || path === LEGACY_INCIDENT_PATH || /^\/report\/(o\/)?[^/]+$/.test(path)) return 'incident'
-  return path === '/buy' ? 'purchase' : path === '/' ? 'home' : path === '/login' ? 'login' : path === '/admin' || path.startsWith('/admin/') || path === '/staff' ? 'admin' : 'not-found'
+  return path === '/buy' ? 'purchase' : path === '/' ? 'home' : path === '/login' ? 'login' : path === '/admin' || path.startsWith('/admin/') || path === '/staff' || path.startsWith('/staff/') ? 'admin' : 'not-found'
 }

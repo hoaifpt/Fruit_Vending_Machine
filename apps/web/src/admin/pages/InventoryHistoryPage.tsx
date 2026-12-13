@@ -15,7 +15,7 @@ import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, NativeSelect } from '../../components/ui/input.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
-import { navigate, useQueryParams } from '../../lib/router.ts'
+import { navigate, publicPath, useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
 import {
   FILTER_LABELS, NO_FILTERS, REFERENCE_LABELS, TRANSACTION_TYPES, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError, eventText,
@@ -212,7 +212,7 @@ function FilterLink({ to, active, label, title, mono = false, onFollow, children
 }) {
   const className = cn('whitespace-nowrap', mono && 'font-mono')
   if (active) return <span className={cn(className, TARGET)} title={title}>{children}</span>
-  return <a href={to} aria-label={label} title={title ?? label} className={cn(className, TARGET)} onClick={event => follow(event, to, onFollow)}>{children}</a>
+  return <a href={publicPath(to)} aria-label={label} title={title ?? label} className={cn(className, TARGET)} onClick={event => follow(event, to, onFollow)}>{children}</a>
 }
 
 type LinkMaker = (to: string, active: boolean, label: string, children: string, options?: { title?: string; mono?: boolean }) => ReactNode

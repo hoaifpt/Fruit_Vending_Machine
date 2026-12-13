@@ -1,10 +1,17 @@
 // Minimal History API router: path + query string in the URL, so filters stay shareable and back-button friendly.
 import { useCallback, useSyncExternalStore } from 'react'
 import { flushSync } from 'react-dom'
+import { appPath, publicPath } from './area.ts'
 
 const listeners = new Set<() => void>()
 function emit() { listeners.forEach(listener => listener()) }
-const snapshot = () => window.location.pathname + window.location.search
+
+export { appPath, areaOf, currentArea, publicPath, setArea } from './area.ts'
+export type { Area } from './area.ts'
+
+const rawSnapshot = () => window.location.pathname + window.location.search
+/** What screens see: the app path (`/staff/...` read as `/admin/...`). */
+const snapshot = () => appPath(rawSnapshot())
 
 /**
  * Runs a screen change inside a View Transition (styles/app.css animates `.vt-content`), so moving between pages
@@ -43,7 +50,7 @@ function onPopState() {
   // entry, so the entry the user went back to stays in history and "forward" history beyond it is lost.
   if (changed && !confirmLeave()) { window.history.pushState(null, '', lastUrl); return }
   lastPath = window.location.pathname
-  lastUrl = snapshot()
+  lastUrl = rawSnapshot()
   if (changed) withTransition(emit, 'back'); else emit()
 }
 
@@ -54,14 +61,15 @@ function subscribe(listener: () => void) {
 }
 
 /** `force`: skip the leave guard (session expired, already confirmed). */
-export function navigate(to: string, { replace = false, force = false }: { replace?: boolean; force?: boolean } = {}) {
-  if (to === snapshot()) return
+export function navigate(path: string, { replace = false, force = false }: { replace?: boolean; force?: boolean } = {}) {
+  const to = publicPath(path)
+  if (to === rawSnapshot()) return
   if (!force && leavesScreen(window.location.pathname, to) && !confirmLeave()) return
   window.history[replace ? 'replaceState' : 'pushState'](null, '', to)
   // Filters and redirects replace the entry in place: no page animation for those.
   const changed = window.location.pathname !== lastPath
   lastPath = window.location.pathname
-  lastUrl = snapshot()
+  lastUrl = rawSnapshot()
   if (changed && !replace) withTransition(emit, 'forward'); else emit()
 }
 
