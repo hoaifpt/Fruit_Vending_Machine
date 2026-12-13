@@ -43,8 +43,8 @@ class DashboardIntegrationTest extends AbstractOrderIntegrationTest {
         // Stock of A: slot A one bowl (low stock), slot B three bowls; one more bowl in slot B of B expires in 2 minutes.
         UUID product = createProduct("Dưa hấu dashboard", "35000");
         UUID slotA = createSlot(a, "A", 10), slotB = createSlot(a, "B", 10);
-        load(fixtures.batch(product, 1, staff.token()), slotA, 1);
-        load(fixtures.batch(product, 3, staff.token()), slotB, 3);
+        load(fixtures.batch(product, 1, admin.token()), slotA, 1);
+        load(fixtures.batch(product, 3, admin.token()), slotB, 3);
         UUID bSlot = createSlot(b, "A", 10);
         load(shortBatch(product, 1, 120), bSlot, 1);
         UUID bSlotB = createSlot(b, "B", 10);

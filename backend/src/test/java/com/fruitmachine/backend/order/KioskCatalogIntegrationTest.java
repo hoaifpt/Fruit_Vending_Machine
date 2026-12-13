@@ -33,17 +33,17 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
                 removedProduct = createProduct("Catalog removed", "12000"), otherOnly = createProduct("Catalog other machine", "13000"),
                 emptyProduct = createProduct("Catalog no stock", "14000");
         UUID slot = createSlot(machine, "A", 20), inactiveSlot = createSlot(machine, "B", 5), otherSlot = createSlot(otherMachine, "A", 10);
-        UUID sellableBatch = fixtures.batch(sellable, 10, staff.token());
+        UUID sellableBatch = fixtures.batch(sellable, 10, admin.token());
         UUID shortBatch = shortBatch(shortLived, 5, 120);
-        UUID inactiveBatch = fixtures.batch(inactiveProduct, 5, staff.token());
-        UUID inactiveSlotBatch = fixtures.batch(inactiveSlotProduct, 5, staff.token());
-        UUID removedBatch = fixtures.batch(removedProduct, 5, staff.token());
-        UUID otherBatch = fixtures.batch(otherOnly, 5, staff.token());
+        UUID inactiveBatch = fixtures.batch(inactiveProduct, 5, admin.token());
+        UUID inactiveSlotBatch = fixtures.batch(inactiveSlotProduct, 5, admin.token());
+        UUID removedBatch = fixtures.batch(removedProduct, 5, admin.token());
+        UUID otherBatch = fixtures.batch(otherOnly, 5, admin.token());
         // Column A bottom to top: 3 sellable bowls, then short-lived, inactive and removed bowls behind them.
         // Mixed columns cannot be loaded through the API since DF-04: the bowls of other products are written directly (legacy data).
         load(sellableBatch, slot, 3); loadMixed(shortBatch, slot, 2); loadMixed(inactiveBatch, slot, 1);
         load(inactiveSlotBatch, inactiveSlot, 2); load(otherBatch, otherSlot, 2);
-        loadMixed(fixtures.batch(sellable, 5, staff.token()), otherSlot, 4);
+        loadMixed(fixtures.batch(sellable, 5, admin.token()), otherSlot, 4);
         UUID removedItem = loadMixed(removedBatch, slot, 1).getFirst();
         UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine, staff.id());
         fixtures.api("POST", "/api/v1/inventory/" + removedItem + "/remove", Map.of("workOrderId", workOrder.toString(), "reason", "Catalog removal test"), staff.token(), 200);
@@ -95,30 +95,30 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         UUID m1 = fixtures.machine(admin.token()), m2 = fixtures.machine(admin.token()), m3 = fixtures.machine(admin.token()), m4 = fixtures.machine(admin.token());
         UUID a1 = createSlot(m1, "A", 10), a2 = createSlot(m2, "A", 10), a3 = createSlot(m3, "A", 10), a4 = createSlot(m4, "A", 10);
         // m1: head set to EXPIRED status; fresh bowls of the same product behind it.
-        load(fixtures.batch(expiredStatus, 4, staff.token()), a1, 4);
+        load(fixtures.batch(expiredStatus, 4, admin.token()), a1, 4);
         jdbc.update("UPDATE inventory_items SET status='EXPIRED' WHERE id=?", head(a1));
         // m2: head AVAILABLE but its batch is already expired; fresh bowls behind it.
         UUID stale = shortBatch(expiredBatch, 1, 3600);
         load(stale, a2, 1);
-        load(fixtures.batch(expiredBatch, 3, staff.token()), a2, 3);
+        load(fixtures.batch(expiredBatch, 3, admin.token()), a2, 3);
         jdbc.update("UPDATE product_batches SET expires_at = now() - interval '1 minute' WHERE id=?", stale);
         // m3: head DISPENSE_FAILED.
-        load(fixtures.batch(failed, 3, staff.token()), a3, 3);
+        load(fixtures.batch(failed, 3, admin.token()), a3, 3);
         jdbc.update("UPDATE inventory_items SET status='DISPENSE_FAILED' WHERE id=?", head(a3));
         // m4: head expires in 2 minutes, before the 5 minute hold ends.
         load(shortBatch(soon, 1, 120), a4, 1);
-        load(fixtures.batch(soon, 2, staff.token()), a4, 2);
+        load(fixtures.batch(soon, 2, admin.token()), a4, 2);
         // Counted product: column A sellable (2 bowls), column B blocked by an EXPIRED head (3 fresh behind it).
         UUID machine = fixtures.machine(admin.token());
         UUID b1 = createSlot(machine, "A", 10), b2 = createSlot(machine, "B", 10);
-        UUID countedBatch = fixtures.batch(counted, 10, staff.token());
+        UUID countedBatch = fixtures.batch(counted, 10, admin.token());
         load(countedBatch, b1, 2);
         load(countedBatch, b2, 4);
         jdbc.update("UPDATE inventory_items SET status='EXPIRED' WHERE id=?", head(b2));
         // Another machine: a bowl of another product on top hides the counted product behind it; its column B is empty.
         UUID covered = fixtures.machine(admin.token());
         UUID b3 = createSlot(covered, "A", 10), empty = createSlot(covered, "B", 10);
-        load(fixtures.batch(otherHead, 1, staff.token()), b3, 1);
+        load(fixtures.batch(otherHead, 1, admin.token()), b3, 1);
         loadMixed(countedBatch, b3, 2);
 
         for (UUID blocked : new UUID[]{m1, m2, m3, m4})

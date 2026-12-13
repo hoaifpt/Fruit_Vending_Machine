@@ -158,7 +158,7 @@ POST /api/v1/machines/{machineId}/slots	STAFF	403
 POST /api/v1/product-batches	ADMIN	400
 POST /api/v1/product-batches	ANONYMOUS	401
 POST /api/v1/product-batches	KIOSK	401
-POST /api/v1/product-batches	STAFF	400
+POST /api/v1/product-batches	STAFF	403
 POST /api/v1/products	ADMIN	400
 POST /api/v1/products	ANONYMOUS	401
 POST /api/v1/products	KIOSK	401

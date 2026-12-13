@@ -289,7 +289,7 @@ Current backend stack:
   ADMIN writes/ADMIN-STAFF reads, ACTIVE slots under any parent status, immutable
   per-machine codes, DB paging/filter/sort and no inventory/hardware workflows.
 
-- Product Batch Management API (issue #21): ADMIN/STAFF create/read immutable batch
+- Product Batch Management API (issue #21): ADMIN creates (STAFF only since issue #122 reads), immutable batch
   traceability, authenticated creator, active product, declared quantity and UTC expiry,
   DB pages/product filter; no stock/inventory generation or editing/deletion.
 

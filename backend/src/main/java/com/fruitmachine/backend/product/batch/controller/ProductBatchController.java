@@ -35,7 +35,7 @@ public class ProductBatchController {
     @PreAuthorize(Permissions.HAS_BATCH_CREATE)
     @PostMapping(consumes = "application/json")
     @Operation(operationId = "createProductBatch", summary = "Register immutable product batch",
-            description = "ADMIN or STAFF. Client supplies globally unique code; stripped and uppercased. Product must exist and be ACTIVE. "
+            description = "BATCH_CREATE (Admin, issue #122: Staff picks existing batches with BATCH_READ). Client supplies globally unique code; stripped and uppercased. Product must exist and be ACTIVE. "
                     + "Expiration must be strictly after preparation and current server time; offset timestamps become UTC at microsecond precision. "
                     + "Quantity is a positive 32-bit JSON integer token, not stock. Creator is taken from current authenticated user. "
                     + "Only batchCode/productId/manufacturedAt/expiresAt/quantity are accepted; creator, identity, inventory and location fields are rejected. "

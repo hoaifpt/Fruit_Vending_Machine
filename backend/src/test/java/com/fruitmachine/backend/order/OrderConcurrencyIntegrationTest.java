@@ -25,7 +25,7 @@ class OrderConcurrencyIntegrationTest extends AbstractOrderIntegrationTest {
     private Shop shop(int bowls) throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 30), product = createProduct("Race bowl", "10000");
-        load(fixtures.batch(product, bowls, staff.token()), slot, bowls);
+        load(fixtures.batch(product, bowls, admin.token()), slot, bowls);
         return new Shop(machine, slot, product, issueKey(machine));
     }
 
@@ -100,7 +100,7 @@ class OrderConcurrencyIntegrationTest extends AbstractOrderIntegrationTest {
         List<UUID> slots = new ArrayList<>();
         for (String code : List.of("A", "B")) {
             UUID slot = createSlot(machine, code, 10);
-            load(fixtures.batch(product, 2, staff.token()), slot, 2);
+            load(fixtures.batch(product, 2, admin.token()), slot, 2);
             slots.add(slot);
         }
         Shop shop = new Shop(machine, slots.get(0), product, issueKey(machine));
@@ -121,7 +121,7 @@ class OrderConcurrencyIntegrationTest extends AbstractOrderIntegrationTest {
         for (int round = 0; round < 3; round++) {
             Shop shop = shop(1);
             UUID head = head(shop.slotId());
-            UUID more = fixtures.batch(shop.productId(), 2, staff.token());
+            UUID more = fixtures.batch(shop.productId(), 2, admin.token());
             var statuses = parallel(List.of(create(shop), loadTask(more, shop.slotId(), 2)));
             assertThat(statuses).containsExactly(201, 201);
             assertThat(head(shop.slotId())).isEqualTo(head);

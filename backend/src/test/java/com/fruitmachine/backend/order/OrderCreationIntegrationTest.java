@@ -29,7 +29,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
 
     private UUID stocked(Shop shop, String name, String price, int bowls) throws Exception {
         UUID product = createProduct(name, price);
-        load(fixtures.batch(product, bowls, staff.token()), shop.slotId(), bowls);
+        load(fixtures.batch(product, bowls, admin.token()), shop.slotId(), bowls);
         return product;
     }
 
@@ -176,7 +176,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
         UUID machine = fixtures.machine(admin.token());
         UUID a1 = createSlot(machine, "A", 10), a2 = createSlot(machine, "B", 10);
         String key = issueKey(machine);
-        UUID product = createProduct("Busy bowl", "10000"), batch = fixtures.batch(product, 6, staff.token());
+        UUID product = createProduct("Busy bowl", "10000"), batch = fixtures.batch(product, 6, admin.token());
         load(batch, a1, 3);
         load(batch, a2, 3);
         UUID firstSlot = slotOf(reservedBowl(orderId(kioskData("POST", URL, key, orderBody(product), 201))));
@@ -201,7 +201,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
                 load(head, shop.slotId(), 1);
                 if (blocker.equals("BATCH_EXPIRED")) jdbc.update("UPDATE product_batches SET expires_at = now() - interval '1 minute' WHERE id=?", head);
             }
-            load(fixtures.batch(product, 3, staff.token()), shop.slotId(), 3);
+            load(fixtures.batch(product, 3, admin.token()), shop.slotId(), 3);
             switch (blocker) {
                 case "EXPIRED", "DISPENSE_FAILED" -> setHead(shop.slotId(), blocker);
                 case "SLOT_INACTIVE" -> fixtures.api("PATCH", "/api/v1/machines/" + shop.machineId() + "/slots/" + shop.slotId() + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
@@ -212,7 +212,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
             assertThat(reservedIn(shop.slotId())).as(blocker).isZero();
             // A second, healthy column of the same product on the same machine is used instead.
             UUID healthy = createSlot(shop.machineId(), "B", 10);
-            load(fixtures.batch(product, 1, staff.token()), healthy, 1);
+            load(fixtures.batch(product, 1, admin.token()), healthy, 1);
             assertThat(slotOf(reservedBowl(orderId(kioskData("POST", URL, shop.key(), orderBody(product), 201))))).as(blocker).isEqualTo(healthy);
             assertThat(reservedIn(shop.slotId())).as(blocker).isZero();
         }
@@ -225,7 +225,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
         // DF-04: loading another product into a non-empty column is now refused, so the mixed column (data from before the fix) is
         // written directly: two bowls of a second product behind the head.
         UUID behind = createProduct("Behind product", "10000");
-        UUID behindBatch = fixtures.batch(behind, 2, staff.token());
+        UUID behindBatch = fixtures.batch(behind, 2, admin.token());
         for (int i = 1; i <= 2; i++)
             jdbc.update("INSERT INTO inventory_items (batch_id, slot_id, status, loaded_at) SELECT ?, ?, 'AVAILABLE', max(loaded_at) + make_interval(secs => ?) "
                     + "FROM inventory_items WHERE slot_id = ?", behindBatch, shop.slotId(), i, shop.slotId());
@@ -297,7 +297,7 @@ class OrderCreationIntegrationTest extends AbstractOrderIntegrationTest {
         UUID machine = fixtures.machine(admin.token());
         UUID a1 = createSlot(machine, "A", 10), a2 = createSlot(machine, "B", 10);
         String key = issueKey(machine);
-        UUID product = createProduct("Price bowl", "10000"), batch = fixtures.batch(product, 2, staff.token());
+        UUID product = createProduct("Price bowl", "10000"), batch = fixtures.batch(product, 2, admin.token());
         load(batch, a1, 1); load(batch, a2, 1);
         var order = kioskData("POST", URL, key, orderBody(product), 201);
         fixtures.api("PUT", "/api/v1/products/" + product, Map.of("name", "Price bowl", "price", new BigDecimal("99999.99")), admin.token(), 200);

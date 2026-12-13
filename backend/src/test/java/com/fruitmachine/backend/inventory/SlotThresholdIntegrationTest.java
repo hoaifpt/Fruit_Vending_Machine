@@ -47,7 +47,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
     UUID batch(UUID product, int quantity, int days) throws Exception {
         return TestDataFactory.id(fixtures.api("POST", "/api/v1/product-batches", Map.of("batchCode", "L-" + UUID.randomUUID().toString().substring(0, 8),
                 "productId", product, "manufacturedAt", Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS).toString(),
-                "expiresAt", clock.instant().plus(Duration.ofDays(days)).truncatedTo(ChronoUnit.SECONDS).toString(), "quantity", quantity), staff.token(), 201));
+                "expiresAt", clock.instant().plus(Duration.ofDays(days)).truncatedTo(ChronoUnit.SECONDS).toString(), "quantity", quantity), admin.token(), 201));
     }
 
     String batchCode(UUID batch) {

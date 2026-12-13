@@ -144,8 +144,8 @@ class MediaIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.api("PUT", "/api/v1/products/" + uploaded, Map.of("name", "Media uploaded", "price", 21000, "imageUrl", "https://example.com/old.jpg"),
                 admin.token(), 200);
         UUID slotA = createSlot(machine, "A", 5), slotB = createSlot(machine, "B", 5);
-        load(fixtures.batch(legacy, 2, staff.token()), slotA, 1);
-        load(fixtures.batch(uploaded, 2, staff.token()), slotB, 1);
+        load(fixtures.batch(legacy, 2, admin.token()), slotA, 1);
+        load(fixtures.batch(uploaded, 2, admin.token()), slotB, 1);
         String imageUrl = upload("products", uploaded, "a.png", "image/png", MediaFixtures.image("png", 40, 40), admin.token(), 200)
                 .path("data").path("imageUrl").asText();
         String key = issueKey(machine);

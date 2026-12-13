@@ -95,7 +95,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
     void wf01TheCustomerBuysABowlAndAVerifiedWebhookMarksTheOrderPaidOnTheKiosk() throws Exception {
         device.autoReply = false; // WF-01 ends at the payment; the dispense is WF-02.
         UUID product = createProduct("E2E Dưa hấu", "35000"), slot = createSlot(machine, "A", 10);
-        load(fixtures.batch(product, 3, staff.token()), slot, 3);
+        load(fixtures.batch(product, 3, admin.token()), slot, 3);
         String key = issueKey(machine);
 
         // Kiosk: the catalogue shows the product with its quantity.
@@ -143,7 +143,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
     @Test
     void wf02APaidOrderIsDispensedOverMqttAndTheSaleAppearsInTheSalesReport() throws Exception {
         UUID product = createProduct("E2E Xoài", "35000"), slot = createSlot(machine, "A", 10);
-        load(fixtures.batch(product, 3, staff.token()), slot, 3);
+        load(fixtures.batch(product, 3, admin.token()), slot, 3);
         String key = issueKey(machine);
 
         UUID orderId = TestDataFactory.id(kioskData("POST", "/api/v1/kiosk/orders", key, orderBody(product), 201));
@@ -177,8 +177,8 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         device.closeColumnBowlCount = 2;
         UUID product = createProduct("E2E Ổi", "35000");
         UUID slotA = createSlot(machine, "A", 6), slotB = createSlot(machine, "B", 6);
-        load(fixtures.batch(product, 3, staff.token()), slotA, 2);
-        load(fixtures.batch(product, 3, staff.token()), slotB, 1);
+        load(fixtures.batch(product, 3, admin.token()), slotA, 2);
+        load(fixtures.batch(product, 3, admin.token()), slotB, 1);
         // Column A's bowls passed their expiry date (the expiry job marks them EXPIRED).
         jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE slot_id = ?", slotA);
         String key = issueKey(machine);
@@ -221,7 +221,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         assertThat(device.events).contains("MAINTENANCE_EMPTY_COLUMN_COMPLETED", "MAINTENANCE_CLOSE_COLUMN_COMPLETED");
         assertThat(fixtures.api("GET", wo + "/tasks", null, staff.token(), 200)).anySatisfy(t -> assertThat(t.path("status").asText()).isEqualTo("DONE"));
 
-        UUID batch = fixtures.batch(product, 11, staff.token());
+        UUID batch = fixtures.batch(product, 11, admin.token());
         for (var fill : List.of(Map.entry(lineA, 6), Map.entry(lineB, 5))) {
             UUID slot = UUID.fromString(fill.getKey().path("slotId").asText());
             maintenanceCommand(slot, Map.of("operation", "OPEN_UPPER", "workOrderId", workOrderId));
@@ -262,7 +262,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
     void wf04OutOfRangeTelemetryStopsSalesAndTheAdministratorResumesThemAfterTheTemperatureRecovers() throws Exception {
         device.autoReply = false;
         UUID product = createProduct("E2E Thanh long", "35000"), slot = createSlot(machine, "A", 10);
-        load(fixtures.batch(product, 3, staff.token()), slot, 3);
+        load(fixtures.batch(product, 3, admin.token()), slot, 3);
         String key = issueKey(machine);
 
         // The machine reports 9.5 °C (range 2–8 °C) for more than 5 minutes.

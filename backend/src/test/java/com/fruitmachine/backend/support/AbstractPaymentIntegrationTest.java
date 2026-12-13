@@ -32,14 +32,14 @@ public abstract class AbstractPaymentIntegrationTest extends AbstractOrderIntegr
     protected Shop shop(int bowls) throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 30), product = createProduct("Payment bowl", "35000");
-        load(fixtures.batch(product, bowls, staff.token()), slot, bowls);
+        load(fixtures.batch(product, bowls, admin.token()), slot, bowls);
         return new Shop(machine, slot, product, issueKey(machine));
     }
 
     /** Both columns with one bowl each, so that two orders can be PENDING at once on one machine (one RESERVED bowl per column). */
     protected Shop shopWithTwoColumns() throws Exception {
         UUID machine = fixtures.machine(admin.token()), product = createProduct("Payment bowl", "35000");
-        UUID batch = fixtures.batch(product, 2, staff.token());
+        UUID batch = fixtures.batch(product, 2, admin.token());
         UUID first = createSlot(machine, "A", 30);
         load(batch, first, 1);
         load(batch, createSlot(machine, "B", 30), 1);

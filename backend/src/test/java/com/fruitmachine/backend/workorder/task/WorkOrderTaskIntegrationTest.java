@@ -80,8 +80,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID machine = fixtures.machine(admin.token());
         UUID product = createProduct("Task bowl", "35000");
         UUID a = createSlot(machine, "A", 10), b = createSlot(machine, "B", 10);
-        if (bowlsA > 0) load(fixtures.batch(product, bowlsA, staff.token()), a, bowlsA);
-        if (bowlsB > 0) load(fixtures.batch(product, bowlsB, staff.token()), b, bowlsB);
+        if (bowlsA > 0) load(fixtures.batch(product, bowlsA, admin.token()), a, bowlsA);
+        if (bowlsB > 0) load(fixtures.batch(product, bowlsB, admin.token()), b, bowlsB);
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0' WHERE id = ?", machine);
         online(machine);
         String code = jdbc.queryForObject("SELECT code FROM machines WHERE id = ?", String.class, machine);
@@ -265,7 +265,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         complete(rig, close);
         assertThat(task(rig, blocked).path("status").asText()).isEqualTo("DONE");
         // By hand the hint names the bowls: a good one is not in the task.
-        load(fixtures.batch(rig.product(), 1, staff.token()), rig.b(), 1);
+        load(fixtures.batch(rig.product(), 1, admin.token()), rig.b(), 1);
         addRemoval(WorkOrderFixtures.scoped(jdbc, rig.machine(), staff.id()), rig.b(), "EXPIRED");
         assertThat(code(fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.b()).getFirst() + "/remove", Map.of("workOrderId", rig.workOrder()), staff.token(), 409)))
                 .isEqualTo("OPERATION_NOT_IN_TASKS");

@@ -17,7 +17,7 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
         var actor = useAdmin ? admin : staff;
         var stock = fixtures.stock(8, 6, admin.token(), staff.token());
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE batch_id=?", Long.class, stock.batchId())).isZero();
-        assertThat(jdbc.queryForObject("SELECT created_by FROM product_batches WHERE id=?", UUID.class, stock.batchId())).isEqualTo(staff.id());
+        assertThat(jdbc.queryForObject("SELECT created_by FROM product_batches WHERE id=?", UUID.class, stock.batchId())).isEqualTo(admin.id());
 
         // Issue #68: direct loading is ADMIN only; Staff loads through restock work orders.
         if (!useAdmin) fixtures.response("POST", "/api/v1/inventory/load", TestDataFactory.loadBody(stock.batchId(), stock.slotId(), 3), staff.token(), 403);

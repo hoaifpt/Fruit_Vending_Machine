@@ -16,6 +16,6 @@ public record CurrentUserResponse(
         @ArraySchema(arraySchema = @Schema(description = "Role names, sorted.", example = "[\"STAFF\"]", requiredMode = Schema.RequiredMode.REQUIRED))
         List<String> roles,
         @ArraySchema(arraySchema = @Schema(description = "Permission codes of those roles, sorted and distinct. Use them to show menus, routes and buttons; "
-                + "every endpoint still checks its own permission.", example = "[\"ALERT_READ\", \"BATCH_CREATE\"]", requiredMode = Schema.RequiredMode.REQUIRED))
+                + "every endpoint still checks its own permission.", example = "[\"ALERT_READ\", \"BATCH_READ\"]", requiredMode = Schema.RequiredMode.REQUIRED))
         List<String> permissions) {
 }

@@ -276,7 +276,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
     void theWorkLogShowsWhoDidWhatWhen() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID product = createProduct("Work log bowl", "35000"), slot = createSlot(machine, "A", 6);
-        load(fixtures.batch(product, 2, staff.token()), slot, 2);
+        load(fixtures.batch(product, 2, admin.token()), slot, 2);
         UUID alert = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING);
         var order = fixtures.api("POST", BASE, Map.of("type", "RESTOCK", "machineId", machine, "title", "Nạp", "assigneeId", staff.id(),
                 "restockLines", List.of(Map.of("slotId", slot, "productId", product, "plannedQuantity", 3)),
@@ -289,7 +289,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, slot);
         fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id(order), "note", "Nứt nắp"), staff.token(), 200);
         String line = fixtures.api("GET", path + "/restock", null, staff.token(), 200).path("lines").get(0).path("id").asText();
-        fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, staff.token()), "quantity", 3,
+        fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, admin.token()), "quantity", 3,
                 "acknowledgeExpiryInversion", true), staff.token(), 201);
         String task = fixtures.api("GET", path + "/tasks", null, staff.token(), 200).get(0).path("id").asText();
         fixtures.api("POST", path + "/tasks/" + task + "/done", null, staff.token(), 200);

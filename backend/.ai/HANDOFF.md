@@ -1,3 +1,15 @@
+# Chat handoff - Issue #122, 2026-12-13
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-122 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/122, Staff no longer creates product batches.
+Branch feature/122-staff-batch-create from origin/dev 8528dda (#118, #120 merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-13: 1032 tests, 0 failures.
+Checkboxes of #122 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #118, 2026-12-13
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-118 (git worktree of the backend repository), Spring module backend/.

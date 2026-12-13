@@ -116,7 +116,7 @@ public final class TestDataFactory {
 
     public Stock stock(int quantity, int capacity, String adminToken, String staffToken) throws Exception {
         UUID product = product(adminToken), machine = machine(adminToken), slot = slot(machine, capacity, adminToken);
-        return new Stock(product, batch(product, quantity, staffToken), machine, slot);
+        return new Stock(product, batch(product, quantity, adminToken), machine, slot);
     }
 
     public JsonNode load(Stock stock, int quantity, String token) throws Exception {

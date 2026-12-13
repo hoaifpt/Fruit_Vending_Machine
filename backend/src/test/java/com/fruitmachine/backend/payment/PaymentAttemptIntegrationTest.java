@@ -215,7 +215,7 @@ class PaymentAttemptIntegrationTest extends AbstractPaymentIntegrationTest {
         gateway.wholeAmountsOnly(true);
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 10), product = createProduct("Fractional bowl", "35000.50");
-        load(fixtures.batch(product, 3, staff.token()), slot, 3);
+        load(fixtures.batch(product, 3, admin.token()), slot, 3);
         String key = issueKey(machine);
         var fractional = new PlacedOrder(new Shop(machine, slot, product, key),
                 UUID.fromString(kioskData("POST", "/api/v1/kiosk/orders", key, orderBody(product), 201).path("id").asText()), "x");
