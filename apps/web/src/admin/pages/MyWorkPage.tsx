@@ -51,7 +51,7 @@ function MyWorkPage() {
       <section aria-labelledby="my-work-todo" className="grid gap-3">
         <h2 id="my-work-todo" className="text-base font-semibold">Phiếu cần làm <span className="font-normal text-muted-foreground tabular-nums">({todo.length})</span></h2>
         {todo.length
-          ? <ul className="grid gap-3 md:grid-cols-2" aria-label="Phiếu cần làm">{todo.map(task => <li key={task.id} className="flex min-w-0"><TaskCard task={task} /></li>)}</ul>
+          ? <ul className="grid gap-3" aria-label="Phiếu cần làm">{todo.map(task => <li key={task.id} className="flex min-w-0"><TaskCard task={task} /></li>)}</ul>
           : <p className="flex items-start gap-2 rounded-xl border bg-card p-4 text-[13px]"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-success-foreground" />Chưa có phiếu nào giao cho bạn. Khi quản trị viên giao việc, phiếu sẽ hiện ở đây.</p>}
         {state.data.totalElements > state.data.content.length && <Link to="/admin/tickets" className={cn(LINK, 'text-[13px]')}>Xem tất cả {state.data.totalElements} phiếu của bạn</Link>}
       </section>
@@ -61,7 +61,7 @@ function MyWorkPage() {
           <h2 id="my-work-machines" className="text-base font-semibold">Việc tại máy</h2>
           <p className="mt-0.5! text-xs text-muted-foreground">Ngăn có hộp kẹt (nhả hàng thất bại) hoặc hộp hết hạn trên các máy của phiếu bạn đang giữ.</p>
         </div>
-        <ul className="grid gap-3 md:grid-cols-2" aria-label="Máy của các phiếu">{machines.map(machine => <li key={machine.machineId} className="flex min-w-0"><MachineChores machine={machine} refresh={tick} /></li>)}</ul>
+        <ul className="grid gap-3" aria-label="Máy của các phiếu">{machines.map(machine => <li key={machine.machineId} className="flex min-w-0"><MachineChores machine={machine} refresh={tick} /></li>)}</ul>
       </section>}
 
     </div>
