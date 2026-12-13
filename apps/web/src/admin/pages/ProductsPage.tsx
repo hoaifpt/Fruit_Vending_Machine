@@ -26,7 +26,7 @@ import { describeImageError, hasUploadedImage } from '../media.ts'
 import type { ImageFields } from '../media.ts'
 import {
   LIMITS, PRODUCT_FILTER_KEYS, PRODUCT_SORT, createProductBody, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
-  generateSku, productListQuery, readProductFilters, statusAction, updateProductBody, validateProduct,
+  productListQuery, readProductFilters, statusAction, updateProductBody, validateProduct,
 } from '../products.ts'
 import type { ProductValues } from '../products.ts'
 
@@ -109,7 +109,7 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
   // Create form: the image file chosen before the product exists, uploaded right after it is created.
   const [file, setFile] = useState<File | null>(null)
   const form = useForm<ProductValues>({
-    sku: product?.sku ?? generateSku(), name: product?.name ?? '', description: product?.description ?? '',
+    sku: product?.sku ?? '', name: product?.name ?? '', description: product?.description ?? '',
     // With an uploaded image `imageUrl` is the upload's address, not the legacy text: never copy it into that field.
     price: priceInputValue(product?.price), imageUrl: hasUploadedImage(product) ? '' : product?.imageUrl ?? '',
   })
@@ -135,18 +135,6 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
     ? `Hiển thị: ${formatPrice(preview.value)}.${editing ? ' Giá mới chỉ áp dụng cho đơn tạo sau khi lưu.' : ''}`
     : 'Lớn hơn 0, tối đa 2 chữ số thập phân, ví dụ 35000 hoặc 35.000.'
 
-  /** POST /products; when the generated SKU is already taken (409), a new one is generated and sent again (3 tries). */
-  async function createWithFreshSku(sent: ProductValues): Promise<Product> {
-    let sku = sent.sku
-    for (let attempt = 1; ; attempt++) {
-      try { return await productsApi.create(createProductBody({ ...sent, sku })) } catch (error) {
-        if (!(error instanceof ApiError && error.status === 409) || attempt >= 3) throw error
-        sku = generateSku()
-        form.set('sku')(sku)
-      }
-    }
-  }
-
   return <FormSheet title={editing ? 'Sửa sản phẩm' : 'Thêm sản phẩm'} submitLabel={editing ? 'Lưu thay đổi' : 'Thêm sản phẩm'}
     successMessage={editing ? 'Đã lưu thay đổi' : 'Đã thêm sản phẩm'} close={close} onFieldErrors={form.setErrors}
     description={editing
@@ -156,12 +144,12 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
       const mode = editing ? 'edit' : 'create'
       let created: Product | undefined
       const sent = uploaded ? { ...values, imageUrl: '' } : values
-      const problems = validateProduct(sent, mode)
+      const problems = validateProduct(sent)
       if (Object.keys(problems).length) { setPriceTouched(true); form.fail(problems) }
       try {
         // The legacy URL field is hidden while an image is uploaded; PUT replaces, so it goes as null then.
         if (product) await productsApi.update(product.id, updateProductBody(sent))
-        else created = await createWithFreshSku(sent)
+        else created = await productsApi.create(createProductBody(sent))
       } catch (error) { throw describeSaveError(error, mode) }
       if (created && file) {
         // The product exists now: a failed upload must not keep the form open (sending again would repeat the SKU).
@@ -175,8 +163,7 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
     {editing
       ? <FormField label="SKU" hint="SKU cố định sau khi tạo để lô, tồn kho và đơn hàng luôn trỏ đúng sản phẩm. Cần SKU khác thì thêm sản phẩm mới và ngừng bán sản phẩm này." className="mb-4">
         <Input value={product.sku} readOnly className="font-mono" /></FormField>
-      : <FormField label="SKU (tự sinh)" error={errors.sku} hint="Hệ thống tự tạo mã khi mở form; không cần nhập và không đổi được sau khi tạo." className="mb-4">
-        <Input value={values.sku} readOnly className="font-mono" /></FormField>}
+      : <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã SKU do hệ thống tự tạo khi bấm “Thêm sản phẩm” và không đổi được sau đó; mã hiện ở danh sách sản phẩm.</p>}
     <FormField label="Tên sản phẩm" required error={errors.name} className="mb-4">
       <Input value={values.name} maxLength={LIMITS.name} autoComplete="off" onChange={event => form.set('name')(event.target.value)} /></FormField>
     <FormField label="Giá bán (VND)" required error={errors.price} hint={priceHint} className="mb-4">

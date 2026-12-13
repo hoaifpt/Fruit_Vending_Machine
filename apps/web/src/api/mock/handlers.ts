@@ -254,6 +254,17 @@ function checkThresholdOrder(values: { minTemperature: number; maxTemperature: n
 }
 const MACHINE_FIELDS = ['name', 'location', 'minTemperature', 'maxTemperature'] as const
 
+/** Letters and digits of a generated SKU: no 0/O or 1/I. */
+const SKU_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+/** SKU the mock backend generates when none is sent: `SP-YYMMDD-XXXX` (Vietnam date, 4 random characters), unique. */
+function generatedSku(products: readonly { sku: string }[], now: number): string {
+  const day = new Date(now + 7 * 3_600_000).toISOString().slice(2, 10).replace(/-/g, '')
+  for (;;) {
+    const sku = `SP-${day}-${Array.from({ length: 4 }, () => SKU_CHARS[Math.floor(Math.random() * SKU_CHARS.length)]).join('')}`
+    if (!products.some(product => product.sku === sku)) return sku
+  }
+}
+
 function productForm(body: unknown, allowed: readonly string[]) {
   const form = new Form(body, allowed)
   // Contract limits: name 1–200, description unbounded TEXT, imageUrl up to 2048.
@@ -372,9 +383,12 @@ export const routes: Route[] = [
   }),
   route('POST', '/products', 'admin', ctx => {
     const { form, values } = productForm(ctx.body, ['sku', ...PRODUCT_FIELDS])
-    const sku = form.text('sku', 64).toUpperCase()
+    // Draft (BE spec 9b): `sku` is optional and the web sends none; the backend generates a unique one. A given SKU is
+    // still accepted (older clients) and checked as before.
+    const given = form.optionalText('sku', 64)?.toUpperCase()
     form.done()
-    if (ctx.store.products.some(product => product.sku === sku)) throw conflict('SKU is already in use') // the backend's message (contract example)
+    if (given && ctx.store.products.some(product => product.sku === given)) throw conflict('SKU is already in use') // the backend's message (contract example)
+    const sku = given ?? generatedSku(ctx.store.products, ctx.now)
     const at = iso(ctx.now)
     const product = { id: newId(), sku, ...values, status: 'ACTIVE' as const, createdAt: at, updatedAt: at }
     ctx.store.products.push(product)

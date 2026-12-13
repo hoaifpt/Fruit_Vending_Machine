@@ -1,5 +1,6 @@
 // Typed endpoint functions. Types come from schema.d.ts, generated from api-contract/api.yaml (npm run gen:api).
 import { api, request, requestBlob, requestFile } from './client.ts'
+import type { CreateProductRequestV } from './drafts/product-sku'
 import type { RestockLineInputV, RestockLineV, RestockViewV, TaskInspectionBody, TaskResultBody, UpdateRestockLineBodyV, WorkOrderTaskV } from './drafts/staff-steps'
 import type { components, operations } from './schema'
 import type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog, WorkOrderFlow, WorkOrderFlowEvent, WorkOrderStatusRead } from './drafts/work-order-flow'
@@ -61,7 +62,7 @@ export const usersApi = {
 
 export const productsApi = {
   list: (query: Query<'listProducts'>, signal?: AbortSignal) => list<Product>('/products', query, signal),
-  create: (body: S['CreateProductRequest']) => api.post<Product>('/products', body),
+  create: (body: CreateProductRequestV) => api.post<Product>('/products', body),
   update: (productId: string, body: S['UpdateProductRequest']) => api.put<Product>(`/products/${id(productId)}`, body),
   setStatus: (productId: string, status: S['UpdateProductStatusRequest']['status']) => api.patch<Product>(`/products/${id(productId)}/status`, { status }),
   /** ADMIN (backend #80): multipart part `file`, JPEG/PNG ≤ 10 MB; answers the product with imageUrl/thumbnailUrl. */

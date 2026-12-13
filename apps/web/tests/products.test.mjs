@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
-import { CHECK_FIELDS, ValidationError, describeFormFailure } from '../src/admin/form-error.ts'
+import { ValidationError, describeFormFailure } from '../src/admin/form-error.ts'
 import { authApi, productsApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import {
-  PRICE_TEXT, PRODUCT_CONFLICT, PRODUCT_SORT, SKU_TAKEN, createProductBody, generateSku, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
+  PRICE_TEXT, PRODUCT_CONFLICT, PRODUCT_SORT, SKU_TAKEN, createProductBody, describeSaveError, formatPrice, parsePriceInput, priceInputValue,
   productListQuery, readProductFilters, statusAction, translateFieldError, updateProductBody, validateProduct,
 } from '../src/admin/products.ts'
 
@@ -67,20 +67,18 @@ test('URL filters: only contract values reach the API, sort falls back to create
   assert.deepEqual(PRODUCT_SORT.fields, ['id', 'sku', 'name', 'price', 'status', 'createdAt', 'updatedAt'])
 })
 
-test('validation: SKU only on create, name required, price rules, image length', () => {
-  assert.deepEqual(validateProduct(values(), 'create'), {})
-  const errors = validateProduct(values({ sku: ' ', name: '', price: '0', imageUrl: 'x'.repeat(2049) }), 'create')
-  assert.deepEqual(Object.keys(errors).sort(), ['imageUrl', 'name', 'price', 'sku'])
+test('validation: the SKU is never checked (the backend generates it), name required, price rules, image length', () => {
+  assert.deepEqual(validateProduct(values()), {})
+  const errors = validateProduct(values({ sku: ' ', name: '', price: '0', imageUrl: 'x'.repeat(2049) }))
+  assert.deepEqual(Object.keys(errors).sort(), ['imageUrl', 'name', 'price'])
   assert.equal(errors.price, PRICE_TEXT.notPositive)
-  assert.deepEqual(validateProduct(values({ sku: '' }), 'edit'), {}, 'the SKU is not checked (nor sent) when editing')
-  assert.ok(validateProduct(values({ sku: 'x'.repeat(65) }), 'create').sku)
-  assert.ok(validateProduct(values({ name: 'x'.repeat(201) }), 'create').name)
+  assert.ok(validateProduct(values({ name: 'x'.repeat(201) })).name)
 })
 
-test('create body: exactly the contract fields, SKU trimmed and uppercased, optional fields only when given', () => {
-  assert.deepEqual(createProductBody(values()), { sku: 'MANGO-BOX-001', name: 'Hộp xoài', price: 35000 })
+test('create body: no SKU (the backend generates it), optional fields only when given', () => {
+  assert.deepEqual(createProductBody(values()), { name: 'Hộp xoài', price: 35000 })
   assert.deepEqual(createProductBody(values({ description: ' Xoài cát ', imageUrl: ' https://x.test/a.jpg ', price: '35.000,5' })),
-    { sku: 'MANGO-BOX-001', name: 'Hộp xoài', price: 35000.5, description: 'Xoài cát', imageUrl: 'https://x.test/a.jpg' })
+    { name: 'Hộp xoài', price: 35000.5, description: 'Xoài cát', imageUrl: 'https://x.test/a.jpg' })
   assert.throws(() => createProductBody(values({ price: '-1' })), ValidationError)
 })
 
@@ -102,16 +100,12 @@ test('price input: "35,000" (English grouping) is a format error, not a decimals
   assert.deepEqual(parsePriceInput('-35,000'), parsePriceInput('-5'), 'a negative price says it must be above 0')
 })
 
-test('save errors: duplicate SKU once under the SKU field; 400 field errors in Vietnamese under their fields', () => {
+test('save errors: a 409 on create is a form-level message (no SKU field); 400 field errors in Vietnamese under their fields', () => {
   const duplicate = describeSaveError(new ApiError(409, 'SKU is already in use'))
-  assert.ok(duplicate instanceof ValidationError)
-  assert.deepEqual(duplicate.fieldErrors, { sku: SKU_TAKEN })
-  assert.deepEqual(describeFormFailure(duplicate), { message: CHECK_FIELDS, fieldErrors: { sku: SKU_TAKEN } })
-
-  // Two admins creating the same SKU at once: the loser hits the unique constraint and gets the generic English 409.
+  assert.ok(duplicate instanceof ApiError)
+  assert.equal(duplicate.message, SKU_TAKEN)
   const race = describeSaveError(new ApiError(409, 'Request conflicts with existing data'), 'create')
-  assert.ok(race instanceof ValidationError, 'a simultaneous duplicate is reported under the SKU field too')
-  assert.deepEqual(race.fieldErrors, { sku: SKU_TAKEN })
+  assert.equal(race.message, SKU_TAKEN)
   const edited = describeSaveError(new ApiError(409, 'Request conflicts with existing data'), 'edit')
   assert.ok(edited instanceof ApiError)
   assert.equal(edited.message, PRODUCT_CONFLICT, 'an edit conflict is a Vietnamese form-level message, never under SKU')
@@ -141,17 +135,16 @@ test('mock /products follows the contract: search on name/SKU only, 409 duplicat
   const prices = (await productsApi.list({ sort: 'price,asc', size: 100 })).content.map(row => row.price)
   assert.deepEqual(prices, [...prices].sort((a, b) => a - b))
 
-  const body = createProductBody(values({ sku: 'dev-guava' }))
-  await assert.rejects(productsApi.create(body), error => {
-    const described = describeSaveError(error)
-    return error.status === 409 && described instanceof ValidationError && described.fieldErrors.sku === SKU_TAKEN
-  })
-  await assert.rejects(productsApi.create({ ...body, sku: 'NEW-NAME', name: 'x'.repeat(201) }), error => error.status === 400 && !!error.fieldErrors.name)
-  const created = await productsApi.create(createProductBody(values({ sku: 'kiwi-fm3', price: '45.000,5' })))
-  assert.equal(created.sku, 'KIWI-FM3')
+  // An SKU still sent (older clients) is checked as before.
+  await assert.rejects(productsApi.create({ ...createProductBody(values()), sku: 'dev-guava' }), error => error.status === 409 && describeSaveError(error).message === SKU_TAKEN)
+  await assert.rejects(productsApi.create(createProductBody(values({ name: 'x'.repeat(201) }))), error => error.status === 400 && !!error.fieldErrors.name)
+  const created = await productsApi.create(createProductBody(values({ price: '45.000,5' })))
+  assert.match(created.sku, /^SP-\d{6}-[2-9A-HJ-NP-Z]{4}$/, 'the backend generated the SKU')
   assert.equal(created.price, 45000.5)
+  const other = await productsApi.create(createProductBody(values({ name: 'Hộp ổi' })))
+  assert.notEqual(other.sku, created.sku)
   const updated = await productsApi.update(created.id, updateProductBody(values({ name: 'Kiwi', price: '46000' })))
-  assert.equal(updated.sku, 'KIWI-FM3')
+  assert.equal(updated.sku, created.sku)
   assert.equal(updated.price, 46000)
   assert.equal((await productsApi.setStatus(created.id, 'INACTIVE')).status, 'INACTIVE')
   assert.equal((await productsApi.setStatus(created.id, 'ACTIVE')).status, 'ACTIVE')
@@ -162,11 +155,3 @@ test('mock /products follows the contract: search on name/SKU only, 409 duplicat
   await assert.rejects(productsApi.update(created.id, updateProductBody(values())), error => error.status === 403)
 })
 
-test('the SKU is generated, not typed: SP-YYMMDD-XXXX in Vietnam date, no look-alike characters', () => {
-  const now = Date.parse('2026-12-12T18:30:00Z') // 13/12/2026 01:30 in Vietnam
-  assert.equal(generateSku(now, () => 0), 'SP-261213-2222')
-  assert.equal(generateSku(now, () => 0.999999), 'SP-261213-ZZZZ')
-  const codes = new Set(Array.from({ length: 200 }, () => generateSku(now)))
-  for (const code of codes) assert.match(code, /^SP-261213-[2-9A-HJ-NP-Z]{4}$/)
-  assert.ok(codes.size > 190)
-})
