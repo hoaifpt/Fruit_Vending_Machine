@@ -667,3 +667,8 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `maintenance_command_loads` (command, restock line, batch, position, quantity, expiry_inversion_acknowledged), UNIQUE (command, line, batch).
 - `work_order_tasks` / `maintenance_plan_task_templates`: types REFILL, REMOVE, CLEAR_JAM and `reason_hint` (REMOVE only: EXPIRED, DAMAGED, BATCH_BLOCKED). OPEN tasks
   converted, one REMOVE per work order and slot (the others SKIPPED "merged into REMOVE"), GATE_SERVICE skipped; finished tasks keep their old type.
+
+## 45. Issue #122 — V42 Staff without BATCH_CREATE
+
+- `role_permissions`: BATCH_CREATE removed from STAFF (the V13 seed gave it); ADMIN keeps every permission (V34). `permissions.description` of
+  BATCH_CREATE is now "Create product batches (Admin)". STAFF keeps BATCH_READ to pick an existing batch while loading.

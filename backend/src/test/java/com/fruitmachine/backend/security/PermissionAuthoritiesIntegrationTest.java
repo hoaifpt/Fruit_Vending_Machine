@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @Import(PermissionAuthoritiesIntegrationTest.KioskProbe.class)
 class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
-    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_CREATE", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_REMOVE_EXECUTE", "INVENTORY_WRITE",
+    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_REMOVE_EXECUTE", "INVENTORY_WRITE",
             "MACHINE_READ", "MAINTENANCE_COMMAND_EXECUTE", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_PLAN_READ", "ORDER_READ", "PRICING_READ", "PRODUCT_READ",
             "RESTOCK_EXECUTE", "WORK_ORDER_EXECUTE", "WORK_ORDER_READ_ASSIGNED");
     static final UUID ADMIN_ROLE = UUID.fromString("10000000-0000-0000-0000-000000000001");
@@ -53,6 +53,23 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
 
     List<String> authorities(UUID userId) {
         return details.loadUserById(userId).getAuthorities().stream().map(GrantedAuthority::getAuthority).sorted().toList();
+    }
+
+    /** Issue #122: batches are created by the Administrator only; Staff still reads and picks them, and sees the change without signing in again. */
+    @Test
+    void onlyTheAdministratorCreatesBatchesAndStaffStillPicksThem() throws Exception {
+        assertThat(jdbc.queryForObject("SELECT description FROM permissions WHERE code = 'BATCH_CREATE'", String.class)).isEqualTo("Create product batches (Admin)");
+        assertThat(authorities(staff.id())).doesNotContain(Permissions.BATCH_CREATE).contains(Permissions.BATCH_READ, Permissions.RESTOCK_EXECUTE);
+        assertThat(authorities(admin.id())).contains(Permissions.BATCH_CREATE);
+        assertThat(fixtures.api("GET", "/api/v1/auth/me", null, staff.token(), 200).path("permissions")).extracting(com.fasterxml.jackson.databind.JsonNode::asText)
+                .doesNotContain("BATCH_CREATE").contains("BATCH_READ");
+        UUID product = fixtures.product(admin.token());
+        var batch = java.util.Map.<String, Object>of("batchCode", "B122-" + UUID.randomUUID().toString().substring(0, 8), "productId", product,
+                "manufacturedAt", java.time.Instant.now().minusSeconds(3600).toString(), "expiresAt", java.time.Instant.now().plusSeconds(172800).toString(), "quantity", 5);
+        fixtures.response("POST", "/api/v1/product-batches", batch, staff.token(), 403);
+        UUID created = com.fruitmachine.backend.support.TestDataFactory.id(fixtures.api("POST", "/api/v1/product-batches", batch, admin.token(), 201));
+        fixtures.api("GET", "/api/v1/product-batches/options?productId=" + product, null, staff.token(), 200);
+        fixtures.api("GET", "/api/v1/product-batches/" + created, null, staff.token(), 200);
     }
 
     @Test

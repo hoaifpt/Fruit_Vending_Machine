@@ -16,7 +16,7 @@ class OrderCancelExpiryIntegrationTest extends AbstractOrderIntegrationTest {
     /** One or both columns (A, B) of one product, each loaded with {@code bowls} bowls; slotId is column A. */
     private Shop shop(int slots, int bowls) throws Exception {
         UUID machine = fixtures.machine(admin.token());
-        UUID product = createProduct("Cancel bowl", "15000"), batch = fixtures.batch(product, slots * bowls, staff.token()), first = null;
+        UUID product = createProduct("Cancel bowl", "15000"), batch = fixtures.batch(product, slots * bowls, admin.token()), first = null;
         for (int n = 1; n <= slots; n++) {
             UUID slot = createSlot(machine, n == 1 ? "A" : "B", 20);
             load(batch, slot, bowls);

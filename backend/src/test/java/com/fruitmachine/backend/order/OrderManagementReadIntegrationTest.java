@@ -20,8 +20,8 @@ class OrderManagementReadIntegrationTest extends AbstractOrderIntegrationTest {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 30), second = createSlot(machine, "B", 30);
         UUID a = createProduct("Read A", "10000"), b = createProduct("Read B", "2500.50");
-        load(fixtures.batch(a, 10, staff.token()), slot, 10);
-        load(fixtures.batch(b, 10, staff.token()), second, 10);
+        load(fixtures.batch(a, 10, admin.token()), slot, 10);
+        load(fixtures.batch(b, 10, admin.token()), second, 10);
         return new Shop(machine, slot, a, b, issueKey(machine));
     }
 

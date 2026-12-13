@@ -57,7 +57,7 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
     UUID batch(UUID product, int quantity, Instant expiresAt) throws Exception {
         return TestDataFactory.id(fixtures.api("POST", "/api/v1/product-batches", Map.of("batchCode", "PRICE-" + UUID.randomUUID(), "productId", product,
                 "manufacturedAt", Instant.now().minus(Duration.ofHours(2)).truncatedTo(ChronoUnit.SECONDS).toString(),
-                "expiresAt", expiresAt.truncatedTo(ChronoUnit.SECONDS).toString(), "quantity", quantity), staff.token(), 201));
+                "expiresAt", expiresAt.truncatedTo(ChronoUnit.SECONDS).toString(), "quantity", quantity), admin.token(), 201));
     }
 
     record Kiosk(UUID machine, String key) { }

@@ -112,9 +112,11 @@ class ProductBatchManagementIntegrationTest {
         return UUID.fromString(mapper.readTree(response).at("/data/id").asText());
     }
 
-    @Test void bothRolesCreateWithServerCreatorUtcAndSafeDtosWithoutChangingOtherEntities() throws Exception {
+    @Test void onlyTheAdminCreatesWithServerCreatorUtcAndSafeDtosWithoutChangingOtherEntities() throws Exception {
         var before = jdbc.queryForList("SELECT * FROM products ORDER BY id");
-        for (String token : List.of(adminToken, staffToken)) {
+        // Issue #122: Staff picks existing batches only.
+        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(body(" mango-2 ").toString())).andExpect(status().isForbidden());
+        for (String token : List.of(adminToken)) {
             UUID creator = token.equals(adminToken) ? adminId : staffId;
             String code = token.equals(adminToken) ? " mango-1 " : " mango-2 ";
             var response = mvc.perform(auth(post(PATH), token).contentType("application/json").content(body(code).toString()))
@@ -150,13 +152,13 @@ class ProductBatchManagementIntegrationTest {
     @ParameterizedTest @ValueSource(strings = {"0", "-1", "1.5", "6.0", "\"20\"", "2147483648", "true", "{}", "[]"})
     void quantityRejectsInvalidTokensAndBounds(String value) throws Exception {
         var request = body("INVALID"); request.set("quantity", mapper.readTree(value));
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
         assertThat(batches.count()).isZero();
     }
     @ParameterizedTest @ValueSource(strings = {"createdBy", "createdAt", "id", "inventory", "remainingQuantity", "slotId", "machineId", "status"})
     void rejectsImpersonationAndUnknownFields(String field) throws Exception {
         var request = body("INVALID"); request.put(field, adminId.toString());
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
         assertThat(batches.count()).isZero();
     }
     @Test void validatesCodeProductAndGlobalNormalizedUniqueness() throws Exception {
@@ -167,12 +169,12 @@ class ProductBatchManagementIntegrationTest {
         mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isBadRequest());
         jdbc.update("UPDATE products SET status='INACTIVE' WHERE id=?", other.getId());
         request = body("INACTIVE").put("productId", other.getId().toString());
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(request.toString())).andExpect(status().isConflict());
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isConflict());
         create(" code ", adminToken);
         request = body("CoDe").put("productId", other.getId().toString());
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(request.toString())).andExpect(status().isConflict());
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(request.toString())).andExpect(status().isConflict());
         var max = body("X".repeat(64)).put("quantity", Integer.MAX_VALUE);
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(max.toString())).andExpect(status().isCreated());
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(max.toString())).andExpect(status().isCreated());
     }
 
     @ParameterizedTest @ValueSource(strings = {"\"2030-10-10\"", "\"2030-10-10T08:00:00\"", "\"not-a-date\"", "123", "true"})
@@ -183,7 +185,7 @@ class ProductBatchManagementIntegrationTest {
         }
     }
     @Test void databasePagesProductFiltersToOneFetchesAndStableSorts() throws Exception {
-        create("B", adminToken); create("A", staffToken);
+        create("B", adminToken); create("A", adminToken);
         var otherBody = body("C").put("productId", other.getId().toString());
         mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(otherBody.toString())).andExpect(status().isCreated());
         for (String token : List.of(adminToken, staffToken)) {
@@ -211,7 +213,7 @@ class ProductBatchManagementIntegrationTest {
             mvc.perform(auth(get(PATH), staffToken).param(query[0], query[1])).andExpect(status().isBadRequest());
     }
     @Test void detailRemainsReadableAfterProductDeactivationExpirationAndInventoryFixtureChanges() throws Exception {
-        UUID id = create("HISTORY", staffToken);
+        UUID id = create("HISTORY", adminToken);
         var before = jdbc.queryForList("SELECT * FROM product_batches WHERE id=?", id);
         jdbc.update("UPDATE products SET status='INACTIVE' WHERE id=?", product.getId());
         doReturn(NOW.plus(Duration.ofDays(4))).when(clock).instant();
@@ -220,7 +222,7 @@ class ProductBatchManagementIntegrationTest {
         String currentToken = tokens.generateToken(principal);
         var staffPrincipal = new AuthenticatedUser(staffId, "staff@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("STAFF"));
         for (String token : List.of(currentToken, tokens.generateToken(staffPrincipal))) {
-            mvc.perform(auth(get(PATH + "/" + id), token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.createdBy").value(staffId.toString()));
+            mvc.perform(auth(get(PATH + "/" + id), token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.createdBy").value(adminId.toString()));
             mvc.perform(auth(get(PATH), token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
         }
         UUID item = UUID.randomUUID();
@@ -246,8 +248,11 @@ class ProductBatchManagementIntegrationTest {
         var slotBefore = jdbc.queryForList("SELECT * FROM machine_slots");
         UUID id = create("IMMUTABLE", adminToken);
         var batchBefore = jdbc.queryForList("SELECT * FROM product_batches");
-        for (String token : List.of(adminToken, staffToken)) for (var request : List.of(put(PATH + "/" + id), patch(PATH + "/" + id), delete(PATH + "/" + id)))
-            mvc.perform(auth(request, token).contentType("application/json").content("{}" )).andExpect(status().isMethodNotAllowed());
+        for (var request : List.of(put(PATH + "/" + id), patch(PATH + "/" + id), delete(PATH + "/" + id))) {
+            mvc.perform(auth(request, adminToken).contentType("application/json").content("{}" )).andExpect(status().isMethodNotAllowed());
+            // Issue #122: Staff no longer holds the write permission of this path: refused before the method is looked at (nothing changes).
+            mvc.perform(auth(request, staffToken).contentType("application/json").content("{}" )).andExpect(status().is4xxClientError());
+        }
         assertThat(jdbc.queryForList("SELECT * FROM product_batches")).isEqualTo(batchBefore);
         assertThat(jdbc.queryForList("SELECT * FROM machine_slots")).isEqualTo(slotBefore);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items", Integer.class)).isZero();
@@ -273,7 +278,7 @@ class ProductBatchManagementIntegrationTest {
         doAnswer(invocation -> { barrier.await(10, TimeUnit.SECONDS); return false; }).when(batches).existsByBatchCode("RACE");
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(body(" race ").toString())).andReturn().getResponse());
-            var second = executor.submit(() -> mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(body("RaCe").put("productId", other.getId().toString()).toString())).andReturn().getResponse());
+            var second = executor.submit(() -> mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(body("RaCe").put("productId", other.getId().toString()).toString())).andReturn().getResponse());
             var a = first.get(20, TimeUnit.SECONDS); var b = second.get(20, TimeUnit.SECONDS);
             assertThat(List.of(a.getStatus(), b.getStatus())).containsExactlyInAnyOrder(201, 409);
             assertThat((a.getStatus() == 409 ? a : b).getContentAsString()).doesNotContain("SQL", "Hibernate", "constraint", KEY, PASSWORD);
@@ -286,7 +291,7 @@ class ProductBatchManagementIntegrationTest {
         try (var executor = Executors.newSingleThreadExecutor()) {
             var result = new org.springframework.transaction.support.TransactionTemplate(transactions).execute(transaction -> {
                 jdbc.queryForObject("SELECT id FROM products WHERE id=? FOR UPDATE", UUID.class, product.getId());
-                var pending = executor.submit(() -> mvc.perform(auth(post(PATH), staffToken).contentType("application/json")
+                var pending = executor.submit(() -> mvc.perform(auth(post(PATH), adminToken).contentType("application/json")
                         .content(body("DEACTIVATION-RACE").toString())).andReturn().getResponse().getStatus());
                 try { assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue(); }
                 catch (InterruptedException exception) { Thread.currentThread().interrupt(); throw new IllegalStateException(exception); }
@@ -303,7 +308,10 @@ class ProductBatchManagementIntegrationTest {
         assertThatThrownBy(() -> service.listBatches(0, 20, null, null)).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.getBatch(UUID.randomUUID())).isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.createBatch(null)).isInstanceOf(AccessDeniedException.class);
-        var principal = new AuthenticatedUser(staffId, "test@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("STAFF"));
+        var staffPrincipal = new AuthenticatedUser(staffId, "test@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("STAFF"));
+        context.setAuthentication(new UsernamePasswordAuthenticationToken(staffPrincipal, null, staffPrincipal.getAuthorities()));
+        assertThatThrownBy(() -> service.createBatch(new CreateProductBatchRequest("STAFF", product.getId(), NOW, NOW.plusSeconds(60), 1))).isInstanceOf(AccessDeniedException.class);
+        var principal = new AuthenticatedUser(adminId, "test@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("ADMIN"));
         context.setAuthentication(new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities()));
         assertThatThrownBy(() -> service.createBatch(new CreateProductBatchRequest("BAD", product.getId(), NOW, NOW.plusSeconds(60), 0))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         assertThatThrownBy(() -> service.createBatch(new CreateProductBatchRequest("BAD", product.getId(), NOW, NOW, 1))).isInstanceOf(com.fruitmachine.backend.common.exception.BadRequestException.class);
@@ -316,7 +324,7 @@ class ProductBatchManagementIntegrationTest {
         var equal = body("INVALID").put("manufacturedAt", "2030-10-12T01:00:00.0000001Z").put("expiresAt", "2030-10-12T01:00:00.0000009Z");
         mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(equal.toString())).andExpect(status().isBadRequest());
         var valid = body("MICRO").put("manufacturedAt", "2030-10-10T01:00:00.123456789Z").put("expiresAt", "2030-10-12T08:00:00.123456789+07:00");
-        mvc.perform(auth(post(PATH), staffToken).contentType("application/json").content(valid.toString())).andExpect(status().isCreated())
+        mvc.perform(auth(post(PATH), adminToken).contentType("application/json").content(valid.toString())).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.manufacturedAt").value("2030-10-10T01:00:00.123456Z"))
                 .andExpect(jsonPath("$.data.expiresAt").value("2030-10-12T01:00:00.123456Z"));
         var atNow = body("JUST-AFTER").put("expiresAt", NOW.plusNanos(1000).toString());

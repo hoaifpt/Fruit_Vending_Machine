@@ -106,7 +106,7 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
         Instant now = Instant.now();
         return TestDataFactory.id(fixtures.api("POST", "/api/v1/product-batches", Map.of("batchCode", "SHORT-" + UUID.randomUUID(),
                 "productId", productId, "manufacturedAt", now.minusSeconds(3600).toString(),
-                "expiresAt", now.plusSeconds(expiresInSeconds).toString(), "quantity", quantity), staff.token(), 201));
+                "expiresAt", now.plusSeconds(expiresInSeconds).toString(), "quantity", quantity), admin.token(), 201));
     }
 
     protected UUID createProduct(String name, String price) throws Exception {

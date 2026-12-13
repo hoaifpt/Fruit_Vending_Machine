@@ -120,7 +120,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     /** A batch large enough to fill two machines. */
     Shop bigShop() throws Exception {
         UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 10), product = createProduct("Recall bowl", "35000");
-        load(fixtures.batch(product, 20, staff.token()), slot, 4);
+        load(fixtures.batch(product, 20, admin.token()), slot, 4);
         return new Shop(machine, slot, product, issueKey(machine));
     }
 
@@ -376,7 +376,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         }
         assertThat(fixtures.api("GET", "/api/v1/machines/" + shop.machineId() + "/slots/" + shop.slotId() + "/inventory/summary", null, staff.token(), 200)
                 .path("sellableCount").asLong()).isZero();
-        UUID fresh = fixtures.batch(shop.productId(), 30, staff.token());
+        UUID fresh = fixtures.batch(shop.productId(), 30, admin.token());
         JsonNode suggestion = fixtures.api("GET", "/api/v1/machines/" + shop.machineId() + "/restock-suggestions", null, admin.token(), 200).path("slots").get(0);
         assertThat(suggestion.path("suggestedAction").asText()).isEqualTo("EMPTY_THEN_LOAD");
         assertThat(suggestion.path("saleBlockedCount").asLong()).isEqualTo(3);
@@ -402,7 +402,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     @Test
     void aBlockedHeadBlocksItsColumnAndAReservedBowlIsStillDelivered() throws Exception {
         Shop shop = bigShop();
-        UUID good = fixtures.batch(shop.productId(), 5, staff.token());
+        UUID good = fixtures.batch(shop.productId(), 5, admin.token());
         load(good, shop.slotId(), 2);
         UUID report = report(completed(shop), "SPOILED_FRUIT");
         PlacedOrder reserved = paid(shop);

@@ -118,15 +118,15 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         UUID a = createSlot(machine, "A", 6), b = createSlot(machine, "B", 6);
         // Another machine: an INACTIVE, open, empty column.
         UUID empty = fixtures.machine(admin.token()), c = createSlot(empty, "A", 6);
-        load(fixtures.batch(mango, 5, staff.token()), a, 5);
-        load(fixtures.batch(melon, 2, staff.token()), b, 2);
+        load(fixtures.batch(mango, 5, admin.token()), a, 5);
+        load(fixtures.batch(melon, 2, admin.token()), b, 2);
         jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", machine);
         var bowls = jdbc.queryForList("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id", UUID.class, a);
         jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE id = ?", bowls.get(0));
         jdbc.update("UPDATE inventory_items SET status = 'DISPENSE_FAILED' WHERE id = ?", bowls.get(1));
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(2));
         // B: one bowl of another product whose batch expired, still AVAILABLE; its upper gate is open.
-        UUID old = fixtures.batch(mango, 1, staff.token());
+        UUID old = fixtures.batch(mango, 1, admin.token());
         jdbc.update("UPDATE inventory_items SET batch_id = ? WHERE id = (SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at DESC, id DESC LIMIT 1)", old, b);
         jdbc.update("UPDATE product_batches SET manufactured_at = now() - interval '2 days', expires_at = ? WHERE id = ?", Timestamp.from(clock.instant().minusSeconds(60)), old);
         jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", b);
@@ -186,7 +186,7 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
         SecurityContextHolder.clearContext();
         UUID product = createProduct("Map bowl", "35000");
-        for (String code : List.of("A", "B")) load(fixtures.batch(product, 3, staff.token()), createSlot(machine, code, 6), 3);
+        for (String code : List.of("A", "B")) load(fixtures.batch(product, 3, admin.token()), createSlot(machine, code, 6), 3);
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("staff", null,
                 List.of(new SimpleGrantedAuthority(Permissions.INVENTORY_READ))));
         statistics.clear();
@@ -237,7 +237,7 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
     void batchOptionsGiveTheRemainingQuantityAndHideExpiredOnes() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID product = createProduct("Option bowl", "35000"), other = createProduct("Other bowl", "35000");
-        UUID fresh = fixtures.batch(product, 6, staff.token()), expired = fixtures.batch(product, 3, staff.token()), foreign = fixtures.batch(other, 4, staff.token());
+        UUID fresh = fixtures.batch(product, 6, admin.token()), expired = fixtures.batch(product, 3, admin.token()), foreign = fixtures.batch(other, 4, admin.token());
         load(fresh, createSlot(machine, "A", 6), 2);
         // A bowl taken out was still loaded once: it does not come back to the batch.
         jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = now() WHERE id = (SELECT id FROM inventory_items WHERE batch_id = ? LIMIT 1)", fresh);

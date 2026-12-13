@@ -210,10 +210,10 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID machine = activeMachine();
         seen(machine, now());
         UUID slot = createSlot(machine, "A", 10), product = createProduct("Alert bowl", "10000");
-        load(fixtures.batch(product, 2, staff.token()), slot, 2);
+        load(fixtures.batch(product, 2, admin.token()), slot, 2);
         runner.runOnce();
         assertThat(open(machine, "LOW_STOCK")).hasSize(1).first().satisfies(a -> assertThat(a.get("slot_id")).isEqualTo(slot));
-        load(fixtures.batch(product, 1, staff.token()), slot, 1);
+        load(fixtures.batch(product, 1, admin.token()), slot, 1);
         runner.runOnce();
         assertThat(open(machine, "LOW_STOCK")).isEmpty();
         assertThat(count(machine, "PRODUCT_EXPIRING")).isZero();

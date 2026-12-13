@@ -89,8 +89,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID machine = fixtures.machine(admin.token());
         UUID product = createProduct("Maintenance bowl", "35000");
         UUID a = createSlot(machine, "A", 10), b = createSlot(machine, "B", 10);
-        if (bowlsA > 0) load(fixtures.batch(product, bowlsA, staff.token()), a, bowlsA);
-        if (bowlsB > 0) load(fixtures.batch(product, bowlsB, staff.token()), b, bowlsB);
+        if (bowlsA > 0) load(fixtures.batch(product, bowlsA, admin.token()), a, bowlsA);
+        if (bowlsB > 0) load(fixtures.batch(product, bowlsB, admin.token()), b, bowlsB);
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0' WHERE id = ?", machine);
         online(machine);
         return new Rig(machine, codeOf(machine), a, b, product, com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine, staff.id()));

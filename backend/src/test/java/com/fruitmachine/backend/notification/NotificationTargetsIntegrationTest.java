@@ -412,7 +412,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     void theRequesterIsToldThatACommandNeedsAttentionAndAnOpenColumnIsTold() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 10);
-        load(fixtures.batch(createProduct("Notice bowl", "35000"), 2, staff.token()), slot, 2);
+        load(fixtures.batch(createProduct("Notice bowl", "35000"), 2, admin.token()), slot, 2);
         UUID order = WorkOrderFixtures.inProgress(jdbc, machine, staff.id());
         String column = "/slots/" + slot + "/maintenance-commands";
         var aborted = command(machine, column, Map.of("operation", "CLOSE_UPPER", "workOrderId", order), staff);
