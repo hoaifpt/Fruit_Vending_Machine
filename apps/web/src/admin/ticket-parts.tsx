@@ -9,6 +9,7 @@ import { ApiError } from '../api/client.ts'
 import { restockApi, slotsApi, workOrdersApi } from '../api/resources.ts'
 import type { Slot, SlotSuggestion, WorkOrder, WorkOrderEvent } from '../api/resources.ts'
 import { Button } from '../components/ui/button.tsx'
+import { DateTimeFields } from '../components/ui/date-time-input.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
@@ -281,9 +282,8 @@ export function EditSheet(props: ActionProps) {
           {PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <FormField label="Thời hạn" error={errors.dueAt} className="mb-4" hint="Giờ Việt Nam; hạn mới phải ở tương lai.">
-        <Input type="datetime-local" value={values.dueAt} min={localMinute(now)} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueAt')(event.target.value)} />
-      </FormField>
+      <DateTimeFields label="Thời hạn" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; hạn mới phải ở tương lai." defaultTime="17:00"
+        className="col-span-full mb-4" onChange={form.set('dueAt')} />
     </div>
   </FormSheet>
 }
@@ -437,9 +437,8 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
           {PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <FormField label="Thời hạn (không bắt buộc)" error={errors.dueAt} className="mb-4" hint="Giờ Việt Nam; phải ở tương lai.">
-        <Input type="datetime-local" value={values.dueAt} min={localMinute(now)} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueAt')(event.target.value)} />
-      </FormField>
+      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; phải ở tương lai." defaultTime="17:00"
+        className="col-span-full mb-4" onChange={form.set('dueAt')} />
     </div>
     {!fromSuggestions && values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} />}
     <FormField label="Người phụ trách (không bắt buộc)" error={errors.assigneeId} className="mb-4"

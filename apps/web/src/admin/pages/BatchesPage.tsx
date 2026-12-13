@@ -11,6 +11,7 @@ import { batchesApi } from '../../api/resources.ts'
 import type { Batch } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
+import { DateTimeFields } from '../../components/ui/date-time-input.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, NativeSelect } from '../../components/ui/input.tsx'
 import { cn } from '../../lib/cn.ts'
@@ -180,11 +181,10 @@ function BatchSheet({ close, done }: { close: () => void; done: () => void }) {
       <Input value={values.batchCode} maxLength={LIMITS.batchCode} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono"
         onChange={event => form.set('batchCode')(event.target.value)} /></FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Sản xuất lúc" required error={errors.manufacturedAt} hint="Giờ Việt Nam." className="mb-4">
-        <Input type="datetime-local" value={values.manufacturedAt} onChange={event => changeDate('manufacturedAt', event.target.value)} /></FormField>
-      <FormField label="Hạn dùng" required error={errors.expiresAt} hint={expiryHint(values.manufacturedAt, now)} className="mb-4">
-        <Input type="datetime-local" value={values.expiresAt} min={expiryMin(values.manufacturedAt, now)}
-          onChange={event => changeDate('expiresAt', event.target.value)} /></FormField>
+      <DateTimeFields label="Sản xuất ngày" required error={errors.manufacturedAt} hint="Giờ Việt Nam." className="col-span-full mb-4"
+        value={values.manufacturedAt} onChange={value => changeDate('manufacturedAt', value)} />
+      <DateTimeFields label="Hạn dùng ngày" required error={errors.expiresAt} hint={expiryHint(values.manufacturedAt, now)} className="col-span-full mb-4"
+        value={values.expiresAt} min={expiryMin(values.manufacturedAt, now)} defaultTime="23:59" onChange={value => changeDate('expiresAt', value)} />
     </div>
     <FormField label="Số lượng khai báo (hộp)" required error={errors.quantity} hint="Số hộp ghi nhận ban đầu của lô, ví dụ 20. Không phải tồn kho; số đã nạp không được vượt số này." className="mb-4">
       <Input value={values.quantity} inputMode="numeric" autoComplete="off" onChange={event => form.set('quantity')(event.target.value)} onBlur={leaveQuantity} /></FormField>

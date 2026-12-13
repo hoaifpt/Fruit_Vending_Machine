@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import { alertsApi } from '../api/resources.ts'
 import type { Alert, WorkOrder } from '../api/resources.ts'
 import { Button } from '../components/ui/button.tsx'
+import { DateTimeFields } from '../components/ui/date-time-input.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
@@ -155,9 +156,8 @@ function AlertWorkOrderSheet({ alert, close, created, changed }: { alert: Alert;
       <Textarea value={values.description} maxLength={WORK_ORDER_LIMITS.description} className="max-sm:text-base" onChange={event => form.set('description')(event.target.value)} />
     </FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Thời hạn (không bắt buộc)" error={errors.dueAt} className="mb-4" hint="Giờ Việt Nam; phải ở tương lai.">
-        <Input type="datetime-local" value={values.dueAt} min={localMinute(now)} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueAt')(event.target.value)} />
-      </FormField>
+      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; phải ở tương lai." defaultTime="17:00"
+        className="col-span-full mb-4" onChange={form.set('dueAt')} />
       <FormField label="Người phụ trách (không bắt buộc)" error={errors.assigneeId} className="mb-4"
         hint={!canUsers ? 'Tài khoản này không xem được danh sách nhân viên; phân công sau.' : staff.error ? 'Không tải được danh sách nhân viên; có thể phân công sau.' : staff.loading ? 'Đang tải danh sách nhân viên…' : 'Để trống thì phiếu chờ phân công.'}>
         <NativeSelect value={values.assigneeId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('assigneeId')(event.target.value)}>

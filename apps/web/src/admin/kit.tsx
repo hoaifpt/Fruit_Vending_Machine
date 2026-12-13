@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button.tsx'
 import { DataTable as Table } from '../components/ui/data-table.tsx'
 import type { DataTableColumn } from '../components/ui/data-table.tsx'
 import { FilterBar } from '../components/ui/filter-bar.tsx'
+import { DateInput } from '../components/ui/date-time-input.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
 import { Input, NativeSelect } from '../components/ui/input.tsx'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../components/ui/sheet.tsx'
@@ -199,7 +200,7 @@ export function SearchFilter({ label, value, onCommit, placeholder }: { label: s
 /** Free-text filter committed to the URL after a short pause (alias of SearchFilter for non-search fields such as ids). */
 export const TextInput = SearchFilter
 export function DateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  return <Field label={label}><Input type="date" value={value} onChange={event => onChange(event.target.value)} /></Field>
+  return <Field label={label}><DateInput value={value} onChange={onChange} /></Field>
 }
 
 /** Filter row of the screens that have no "clear filters" yet; see `FilterBar`. */

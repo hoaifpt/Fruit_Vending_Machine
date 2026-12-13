@@ -13,8 +13,9 @@ import { Button } from '../../components/ui/button.tsx'
 import { DataTable } from '../../components/ui/data-table.tsx'
 import type { DataTableColumn } from '../../components/ui/data-table.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
+import { DateInput } from '../../components/ui/date-time-input.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
-import { Input, NativeSelect } from '../../components/ui/input.tsx'
+import { NativeSelect } from '../../components/ui/input.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
@@ -115,10 +116,10 @@ function RevenueReportPage() {
     </div>
     <FilterBar activeCount={activeCount} onClear={clear}>
       <FormField label="Từ ngày" error={fieldError('from')}>
-        <Input type="date" value={filters.from} max={filters.to} onChange={event => update({ from: event.target.value || undefined })} />
+        <DateInput value={filters.from} max={filters.to || undefined} onChange={value => update({ from: value || undefined })} />
       </FormField>
       <FormField label="Đến ngày" error={fieldError('to')}>
-        <Input type="date" value={filters.to} min={filters.from} onChange={event => update({ to: event.target.value || undefined })} />
+        <DateInput value={filters.to} min={filters.from || undefined} onChange={value => update({ to: value || undefined })} />
       </FormField>
       <FormField label="Máy" error={fieldError('machineId')} hint={!canMachines ? 'Không có quyền xem danh sách máy.' : undefined}>
         <SearchSelect kind="machines" label="Máy" enabled={canMachines} value={filters.machineId} empty="Tất cả máy" currentLabel={machineName}

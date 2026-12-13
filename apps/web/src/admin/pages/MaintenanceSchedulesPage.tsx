@@ -15,6 +15,7 @@ import { maintenancePlansApi } from '../../api/resources.ts'
 import type { MaintenancePlan, WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
+import { DateInput, TimeInput } from '../../components/ui/date-time-input.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, NativeSelect, Textarea } from '../../components/ui/input.tsx'
 import { cn } from '../../lib/cn.ts'
@@ -252,10 +253,10 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
       </FormField>
       <FormField label={editing ? 'Đến hạn kế tiếp' : 'Đến hạn lần đầu (không bắt buộc)'} required={editing} error={errors.dueDate} className="mb-4"
         hint={editing ? 'Dời ngày đến hạn kế tiếp nếu cần. Đổi chu kỳ không dời ngày này.' : 'Để trống: hôm nay cộng chu kỳ.'}>
-        <Input type="date" min={today} value={values.dueDate} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueDate')(event.target.value)} />
+        <DateInput min={today} value={values.dueDate} onChange={form.set('dueDate')} />
       </FormField>
       <FormField label="Giờ hạn" required error={errors.dueTime} className="mb-4" hint="Hạn của phiếu trong ngày đến hạn.">
-        <Input type="time" value={values.dueTime} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('dueTime')(event.target.value)} />
+        <TimeInput value={values.dueTime} onChange={form.set('dueTime')} />
       </FormField>
     </div>
     {!editing && <div aria-live="polite" className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[14px]">
