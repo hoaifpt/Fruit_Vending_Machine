@@ -100,6 +100,7 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
             </Button>
             {bell}
             <ThemeMenu />
+            <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
             <AccountMenu {...account} />
           </div>
         </header>
@@ -162,21 +163,22 @@ function SidebarBody({ nav, route, collapsed }: { nav: NavItem[]; route: RouteMa
   </>
 }
 
-/** Account menu at the top right of the top bar: avatar (plus email and role on wide screens), home page and sign out. */
+/** Account menu at the far right of the top bar: a round avatar; email, role, home page and sign out open below it. */
 function AccountMenu({ email, roles, onLogout }: { email: string; roles: Role[]; onLogout: () => void }) {
   const initial = (email[0] ?? '?').toUpperCase()
   const roleText = roles.map(role => ROLE_LABELS[role]).join(' · ')
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <button type="button" aria-label={`Tài khoản: ${email || 'Tài khoản'}`}
-        className="ml-1 flex items-center gap-2 rounded-full p-0.5 text-left transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-accent xl:rounded-md xl:py-1 xl:pr-2 xl:pl-1">
-        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">{initial}</span>
-        <span aria-hidden="true" className="hidden max-w-44 min-w-0 leading-tight xl:block"><span className="block truncate text-sm font-medium text-foreground">{email || 'Tài khoản'}</span><span className="block truncate text-xs text-muted-foreground">{roleText}</span></span>
-        <ChevronDown aria-hidden="true" className="hidden size-4 text-muted-foreground xl:block" />
+        className="grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:bg-accent">
+        <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{initial}</span>
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent side="bottom" align="end" className="w-60">
-      <DropdownMenuLabel className="font-normal"><span className="block truncate text-sm font-medium text-foreground">{email}</span><span className="block text-xs">{roleText}</span></DropdownMenuLabel>
+      <DropdownMenuLabel className="flex items-center gap-2.5 font-normal">
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{initial}</span>
+        <span className="min-w-0"><span className="block truncate text-sm font-medium text-foreground">{email}</span><span className="block text-xs">{roleText}</span></span>
+      </DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => { window.location.href = '/' }}><Home />Trang giới thiệu</DropdownMenuItem>
       <DropdownMenuItem variant="destructive" onSelect={onLogout}><LogOut />Đăng xuất</DropdownMenuItem>
