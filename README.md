@@ -72,7 +72,7 @@ Backend là nguồn dữ liệu chính. Kiosk không duy trì hàng đợi đồ
 │  └─ mosquitto/          # Cấu hình MQTT broker
 ├─ docs/                  # Tài liệu kiến trúc, giao thức, phần cứng
 ├─ scripts/
-│  ├─ virtual_machine.py      # Máy ảo đóng vai ESP32 qua MQTT cho mọi luồng (docs/virtual-machine.md)
+│  ├─ virtual_machine.py      # Máy ảo đóng vai ESP32 qua MQTT cho mọi luồng (`--help`, lệnh `help` trong console)
 │  ├─ payment_test_data.py    # Tạo dữ liệu, đặt hàng, thanh toán MOCK
 │  └─ simulate-controller.ts  # Giả lập ESP32 phục vụ phát triển kiosk
 ├─ .github/workflows/     # CI/CD với GitHub Actions (khi được bổ sung)
@@ -263,7 +263,13 @@ lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/ki
 ## Máy ảo khi chưa có phần cứng
 
 `scripts/virtual_machine.py` đóng vai ESP32 qua MQTT (trạng thái, heartbeat, telemetry, nhả hàng, bảo trì, reset, lỗi phần cứng) để đi
-hết các luồng mà không cần máy thật. Xem [docs/virtual-machine.md](docs/virtual-machine.md).
+hết các luồng mà không cần máy thật, kể cả sáu nút điều khiển cột của luồng Staff (firmware giả lập 0.5.0). Đầu file có danh sách các luồng
+nên thử; gõ `help` trong console để xem lệnh. `scripts/virtual_machine_faulty.py` là cùng máy đó nhưng đặt lỗi trước (lần nhả hàng đầu
+thất bại, hoặc lệnh bảo trì thất bại theo số lần), `heal` để hết lỗi.
+
+```powershell
+python scripts/virtual_machine.py --code TEST-AB12CD
+```
 Khi có máy thật: checklist lắp đặt và điều kiện firmware trong [docs/machine-onboarding.md](docs/machine-onboarding.md).
 
 Ảnh (issue #80): sản phẩm, máy và ảnh phản ánh nằm trong Azure Blob Storage. Backend **không khởi động** nếu thiếu
