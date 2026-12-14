@@ -2,6 +2,7 @@
 // notifications (GET /notifications/me/unread-count every 30 s, ../notification-bell.ts); opening it lists the newest
 // (GET /notifications/me, "Chưa đọc" / "Tất cả", more pages on demand). Clicking one marks it read (POST
 // /notifications/{id}/read) and opens the page that handles it (actionPath of the backend, ../notifications.ts).
+// "Xem tất cả" opens the Thông báo page (every notification, filters), for the Admin.
 // Requests are background ones (no top progress bar). Hidden for good when the endpoint is missing, on 401 or 403.
 import { Bell, CheckCheck } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -19,10 +20,12 @@ import { onAlertsChanged } from '../alert-bell.ts'
 import { createNotificationBell } from '../notification-bell.ts'
 import type { NotificationBell as Controller, NotificationBellSnapshot } from '../notification-bell.ts'
 import {
-  NOTIFICATION_ACTION_TEXT, NOTIFICATION_POLL_MS, notificationBadge, notificationBellLabel, notificationQuery, notificationTarget, notificationTime,
+  NOTIFICATIONS_PATH, NOTIFICATION_ACTION_TEXT, NOTIFICATION_POLL_MS, notificationBadge, notificationBellLabel, notificationQuery, notificationTarget, notificationTime,
   notificationTypeLabel,
 } from '../notifications.ts'
+import { canOpen } from '../routes.ts'
 import { errorMessage } from '../useApi.ts'
+import { useSession } from '../useSession.ts'
 
 const ANNOUNCE_DELAY_MS = 120
 
@@ -38,6 +41,9 @@ export function NotificationBell() {
   const live = useRef<HTMLSpanElement>(null)
   const headingId = useId()
   const [now, setNow] = useState(() => Date.now())
+  // "Xem tất cả" opens the Thông báo page, for whoever may open it (Admin).
+  const { subject } = useSession()
+  const canSeeAll = canOpen(subject, { page: 'notifications', permission: 'ALERT_READ' })
 
   useEffect(() => {
     const bell = createNotificationBell({
@@ -149,8 +155,11 @@ export function NotificationBell() {
           {list.page + 1 < list.totalPages && <Button type="button" variant="link" className="mx-2 h-auto p-0 text-[13px]" disabled={list.loading}
             onClick={() => void load(list.page + 1, unreadOnly, true)}>{list.loading ? 'Đang tải…' : 'Xem thêm'}</Button>}
         </div>
-        <footer className="flex items-center justify-between border-t px-4 py-2 text-[13px]">
-          <span className="text-xs text-muted-foreground">{unread === undefined ? '' : `${unread} chưa đọc`}</span>
+        <footer className="flex items-center justify-between gap-2 border-t px-4 py-2 text-[13px]">
+          {canSeeAll
+            ? <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => { setOpen(false); navigate(NOTIFICATIONS_PATH) }}>
+              Xem tất cả{unread ? ` · ${unread} chưa đọc` : ''}</Button>
+            : <span className="text-xs text-muted-foreground">{unread === undefined ? '' : `${unread} chưa đọc`}</span>}
           <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!unread} onClick={() => void readAll()}><CheckCheck aria-hidden="true" />Đánh dấu đã đọc hết</Button>
         </footer>
       </PopoverContent>

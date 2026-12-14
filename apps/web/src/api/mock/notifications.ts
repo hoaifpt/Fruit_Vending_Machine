@@ -25,6 +25,7 @@ export interface MockNotification {
   readAt: string | null
 }
 
+const NOTIFICATION_TYPES: readonly NotificationType[] = ['ALERT', 'LOW_STOCK', 'CUSTOMER_REPORT', 'REFUND_CANDIDATE', 'WORK_ORDER_ASSIGNED', 'WORK_ORDER_CHANGED', 'WORK_ORDER_CANCELLED', 'WORK_ORDER_DECLINED', 'GATE_OPEN_TOO_LONG']
 const iso = (ms: number) => new Date(ms).toISOString()
 const newId = () => crypto.randomUUID()
 const decode = (value: string) => decodeURIComponent(value)
@@ -56,10 +57,11 @@ export function actionPathOf(notification: MockNotification): string {
     default: return `/admin/tickets/${target}`
   }
 }
-const view = (notification: MockNotification): NotificationWithTarget => ({
+const view = (store: MockStore, notification: MockNotification): NotificationWithTarget => ({
   id: notification.id, alertId: notification.alertId, workOrderId: notification.workOrderId, title: notification.title, message: notification.message,
   severity: notification.severity, read: !!notification.readAt, readAt: notification.readAt, createdAt: notification.createdAt,
   type: notification.type, targetType: notification.targetType, targetId: notification.targetId, actionPath: actionPathOf(notification),
+  machineId: notification.machineId, machineCode: store.machines.find(machine => machine.id === notification.machineId)?.code ?? null,
 })
 
 // ---- events that notify
@@ -135,8 +137,12 @@ export const notificationRoutes: Route[] = [
   route('GET', '/notifications/me', 'any', ctx => {
     const page = intParam(ctx.query, 'page', 0, 0, 1_000_000), size = intParam(ctx.query, 'size', 20, 1, 100)
     const unreadOnly = ctx.query.get('unreadOnly') === 'true'
-    const rows = mine(ctx).filter(row => !unreadOnly || !row.readAt)
-    return ok({ content: rows.slice(page * size, page * size + size).map(view), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) })
+    // Draft (BE spec 9f): type and machineId narrow the list of the "Thông báo" page.
+    const type = ctx.query.get('type') || undefined, machineId = ctx.query.get('machineId') || undefined
+    if (type && !NOTIFICATION_TYPES.includes(type as NotificationType)) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { type: 'Loại thông báo không hợp lệ.' })
+    if (machineId && !UUID.test(machineId)) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { machineId: 'Phải là UUID.' })
+    const rows = mine(ctx).filter(row => (!unreadOnly || !row.readAt) && (!type || row.type === type) && (!machineId || row.machineId === machineId))
+    return ok({ content: rows.slice(page * size, page * size + size).map(row => view(ctx.store, row)), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) })
   }),
   route('GET', '/notifications/me/unread-count', 'any', ctx => ok({ unread: mine(ctx).filter(row => !row.readAt).length })),
   route('POST', '/notifications/me/read-all', 'any', ctx => {

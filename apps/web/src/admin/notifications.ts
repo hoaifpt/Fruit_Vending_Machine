@@ -69,3 +69,33 @@ export function unreadAnnouncement(previous: number | undefined, next: number): 
   const added = next - previous
   return added === 1 ? 'Có 1 thông báo mới.' : `Có ${added} thông báo mới.`
 }
+
+// ---- "Thông báo" page (every notification of the caller, paged, with filters in the URL)
+
+export const NOTIFICATIONS_PATH = '/admin/notifications'
+export const NOTIFICATION_TYPES = Object.keys(NOTIFICATION_TYPE_LABELS) as NotificationType[]
+export const NOTIFICATION_FILTER_KEYS = ['unread', 'type', 'machineId'] as const
+export interface NotificationFilters { unread: boolean; type: NotificationType | ''; machineId: string; page: number }
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** Filters of the page from the URL; an unknown type or a non-UUID machine is dropped (the API would answer 400). */
+export function readNotificationFilters(params: URLSearchParams): NotificationFilters {
+  const type = params.get('type') ?? ''
+  const machineId = (params.get('machineId') ?? '').trim()
+  const page = Number(params.get('page') ?? '')
+  return {
+    unread: params.get('unread') === 'true',
+    type: NOTIFICATION_TYPES.includes(type as NotificationType) ? type as NotificationType : '',
+    machineId: UUID.test(machineId) ? machineId : '',
+    page: Number.isSafeInteger(page) && page > 0 ? page : 0,
+  }
+}
+/** Query of GET /notifications/me for the page: only what is in effect (type and machineId: draft, BE spec 9f). */
+export function notificationListQuery(filters: NotificationFilters, size: number): NotificationQuery {
+  return {
+    page: filters.page, size,
+    ...(filters.unread ? { unreadOnly: true } : {}),
+    ...(filters.type ? { type: filters.type } : {}),
+    ...(filters.machineId ? { machineId: filters.machineId } : {}),
+  }
+}

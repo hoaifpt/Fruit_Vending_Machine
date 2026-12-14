@@ -177,3 +177,30 @@ test('read one (own only, idempotent), read all, unread filter and paging', asyn
   assert.equal((await notificationsApi.mine({ unreadOnly: true })).totalElements, 0)
   await assert.rejects(notificationsApi.mine({ size: 101 }), error => error instanceof ApiError && error.status === 400)
 })
+
+test('Thông báo page: filters from the URL, query only of what is in effect, Admin-only route in the menu', async () => {
+  const { NOTIFICATIONS_PATH, readNotificationFilters, notificationListQuery } = await import('../src/admin/notifications.ts')
+  const { matchRoute, canOpen } = await import('../src/admin/routes.ts')
+  const machine = '20000000-0000-0000-0000-000000000001'
+  const filters = readNotificationFilters(new URLSearchParams(`unread=true&type=ALERT&machineId=${machine}&page=2`))
+  assert.deepEqual(filters, { unread: true, type: 'ALERT', machineId: machine, page: 2 })
+  assert.deepEqual(notificationListQuery(filters, 20), { page: 2, size: 20, unreadOnly: true, type: 'ALERT', machineId: machine })
+  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1')), { unread: false, type: '', machineId: '', page: 0 })
+  assert.deepEqual(notificationListQuery(readNotificationFilters(new URLSearchParams()), 20), { page: 0, size: 20 })
+  const route = matchRoute(NOTIFICATIONS_PATH)
+  assert.equal(route.page, 'notifications')
+  assert.equal(canOpen(['ADMIN'], route), true)
+  assert.equal(canOpen(['STAFF'], route), false)
+})
+
+test('mock (draft, BE spec 9f): GET /notifications/me narrows by type and machine and names the machine', async () => {
+  const state = setup()
+  const every = await all(state, 'admin')
+  const alerts = (await notificationsApi.mine({ size: 100, type: 'ALERT' })).content
+  assert.ok(alerts.length > 0 && alerts.every(row => row.type === 'ALERT'))
+  assert.equal(alerts.length, every.filter(row => row.type === 'ALERT').length)
+  const ofMachine = (await notificationsApi.mine({ size: 100, machineId: MACHINE_2 })).content
+  assert.ok(ofMachine.length > 0 && ofMachine.every(row => row.machineId === MACHINE_2 && row.machineCode))
+  await assert.rejects(notificationsApi.mine({ type: 'NOPE' }), error => error instanceof ApiError && error.status === 400)
+  await assert.rejects(notificationsApi.mine({ machineId: 'x' }), error => error instanceof ApiError && error.status === 400)
+})

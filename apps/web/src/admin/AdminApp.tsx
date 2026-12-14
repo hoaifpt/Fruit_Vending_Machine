@@ -21,6 +21,7 @@ const MachineDetailPage = lazy(() => import('./pages/MachineDetailPage.tsx'))
 const BatchesPage = lazy(() => import('./pages/BatchesPage.tsx'))
 const InventoryPage = lazy(() => import('./pages/InventoryPage.tsx'))
 const InventoryBatchesPage = lazy(() => import('./pages/InventoryBatchesPage.tsx'))
+const NotificationsPage = lazy(() => import('./pages/NotificationsPage.tsx'))
 const InventoryHistoryPage = lazy(() => import('./pages/InventoryHistoryPage.tsx'))
 const OrdersPage = lazy(() => import('./pages/OrdersPage.tsx'))
 const OrderDetailPage = lazy(() => import('./pages/OrderDetailPage.tsx'))
@@ -95,6 +96,7 @@ function AdminApp() {
       batches: <BatchesPage />,
       inventory: <InventoryPage />,
       'inventory-batches': <InventoryBatchesPage />,
+      notifications: <NotificationsPage />,
       'inventory-history': <InventoryHistoryPage />,
       orders: <OrdersPage />,
       'order-detail': <OrderDetailPage orderId={id} />,

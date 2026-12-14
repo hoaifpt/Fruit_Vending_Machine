@@ -9,7 +9,7 @@ export type PageKey =
   | 'overview' | 'users' | 'products' | 'machines' | 'machine-detail' | 'batches' | 'inventory' | 'inventory-batches' | 'inventory-history'
   | 'orders' | 'order-detail' | 'payments' | 'payment-detail' | 'webhook-logs' | 'webhook-log-detail'
   | 'alerts' | 'alert-detail' | 'tickets' | 'ticket-detail' | 'ticket-restock' | 'maintenance-schedules' | 'refunds'
-  | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work' | 'audit-logs'
+  | 'revenue-report' | 'customer-reports' | 'customer-report-detail' | 'my-work' | 'audit-logs' | 'notifications'
 
 /** `roles` lists the roles that hold `permission` today (derived, for display and older callers). */
 export interface RouteMatch { page: PageKey; id?: string; permission: Permission; roles: readonly Role[] }
@@ -38,6 +38,8 @@ const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
   { pattern: /^\/admin\/inventory\/batches$/, page: 'inventory-batches', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/inventory\/history$/, page: 'inventory-history', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/alerts$/, page: 'alerts', permission: 'ALERT_READ' },
+  // Every notification of the caller (the bell shows the newest); Admin only, like the alerts it mostly carries.
+  { pattern: /^\/admin\/notifications$/, page: 'notifications', permission: 'ALERT_READ' },
   { pattern: /^\/admin\/alerts\/([^/]+)$/, page: 'alert-detail', permission: 'ALERT_READ' },
   // O3 (FE 7.1): /work-orders of api.yaml (backend #66); without WORK_ORDER_READ_ALL only the caller's own work orders.
   { pattern: /^\/admin\/tickets$/, page: 'tickets', permission: 'WORK_ORDER_READ_ASSIGNED' },
@@ -89,6 +91,7 @@ export const NAV: NavItem[] = [
   { to: '/admin/inventory', label: 'Tồn kho', group: 'Vận hành', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-batches', 'inventory-history'] },
   // ALERT_READ of api.yaml (backend #58, V17).
   { to: '/admin/alerts', label: 'Cảnh báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
+  { to: '/admin/notifications', label: 'Thông báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['notifications'] },
   // Work orders of backend #66.
   { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'], onSite: true },
   // Customer reports of backend #74 (ADMIN all, STAFF those of their work orders).

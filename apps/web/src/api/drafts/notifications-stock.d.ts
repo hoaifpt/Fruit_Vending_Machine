@@ -22,9 +22,16 @@ export type NotificationWithTarget = S['NotificationResponse'] & {
   targetId?: string | null
   /** e.g. "/admin/tickets?new=restock&machineId=…", "/admin/refunds?paymentId=…". */
   actionPath?: string | null
+  /** Draft (BE spec 9f): machine of the target, for the "Thông báo" page. */
+  machineId?: string | null
+  machineCode?: string | null
 }
 export interface NotificationPage { content: NotificationWithTarget[]; page: number; size: number; totalElements: number; totalPages: number }
-export interface NotificationQuery { unreadOnly?: boolean; page?: number; size?: number }
+export interface NotificationQuery {
+  unreadOnly?: boolean; page?: number; size?: number
+  /** Draft (BE spec 9f): one type / one machine, for the "Thông báo" page. */
+  type?: NotificationType; machineId?: string
+}
 
 /** GET / PUT /inventory-settings (ADMIN): the system-wide low-stock threshold (sellable bowls ≤ it raise LOW_STOCK). */
 export interface InventorySettings { defaultLowStockThreshold: number; updatedAt?: string | null; updatedBy?: { id?: string; fullName?: string | null } | null }
