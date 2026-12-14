@@ -349,4 +349,59 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         // Reading stays open to Staff (MAINTENANCE_PLAN_READ).
         assertThat(fixtures.api("GET", path(plan, null), null, staff.token(), 200).path("id").asText()).isEqualTo(plan.path("id").asText());
     }
+
+    // ---- issue #128: calendar repeat ----
+
+    JsonNode calendarPlan(UUID machine, String unit, int lead, LocalDate first) throws Exception {
+        var body = new java.util.HashMap<String, Object>(Map.of("machineId", machine, "title", "Lịch " + unit, "repeatUnit", unit, "leadDays", lead,
+                "defaultAssigneeId", staff.id()));
+        if (first != null) body.put("firstDueDate", first.toString());
+        return fixtures.api("POST", BASE, body, admin.token(), 201);
+    }
+
+    @Test
+    void plansRepeatByTheCalendarAndKeepIntervalDaysForOlderReaders() throws Exception {
+        UUID machine = machine();
+        var monthly = calendarPlan(machine, "MONTHLY", 3, null);
+        assertThat(monthly.path("repeatUnit").asText()).isEqualTo("MONTHLY");
+        assertThat(monthly.path("intervalDays").asInt()).isEqualTo(30);
+        assertThat(monthly.path("nextDueDate").asText()).isEqualTo(today().plusMonths(1).toString());
+        var withInterval = new java.util.HashMap<String, Object>(Map.of("machineId", machine, "title", "x", "repeatUnit", "WEEKLY", "intervalDays", 99,
+                "firstDueDate", today().plusDays(9).toString(), "defaultAssigneeId", staff.id()));
+        assertThat(fixtures.api("POST", BASE, withInterval, admin.token(), 201).path("intervalDays").asInt()).as("whatever was sent").isEqualTo(7);
+        // Unknown unit, no repetition at all, leadDays beyond the unit.
+        assertThat(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", "HOURLY", "defaultAssigneeId", staff.id()), admin.token(), 400)
+                .path("fieldErrors").has("repeatUnit")).isTrue();
+        fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "defaultAssigneeId", staff.id()), admin.token(), 400);
+        for (var limit : Map.of("DAILY", 1, "WEEKLY", 7, "MONTHLY", 28, "YEARLY", 31).entrySet())
+            assertThat(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", limit.getKey(), "leadDays", limit.getValue(),
+                    "firstDueDate", today().plusDays(40).toString(), "defaultAssigneeId", staff.id()), admin.token(), 400).path("fieldErrors").has("leadDays")).as(limit.getKey()).isTrue();
+        calendarPlan(machine, "YEARLY", 30, today().plusDays(60));
+        calendarPlan(machine, "WEEKLY", 6, today().plusDays(60));
+
+        // PATCH intervalDays only goes back to every N days; repeatUnit sets intervalDays.
+        var patched = fixtures.api("PATCH", path(monthly, null), Map.of("version", monthly.path("version").asLong(), "intervalDays", 10), admin.token(), 200);
+        assertThat(patched.path("repeatUnit").isNull()).isTrue();
+        assertThat(patched.path("intervalDays").asInt()).isEqualTo(10);
+        var back = fixtures.api("PATCH", path(monthly, null), Map.of("version", patched.path("version").asLong(), "repeatUnit", "YEARLY"), admin.token(), 200);
+        assertThat(back.path("repeatUnit").asText()).isEqualTo("YEARLY");
+        assertThat(back.path("intervalDays").asInt()).isEqualTo(365);
+
+        // Completed: next = completion day + 1 month; cancelled: next = the occurrence + 1 month. A plan without a unit is unchanged.
+        var done = calendarPlan(machine(), "MONTHLY", 0, today());
+        scheduler.runOnce(clock.instant());
+        complete((UUID) workOrders(done).getFirst().get("id"), staff.token());
+        assertThat(nextDue(done)).isEqualTo(today().plusMonths(1));
+        var cancelled = calendarPlan(machine(), "WEEKLY", 0, today());
+        scheduler.runOnce(clock.instant());
+        var generated = fixtures.api("GET", "/api/v1/work-orders/" + workOrders(cancelled).getFirst().get("id"), null, admin.token(), 200);
+        fixtures.api("POST", "/api/v1/work-orders/" + generated.path("id").asText() + "/cancel",
+                Map.of("reason", "Bỏ tuần này", "version", generated.path("version").asLong()), admin.token(), 200);
+        assertThat(nextDue(cancelled)).isEqualTo(today().plusWeeks(1));
+        var old = plan(machine(), 10, 0, today(), staff.id());
+        assertThat(old.path("repeatUnit").isNull()).isTrue();
+        scheduler.runOnce(clock.instant());
+        complete((UUID) workOrders(old).getFirst().get("id"), staff.token());
+        assertThat(nextDue(old)).isEqualTo(today().plusDays(10));
+    }
 }

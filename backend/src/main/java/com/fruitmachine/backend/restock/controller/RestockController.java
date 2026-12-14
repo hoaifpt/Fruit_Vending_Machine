@@ -41,7 +41,7 @@ public class RestockController {
             + "(RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and "
             + "loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, "
             + "DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, "
-            + "EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, USE_CLOSE_UPPER.";
+            + "EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, BATCH_NOT_LINE_BATCH, BATCH_REQUIRED, BATCH_SALE_BLOCKED.";
 
     private final RestockSuggestionService suggestions;
     private final RestockPlanningService planning;
@@ -119,8 +119,9 @@ public class RestockController {
 
     @PostMapping(value = "/api/v1/work-orders/{id}/restock-lines/{lineId}/loads", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_RESTOCK_EXECUTE)
-    @Operation(operationId = "loadRestockLine", summary = "Load bowls against a restock line (machines without a remote upper gate)",
-            description = "Issue #118: kept for one release; 409 USE_CLOSE_UPPER when the machine runs firmware 0.4.0 or newer: the loads are sent with CLOSE_UPPER. "
+    @Operation(operationId = "loadRestockLine", summary = "Load bowls against a restock line",
+            description = "Issue #128: the line's batch is loaded: the chosen one (another batchId: 409 BATCH_NOT_LINE_BATCH; none sent: the chosen one), else the "
+                    + "batch sent, else the FEFO default (none: 409 BATCH_REQUIRED). May be called many times (adds up). "
                     + "RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation "
                     + "hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is "
                     + "409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.")

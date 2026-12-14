@@ -770,4 +770,4 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
   nothing is booked, NEEDS_RECONCILIATION. Effect lock order: machine command lock, command, Order, Product, Batch, Slot, InventoryItems, RestockLine.
 - The order of the bowls in a column always comes from `findHeadCandidates` (database order), never from comparing UUIDs in Java.
 - `TaskScope`: openings need a task (or a restock line), closes never; FEED_ONE is also free while the selling position is empty.
-- `FirmwareVersion`: column controls from 0.5.0; the upper gate (and USE_CLOSE_UPPER on the loads endpoint) from 0.4.0.
+- `FirmwareVersion`: column controls from 0.5.0; the upper gate from 0.4.0. Issue #128: the loads endpoint works on every firmware again (USE_CLOSE_UPPER removed); CLOSE_UPPER with loads still works.

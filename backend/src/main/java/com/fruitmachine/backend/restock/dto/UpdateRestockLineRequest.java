@@ -12,7 +12,24 @@ import java.util.UUID;
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record UpdateRestockLineRequest(
         @Min(0) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class) @Schema(types = {"integer", "null"}, minimum = "0", maximum = "1000") Integer plannedQuantity,
-        @Schema(types = {"string", "null"}, format = "uuid") UUID productId) {
+        @Schema(types = {"string", "null"}, format = "uuid") UUID productId,
+        @Schema(implementation = UUID.class, types = {"string", "null"}, format = "uuid", description = "Issue #128: the batch to load; null clears the choice (FEFO default), left out keeps it. "
+                + "A new productId without batchId clears it.") com.fasterxml.jackson.databind.JsonNode batchId) {
+    /** Sent at all (a value or null). */
+    public boolean batchSent() {
+        return batchId != null;
+    }
+
+    /** The batch sent; null when cleared. */
+    public UUID batch() {
+        if (batchId == null || batchId.isNull()) return null;
+        try {
+            return UUID.fromString(batchId.asText());
+        } catch (IllegalArgumentException ex) {
+            throw new com.fruitmachine.backend.common.exception.BadRequestException("batchId must be a UUID or null", java.util.Map.of("batchId", "UUID or null"));
+        }
+    }
+
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new IllegalArgumentException("Unknown request field");

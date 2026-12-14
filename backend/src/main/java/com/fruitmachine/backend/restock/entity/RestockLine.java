@@ -39,6 +39,15 @@ public class RestockLine extends UpdatedEntity {
     @JoinColumn(name = "product_id", insertable = false, updatable = false)
     private Product product;
 
+    /** Issue #128: the batch the Administrator chose; null = the FEFO default when loading. */
+    @Column(name = "batch_id")
+    private UUID batchId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @Setter(AccessLevel.NONE)
+    @JoinColumn(name = "batch_id", insertable = false, updatable = false)
+    private com.fruitmachine.backend.product.entity.ProductBatch batch;
+
     @Column(name = "planned_quantity", nullable = false)
     private int plannedQuantity;
 

@@ -11,7 +11,8 @@ import java.util.UUID;
 
 @Schema(description = "Bowls physically loaded into the line's column from one batch.", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record RestockLoadRequest(
-        @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") UUID batchId,
+        @Schema(types = {"string", "null"}, format = "uuid", description = "Issue #128: left out = the line's batch (chosen, else the FEFO default). Another batch "
+                + "than the chosen one: 409 BATCH_NOT_LINE_BATCH.") UUID batchId,
         @NotNull @Min(1) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1", maximum = "1000", example = "4") Integer quantity,
         @Schema(types = {"boolean", "null"}, description = "Load anyway although the batch expires earlier than bowls already in the column "

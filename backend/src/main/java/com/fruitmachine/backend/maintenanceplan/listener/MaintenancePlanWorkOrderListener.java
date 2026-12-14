@@ -37,7 +37,7 @@ public class MaintenancePlanWorkOrderListener {
             if (order == null || order.getMaintenancePlanId() == null || order.getCompletedAt() == null) return;
             MaintenancePlan plan = plans.findForUpdateById(order.getMaintenancePlanId()).orElseThrow();
             plan.setLastCompletedAt(order.getCompletedAt());
-            advance(plan, calendar.dayOf(order.getCompletedAt()).plusDays(plan.getIntervalDays()));
+            advance(plan, com.fruitmachine.backend.maintenanceplan.service.PlanSchedule.next(plan, calendar.dayOf(order.getCompletedAt())));
         } catch (RuntimeException ex) {
             log.error("Next due date after work order {} could not be computed", event.workOrderId(), ex);
         }
@@ -50,7 +50,7 @@ public class MaintenancePlanWorkOrderListener {
             WorkOrder order = workOrders.findById(event.workOrderId()).orElse(null);
             if (order == null || order.getMaintenancePlanId() == null || order.getScheduledFor() == null) return;
             MaintenancePlan plan = plans.findForUpdateById(order.getMaintenancePlanId()).orElseThrow();
-            advance(plan, order.getScheduledFor().plusDays(plan.getIntervalDays()));
+            advance(plan, com.fruitmachine.backend.maintenanceplan.service.PlanSchedule.next(plan, order.getScheduledFor()));
         } catch (RuntimeException ex) {
             log.error("Next due date after cancelled work order {} could not be computed", event.workOrderId(), ex);
         }

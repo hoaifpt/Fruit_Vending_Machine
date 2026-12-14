@@ -1,6 +1,5 @@
 package com.fruitmachine.backend.restock.service;
 
-import com.fruitmachine.backend.machine.service.FirmwareVersion;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -53,7 +52,8 @@ public class RestockExecutionService {
     public static final String EXPIRY_INVERSION = "EXPIRY_INVERSION";
     public static final String WORK_ORDER_NOT_IN_PROGRESS = "WORK_ORDER_NOT_IN_PROGRESS";
 
-    public static final String USE_CLOSE_UPPER = "USE_CLOSE_UPPER";
+    /** Issue #128: the line has a chosen batch and the load names another. */
+    public static final String BATCH_NOT_LINE_BATCH = "BATCH_NOT_LINE_BATCH";
 
     private final RestockLineRepository lines;
     private final RestockQueries queries;
@@ -77,19 +77,17 @@ public class RestockExecutionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Restock line not found"));
         // Unlocked read for the lock order only: detach it, so the row lock below reads the current loaded_quantity.
         entityManager.detach(plan);
-        UUID batchProduct = batches.findProductIdById(request.batchId()).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+        UUID batchId = lineBatch(plan, request.batchId());
+        UUID batchProduct = batches.findProductIdById(batchId).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
         // Global loading order: Product -> Batch -> Machine -> Slot, then the work order and its line.
         var product = products.findForUpdateById(batchProduct).orElseThrow();
-        var batch = batches.findForUpdateById(request.batchId()).orElseThrow();
+        var batch = batches.findForUpdateById(batchId).orElseThrow();
         var machine = machines.findForUpdateById(plan.getMachineId()).orElseThrow();
         var slot = slots.findForUpdateById(plan.getSlotId()).orElseThrow();
         WorkOrder order = workOrders.lockForExecution(workOrderId);
         RestockPlanningService.requireRestock(order);
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
             throw RestockPlanningService.conflict(WORK_ORDER_NOT_IN_PROGRESS, "check in before loading (status " + order.getStatus() + ")");
-        // Issue #118: where the upper gate opens on command, the loads are entered when it is closed.
-        if (FirmwareVersion.hasUpperGate(machine.getFirmwareVersion()))
-            throw RestockPlanningService.conflict(USE_CLOSE_UPPER, "open the upper gate (OPEN_UPPER), load, and send the loads with CLOSE_UPPER");
         RestockLine line = lines.findForUpdateById(lineId).orElseThrow();
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
 
@@ -119,6 +117,22 @@ public class RestockExecutionService {
                 JsonNodeFactory.instance.objectNode().put("lineId", line.getId().toString()).put("batchId", batch.getId().toString())
                         .put("batchCode", batch.getBatchCode()).put("quantity", loaded.size()).put("slotCode", slot.getSlotCode()));
         return new RestockLoadResponse(views.line(line.getId()), loaded.size(), loaded.stream().map(InventoryItem::getId).toList());
+    }
+
+    /**
+     * Issue #128: the batch of a load: the line's chosen batch (another one is 409 BATCH_NOT_LINE_BATCH), else the one sent, else the FEFO default.
+     * Shared with the loads of CLOSE_UPPER.
+     */
+    public UUID lineBatch(RestockLine line, UUID requested) {
+        if (line.getBatchId() != null) {
+            if (requested != null && !requested.equals(line.getBatchId()))
+                throw RestockPlanningService.conflict(BATCH_NOT_LINE_BATCH, "this line is loaded from its chosen batch; the Administrator changes the line to load another");
+            return line.getBatchId();
+        }
+        if (requested != null) return requested;
+        var fallback = views.defaultBatches(java.util.List.of(line.getProductId())).get(line.getProductId());
+        if (fallback == null) throw RestockPlanningService.conflict(RestockLoads.BATCH_REQUIRED, "no batch of this product can be loaded; register one or send batchId");
+        return fallback.getId();
     }
 
     private static UUID currentUser() {

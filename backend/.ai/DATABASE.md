@@ -688,3 +688,11 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - New task columns: expected_count, reported_count, result_note (the result; reported_count only on DONE tasks), inspected_count, inspection_note, inspected_at,
   inspected_by (the inspection; count and time together, note required), count_mismatch.
 - work_order_events: TASK_INSPECTED, TASK_RESULT.
+
+## 48. Issue #128 — V45 line batch, plan repeat unit, batch stock index
+
+- `restock_lines.batch_id` (nullable FK product_batches, ON DELETE RESTRICT, partial index ix_restock_lines_batch): the batch the Administrator chose; null =
+  the FEFO default (first row of RestockQueries.loadableBatches, the batch suggested for restocking). Existing lines stay null.
+- `maintenance_plans.repeat_unit` VARCHAR(16), CHECK DAILY / WEEKLY / MONTHLY / YEARLY or null. With a unit interval_days holds 1 / 7 / 30 / 365 for older
+  readers; the next due date is computed by PlanSchedule (plusDays / Weeks / Months / Years). Existing plans stay null (every interval_days).
+- `ix_inventory_items_batch_status (batch_id, status)` for GET /api/v1/inventory/batch-stock (grouped in SQL, paged with LIMIT / OFFSET).

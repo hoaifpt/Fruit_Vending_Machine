@@ -1,26 +1,29 @@
-# Issue #125 — [BE] Staff Flow Alignment with the Frontend – Part 2: Task Types, Plain Gate Closing, Inspection and Result
+# Issue #128 — [BE] Staff Flow Alignment with the Frontend – Part 3: Batch per Restock Line, Batch Stock, Calendar Plans
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/125
-Branch: feature/125-staff-flow-part2 (from origin/dev 1f2b84a), git worktree ../backend-125.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/128
+Branch: feature/128-staff-flow-part3 (from origin/dev ce3058a), git worktree ../backend-128.
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- V44 (DATABASE.md §47): job names, result and inspection columns, events.
-- Every control on a column with an OPEN task or restock line; INSPECTION_REQUIRED before opening a REMOVE_DAMAGED column; plain closes change no stock;
-  counts with a close on a column with a result task → 409 USE_TASK_RESULT (a jammed bowl still leaves with CLOSE_LOWER).
-- POST …/tasks/{taskId}/inspection and …/result; /done RESULT_REQUIRED, GATE_SERVICE with the gates closed; reopen refused after a result.
-- Auto-done only for REFILL and REMOVE_JAMMED; head_ready false after a result when the lower gate closed last and bowls are left.
-- Task response: needsResult, expectedCount, reportedCount, resultNote, inspectedCount, inspectionNote, countMismatch; restock removedByReason counts results.
+- V45 (DATABASE.md §48).
+- Restock lines: POST / PATCH take batchId (PATCH null clears, left out keeps; a new productId without batchId clears). 409 BATCH_PRODUCT_MISMATCH,
+  BATCH_EXPIRED (expires within the reservation hold), BATCH_SALE_BLOCKED; LINE_ALREADY_LOADED as before. Line view: batchId, batchCode, batchExpiresAt,
+  batchChosen (chosen, else the FEFO default; no loadable batch → nulls). Suggestions unchanged.
+- Loads: chosen batch; another batchId → 409 BATCH_NOT_LINE_BATCH; no chosen batch → batchId sent or the FEFO default (none → 409 BATCH_REQUIRED).
+  RestockLoadRequest.batchId optional. Loads sent with CLOSE_UPPER follow the same chosen-batch rule.
+- GET /api/v1/inventory/batch-stock and /batch-stock/summary (INVENTORY_READ, BatchStockService, SQL grouped and paged; EXPIRING_SOON = 2 days).
+- Plans: repeatUnit on create / PATCH / response, leadDays limits per unit (DAILY 0, WEEKLY 6, MONTHLY 27, YEARLY 30; none: < intervalDays) with
+  fieldErrors.leadDays, unknown unit fieldErrors.repeatUnit; PlanSchedule.next for the first due date, after DONE and after CANCELLED.
+  The plan controller now validates bodies with @Valid (field errors keyed by field name).
 
 ## Decisions / deviations
-- An OPEN REMOVE / CLEAR_JAM whose job name is already used in its work order and column stops V44 with a message (none expected).
-- expectedCount of EMPTY_COLUMN / REMOVE_EXPIRED / blocked batch counts AVAILABLE and EXPIRED bowls only (what a result may remove).
-- The command reason of a REMOVE task without a type of its own is RESTOCK (issue: "RESTOCK otherwise"); without any task, INSPECTION outside a restock.
-- The result's removals reference the task (as manual removals do), so the work log counts them in slots[].removed.
+- #118's 409 USE_CLOSE_UPPER on POST …/restock-lines/{lineId}/loads is removed: the frontend loads lines through that endpoint (issue §2), whatever the firmware.
+- The FEFO default is the same query as suggestedBatchId (loadable at the end of the business day), so the line view and the suggestion agree.
+- "Expired" in batch-stock means expiresAt <= now; summary boxesExpiringSoon = not expired, expiresAt <= now + 2 days.
 
 ## Non-goals
-Firmware 0.5.0; Part 3 (restock line batches, batch stock, plan units); frontend changes.
+Frontend changes; firmware.
 
 ## Status and verification
 See HANDOFF.md.

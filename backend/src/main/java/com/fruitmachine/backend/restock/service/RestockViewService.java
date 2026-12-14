@@ -26,6 +26,8 @@ public class RestockViewService implements WorkOrderSummaryProvider {
     private final RestockLineRepository lines;
     private final RestockQueries queries;
     private final WorkOrderService workOrders;
+    private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
+    private final java.time.Clock clock;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
@@ -71,8 +73,24 @@ public class RestockViewService implements WorkOrderSummaryProvider {
         Map<UUID, List<RestockLineResponse.RestockLoad>> loads = lines.loads(planned.stream().map(RestockLine::getId).toList()).stream()
                 .collect(Collectors.groupingBy(RestockLineRepository.Load::getLineId, LinkedHashMap::new, Collectors.mapping(l -> new RestockLineResponse.RestockLoad(
                         l.getBatchId(), l.getBatchCode(), l.getQuantity(), l.getLoadedAt(), l.getActorId(), l.getActorName()), Collectors.toList())));
-        return planned.stream().map(l -> new RestockLineResponse(l.getId(), l.getWorkOrderId(), l.getSlotId(), l.getSlot().getSlotCode(), l.getProductId(),
-                l.getProduct().getName(), l.getPlannedQuantity(), l.getLoadedQuantity(), l.getVarianceReason(), loads.getOrDefault(l.getId(), List.of()))).toList();
+        Map<UUID, RestockQueries.LoadableBatch> defaults = defaultBatches(planned.stream().filter(l -> l.getBatchId() == null).map(RestockLine::getProductId).distinct().toList());
+        return planned.stream().map(l -> {
+            var chosen = l.getBatch();
+            var fallback = chosen == null ? defaults.get(l.getProductId()) : null;
+            return new RestockLineResponse(l.getId(), l.getWorkOrderId(), l.getSlotId(), l.getSlot().getSlotCode(), l.getProductId(),
+                    l.getProduct().getName(), l.getPlannedQuantity(), l.getLoadedQuantity(), l.getVarianceReason(), loads.getOrDefault(l.getId(), List.of()),
+                    chosen != null ? chosen.getId() : fallback == null ? null : fallback.getId(),
+                    chosen != null ? chosen.getBatchCode() : fallback == null ? null : fallback.getBatchCode(),
+                    chosen != null ? chosen.getExpiresAt() : fallback == null ? null : fallback.getExpiresAt(), chosen != null);
+        }).toList();
+    }
+
+    /** Issue #128: the FEFO default per product, the batch suggested for restocking (suggestedBatchId). */
+    public Map<UUID, RestockQueries.LoadableBatch> defaultBatches(List<UUID> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        Map<UUID, RestockQueries.LoadableBatch> first = new java.util.HashMap<>();
+        for (var batch : queries.loadableBatches(productIds, calendar.dayEnd(calendar.today(clock.instant())))) first.putIfAbsent(batch.getProductId(), batch);
+        return first;
     }
 
     @Override

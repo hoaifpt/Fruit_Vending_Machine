@@ -17,8 +17,11 @@ public record CreateMaintenancePlanRequest(
         @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") UUID machineId,
         @NotBlank @Size(max = 200) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 200, example = "Vệ sinh khoang lạnh") String title,
         @Size(max = 2000) @Schema(types = {"string", "null"}, maxLength = 2000, example = "Lau khay, kiểm tra gioăng") String instructions,
-        @NotNull @Min(1) @Max(365) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1", maximum = "365", example = "7") Integer intervalDays,
+        @Min(1) @Max(365) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
+        @Schema(types = {"integer", "null"}, minimum = "1", maximum = "365", example = "7", description = "Every N days; required without repeatUnit. With repeatUnit it is stored as "
+                + "1 / 7 / 30 / 365.") Integer intervalDays,
+        @Schema(types = {"string", "null"}, allowableValues = {"DAILY", "WEEKLY", "MONTHLY", "YEARLY"}, description = "Issue #128: repeat by the calendar "
+                + "(MONTHLY 31/01 -> 28/02). Other values: 400 fieldErrors.repeatUnit.") String repeatUnit,
         @Min(0) @Max(30) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(types = {"integer", "null"}, minimum = "0", maximum = "30", description = "Days before the due date the work order is created; < intervalDays. Default 0.", example = "1") Integer leadDays,
         @JsonFormat(pattern = "HH:mm") @Schema(types = {"string", "null"}, pattern = "^[0-2][0-9]:[0-5][0-9]$", description = "Default 17:00.", example = "17:00") LocalTime dueTime,

@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.maintenanceplan.service;
 
+import com.fruitmachine.backend.maintenanceplan.enums.RepeatUnit;
 import java.util.Set;
 import org.springframework.data.domain.Sort;
 import com.fruitmachine.backend.common.request.PageQuery;
@@ -77,15 +78,19 @@ public class MaintenancePlanService {
         var machine = machines.findById(request.machineId()).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
         if (machine.getStatus() == MachineStatus.INACTIVE) throw new ConflictException(MACHINE_INACTIVE + ": plans need an ACTIVE or MAINTENANCE machine");
         int lead = request.leadDays() == null ? 0 : request.leadDays();
-        requireLead(lead, request.intervalDays());
+        RepeatUnit unit = repeatUnit(request.repeatUnit());
+        if (unit == null && request.intervalDays() == null) throw new BadRequestException("intervalDays or repeatUnit is required", Map.of("intervalDays", "required without repeatUnit"));
+        int interval = unit != null ? unit.intervalDays() : request.intervalDays();
+        requireLead(lead, unit, interval);
         LocalDate today = calendar.today();
-        LocalDate first = request.firstDueDate() == null ? today.plusDays(request.intervalDays()) : request.firstDueDate();
+        LocalDate first = request.firstDueDate() == null ? PlanSchedule.next(unit, interval, today) : request.firstDueDate();
         if (first.isBefore(today)) throw new BadRequestException("firstDueDate must be today or later (" + today + ", " + calendar.zone().getId() + ")");
         var plan = new MaintenancePlan();
         plan.setMachineId(machine.getId());
         plan.setTitle(request.title());
         plan.setInstructions(request.instructions());
-        plan.setIntervalDays(request.intervalDays());
+        plan.setIntervalDays(interval);
+        plan.setRepeatUnit(unit);
         plan.setLeadDays(lead);
         plan.setDueTime(request.dueTime() == null ? LocalTime.of(17, 0) : request.dueTime().withSecond(0).withNano(0));
         plan.setPriority(request.priority() == null ? WorkOrderPriority.NORMAL : request.priority());
@@ -112,9 +117,17 @@ public class MaintenancePlanService {
             plan.setTitle(request.title().strip());
         }
         if (request.instructions() != null) plan.setInstructions(request.instructions().isBlank() ? null : request.instructions().strip());
-        if (request.intervalDays() != null) plan.setIntervalDays(request.intervalDays());
+        // Issue #128: a calendar unit sets intervalDays; intervalDays alone goes back to every N days.
+        if (request.repeatUnit() != null) {
+            RepeatUnit unit = repeatUnit(request.repeatUnit());
+            plan.setRepeatUnit(unit);
+            plan.setIntervalDays(unit.intervalDays());
+        } else if (request.intervalDays() != null) {
+            plan.setRepeatUnit(null);
+            plan.setIntervalDays(request.intervalDays());
+        }
         if (request.leadDays() != null) plan.setLeadDays(request.leadDays());
-        requireLead(plan.getLeadDays(), plan.getIntervalDays());
+        requireLead(plan.getLeadDays(), plan.getRepeatUnit(), plan.getIntervalDays());
         if (request.dueTime() != null) plan.setDueTime(request.dueTime().withSecond(0).withNano(0));
         if (request.priority() != null) plan.setPriority(request.priority());
         if (Boolean.TRUE.equals(request.clearDefaultAssignee()))
@@ -301,7 +314,7 @@ public class MaintenancePlanService {
                     : MaintenancePlanGenerator.isDue(p.getNextDueDate(), p.getLeadDays(), today) ? now
                     : calendar.dayStart(p.getNextDueDate().minusDays(p.getLeadDays()));
             return new MaintenancePlanResponse(p.getId(), p.getMachineId(), p.getMachine().getCode(), p.getMachine().getName(), p.getTitle(),
-                    p.getInstructions(), p.getIntervalDays(), p.getLeadDays(), p.getDueTime(), p.getPriority(), user(p.getDefaultAssignee()),
+                    p.getInstructions(), p.getIntervalDays(), p.getRepeatUnit(), p.getLeadDays(), p.getDueTime(), p.getPriority(), user(p.getDefaultAssignee()),
                     p.getNextDueDate(), p.isActive(), p.getNextDueDate().isBefore(today) && current == null,
                     current == null ? null : new MaintenancePlanResponse.PlanWorkOrder(current.getId(), current.getCode(), current.getStatus()),
                     p.getLastCompletedAt(), user(p.getCreatedBy()), checklists.getOrDefault(p.getId(), List.of()),
@@ -318,8 +331,20 @@ public class MaintenancePlanService {
         return plans.findForUpdateById(id).orElseThrow(MaintenancePlanService::missing);
     }
 
-    private static void requireLead(int lead, int interval) {
-        if (lead >= interval) throw new BadRequestException("leadDays must be smaller than intervalDays");
+    private static void requireLead(int lead, RepeatUnit unit, int interval) {
+        if (unit != null && lead > unit.maxLeadDays())
+            throw new BadRequestException("leadDays is too large for a " + unit + " plan", Map.of("leadDays", "at most " + unit.maxLeadDays() + " for " + unit));
+        if (unit == null && lead >= interval)
+            throw new BadRequestException("leadDays must be smaller than intervalDays", Map.of("leadDays", "smaller than intervalDays"));
+    }
+
+    private static RepeatUnit repeatUnit(String value) {
+        if (value == null) return null;
+        try {
+            return RepeatUnit.valueOf(value.strip().toUpperCase(java.util.Locale.ROOT));
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("Unknown repeatUnit", Map.of("repeatUnit", "DAILY, WEEKLY, MONTHLY or YEARLY"));
+        }
     }
 
     /** Issue #101: an ACTIVE user with WORK_ORDER_EXECUTE, and MAINTENANCE_COMMAND_EXECUTE when the plan has tasks. */
@@ -332,7 +357,7 @@ public class MaintenancePlanService {
 
     private static ObjectNode snapshot(MaintenancePlan plan) {
         return JsonNodeFactory.instance.objectNode().put("title", plan.getTitle()).put("instructions", plan.getInstructions())
-                .put("intervalDays", plan.getIntervalDays()).put("leadDays", plan.getLeadDays()).put("dueTime", plan.getDueTime().toString())
+                .put("intervalDays", plan.getIntervalDays()).put("repeatUnit", plan.getRepeatUnit() == null ? null : plan.getRepeatUnit().name()).put("leadDays", plan.getLeadDays()).put("dueTime", plan.getDueTime().toString())
                 .put("priority", plan.getPriority().name())
                 .put("defaultAssigneeId", plan.getDefaultAssignee() == null ? null : plan.getDefaultAssignee().getId().toString())
                 .put("nextDueDate", plan.getNextDueDate().toString()).put("active", plan.isActive());
