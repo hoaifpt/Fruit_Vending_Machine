@@ -49,8 +49,8 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
             assertThat(page.path("content")).hasSize(2);
         }
         UUID item = TestDataFactory.id(loaded.path("items").get(0));
-        // Issues #89, #104, #124: removal by hand under an IN_PROGRESS work order of the machine, by a manager (ADMIN) only.
-        UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, stock.machineId(), staff.id());
+        // Issues #89, #124, #132: removal by hand under an IN_PROGRESS work order of the machine, by the Admin as its assignee.
+        UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, stock.machineId(), admin.id());
         var removal = Map.of("workOrderId", workOrder.toString(), "reason", "Confirmed physical removal");
         if (!useAdmin) fixtures.response("POST", "/api/v1/inventory/"+item+"/remove", removal, staff.token(), 403);
         fixtures.api("POST", "/api/v1/inventory/"+item+"/remove", removal, admin.token(), 200);

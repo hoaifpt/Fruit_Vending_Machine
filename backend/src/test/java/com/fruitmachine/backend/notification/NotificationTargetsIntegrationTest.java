@@ -422,11 +422,13 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(mine(admin, NotificationType.COMMAND_ATTENTION)).as("only the requester").isEmpty();
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile", Map.of("outcome", "NOT_DONE"), staff.token(), 200);
 
-        // Requested by an Admin under the Staff member's work order: the Admin page.
+        // Requested by an Admin who took the work order over (issue #132): the Admin page.
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), order);
         var byAdmin = command(machine, column, Map.of("operation", "CLOSE_UPPER", "workOrderId", order), admin);
         event(machine, byAdmin, "ABORTED");
         assertNotification(only(admin, NotificationType.COMMAND_ATTENTION), NotificationTargetType.MAINTENANCE_COMMAND, id(byAdmin), "/admin/tickets/" + order);
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(byAdmin) + "/reconcile", Map.of("outcome", "NOT_DONE"), admin.token(), 200);
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", staff.id(), order);
 
         var empty = command(machine, column, Map.of("operation", "OPEN_ALL", "workOrderId", order), staff);
         event(machine, empty, "ACCEPTED");

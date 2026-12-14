@@ -1,3 +1,15 @@
+# Chat handoff - Issue #132, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/132, only the assignee executes a work order.
+Branch feature/132-assignee-only-executes from origin/dev e22e474. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1047 tests, 0 failures (new WorkOrderAssigneeOnlyIntegrationTest). Adapted: MaintenanceCommand, WorkOrderTask, InventoryManagement, WorkOrder, WorkOrderCheckInOut, HandOver, NotificationTargets, KioskCatalog, OrderConcurrency, CoreManagementFlow integration tests. api.yaml synced.
+Checkboxes of #132 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #130, 2026-12-14
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

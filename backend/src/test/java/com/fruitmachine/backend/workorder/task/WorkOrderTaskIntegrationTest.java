@@ -399,6 +399,13 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         if (assignee) jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), rig.workOrder());
         String token = admin.token();
         var other = fixtures.staff(admin.token(), PASSWORD);
+        if (!assignee) {
+            // Issue #132: the Admin does not act for the assignee; they reassign the work order to themself first.
+            assertThat(code(command(rig, rig.a(), op("OPEN_LOWER"), 403, token))).isEqualTo("NOT_ASSIGNEE");
+            assertThat(code(fixtures.response("POST", "/api/v1/inventory/" + bowls(rig.a()).getFirst() + "/remove", Map.of("workOrderId", rig.workOrder()), token, 403)))
+                    .isEqualTo("NOT_ASSIGNEE");
+            return;
+        }
 
         // Task scope (#93) applies to the Admin too.
         for (var body : List.of(op("OPEN_LOWER"), op("OPEN_ALL"), op("OPEN_UPPER")))
@@ -576,7 +583,10 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(removal.path("taskId").isNull()).isTrue();
         assertThat(removal.path("reason").asText()).isEqualTo("INSPECTION");
         complete(legacyRig, removal);
+        // Removal by hand is the Admin's (issue #124), as the assignee (issue #132).
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), legacy);
         fixtures.api("POST", "/api/v1/inventory/" + bowls(rig.a()).getFirst() + "/remove", Map.of("workOrderId", legacy, "reason", "Rơi vỡ"), admin.token(), 200);
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", staff.id(), legacy);
         assertThat(fixtures.api("GET", wo(legacy, null), null, staff.token(), 200).path("legacyColumnScope").asBoolean()).isTrue();
     }
 }

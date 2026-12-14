@@ -388,7 +388,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
 
     /** Marking a task is the assignee's statement about their work; a manager acting for them is not enough (unlike column operations, #104). */
     private static void requireAssignee(WorkOrder order, User actor) {
-        if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw new ResourceNotFoundException("Work order not found");
+        com.fruitmachine.backend.workorder.service.WorkOrderAccess.requireAssignee(order, actor.getId());
     }
 
     private WorkOrderTaskResponse single(WorkOrder order, UUID taskId) {

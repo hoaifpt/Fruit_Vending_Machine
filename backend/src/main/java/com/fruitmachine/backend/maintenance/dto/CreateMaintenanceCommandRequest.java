@@ -37,7 +37,7 @@ public record CreateMaintenanceCommandRequest(
         @Valid @Size(max = 50) @Schema(types = {"array", "null"}, description = "CLOSE_UPPER only, may be left out or empty: the bowls loaded per restock line of this slot, in "
                 + "loading order (403 without RESTOCK_EXECUTE).") List<@NotNull @Valid MaintenanceLoadInput> loads,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #89, required: the IN_PROGRESS work order of this machine; the caller is its "
-                + "assignee or a manager (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 "
+                + "assignee (issue #132; missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE, or 404 when they cannot see it; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 "
                 + "WORK_ORDER_NOT_IN_PROGRESS).", format = "uuid") UUID workOrderId,
         @Schema(description = "Issue #93, optional: the task of this work order and slot the control is used for, when several fit. Without it the backend picks one. "
                 + "An opening no OPEN task allows is 409 OPERATION_NOT_IN_TASKS; closing is always allowed.",

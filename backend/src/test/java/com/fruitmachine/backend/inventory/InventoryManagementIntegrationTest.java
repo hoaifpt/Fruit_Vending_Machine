@@ -84,8 +84,8 @@ class InventoryManagementIntegrationTest {
         adminToken = login("ADMIN"); staffToken = login("STAFF"); rolelessToken = login("");
         product = product(); batch = batch(product, 12);
         machine = machine(); otherMachine = machine(); slot = slot(machine, 6); otherSlot = slot(otherMachine, 6);
-        // Issue #89: manual removal is Staff work under an IN_PROGRESS work order of the machine assigned to that Staff member.
-        workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine.getId(), staffId);
+        // Issue #89: manual removal is done under an IN_PROGRESS work order of the machine; issue #124: by the Admin; issue #132: as its assignee.
+        workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine.getId(), adminId);
     }
     String removal(String reason) throws Exception { return removal(workOrder, reason); }
     String removal(UUID workOrderId, String reason) throws Exception {
@@ -244,18 +244,18 @@ class InventoryManagementIntegrationTest {
         mvc.perform(auth(post(PATH+"/"+id+"/remove"),adminToken).contentType("application/json").content(removal("test"))).andExpect(status().isConflict());
         assertThat(items.findById(id).orElseThrow().getStatus()).isEqualTo(InventoryStatus.valueOf(value)); assertThat(countHistory()).isZero(); assertThat(summary()).isEqualTo(before);
     }
-    @Test void manualRemovalNeedsAnInProgressWorkOrderOfTheBowlsMachineAsItsAssigneeOrAManager() throws Exception {
+    @Test void manualRemovalNeedsAnInProgressWorkOrderOfTheBowlsMachineAsItsAssignee() throws Exception {
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
         String path=PATH+"/"+id+"/remove";
         mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(null,"no work order")))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_REQUIRED")));
         UUID firstStaffId=staffId; String otherStaff=login("STAFF"); UUID otherStaffId=staffId; staffId=firstStaffId;
         UUID theirs=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,machine.getId(),otherStaffId);
-        UUID elsewhere=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,otherMachine.getId(),otherStaffId);
+        UUID elsewhere=com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc,otherMachine.getId(),adminId);
         mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(elsewhere,"other machine")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));
         for (String state:List.of("ASSIGNED","ACCEPTED","DONE","CANCELLED")) {
-            UUID notRunning=com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc,machine.getId(),otherStaffId,state);
+            UUID notRunning=com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc,machine.getId(),state.equals("OPEN")?null:adminId,state);
             mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(notRunning,state)))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_NOT_IN_PROGRESS")));
         }
@@ -263,7 +263,11 @@ class InventoryManagementIntegrationTest {
         // Issue #124: the assignee of the work order may not remove by hand any more.
         mvc.perform(auth(post(path),otherStaff).contentType("application/json").content(removal(theirs,"mine"))).andExpect(status().isForbidden());
         assertThat(countHistory()).isZero();
-        // Issue #104: an Admin (WORK_ORDER_MANAGE) removes under someone else's work order; the history names the Admin.
+        // Issue #132: an Admin does not act for the assignee (403 NOT_ASSIGNEE); reassigned to the Admin, the removal works and the history names them.
+        mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(theirs,"admin")))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("NOT_ASSIGNEE")));
+        assertThat(countHistory()).isZero();
+        jdbc.update("UPDATE work_orders SET assignee_id=? WHERE id=?",adminId,theirs);
         mvc.perform(auth(post(path),adminToken).contentType("application/json").content(removal(theirs,"admin"))).andExpect(status().isOk());
         assertThat(jdbc.queryForObject("SELECT reference_id FROM inventory_transactions WHERE inventory_item_id=?",UUID.class,id)).isEqualTo(theirs);
         assertThat(jdbc.queryForObject("SELECT r.name FROM inventory_transactions t JOIN user_roles ur ON ur.user_id=t.performed_by JOIN roles r ON r.id=ur.role_id WHERE t.inventory_item_id=?",String.class,id)).isEqualTo("ADMIN");

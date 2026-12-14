@@ -38,7 +38,7 @@ import org.springframework.web.multipart.MultipartFile;
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Malformed UUID, invalid body, image or form field", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation; or (issue #132) 403 NOT_ASSIGNEE: the caller sees the work order but is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, attachment or checklist item not found, or the work order is assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
 })
@@ -49,7 +49,7 @@ public class WorkOrderEvidenceController {
     @PostMapping(value = "/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "uploadWorkOrderAttachment", summary = "Attach a photo to a work order",
-            description = "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or "
+            description = "WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or "
                     + "PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; "
                     + "BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline "
                     + "(orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept. "
@@ -90,7 +90,7 @@ public class WorkOrderEvidenceController {
     @DeleteMapping("/attachments/{attachmentId}")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "deleteWorkOrderAttachment", summary = "Remove a photo",
-            description = "WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). The check-in photo "
+            description = "WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404) and only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). The check-in photo "
                     + "stays (409 CHECK_PHOTO_KEPT). Soft delete: the "
                     + "photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing.")
     @ApiResponses({
@@ -121,7 +121,7 @@ public class WorkOrderEvidenceController {
     @PostMapping(value = "/checklist/{itemId}/check", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "checkWorkOrderChecklistItem", summary = "Tick or untick a checklist item",
-            description = "WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when "
+            description = "WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when "
                     + "are recorded), false unticks; optional note. Unticking is allowed until the check-out.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order with the checklist"),

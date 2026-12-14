@@ -935,7 +935,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(conflictCode(create(rig, rig.a(), body("CLOSE_UPPER", null), "key-dispensing", 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
     }
 
-    // ---- issue #89: #104: column operations need an IN_PROGRESS work order, as assignee or manager ----
+    // ---- issues #89, #132: column operations need an IN_PROGRESS work order, as its assignee ----
 
     static Map<String, Object> withWorkOrder(Map<String, Object> body, UUID workOrder) {
         var sent = new HashMap<String, Object>(body);
@@ -944,7 +944,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void columnCommandsNeedAnInProgressWorkOrderOfTheMachineAsItsAssigneeOrAManager() throws Exception {
+    void columnCommandsNeedAnInProgressWorkOrderOfTheMachineAsItsAssignee() throws Exception {
         var rig = rig(1, 0);
         var operations = List.of(body("OPEN_LOWER", null), closing("CLOSE_LOWER", 1, "DAMAGED"), body("OPEN_ALL", null), closing("CLOSE_ALL", 0, null),
                 body("OPEN_UPPER", null), body("CLOSE_UPPER", null), body("FEED_ONE", null));
@@ -963,12 +963,16 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
             UUID notRunning = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, rig.machine(), staff.id(), state);
             assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), notRunning), "state-" + state, 409)))
                     .as(state).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-            assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), notRunning), "adm-" + state, 409, admin.token())))
-                    .as("ADMIN " + state).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
+            // Issue #132: the Admin is not the assignee: 403 NOT_ASSIGNEE before any other check.
+            assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), notRunning), "adm-" + state, 403, admin.token())))
+                    .as("ADMIN " + state).isEqualTo("NOT_ASSIGNEE");
         }
-        // Issue #104: the manager rule does not lift the other checks: unknown work order 404, another machine's 409.
+        // Unknown work order 404; the Admin on the Staff's work order 403 NOT_ASSIGNEE (issue #132), on their own of another machine 409.
         create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), UUID.randomUUID()), "adm-unknown1", 404, admin.token());
-        assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), elsewhere), "adm-mach0001", 409, admin.token())))
+        assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), elsewhere), "adm-mach0001", 403, admin.token())))
+                .isEqualTo("NOT_ASSIGNEE");
+        UUID adminsElsewhere = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, fixtures.machine(admin.token()), admin.id());
+        assertThat(conflictCode(create(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), adminsElsewhere), "adm-mach0002", 409, admin.token())))
                 .isEqualTo("WORK_ORDER_OTHER_MACHINE");
         assertThat(transport.sent).isEmpty();
         // The assignee of the IN_PROGRESS work order operates as before, and the command keeps the work order.
@@ -981,7 +985,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void theAssigneeOrAManagerReconcilesWhileTheWorkOrderRunsAndLegacyCommandsFollowTheOldRule() throws Exception {
+    void theAssigneeReconcilesWhileTheWorkOrderRunsAndLegacyCommandsFollowTheOldRule() throws Exception {
         var rig = rig(3, 0);
         var other = fixtures.staff(admin.token(), PASSWORD);
 
@@ -989,10 +993,10 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText());
         String path = "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile";
         fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), other.token(), 404);
-        // Not started (any more): 409 for the assignee and for a manager.
+        // Not started (any more): 409 for the assignee; issue #132: the Admin is not the assignee (403 NOT_ASSIGNEE).
         jdbc.update("UPDATE work_orders SET status = 'ASSIGNED', started_at = NULL WHERE id = ?", rig.workOrder());
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
-        assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), admin.token(), 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
+        assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
         jdbc.update("UPDATE work_orders SET status = 'IN_PROGRESS', started_at = now() - interval '20 minutes' WHERE id = ?", rig.workOrder());
         assertThat(fixtures.api("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 200).path("status").asText()).isEqualTo("RECONCILED");
 

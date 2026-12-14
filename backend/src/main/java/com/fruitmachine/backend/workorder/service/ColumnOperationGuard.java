@@ -3,19 +3,17 @@ package com.fruitmachine.backend.workorder.service;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
-import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
 import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
 /**
  * Issue #89: a physical column operation (a column control or a manual removal) needs an IN_PROGRESS work
- * order of the same machine. Issue #104: it is allowed to the assignee and to managers (WORK_ORDER_MANAGE, i.e. Admin); the command or
- * history row always records the real actor. The permission of each path (MAINTENANCE_COMMAND_EXECUTE, INVENTORY_REMOVE_EXECUTE) is
+ * order of the same machine. Issue #132: only its assignee does it (an Administrator reassigns the work order to themself first); the
+ * command or history row records the actor. The permission of each path (MAINTENANCE_COMMAND_EXECUTE, INVENTORY_REMOVE_EXECUTE) is
  * checked before, by method security.
  */
 @Component
@@ -30,14 +28,15 @@ public class ColumnOperationGuard {
     /**
      * @return the work order the operation is done under
      * @throws BadRequestException 400 WORK_ORDER_REQUIRED without workOrderId
-     * @throws ResourceNotFoundException 404 when the work order does not exist or the actor is neither its assignee nor a manager
+     * @throws ResourceNotFoundException 404 when the work order does not exist or the actor cannot see it
+     * @throws com.fruitmachine.backend.common.exception.ForbiddenException 403 NOT_ASSIGNEE when the actor sees it but is not its assignee
      * @throws ConflictException 409 WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS
      */
     public WorkOrder require(UUID workOrderId, UUID machineId, UUID actorId) {
         if (workOrderId == null)
             throw new BadRequestException(WORK_ORDER_REQUIRED + ": column operations are done under an IN_PROGRESS work order of the machine (workOrderId)");
-        WorkOrder order = workOrders.findById(workOrderId).filter(w -> mayOperate(w, actorId))
-                .orElseThrow(() -> new ResourceNotFoundException("Work order not found"));
+        WorkOrder order = workOrders.findById(workOrderId).orElseThrow(() -> new ResourceNotFoundException("Work order not found"));
+        WorkOrderAccess.requireAssignee(order, actorId);
         if (machineId == null || !order.getMachineId().equals(machineId))
             throw new ConflictException(WORK_ORDER_OTHER_MACHINE + ": the work order belongs to another machine");
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS)
@@ -45,15 +44,7 @@ public class ColumnOperationGuard {
         return order;
     }
 
-    /** The assignee, or a caller holding WORK_ORDER_MANAGE (authorities are loaded from the database per request). */
-    public static boolean mayOperate(WorkOrder order, UUID actorId) {
-        if (isAssignee(order, actorId)) return true;
-        var authentication = SecurityContextHolder.getContext().getAuthentication();
-        return authentication != null
-                && authentication.getAuthorities().stream().anyMatch(a -> Permissions.WORK_ORDER_MANAGE.equals(a.getAuthority()));
-    }
-
     public static boolean isAssignee(WorkOrder order, UUID actorId) {
-        return order.getAssignee() != null && order.getAssignee().getId().equals(actorId);
+        return WorkOrderAccess.isAssignee(order, actorId);
     }
 }

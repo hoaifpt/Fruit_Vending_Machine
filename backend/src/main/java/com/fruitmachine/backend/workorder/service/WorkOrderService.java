@@ -536,7 +536,7 @@ public class WorkOrderService {
     public WorkOrderResponse addNote(UUID id, @Valid WorkOrderNoteRequest request) {
         User actor = actor();
         WorkOrder order = lock(id);
-        requireExecutor(order, actor);
+        requireNoteAuthor(order, actor);
         requireUnfinished(order, "add a note to");
         record(order, WorkOrderEventType.NOTE, order.getStatus(), order.getStatus(), actor, request.note(), null);
         return response(id);
@@ -624,10 +624,10 @@ public class WorkOrderService {
         return links.findAlertIds(workOrderId).stream().sorted().map(alertId -> alerts.findForUpdateById(alertId).orElseThrow()).toList();
     }
 
-    /** Accepting, declining, checking in and out are the assignee's own statements: a manager takes the work order first. */
+    /** Accepting, declining, checking in and out are the assignee's own statements: a manager takes the work order first (issue #132: 403 NOT_ASSIGNEE). */
     private WorkOrder lockAsAssignee(UUID id, User actor) {
         WorkOrder order = lock(id);
-        if (!ColumnOperationGuard.isAssignee(order, actor.getId())) throw missing();
+        WorkOrderAccess.requireAssignee(order, actor.getId());
         return order;
     }
 
@@ -896,10 +896,15 @@ public class WorkOrderService {
         if (order.getAssignee() == null || !order.getAssignee().getId().equals(actorId())) throw missing();
     }
 
-    /** The assignee executes; managers (Admin) may act for them. */
+    /** Issue #132: only the assignee executes; an Administrator reassigns the work order to themself to take over. */
     private void requireExecutor(WorkOrder order, User actor) {
-        boolean assignee = order.getAssignee() != null && order.getAssignee().getId().equals(actor.getId());
-        if (!assignee && !has(Permissions.WORK_ORDER_MANAGE)) throw missing();
+        WorkOrderAccess.requireAssignee(order, actor.getId());
+    }
+
+    /** Issue #132: a note is also a management action: the assignee or a holder of WORK_ORDER_MANAGE. */
+    private void requireNoteAuthor(WorkOrder order, User actor) {
+        if (has(Permissions.WORK_ORDER_MANAGE)) return;
+        WorkOrderAccess.requireAssignee(order, actor.getId());
     }
 
     private static void requireVersion(WorkOrder order, Long version) {

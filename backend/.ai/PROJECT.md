@@ -70,8 +70,9 @@ Responsible for operational activities such as:
 ADMIN is a superset of STAFF (issue #104, V34): it holds every permission. STAFF holds a fixed field set. Both sets are written by
 migrations only; there is no permission editing API. The web reads the caller's real permissions from `GET /api/v1/auth/me`.
 
-Physical column operations (issues #89, #104) need an IN_PROGRESS work order of that machine and are done by its assignee (Staff or
-Admin) or by a manager (`WORK_ORDER_MANAGE`); anyone else gets 404. The history records who really did it. Since issue #93 each operation must also belong to an OPEN task of that work order on that slot (work orders
+Physical column operations (issues #89, #132) need an IN_PROGRESS work order of that machine and are done by its assignee only (Staff or
+Admin); an Administrator takes over by reassigning the work order to themself. Another caller who can see the work order gets 403
+NOT_ASSIGNEE, one who cannot gets 404. The history records who really did it. Since issue #93 each operation must also belong to an OPEN task of that work order on that slot (work orders
 started before #93 keep the old rule):
 
 | Operation | Permission | ADMIN | STAFF |

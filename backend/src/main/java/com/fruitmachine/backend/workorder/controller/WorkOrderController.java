@@ -39,15 +39,17 @@ import org.springframework.web.bind.annotation.*;
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Malformed UUID, invalid filter, paging or body", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation; or (issue #132) 403 NOT_ASSIGNEE: the caller sees the work order but is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
 })
 public class WorkOrderController {
     public static final String TAG = "Work Orders";
     public static final String TAG_DESCRIPTION = "Jobs done at a machine: RESTOCK, MAINTENANCE, INCIDENT. Admin (WORK_ORDER_MANAGE) creates, edits, assigns, cancels, or "
-            + "takes the work themself (selfAssign). The assignee (WORK_ORDER_EXECUTE, Staff or Admin) accepts or declines, checks in at the machine with a photo, "
+            + "takes the work themself (selfAssign). Issue #132: only the assignee (WORK_ORDER_EXECUTE, Staff or Admin) executes: accepts or declines, checks in at the machine with a photo, "
             + "works, and checks out with a photo (issue #109, no review). OPEN -> ASSIGNED -> ACCEPTED -> IN_PROGRESS -> DONE, CANCELLED before DONE. The check-in "
             + "puts the machine in MAINTENANCE; the last check-out puts it back to ACTIVE. Without WORK_ORDER_READ_ALL, work orders assigned to others are 404. "
+            + "A caller who can see a work order but is not its assignee gets 403 NOT_ASSIGNEE for the work itself; an Administrator takes over by "
+            + "reassigning it to themself (POST …/assign, IN_PROGRESS kept). Notes, assign, cancel, edit and the checklist before check-in stay management actions. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
             + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, "
             + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, STOP_MACHINE_REQUIRED, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
@@ -196,7 +198,7 @@ public class WorkOrderController {
                     + "JSON body {version}; a stale version is 409 STALE_VERSION.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or not visible to the caller (one who can see it but is not its assignee: 403 NOT_ASSIGNEE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> accept(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
@@ -211,7 +213,7 @@ public class WorkOrderController {
                     + "notified. Not after the check-in (409).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or not visible to the caller (one who can see it but is not its assignee: 403 NOT_ASSIGNEE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> decline(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
@@ -229,7 +231,7 @@ public class WorkOrderController {
                     + "lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or not visible to the caller (one who can see it but is not its assignee: 403 NOT_ASSIGNEE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> checkIn(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
@@ -253,7 +255,7 @@ public class WorkOrderController {
                     + "IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or the caller is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order not found, or not visible to the caller (one who can see it but is not its assignee: 403 NOT_ASSIGNEE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Invalid transition or precondition (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> checkOut(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
@@ -281,7 +283,7 @@ public class WorkOrderController {
 
     @PostMapping(value = "/api/v1/work-orders/{id}/notes", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    @Operation(operationId = "addWorkOrderNote", summary = "Add a note", description = "WORK_ORDER_EXECUTE, assignee (or Admin); unfinished work orders only.")
+    @Operation(operationId = "addWorkOrderNote", summary = "Add a note", description = "WORK_ORDER_EXECUTE: the assignee, or a holder of WORK_ORDER_MANAGE (issue #132); unfinished work orders only.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

@@ -136,7 +136,8 @@ class OrderConcurrencyIntegrationTest extends AbstractOrderIntegrationTest {
         for (int round = 0; round < 4; round++) {
             Shop shop = shop(2);
             UUID item = head(shop.slotId());
-            UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, shop.machineId(), staff.id());
+            // Issue #132: the Admin removes as the work order's assignee.
+            UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, shop.machineId(), admin.id());
             var statuses = parallel(List.of(create(shop), () -> {
                 var req = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/inventory/" + item + "/remove")
                         .header("Authorization", "Bearer " + admin.token()).contentType("application/json").content("{\"workOrderId\":\"" + workOrder + "\",\"reason\":\"Race removal\"}");
