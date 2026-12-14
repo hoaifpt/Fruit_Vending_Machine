@@ -13,12 +13,12 @@ import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { navigate, useQueryParams } from '../../lib/router.ts'
-import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
+import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
 import { notifyAlertsChanged } from '../alert-bell.ts'
 import { DataTable, PAGE_SIZE, PageHead, Pagination, SelectFilter } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import {
-  NOTIFICATION_ACTION_TEXT, NOTIFICATION_FILTER_KEYS, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, notificationListQuery, notificationTarget,
+  NOTIFICATION_ACTION_TEXT, NOTIFICATION_FILTER_KEYS, NOTIFICATION_SORT_RULE, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, notificationListQuery, notificationTarget,
   notificationTypeLabel, readNotificationFilters,
 } from '../notifications.ts'
 import { useMachineOptions } from '../options.ts'
@@ -72,14 +72,14 @@ function NotificationsPage() {
       </button>
     } },
     { head: 'Loại', nowrap: true, cell: row => notificationTypeLabel(row) },
-    { head: 'Mức độ', cell: row => row.severity && row.severity !== 'INFO' ? <StatusBadge domain="alertSeverity" value={row.severity} /> : <span className="text-muted-foreground">Thông tin</span> },
+    { head: 'Mức độ', sortKey: 'severity', firstDirection: 'desc', cell: row => row.severity && row.severity !== 'INFO' ? <StatusBadge domain="alertSeverity" value={row.severity} /> : <span className="text-muted-foreground">Thông tin</span> },
     { head: 'Máy', nowrap: true, secondary: true, cell: row => row.machineCode ?? '—' },
-    { head: 'Thời gian', nowrap: true, cell: row => formatDateTime(row.createdAt) },
+    { head: 'Thời gian', sortKey: 'createdAt', firstDirection: 'desc', nowrap: true, cell: row => formatDateTime(row.createdAt) },
     { head: 'Đã đọc', nowrap: true, secondary: true, cell: row => row.read ? (row.readAt ? formatDateTime(row.readAt) : 'Đã đọc') : <span className="font-medium text-primary">Chưa đọc</span> },
   ]
 
   return <>
-    <PageHead title="Thông báo" subtitle="Toàn bộ thông báo gửi cho bạn, mới nhất trước. Bấm vào một thông báo để mở trang xử lý; thông báo đó được đánh dấu đã đọc."
+    <PageHead title="Thông báo" subtitle="Toàn bộ thông báo gửi cho bạn, mới nhất trước (bấm tiêu đề cột Mức độ để xếp theo mức độ). Bấm vào một thông báo để mở trang xử lý; thông báo đó được đánh dấu đã đọc."
       actions={<Button type="button" variant="outline" onClick={() => void readAll()}><CheckCheck aria-hidden="true" />Đánh dấu đã đọc hết</Button>} />
     {problem && <p role="alert" className="mb-3 text-[14px] text-destructive">{problem}</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
@@ -95,7 +95,7 @@ function NotificationsPage() {
     </FilterBar>
     <DataTable state={state} rows={rows} rowKey={row => row.id ?? ''} caption="Danh sách thông báo"
       empty={filters.unread ? 'Không có thông báo chưa đọc khớp bộ lọc.' : filterCount ? 'Không có thông báo nào khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.' : 'Chưa có thông báo nào.'}
-      columns={columns} />
+      sort={filters.sort} onSort={next => update({ sort: sortParam(next, NOTIFICATION_SORT_RULE), page: undefined })} columns={columns} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
   </>
 }

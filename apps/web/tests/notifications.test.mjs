@@ -183,9 +183,10 @@ test('Thông báo page: filters from the URL, query only of what is in effect, A
   const { matchRoute, canOpen } = await import('../src/admin/routes.ts')
   const machine = '20000000-0000-0000-0000-000000000001'
   const filters = readNotificationFilters(new URLSearchParams(`unread=true&type=ALERT&machineId=${machine}&page=2`))
-  assert.deepEqual(filters, { unread: true, type: 'ALERT', machineId: machine, page: 2 })
+  assert.deepEqual(filters, { unread: true, type: 'ALERT', machineId: machine, sort: { field: 'createdAt', direction: 'desc' }, page: 2 })
   assert.deepEqual(notificationListQuery(filters, 20), { page: 2, size: 20, unreadOnly: true, type: 'ALERT', machineId: machine })
-  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1')), { unread: false, type: '', machineId: '', page: 0 })
+  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1&sort=title,asc')), { unread: false, type: '', machineId: '', sort: { field: 'createdAt', direction: 'desc' }, page: 0 })
+  assert.equal(notificationListQuery(readNotificationFilters(new URLSearchParams('sort=severity,desc')), 20).sort, 'severity,desc', 'by severity only when asked')
   assert.deepEqual(notificationListQuery(readNotificationFilters(new URLSearchParams()), 20), { page: 0, size: 20 })
   const route = matchRoute(NOTIFICATIONS_PATH)
   assert.equal(route.page, 'notifications')
@@ -203,4 +204,15 @@ test('mock (draft, BE spec 9f): GET /notifications/me narrows by type and machin
   assert.ok(ofMachine.length > 0 && ofMachine.every(row => row.machineId === MACHINE_2 && row.machineCode))
   await assert.rejects(notificationsApi.mine({ type: 'NOPE' }), error => error instanceof ApiError && error.status === 400)
   await assert.rejects(notificationsApi.mine({ machineId: 'x' }), error => error instanceof ApiError && error.status === 400)
+  // Newest first by default; severity only when asked, newest first within one severity.
+  const times = every.map(row => row.createdAt)
+  assert.deepEqual(times, [...times].sort().reverse())
+  const rank = { INFO: 0, WARNING: 1, CRITICAL: 2 }
+  const bySeverity = (await notificationsApi.mine({ size: 100, sort: 'severity,desc' })).content
+  for (let i = 1; i < bySeverity.length; i++) {
+    const [a, b] = [bySeverity[i - 1], bySeverity[i]]
+    assert.ok(rank[a.severity] > rank[b.severity] || (rank[a.severity] === rank[b.severity] && a.createdAt >= b.createdAt))
+  }
+  assert.equal(bySeverity[0].severity, 'CRITICAL')
+  await assert.rejects(notificationsApi.mine({ sort: 'title,asc' }), error => error instanceof ApiError && error.status === 400)
 })

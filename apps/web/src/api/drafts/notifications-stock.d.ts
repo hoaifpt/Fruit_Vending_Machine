@@ -31,6 +31,8 @@ export interface NotificationQuery {
   unreadOnly?: boolean; page?: number; size?: number
   /** Draft (BE spec 9f): one type / one machine, for the "Thông báo" page. */
   type?: NotificationType; machineId?: string
+  /** Draft (BE spec 9f): `createdAt,desc` (default) or `severity,desc|asc` (then newest first). */
+  sort?: string
 }
 
 /** GET / PUT /inventory-settings (ADMIN): the system-wide low-stock threshold (sellable bowls ≤ it raise LOW_STOCK). */

@@ -26,6 +26,7 @@ export interface MockNotification {
 }
 
 const NOTIFICATION_TYPES: readonly NotificationType[] = ['ALERT', 'LOW_STOCK', 'CUSTOMER_REPORT', 'REFUND_CANDIDATE', 'WORK_ORDER_ASSIGNED', 'WORK_ORDER_CHANGED', 'WORK_ORDER_CANCELLED', 'WORK_ORDER_DECLINED', 'GATE_OPEN_TOO_LONG']
+const SEVERITY_RANK: Readonly<Record<MockNotification['severity'], number>> = { INFO: 0, WARNING: 1, CRITICAL: 2 }
 const iso = (ms: number) => new Date(ms).toISOString()
 const newId = () => crypto.randomUUID()
 const decode = (value: string) => decodeURIComponent(value)
@@ -141,7 +142,14 @@ export const notificationRoutes: Route[] = [
     const type = ctx.query.get('type') || undefined, machineId = ctx.query.get('machineId') || undefined
     if (type && !NOTIFICATION_TYPES.includes(type as NotificationType)) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { type: 'Loại thông báo không hợp lệ.' })
     if (machineId && !UUID.test(machineId)) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { machineId: 'Phải là UUID.' })
+    const sort = ctx.query.get('sort') || 'createdAt,desc'
+    if (!/^(createdAt|severity),(asc|desc)$/.test(sort)) throw new MockHttpError(400, 'Dữ liệu gửi lên chưa hợp lệ.', { sort: 'Chỉ sắp xếp theo createdAt hoặc severity.' })
+    const [field, direction] = sort.split(',')
+    const sign = direction === 'asc' ? 1 : -1
     const rows = mine(ctx).filter(row => (!unreadOnly || !row.readAt) && (!type || row.type === type) && (!machineId || row.machineId === machineId))
+    // mine() is newest first; a stable sort keeps that order within one severity.
+    if (field === 'severity') rows.sort((a, b) => sign * (SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity]))
+    else if (direction === 'asc') rows.reverse()
     return ok({ content: rows.slice(page * size, page * size + size).map(row => view(ctx.store, row)), page, size, totalElements: rows.length, totalPages: Math.ceil(rows.length / size) })
   }),
   route('GET', '/notifications/me/unread-count', 'any', ctx => ok({ unread: mine(ctx).filter(row => !row.readAt).length })),

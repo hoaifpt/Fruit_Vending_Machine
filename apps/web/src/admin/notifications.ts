@@ -3,6 +3,8 @@
 // checks that it is a page of this web and otherwise falls back to the page of its target.
 import type { Notification, NotificationQuery, NotificationType } from '../api/resources.ts'
 import { formatDateTime } from '../lib/format.ts'
+import { parseSort, sortParam } from '../lib/table-query.ts'
+import type { SortRule, SortState } from '../lib/table-query.ts'
 
 export const NOTIFICATION_POLL_MS = 30_000
 export const NOTIFICATION_PAGE_SIZE = 10
@@ -75,7 +77,9 @@ export function unreadAnnouncement(previous: number | undefined, next: number): 
 export const NOTIFICATIONS_PATH = '/admin/notifications'
 export const NOTIFICATION_TYPES = Object.keys(NOTIFICATION_TYPE_LABELS) as NotificationType[]
 export const NOTIFICATION_FILTER_KEYS = ['unread', 'type', 'machineId'] as const
-export interface NotificationFilters { unread: boolean; type: NotificationType | ''; machineId: string; page: number }
+/** Newest first by default; by severity (Nghiêm trọng first, newest first within one) only when its column is clicked. */
+export const NOTIFICATION_SORT_RULE: SortRule = { fields: ['createdAt', 'severity'], fallback: 'createdAt,desc' }
+export interface NotificationFilters { unread: boolean; type: NotificationType | ''; machineId: string; sort: SortState; page: number }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Filters of the page from the URL; an unknown type or a non-UUID machine is dropped (the API would answer 400). */
@@ -87,13 +91,16 @@ export function readNotificationFilters(params: URLSearchParams): NotificationFi
     unread: params.get('unread') === 'true',
     type: NOTIFICATION_TYPES.includes(type as NotificationType) ? type as NotificationType : '',
     machineId: UUID.test(machineId) ? machineId : '',
+    sort: parseSort(params.get('sort'), NOTIFICATION_SORT_RULE),
     page: Number.isSafeInteger(page) && page > 0 ? page : 0,
   }
 }
-/** Query of GET /notifications/me for the page: only what is in effect (type and machineId: draft, BE spec 9f). */
+/** Query of GET /notifications/me for the page: only what is in effect (type, machineId and sort: draft, BE spec 9f). */
 export function notificationListQuery(filters: NotificationFilters, size: number): NotificationQuery {
+  const sort = sortParam(filters.sort, NOTIFICATION_SORT_RULE)
   return {
     page: filters.page, size,
+    ...(sort ? { sort } : {}),
     ...(filters.unread ? { unreadOnly: true } : {}),
     ...(filters.type ? { type: filters.type } : {}),
     ...(filters.machineId ? { machineId: filters.machineId } : {}),
