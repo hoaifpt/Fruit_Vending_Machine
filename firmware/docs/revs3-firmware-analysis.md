@@ -34,6 +34,10 @@ Tủ kín, quán tính nhiệt lớn, không có làm lạnh, nhiệt thay đổ
 
 AP WPA2 `FreshVend-<mã máy>` (mật khẩu `FV_PORTAL_PASSWORD`, để trống là tắt), trang tiếng Việt quét Wi-Fi, nhập mật khẩu, thử kết nối 20 s, **chỉ lưu NVS khi kết nối thành công** rồi reboot. Mở khi chưa có Wi-Fi, mất Wi-Fi 3 phút, giữ BOOT 3 s, hoặc Serial `WIFI_PORTAL`; chỉ mở khi máy IDLE/FAULT, tự đóng sau 10 phút hoặc khi có lệnh xuất. `WIFI_RESET` xoá cấu hình đã lưu. Lưu ý: mật khẩu Wi-Fi nằm dạng thường trong NVS; portal chạy HTTP (không HTTPS) trong AP có mật khẩu.
 
+### Dashboard và hợp nhất hai luồng cấu hình (env và UI)
+
+Portal giờ có **dashboard** trạng thái (Wi-Fi, MQTT, trạng thái xuất hàng, nhiệt độ, công tắc bát A/B, số sự kiện chờ gửi, IP/RSSI, uptime, RAM trống, làm mới 3 s) và form nhập Wi-Fi. Hợp nhất: Wi-Fi nhập qua UI thắng `.env`, nhưng chỉ khi `.env` chưa đổi kể từ lúc lưu (NVS lưu kèm dấu vân tay FNV-1a của Wi-Fi trong `.env`); nạp firmware mới với Wi-Fi `.env` khác thì `.env` thắng lại, tránh cấu hình cũ gây bất ngờ. Nút "Dùng lại Wi-Fi mặc định" và lệnh `WIFI_RESET` đưa về `.env`. Broker, mã máy và mật khẩu luôn lấy từ `.env`. Giới hạn: dashboard chỉ có trong AP của máy (HTTP trong AP WPA2), chỉ mở khi máy IDLE/FAULT và tự đóng, nên không phải dashboard vận hành liên tục; dashboard vận hành nằm ở web app/backend.
+
 ## 6. Kiểm chứng
 
 - Đã chạy test trên PC (`sh tests/host/run.sh`, `sh tests/host/coverage.sh`): bộ lọc công tắc, bộ báo nhiệt độ, hàng đợi sự kiện, chính sách chống tràn bát, kiểm tra Wi-Fi/escape JSON. Đều qua, độ phủ dòng 100 % và nhánh 100 % cho `src/utils`. Phần ghép phần cứng (ngắt, driver, web portal, MQTT) chưa có test tự động.

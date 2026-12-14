@@ -150,21 +150,31 @@ share the `.bin`.
 
 At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (and opens the staff portal when enabled). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
 
-## Staff Wi-Fi portal (browser setup on the ESP32-S3)
+## Staff dashboard and Wi-Fi portal (browser, ESP32-S3)
 
-With `FV_PORTAL_PASSWORD` set, staff can point a machine at the Wi-Fi of its location without a computer or a reflash:
+With `FV_PORTAL_PASSWORD` set, the board can serve a page from its own access point: a **status dashboard** (Wi-Fi, MQTT, dispenser state,
+temperature, the two bowl contacts, events waiting to be sent, IP/RSSI, uptime, free memory; refreshed every 3 s) and the **Wi-Fi form**.
 
 1. The portal opens when no Wi-Fi is configured, when the configured Wi-Fi has been unreachable for 3 minutes, when **BOOT (GPIO0) is held 3 s**,
-   or on Serial `WIFI_PORTAL`. It opens only while the controller is IDLE or FAULT and closes by itself after 10 minutes without use
-   or when a dispense starts. The servos are never moved by it.
-2. On a phone join the Wi-Fi **`FreshVend-<machine code>`** with the `FV_PORTAL_PASSWORD`; the setup page opens by itself (or browse to
-   `http://192.168.4.1`).
+   or on Serial `WIFI_PORTAL`. It opens only while the controller is IDLE or FAULT and closes by itself after 10 minutes without a
+   click (the dashboard's own refresh does not count) or when a dispense starts. The servos are never moved by it.
+2. On a phone join the Wi-Fi **`FreshVend-<machine code>`** with the `FV_PORTAL_PASSWORD`; the page opens by itself (or browse to `http://192.168.4.1`).
 3. Pick the network (or type its name), enter the password, press *Kết nối & lưu*. The machine joins it for up to 20 s; only if that works
-   the settings are saved (NVS namespace `fvm_wifi`) and the board reboots. A wrong password saves nothing and the old Wi-Fi keeps working.
-4. Serial `WIFI_RESET` forgets the saved Wi-Fi and reboots (the build-time `FV_WIFI_*` apply again).
+   the settings are saved (NVS namespace `fvm_wifi`) and the board reboots and connects to the backend over that Wi-Fi. A wrong password saves nothing.
+
+**How firmware/.env and the browser work together (Wi-Fi only; broker, machine code and passwords always come from `.env`):**
+
+| Situation | Wi-Fi used |
+| --- | --- |
+| `.env` has `FV_WIFI_*`, nothing saved | the `.env` Wi-Fi |
+| `.env` has no `FV_WIFI_*` (portal-only build) | none until staff save one in the browser |
+| staff saved one in the browser | the saved one (the dashboard says so) |
+| a new firmware is flashed with a **different** `.env` Wi-Fi after a save | the new `.env` Wi-Fi: the saved one records which `.env` it was saved over, and is dropped when that changes |
+| staff press *Dùng lại Wi-Fi mặc định (.env)* on the dashboard, or Serial `WIFI_RESET` | the `.env` Wi-Fi again (button only when the build has one) |
 
 The saved Wi-Fi password is stored in plain text in the chip's NVS (as the build-time one is in the firmware image). Only 2.4 GHz networks
-and WPA2/open networks are supported; Wi-Fi names are never inserted into the page as HTML.
+and WPA2/open networks are supported; text from the device (Wi-Fi names) is never inserted into the page as HTML. The page is HTTP inside a
+WPA2 access point; it is not served over the shop's Wi-Fi.
 
 ## Input contacts and temperature (FV-CTRL Rev-S3)
 
