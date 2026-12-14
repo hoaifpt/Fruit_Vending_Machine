@@ -324,10 +324,11 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
     @Test
     void whoeverIsAboutToRestockTheMachineIsToldToo() throws Exception {
         UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 6), product = createProduct("Dứa", "35000");
-        load(batch(product, 6, 3), slot, 6);
         var other = fixtures.staff(admin.token(), PASSWORD);
+        // Issue #130: planned while the column still has room (a full column takes no line).
         var restock = fixtures.api("POST", "/api/v1/work-orders", Map.of("type", "RESTOCK", "machineId", machine, "title", "Nạp", "assigneeId", staff.id(),
                 "restockLines", List.of(Map.of("slotId", slot, "productId", product, "plannedQuantity", 1))), admin.token(), 201);
+        load(batch(product, 6, 3), slot, 6);
         fixtures.api("POST", "/api/v1/work-orders", Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Khác", "assigneeId", other.id()), admin.token(), 201);
         jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = now() WHERE slot_id = ?", slot);
         check(machine);

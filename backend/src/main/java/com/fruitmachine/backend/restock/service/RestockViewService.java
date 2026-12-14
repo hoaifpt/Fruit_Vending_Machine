@@ -28,6 +28,8 @@ public class RestockViewService implements WorkOrderSummaryProvider {
     private final WorkOrderService workOrders;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final java.time.Clock clock;
+    private final com.fruitmachine.backend.workorder.task.repository.WorkOrderTaskRepository tasks;
+    private final com.fruitmachine.backend.inventory.repository.InventoryItemRepository items;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_WORK_ORDER_READ_ASSIGNED)
@@ -74,6 +76,24 @@ public class RestockViewService implements WorkOrderSummaryProvider {
                 .collect(Collectors.groupingBy(RestockLineRepository.Load::getLineId, LinkedHashMap::new, Collectors.mapping(l -> new RestockLineResponse.RestockLoad(
                         l.getBatchId(), l.getBatchCode(), l.getQuantity(), l.getLoadedAt(), l.getActorId(), l.getActorName()), Collectors.toList())));
         Map<UUID, RestockQueries.LoadableBatch> defaults = defaultBatches(planned.stream().filter(l -> l.getBatchId() == null).map(RestockLine::getProductId).distinct().toList());
+        // Issue #130: per column, its stock now and its removal task.
+        java.time.Instant now = clock.instant();
+        Map<UUID, List<com.fruitmachine.backend.workorder.task.entity.WorkOrderTask>> ofSlot = tasks.findByWorkOrder(workOrderId).stream()
+                .collect(Collectors.groupingBy(com.fruitmachine.backend.workorder.task.entity.WorkOrderTask::getSlotId));
+        Map<UUID, RestockLineResponse.SlotStock> stock = new HashMap<>();
+        Map<UUID, RestockLineResponse.RemovalTask> removal = new HashMap<>();
+        for (RestockLine l : planned) {
+            UUID slotId = l.getSlotId();
+            if (stock.containsKey(slotId)) continue;
+            List<com.fruitmachine.backend.inventory.entity.InventoryItem> bowls = items.findHeadCandidates(slotId,
+                    com.fruitmachine.backend.inventory.service.InventoryLoader.PHYSICAL, org.springframework.data.domain.Pageable.unpaged());
+            int capacity = l.getSlot().getCapacity();
+            stock.put(slotId, new RestockLineResponse.SlotStock(bowls.size(), capacity, Math.max(0, capacity - bowls.size())));
+            RestockRemovalPlanner.removalTask(ofSlot.getOrDefault(slotId, List.of())).ifPresent(t -> removal.put(slotId, new RestockLineResponse.RemovalTask(
+                    t.getId(), t.getType().name(), t.getStatus().name(),
+                    t.getStatus() == com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskStatus.OPEN
+                            ? com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.expected(t, bowls, now) : null)));
+        }
         return planned.stream().map(l -> {
             var chosen = l.getBatch();
             var fallback = chosen == null ? defaults.get(l.getProductId()) : null;
@@ -81,7 +101,8 @@ public class RestockViewService implements WorkOrderSummaryProvider {
                     l.getProduct().getName(), l.getPlannedQuantity(), l.getLoadedQuantity(), l.getVarianceReason(), loads.getOrDefault(l.getId(), List.of()),
                     chosen != null ? chosen.getId() : fallback == null ? null : fallback.getId(),
                     chosen != null ? chosen.getBatchCode() : fallback == null ? null : fallback.getBatchCode(),
-                    chosen != null ? chosen.getExpiresAt() : fallback == null ? null : fallback.getExpiresAt(), chosen != null);
+                    chosen != null ? chosen.getExpiresAt() : fallback == null ? null : fallback.getExpiresAt(), chosen != null,
+                    stock.get(l.getSlotId()), removal.get(l.getSlotId()));
         }).toList();
     }
 

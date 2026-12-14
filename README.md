@@ -221,6 +221,14 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - `GET /api/v1/inventory/batch-stock` (phân trang, lọc `stock`, sắp xếp `sort`) và `/batch-stock/summary`: khai báo, đã nạp, trong máy, đã bán, đã gỡ, còn lại theo lô.
 - Kế hoạch bảo trì có `repeatUnit` DAILY / WEEKLY / MONTHLY / YEARLY (MONTHLY 31/01 → 28/02); không có thì vẫn mỗi `intervalDays` ngày.
 
+## Ngăn phải xả trước khi nạp — Issue #130
+
+- Ngăn cần xả (tô hết hạn, lỗi nhả, hết hạn trong ngày, lô bị khoá bán, tô đầu chặn cột — gợi ý `EMPTY_THEN_LOAD`) luôn có task xả trong
+  work order RESTOCK: hệ thống thêm task `EMPTY_COLUMN` ("Xả ngăn trước khi nạp") khi thêm dòng nạp và lại lúc check-in nếu ngăn chưa có.
+- Ngăn cần xả được lập tới đủ sức chứa; ngăn khác chỉ tới chỗ trống (sức chứa trừ số tô đang có), quá thì 400 `fieldErrors.plannedQuantity`.
+- Nạp khi task xả còn OPEN → 409 `REMOVAL_RESULT_REQUIRED` kèm `fieldErrors.taskId`: Staff ghi số tô đã lấy ra (`/result`) rồi nạp.
+- Dòng nạp có `slotStock` (`physical`, `capacity`, `freeSpace`) và `removalTask` (`taskId`, `type`, `status`, `expectedCount`).
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

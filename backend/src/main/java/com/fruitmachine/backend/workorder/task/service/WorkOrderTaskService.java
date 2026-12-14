@@ -300,6 +300,19 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE_DAMAGED, MaintenanceReason.BATCH_BLOCKED, instructions), null);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean addSystemTask(WorkOrder order, UUID slotId, WorkOrderTaskType type, String instructions, boolean strict) {
+        if (tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), slotId, type)) return false;
+        if (!strict && !assigneeCanOperate(order)) {
+            log.warn("Work order {}: {} task left out, the assignee cannot operate the machine", order.getCode(), type);
+            return false;
+        }
+        addTask(order, new WorkOrderTaskInput(slotId, type, null, instructions), null);
+        if (order.getStatus() == WorkOrderStatus.IN_PROGRESS) events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.TASK_ADDED, null));
+        return true;
+    }
+
     /** Issue #93: the plan's task templates, copied into a work order it generated (system, like the checklist). */
     @Transactional(propagation = Propagation.MANDATORY)
     public int copyFromPlan(UUID planId, WorkOrder order) {
@@ -452,7 +465,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     }
 
     /** Issue #125: what the result of an OPEN task is compared with; null when there is nothing to compare (other types, before the inspection). */
-    private static Integer expected(WorkOrderTask task, List<InventoryItem> physical, Instant now) {
+    public static Integer expected(WorkOrderTask task, List<InventoryItem> physical, Instant now) {
         if (!task.getType().needsResult()) return null;
         if (task.getType() == WorkOrderTaskType.REMOVE_DAMAGED && task.getReasonHint() != MaintenanceReason.BATCH_BLOCKED) return task.getInspectedCount();
         return (int) physical.stream().filter(i -> REMOVABLE_BY_RESULT.contains(i.getStatus()) && TaskScope.covers(task, i, now)).count();

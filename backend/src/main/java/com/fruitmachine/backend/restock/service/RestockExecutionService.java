@@ -54,6 +54,8 @@ public class RestockExecutionService {
 
     /** Issue #128: the line has a chosen batch and the load names another. */
     public static final String BATCH_NOT_LINE_BATCH = "BATCH_NOT_LINE_BATCH";
+    /** Issue #130: the column's removal task is still OPEN; its result (bowls taken out) comes before loading. */
+    public static final String REMOVAL_RESULT_REQUIRED = "REMOVAL_RESULT_REQUIRED";
 
     private final RestockLineRepository lines;
     private final RestockQueries queries;
@@ -69,6 +71,7 @@ public class RestockExecutionService {
     private final Clock clock;
     private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
     private final jakarta.persistence.EntityManager entityManager;
+    private final com.fruitmachine.backend.workorder.task.repository.WorkOrderTaskRepository tasks;
 
     @Transactional
     @PreAuthorize(Permissions.HAS_RESTOCK_EXECUTE)
@@ -99,6 +102,13 @@ public class RestockExecutionService {
         if (machine.getStatus() == MachineStatus.INACTIVE) throw new ConflictException("MACHINE_INACTIVE: the machine is INACTIVE");
         // ERROR slots may be loaded: restocking is how a blocked column is fixed.
         if (slot.getStatus() == SlotStatus.INACTIVE) throw RestockPlanningService.conflict(RestockPlanningService.SLOT_INACTIVE, "slot is INACTIVE");
+        // Issue #130: before the capacity check, so the Staff is told to record the emptied bowls first.
+        var removal = tasks.findByWorkOrder(order.getId()).stream().filter(t -> t.getSlotId().equals(slot.getId())
+                && t.getStatus() == com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskStatus.OPEN && RestockRemovalPlanner.REMOVAL.contains(t.getType()))
+                .findFirst();
+        if (removal.isPresent())
+            throw new ConflictException(REMOVAL_RESULT_REQUIRED + ": ghi số tô đã lấy ra của ngăn " + slot.getSlotCode() + " trước khi nạp",
+                    java.util.Map.of("taskId", removal.get().getId().toString()));
         if (!Boolean.TRUE.equals(request.acknowledgeExpiryInversion())) {
             var blocking = queries.laterExpiring(slot.getId(), batch.getExpiresAt());
             if (!blocking.isEmpty()) {
