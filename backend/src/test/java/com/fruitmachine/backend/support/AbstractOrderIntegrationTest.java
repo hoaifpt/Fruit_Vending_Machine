@@ -129,9 +129,11 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
     protected java.util.List<UUID> loadMixed(UUID batchId, UUID slotId, int quantity) {
         var ids = new java.util.ArrayList<UUID>();
         for (int i = 1; i <= quantity; i++)
-            ids.add(jdbc.queryForObject("INSERT INTO inventory_items (batch_id, slot_id, status, loaded_at) SELECT ?, ?, 'AVAILABLE', "
-                    + "COALESCE(max(loaded_at), now()) + make_interval(secs => 1) FROM inventory_items WHERE slot_id = ? RETURNING id",
-                    UUID.class, batchId, slotId, slotId));
+            // created_at / updated_at from the test clock: the application writes updated_at with it later (ck_inventory_items_timestamps),
+            // and the database clock may run ahead of it.
+            ids.add(jdbc.queryForObject("INSERT INTO inventory_items (batch_id, slot_id, status, loaded_at, created_at, updated_at) SELECT ?, ?, 'AVAILABLE', "
+                    + "COALESCE(max(loaded_at), now()) + make_interval(secs => 1), ?, ? FROM inventory_items WHERE slot_id = ? RETURNING id",
+                    UUID.class, batchId, slotId, java.sql.Timestamp.from(clock.instant()), java.sql.Timestamp.from(clock.instant()), slotId));
         return ids;
     }
 }

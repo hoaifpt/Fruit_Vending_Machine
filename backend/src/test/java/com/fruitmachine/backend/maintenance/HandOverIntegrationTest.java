@@ -117,7 +117,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     JsonNode byHand(Jam jam, UUID bowl, Map<String, Object> more, int expected) throws Exception {
         var body = new HashMap<String, Object>(more);
         body.put("workOrderId", jam.workOrder());
-        return fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", body, staff.token(), expected);
+        return fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", body, admin.token(), expected);
     }
 
     UUID customerReport(Jam jam) throws Exception {
@@ -145,11 +145,16 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
 
     /** Everything a hand-over changes, the same for both ways. */
     void assertHandedOver(Jam jam, UUID reference, UUID customerReport) throws Exception {
+        assertHandedOver(jam, reference, customerReport, staff.id());
+    }
+
+    /** @param actor who took the bowl out: the requester of the command, or (issue #124) the Administrator by hand */
+    void assertHandedOver(Jam jam, UUID reference, UUID customerReport, UUID actor) throws Exception {
         assertThat(bowlStatus(jam.bowl())).isEqualTo("SOLD");
         assertThat(jdbc.queryForObject("SELECT sold_at IS NOT NULL AND removed_at IS NULL FROM inventory_items WHERE id = ?", Boolean.class, jam.bowl())).isTrue();
         var sale = jdbc.queryForList("SELECT reason, performed_by, reference_id, status_before, status_after FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'SALE'", jam.bowl());
         assertThat(sale).hasSize(1);
-        assertThat(sale.getFirst()).containsEntry("reason", "HANDED_OVER").containsEntry("performed_by", staff.id()).containsEntry("reference_id", reference)
+        assertThat(sale.getFirst()).containsEntry("reason", "HANDED_OVER").containsEntry("performed_by", actor).containsEntry("reference_id", reference)
                 .containsEntry("status_before", "DISPENSE_FAILED").containsEntry("status_after", "SOLD");
         assertThat(count("SELECT count(*) FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", jam.bowl())).isZero();
         assertThat(jdbc.queryForObject("SELECT status FROM order_item_allocations WHERE inventory_item_id = ?", String.class, jam.bowl())).isEqualTo("DISPENSED");
@@ -158,14 +163,14 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(order.path("status").asText()).isEqualTo("COMPLETED");
         assertThat(order.path("completedAt").asText()).isEqualTo(order.path("deliveredManuallyAt").asText()).isNotBlank();
         assertThat(order.path("deliveredManually").asBoolean()).isTrue();
-        assertThat(order.path("deliveredManuallyBy").path("id").asText()).isEqualTo(staff.id().toString());
+        assertThat(order.path("deliveredManuallyBy").path("id").asText()).isEqualTo(actor.toString());
         JsonNode listed = fixtures.api("GET", "/api/v1/orders?machineId=" + jam.machine(), null, admin.token(), 200).path("content").get(0);
         assertThat(listed.path("deliveredManually").asBoolean()).isTrue();
         assertThat(listed.path("deliveredManuallyBy").path("fullName").asText()).isNotBlank();
 
         assertThat(refundCandidate(jam)).isFalse();
         assertThat(jdbc.queryForMap("SELECT status, resolution, resolved_by FROM customer_reports WHERE id = ?", customerReport)).containsEntry("status", "RESOLVED")
-                .containsEntry("resolution", "DELIVERED_MANUALLY").containsEntry("resolved_by", staff.id());
+                .containsEntry("resolution", "DELIVERED_MANUALLY").containsEntry("resolved_by", actor);
         assertThat(jdbc.queryForMap("SELECT status, removed_count FROM work_order_tasks WHERE id = ?", jam.task())).containsEntry("status", "DONE").containsEntry("removed_count", 1);
     }
 
@@ -249,13 +254,13 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID report = customerReport(jam);
         JsonNode item = byHand(jam, jam.bowl(), handTo(jam.order().orderId()), 200).path("data");
         assertThat(item.path("status").asText()).isEqualTo("SOLD");
-        assertHandedOver(jam, jam.task(), report);
+        assertHandedOver(jam, jam.task(), report, admin.id());
         byHand(jam, jam.bowl(), handTo(jam.order().orderId()), 409);
 
         // The work log counts it apart from the removals.
         jdbc.update("UPDATE work_orders SET status = 'DONE', completed_at = now(), completed_by = ?, result_note = 'Xong' WHERE id = ?", staff.id(), jam.workOrder());
-        JsonNode stock = fixtures.api("GET", "/api/v1/work-orders/" + jam.workOrder() + "/work-log", null, admin.token(), 200).path("stock").get(0);
-        assertThat(stock.path("handedOver").asInt()).isEqualTo(1);
+        JsonNode stock = fixtures.api("GET", "/api/v1/work-orders/" + jam.workOrder() + "/work-log", null, admin.token(), 200).path("slots").get(0);
+        assertThat(stock.path("handedToCustomer").asInt()).isEqualTo(1);
         assertThat(stock.path("removed").asInt()).isZero();
         assertThat(stock.path("sensorCount").isNull()).isTrue();
 
@@ -335,7 +340,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
             Jam jam = jam();
             String refund = "/api/v1/payments/" + paymentId(referenceOf(jam.order().orderId())) + "/refund", reference = "FT-RACE-" + round;
             List<Integer> statuses = parallel(List.of(
-                    () -> call("/api/v1/inventory/" + jam.bowl() + "/remove", Map.of("workOrderId", jam.workOrder(), "handedToCustomer", Map.of("orderId", jam.order().orderId())), staff.token()),
+                    () -> call("/api/v1/inventory/" + jam.bowl() + "/remove", Map.of("workOrderId", jam.workOrder(), "handedToCustomer", Map.of("orderId", jam.order().orderId())), admin.token()),
                     () -> call(refund, Map.of("reason", "DISPENSE_FAILED", "transferReference", reference), admin.token())));
             assertThat(statuses).containsExactlyInAnyOrder(200, 409);
             boolean handed = statuses.getFirst() == 200;

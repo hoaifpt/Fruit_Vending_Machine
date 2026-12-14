@@ -32,13 +32,16 @@ public class ProductBatchService {
     private final UserRepository users;
     private final ProductBatchMapper mapper;
     private final Clock clock;
+    private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final com.fruitmachine.backend.media.service.MediaAudit audit;
     public static final String AUDIT_BLOCKED = "BATCH_SALE_BLOCKED", AUDIT_UNBLOCKED = "BATCH_SALE_UNBLOCKED";
     public static final String ALREADY_BLOCKED = "BATCH_ALREADY_BLOCKED", NOT_BLOCKED = "BATCH_NOT_BLOCKED";
 
     @Transactional @PreAuthorize(Permissions.HAS_BATCH_CREATE)
     public ProductBatchResponse createBatch(@Valid CreateProductBatchRequest request) {
-        if (batches.existsByBatchCode(request.batchCode())) throw new ConflictException("Batch code is already in use");
+        String code = request.batchCode() != null ? request.batchCode()
+                : com.fruitmachine.backend.common.code.GeneratedCode.free("LO", calendar.today(), batches::existsByBatchCode);
+        if (request.batchCode() != null && batches.existsByBatchCode(code)) throw new ConflictException("Batch code is already in use");
         // Serialize with existing catalog writes so ACTIVE validation cannot race deactivation.
         var product = products.findForUpdateById(request.productId()).orElseThrow(() -> new ResourceNotFoundException("Product not found"));
         if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException("Product must be ACTIVE to create a batch");
@@ -47,7 +50,7 @@ public class ProductBatchService {
         var principal = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         var creator = users.findById(principal.getId()).orElseThrow(() -> new ResourceNotFoundException("Creator not found"));
         var batch = new ProductBatch();
-        batch.setBatchCode(request.batchCode()); batch.setProduct(product);
+        batch.setBatchCode(code); batch.setProduct(product);
         batch.setManufacturedAt(request.manufacturedAt()); batch.setExpiresAt(request.expiresAt());
         batch.setQuantity(request.quantity()); batch.setCreatedBy(creator);
         return mapper.toResponse(batches.saveAndFlush(batch));

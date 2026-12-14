@@ -10,8 +10,9 @@ import java.util.UUID;
 
 @Schema(description = "Create immutable traceability batch. Creator and creation time are server-controlled; no inventory is created.", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record CreateProductBatchRequest(
-        @NotBlank @Size(min = 1, max = 64)
-        @Schema(description = "Globally unique, immutable code, stripped and uppercased with Locale.ROOT.", example = "MANGO-20261010-01") String batchCode,
+        @Size(min = 1, max = 64)
+        @Schema(types = {"string", "null"}, description = "Globally unique, immutable code, stripped and uppercased with Locale.ROOT. Issue #124: left out, the "
+                + "backend generates LO-YYMMDD-XXXX.", example = "MANGO-20261010-01") String batchCode,
         @NotNull @Schema(description = "Existing ACTIVE product UUID.") UUID productId,
         @NotNull @JsonDeserialize(using = BatchRequestDeserializers.Timestamp.class)
         @Schema(description = "Preparation time, ISO-8601 string with Z or explicit offset; normalized to UTC, truncated to database microseconds.", type = "string", format = "date-time", example = "2026-10-10T01:00:00Z") Instant manufacturedAt,

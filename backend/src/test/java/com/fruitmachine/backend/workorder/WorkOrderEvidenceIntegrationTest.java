@@ -248,7 +248,11 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(limited.getResponse().getHeader("Retry-After")).isNotBlank();
         clock.advance(Duration.ofMinutes(2));
         assertThat(code(upload(order, "AFTER", null, photo(), worker.token(), 409))).isEqualTo("EVIDENCE_LIMIT_REACHED");
-        // The limit never holds back the check-out.
+        // Issue #124: the check-out photos count too: one photo must go first.
+        assertThat(code(checkOut(order, worker.token(), 409))).isEqualTo("EVIDENCE_LIMIT_REACHED");
+        String last = jdbc.queryForObject("SELECT id FROM work_order_attachments WHERE work_order_id = ? AND phase = 'AFTER' AND deleted_at IS NULL ORDER BY uploaded_at DESC LIMIT 1",
+                String.class, java.util.UUID.fromString(order.path("id").asText()));
+        assertThat(delete(order, last, worker.token())).isEqualTo(204);
         assertThat(checkOut(order, worker.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
     }
 

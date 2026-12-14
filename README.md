@@ -243,7 +243,7 @@ không bán lô đó nữa và mỗi máy đang chứa nó có một phiếu x�
 
 ## Dashboard và báo cáo bán hàng — Issue #76
 
-Dashboard vận hành cho Admin / Staff (máy, cảnh báo, công việc, tồn kho; tiền chỉ cho Admin) và báo cáo bán hàng cho Admin (tổng quan,
+Dashboard vận hành cho Admin (máy, cảnh báo, công việc, tồn kho, tiền; từ issue #124 Staff không xem dashboard, cảnh báo và phản ánh, và chỉ lấy tô qua công việc) và báo cáo bán hàng cho Admin (tổng quan,
 chuỗi thời gian, giờ cao điểm, sản phẩm, máy) theo giờ Việt Nam; xuất CSV / PDF cùng số liệu (PDF dùng font Noto Sans, OFL). Xem
 [docs/reports.md](docs/reports.md).
 

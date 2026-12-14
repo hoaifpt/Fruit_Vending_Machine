@@ -32,13 +32,18 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * removal was in the pre-#48 baseline; it is checked here instead.
      */
     static final Set<String> COLUMN_OPERATIONS = Set.of("POST /api/v1/machines/{machineId}/slots/{slotId}/maintenance-commands",
-            "POST /api/v1/maintenance-commands/{id}/reconcile", "POST /api/v1/inventory/{id}/remove");
+            "POST /api/v1/maintenance-commands/{id}/reconcile");
     /**
      * ADMIN-only operations added later: the audit log (#56, AUDIT_LOG_READ) and the
      * near-expiry discount change (#61, PRICING_MANAGE), product / machine images (#80, PRODUCT_WRITE / MACHINE_WRITE), work order
      * checklists (#82, WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
-    static final Set<String> NEW_OPERATIONS = Set.of("POST /api/v1/customer-reports/{id}/confirm-refund", "POST /api/v1/customer-reports/{id}/check-batch",
+    static final Set<String> NEW_OPERATIONS = Set.of(
+            // Issue #124 (V43): the Administrator's coordination work; Staff gets 403.
+            "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge", "POST /api/v1/alerts/{id}/resolve",
+            "GET /api/v1/customer-reports", "GET /api/v1/customer-reports/{id}", "GET /api/v1/customer-reports/{id}/photos/{photoId}",
+            "GET /api/v1/dashboard/overview", "POST /api/v1/inventory/{id}/remove",
+            "POST /api/v1/customer-reports/{id}/confirm-refund", "POST /api/v1/customer-reports/{id}/check-batch",
             "POST /api/v1/product-batches/{id}/unblock-sale", "GET /api/v1/users/options", "PUT /api/v1/inventory-settings", "GET /api/v1/audit-logs", "GET /api/v1/audit-logs/{id}", "PUT /api/v1/pricing/near-expiry-discount",
             "POST /api/v1/machines/{machineId}/reset", "POST /api/v1/work-orders", "GET /api/v1/work-orders", "PATCH /api/v1/work-orders/{id}",
             "POST /api/v1/work-orders/{id}/assign", "POST /api/v1/work-orders/{id}/unassign", "POST /api/v1/work-orders/{id}/cancel",
@@ -64,16 +69,15 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      */
     static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
             "GET /api/v1/products/options", "GET /api/v1/product-batches/options", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
-            "GET /api/v1/machines/{machineId}/events", "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge",
-            "POST /api/v1/alerts/{id}/resolve", "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
+            "GET /api/v1/machines/{machineId}/events", 
+            "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
             "POST /api/v1/notifications/{id}/read", "POST /api/v1/notifications/me/read-all", "GET /api/v1/pricing/near-expiry-discount", "GET /api/v1/inventory-settings",
             "GET /api/v1/maintenance-commands", "GET /api/v1/maintenance-commands/{id}", "GET /api/v1/work-orders/me",
             "GET /api/v1/work-orders/{id}", "GET /api/v1/work-orders/{id}/events", "POST /api/v1/work-orders/{id}/accept", "POST /api/v1/work-orders/{id}/decline",
             "POST /api/v1/work-orders/{id}/notes", "POST /api/v1/work-orders/{id}/check-in", "POST /api/v1/work-orders/{id}/check-out", "GET /api/v1/work-orders/{id}/work-log",
             "POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads", "GET /api/v1/work-orders/{id}/restock", "GET /api/v1/maintenance-plans",
             "GET /api/v1/maintenance-plans/upcoming", "GET /api/v1/maintenance-plans/{id}", "GET /api/v1/maintenance-plans/{id}/work-orders",
-            "GET /api/v1/customer-reports", "GET /api/v1/customer-reports/{id}", "GET /api/v1/customer-reports/{id}/photos/{photoId}",
-            "GET /api/v1/dashboard/overview", "POST /api/v1/work-orders/{id}/attachments", "GET /api/v1/work-orders/{id}/attachments",
+            "POST /api/v1/work-orders/{id}/attachments", "GET /api/v1/work-orders/{id}/attachments",
             "DELETE /api/v1/work-orders/{id}/attachments/{attachmentId}", "POST /api/v1/work-orders/{id}/checklist/{itemId}/check",
             // Issue #93: reading tasks and working them (WORK_ORDER_READ_ASSIGNED / WORK_ORDER_EXECUTE).
             "GET /api/v1/work-orders/{id}/tasks", "POST /api/v1/work-orders/{id}/tasks/{taskId}/done", "POST /api/v1/work-orders/{id}/tasks/{taskId}/skip",

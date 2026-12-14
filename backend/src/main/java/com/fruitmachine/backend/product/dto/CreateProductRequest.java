@@ -9,8 +9,9 @@ import java.util.Locale;
 @Schema(description = "Create catalog product; status is server-controlled ACTIVE.",
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record CreateProductRequest(
-        @NotBlank @Size(min = 1, max = 64)
-        @Schema(description = "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation.", example = "MANGO-BOX-001") String sku,
+        @Size(min = 1, max = 64)
+        @Schema(types = {"string", "null"}, description = "Stable unique SKU, stripped and uppercased with Locale.ROOT before validation. Issue #124: left out, "
+                + "the backend generates SP-YYMMDD-XXXX (business date, 4 characters of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ).", example = "MANGO-BOX-001") String sku,
         @NotBlank @Size(min = 1, max = 200)
         @Schema(description = "Nonblank catalog name, stripped before saving.", example = "Mango Fruit Box") String name,
         @Schema(description = "Optional catalog description; null clears it.", types = {"string", "null"}, example = "Fresh prepared mango") String description,

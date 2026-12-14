@@ -107,12 +107,8 @@ class DashboardIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(machine(after, c).path("connectivity").asText()).isEqualTo("OFFLINE");
         assertThat(machine(after, c).path("status").asText()).isEqualTo("INACTIVE");
 
-        JsonNode staffView = overview(staff.token());
-        assertThat(staffView.has("today")).isFalse();
-        assertThat(staffView.has("refunds")).isFalse();
-        assertThat(staffView.at("/workOrders/assignedToMe").asLong()).isEqualTo(after.at("/workOrders/assignedToMe").asLong() + 2);
-        assertThat(staffView.path("machinesDetail")).hasSize(after.path("machinesDetail").size());
-        assertThat(staffView.toString()).doesNotContain("netSales", "pendingAmount");
+        // Issue #124: the dashboard is the Administrator's.
+        fixtures.response("GET", OVERVIEW, null, staff.token(), 403);
         assertThat(open).isNotNull();
     }
 
@@ -143,7 +139,8 @@ class DashboardIntegrationTest extends AbstractOrderIntegrationTest {
 
     @Test
     void accessRules() throws Exception {
-        fixtures.response("GET", OVERVIEW, null, staff.token(), 200);
+        fixtures.response("GET", OVERVIEW, null, staff.token(), 403);
+        fixtures.response("GET", OVERVIEW, null, admin.token(), 200);
         fixtures.response("GET", OVERVIEW, null, null, 401);
         UUID machine = fixtures.machine(admin.token());
         assertThat(kioskCall("GET", OVERVIEW, issueKey(machine), null).getResponse().getStatus()).isEqualTo(401);

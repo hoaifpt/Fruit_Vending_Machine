@@ -126,7 +126,7 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("INSERT INTO alerts (machine_id, type, severity, title, dedupe_key, error_code) VALUES (?, 'HARDWARE_FAULT', 'INFO', 't', ?, 'bad-code')",
                 machine, "E:" + machine)).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(jdbc.queryForList("SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id JOIN roles r ON r.id = rp.role_id WHERE r.name = 'STAFF' AND p.code LIKE 'ALERT_%' ORDER BY p.code",
-                String.class)).containsExactly("ALERT_MANAGE", "ALERT_READ");
+                String.class)).as("issue #124: alerts are the Administrator's").isEmpty();
     }
 
     // ---- 10. health check ----
@@ -457,19 +457,19 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID machine = activeMachine();
         UUID open = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING, "F07-INVALID-OPEN:" + machine);
         UUID done = raise(machine, AlertType.PRODUCT_EXPIRING, AlertSeverity.INFO, "F07-INVALID-DONE:" + machine);
-        fixtures.api("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Checked"), staff.token(), 200);
+        fixtures.api("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Checked"), admin.token(), 200);
         var openBefore = alertRow(open);
         var doneBefore = alertRow(done);
 
         // A resolved alert can be neither acknowledged nor resolved again.
-        assertThat(fixtures.response("POST", "/api/v1/alerts/" + done + "/acknowledge", null, staff.token(), 409).path("message").asText())
+        assertThat(fixtures.response("POST", "/api/v1/alerts/" + done + "/acknowledge", null, admin.token(), 409).path("message").asText())
                 .contains("already resolved");
-        fixtures.response("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Again"), staff.token(), 409);
+        fixtures.response("POST", "/api/v1/alerts/" + done + "/resolve", Map.of("note", "Again"), admin.token(), 409);
         // Invalid bodies: a note over 500 characters, an unknown field; a malformed id; an unknown alert.
-        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("note", "x".repeat(501)), staff.token(), 400);
-        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("status", "RESOLVED"), staff.token(), 400);
-        fixtures.response("POST", "/api/v1/alerts/not-a-uuid/acknowledge", null, staff.token(), 400);
-        fixtures.response("POST", "/api/v1/alerts/" + UUID.randomUUID() + "/resolve", null, staff.token(), 404);
+        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("note", "x".repeat(501)), admin.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + open + "/resolve", Map.of("status", "RESOLVED"), admin.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/not-a-uuid/acknowledge", null, admin.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + UUID.randomUUID() + "/resolve", null, admin.token(), 404);
 
         assertThat(alertRow(open)).isEqualTo(openBefore);
         assertThat(alertRow(done)).isEqualTo(doneBefore);
@@ -494,29 +494,26 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(mvc.perform(kiosk).andReturn().getResponse().getStatus()).as(path).isEqualTo(401);
         }
 
-        // STAFF without ALERT_MANAGE may still read, but not change; without ALERT_READ, not read either (applies to the next request).
+        // Issue #124: Staff holds neither ALERT_READ nor ALERT_MANAGE; a role given ALERT_READ reads but does not change (applies to the next request).
         UUID staffRole = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'STAFF'", UUID.class);
-        var granted = jdbc.queryForList("SELECT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id "
-                + "WHERE rp.role_id = ? AND p.code IN ('ALERT_READ', 'ALERT_MANAGE')", String.class, staffRole);
-        assertThat(granted).containsExactlyInAnyOrder("ALERT_READ", "ALERT_MANAGE");
-        String revoke = "DELETE FROM role_permissions WHERE role_id = ? AND permission_id = (SELECT id FROM permissions WHERE code = ?)";
+        assertThat(jdbc.queryForList("SELECT p.code FROM permissions p JOIN role_permissions rp ON rp.permission_id = p.id "
+                + "WHERE rp.role_id = ? AND p.code IN ('ALERT_READ', 'ALERT_MANAGE')", String.class, staffRole)).isEmpty();
+        fixtures.response("GET", "/api/v1/alerts", null, staff.token(), 403);
+        fixtures.response("GET", "/api/v1/alerts/" + alert, null, staff.token(), 403);
+        fixtures.response("POST", acknowledge, null, staff.token(), 403);
         String grant = "INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code = ? ON CONFLICT DO NOTHING";
         try {
-            jdbc.update(revoke, staffRole, "ALERT_MANAGE");
+            jdbc.update(grant, staffRole, "ALERT_READ");
             fixtures.api("GET", "/api/v1/alerts/" + alert, null, staff.token(), 200);
             var denied = fixtures.response("POST", acknowledge, null, staff.token(), 403);
             assertThat(denied.toString()).doesNotContain("ALERT_MANAGE", "hasAuthority");
             fixtures.response("POST", resolve, Map.of("note", "Not allowed"), staff.token(), 403);
-            jdbc.update(revoke, staffRole, "ALERT_READ");
-            fixtures.response("GET", "/api/v1/alerts", null, staff.token(), 403);
-            fixtures.response("GET", "/api/v1/alerts/" + alert, null, staff.token(), 403);
         } finally {
-            jdbc.update(grant, staffRole, "ALERT_READ");
-            jdbc.update(grant, staffRole, "ALERT_MANAGE");
+            jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id = (SELECT id FROM permissions WHERE code = 'ALERT_READ')", staffRole);
         }
+        fixtures.response("GET", "/api/v1/alerts/" + alert, null, staff.token(), 403);
         assertThat(alertRow(alert)).isEqualTo(before);
-        // With the permissions back, the same Staff token works again.
-        assertThat(fixtures.api("POST", acknowledge, null, staff.token(), 200).path("status").asText()).isEqualTo("ACKNOWLEDGED");
+        assertThat(fixtures.api("POST", acknowledge, null, admin.token(), 200).path("status").asText()).isEqualTo("ACKNOWLEDGED");
     }
 
     @Test
@@ -529,40 +526,40 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID warning = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING, "API-WARN:" + machine);
         String base = "/api/v1/alerts?machineId=" + machine;
 
-        var list = fixtures.api("GET", base, null, staff.token(), 200);
+        var list = fixtures.api("GET", base, null, admin.token(), 200);
         assertThat(list.path("content").findValuesAsText("id")).containsExactly(critical.toString(), warning.toString(), info.toString());
         var first = list.path("content").get(0);
         assertThat(first.path("machineCode").asText()).isEqualTo(codeOf(machine));
         assertThat(first.path("status").asText()).isEqualTo("OPEN");
-        assertThat(fixtures.api("GET", base + "&severity=WARNING", null, staff.token(), 200).path("content").findValuesAsText("id")).containsExactly(warning.toString());
-        assertThat(fixtures.api("GET", base + "&type=PRODUCT_EXPIRING", null, staff.token(), 200).path("totalElements").asLong()).isEqualTo(1);
-        var page = fixtures.api("GET", base + "&size=2&page=1", null, staff.token(), 200);
+        assertThat(fixtures.api("GET", base + "&severity=WARNING", null, admin.token(), 200).path("content").findValuesAsText("id")).containsExactly(warning.toString());
+        assertThat(fixtures.api("GET", base + "&type=PRODUCT_EXPIRING", null, admin.token(), 200).path("totalElements").asLong()).isEqualTo(1);
+        var page = fixtures.api("GET", base + "&size=2&page=1", null, admin.token(), 200);
         assertThat(page.path("content").findValuesAsText("id")).containsExactly(info.toString());
         assertThat(page.path("totalPages").asInt()).isEqualTo(2);
 
-        var acknowledged = fixtures.api("POST", "/api/v1/alerts/" + warning + "/acknowledge", null, staff.token(), 200);
+        var acknowledged = fixtures.api("POST", "/api/v1/alerts/" + warning + "/acknowledge", null, admin.token(), 200);
         assertThat(acknowledged.path("status").asText()).isEqualTo("ACKNOWLEDGED");
         assertThat(acknowledged.path("acknowledgedBy").asText()).contains("@");
         String at = acknowledged.path("acknowledgedAt").asText();
         assertThat(fixtures.api("POST", "/api/v1/alerts/" + warning + "/acknowledge", null, admin.token(), 200).path("acknowledgedAt").asText()).isEqualTo(at);
-        var resolved = fixtures.api("POST", "/api/v1/alerts/" + warning + "/resolve", Map.of("note", "Refilled column A"), staff.token(), 200);
+        var resolved = fixtures.api("POST", "/api/v1/alerts/" + warning + "/resolve", Map.of("note", "Refilled column A"), admin.token(), 200);
         assertThat(resolved.path("status").asText()).isEqualTo("RESOLVED");
         assertThat(resolved.path("resolutionNote").asText()).isEqualTo("Refilled column A");
         assertThat(resolved.path("resolvedBy").asText()).contains("@");
-        fixtures.response("POST", "/api/v1/alerts/" + warning + "/resolve", null, staff.token(), 409);
-        fixtures.response("POST", "/api/v1/alerts/" + warning + "/acknowledge", null, staff.token(), 409);
+        fixtures.response("POST", "/api/v1/alerts/" + warning + "/resolve", null, admin.token(), 409);
+        fixtures.response("POST", "/api/v1/alerts/" + warning + "/acknowledge", null, admin.token(), 409);
         assertThat(fixtures.api("POST", "/api/v1/alerts/" + info + "/resolve", null, admin.token(), 200).path("resolutionNote").isNull()).isTrue();
         // Default list shows unresolved alerts only; status=RESOLVED shows the others.
-        assertThat(fixtures.api("GET", base, null, staff.token(), 200).path("content").findValuesAsText("id")).containsExactly(critical.toString());
-        assertThat(fixtures.api("GET", base + "&status=RESOLVED", null, staff.token(), 200).path("totalElements").asLong()).isEqualTo(2);
-        assertThat(fixtures.api("GET", "/api/v1/alerts/" + critical, null, staff.token(), 200).path("type").asText()).isEqualTo("HIGH_TEMPERATURE");
+        assertThat(fixtures.api("GET", base, null, admin.token(), 200).path("content").findValuesAsText("id")).containsExactly(critical.toString());
+        assertThat(fixtures.api("GET", base + "&status=RESOLVED", null, admin.token(), 200).path("totalElements").asLong()).isEqualTo(2);
+        assertThat(fixtures.api("GET", "/api/v1/alerts/" + critical, null, admin.token(), 200).path("type").asText()).isEqualTo("HIGH_TEMPERATURE");
 
         for (String bad : List.of("?size=201", "?page=-1", "?status=CLOSED", "?machineId=nope", "?from=2026-11-13T00:00:00Z&to=2026-11-13T00:00:00Z"))
-            fixtures.response("GET", "/api/v1/alerts" + bad, null, staff.token(), 400);
-        fixtures.response("POST", "/api/v1/alerts/" + critical + "/resolve", Map.of("note", "x".repeat(501)), staff.token(), 400);
-        fixtures.response("POST", "/api/v1/alerts/" + critical + "/resolve", Map.of("other", "x"), staff.token(), 400);
-        fixtures.response("GET", "/api/v1/alerts/" + UUID.randomUUID(), null, staff.token(), 404);
-        fixtures.response("POST", "/api/v1/alerts/" + UUID.randomUUID() + "/acknowledge", null, staff.token(), 404);
+            fixtures.response("GET", "/api/v1/alerts" + bad, null, admin.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + critical + "/resolve", Map.of("note", "x".repeat(501)), admin.token(), 400);
+        fixtures.response("POST", "/api/v1/alerts/" + critical + "/resolve", Map.of("other", "x"), admin.token(), 400);
+        fixtures.response("GET", "/api/v1/alerts/" + UUID.randomUUID(), null, admin.token(), 404);
+        fixtures.response("POST", "/api/v1/alerts/" + UUID.randomUUID() + "/acknowledge", null, admin.token(), 404);
 
         fixtures.response("GET", "/api/v1/alerts", null, null, 401);
         assertThat(kioskCall("GET", "/api/v1/alerts", issueKey(machine), null).getResponse().getStatus()).isEqualTo(401);
@@ -590,7 +587,7 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
                 var manual = pool.submit(() -> {
                     go.await();
                     return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/alerts/" + alert + "/resolve")
-                            .header("Authorization", "Bearer " + staff.token())).andReturn().getResponse().getStatus();
+                            .header("Authorization", "Bearer " + admin.token())).andReturn().getResponse().getStatus();
                 });
                 var system = pool.submit(() -> { go.await(); return transactions.execute(s -> alertService.autoResolve(key, now())); });
                 go.countDown();

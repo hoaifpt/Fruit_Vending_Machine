@@ -129,7 +129,7 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory/transactions")
-    @Operation(operationId = "listInventoryTransactions", summary = "List append-only per-item inventory history", description = "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters. N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.")
+    @Operation(operationId = "listInventoryTransactions", summary = "List append-only per-item inventory history", description = "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Inventory history page")
     public ResponseEntity<ApiResponse<InventoryTransactionPageResponse>> transactions(
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,

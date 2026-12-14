@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.service;
 
+import com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary;
 import java.util.function.Function;
 import com.fruitmachine.backend.workorder.dto.DeclineWorkOrderRequest;
 import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
@@ -77,6 +78,7 @@ import org.springframework.validation.annotation.Validated;
 @RequiredArgsConstructor
 public class WorkOrderService {
     public static final String INVALID_TRANSITION = "INVALID_WORK_ORDER_TRANSITION";
+    public static final String STOP_MACHINE_REQUIRED = "STOP_MACHINE_REQUIRED";
     public static final String STALE_VERSION = "STALE_VERSION";
     public static final String MACHINE_INACTIVE = "MACHINE_INACTIVE";
     public static final String MACHINE_HAS_ACTIVE_ORDERS = "MACHINE_HAS_ACTIVE_ORDERS";
@@ -454,8 +456,16 @@ public class WorkOrderService {
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     public WorkOrderResponse accept(UUID id) {
+        return accept(id, null);
+    }
+
+    /** Issue #124: a version, when given, must be the current one, also for a repeated accept. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    public WorkOrderResponse accept(UUID id, Long version) {
         User actor = actor();
         WorkOrder order = lockAsAssignee(id, actor);
+        if (version != null) requireVersion(order, version);
         if (order.getStatus() == WorkOrderStatus.ACCEPTED) return response(id);
         if (order.getStatus() != WorkOrderStatus.ASSIGNED) throw transition(order, "accept");
         accept(order, actor);
@@ -491,15 +501,20 @@ public class WorkOrderService {
      * needs no active order and no unfinished dispense command. {@code photo} stores the check-in photo and describes it for the history.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public WorkOrderResponse checkIn(UUID id, String note, Function<WorkOrder, ObjectNode> photo) {
+    public WorkOrderResponse checkIn(UUID id, String note, Long version, Boolean stopMachine, Function<WorkOrder, ObjectNode> photo) {
         User actor = actor();
         Machine machine = lockMachineOf(id);
         WorkOrder order = lockAsAssignee(id, actor);
+        if (version != null) requireVersion(order, version);
         if (order.getStatus() != WorkOrderStatus.ACCEPTED) throw transition(order, "check in to");
         startChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order));
         if (machine.getStatus() == MachineStatus.INACTIVE) throw conflict(MACHINE_INACTIVE, "the machine is INACTIVE");
+        // Issue #124: an INCIDENT may leave the machine selling (e.g. a screen fault); column work always needs it stopped.
+        boolean stop = order.getType() != WorkOrderType.INCIDENT || !Boolean.FALSE.equals(stopMachine);
+        if (!stop && taskHooks.getObject().summaries(List.of(order.getId())).getOrDefault(order.getId(), new WorkOrderTaskSummary(0, 0, 0)).open() > 0)
+            throw conflict(STOP_MACHINE_REQUIRED, "this work order has column tasks; the machine must stop (stopMachine=true)");
         boolean stopped = false;
-        if (machine.getStatus() == MachineStatus.ACTIVE) {
+        if (stop && machine.getStatus() == MachineStatus.ACTIVE) {
             if (orders.existsByMachineIdAndStatusIn(machine.getId(), ACTIVE_ORDERS))
                 throw conflict(MACHINE_HAS_ACTIVE_ORDERS, "a customer order is still open on this machine; retry within the reservation time (5 min)");
             if (dispenseCommands.existsByMachineIdAndStatusIn(machine.getId(), OPEN_DISPENSE))
@@ -511,7 +526,7 @@ public class WorkOrderService {
         order.setStartedAt(now);
         order.setCheckedInAt(now);
         workOrders.flush();
-        ObjectNode details = photo.apply(order).put("machineStopped", stopped).put("machineStatus", machine.getStatus().name());
+        ObjectNode details = photo.apply(order).put("machineStopped", stopped).put("stopMachine", stop).put("machineStatus", machine.getStatus().name());
         record(order, WorkOrderEventType.CHECKED_IN, WorkOrderStatus.ACCEPTED, WorkOrderStatus.IN_PROGRESS, actor, note, details);
         return response(id);
     }
@@ -537,17 +552,19 @@ public class WorkOrderService {
         Machine machine = lockMachineOf(id);
         lockLinkedAlerts(id);
         WorkOrder order = lockAsAssignee(id, actor);
+        if (request.version() != null) requireVersion(order, request.version());
         if (order.getStatus() != WorkOrderStatus.IN_PROGRESS) throw transition(order, "check out of");
         gates.requireReadyToSell(machine.getId());
         if (maintenanceCommands.existsByMachineIdAndStatusIn(machine.getId(), MaintenanceCommandStatus.UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
         completionChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order, request));
         evidenceRules.check(order);
-        order.setResultNote(request.resultNote());
+        order.setResultNote(request.note());
         order.setCheckedOutAt(notBefore(now(), order.getStartedAt()));
         // A work order started before check-in existed.
         if (order.getCheckedInAt() == null) order.setCheckedInAt(order.getStartedAt());
-        finish(order, actor, actor, order.getCheckedOutAt(), WorkOrderEventType.CHECKED_OUT, request.resultNote(), photo.apply(order));
+        ObjectNode details = photo.apply(order).put("resolveLinkedAlerts", request.resolvesLinkedAlerts());
+        finish(order, actor, actor, order.getCheckedOutAt(), WorkOrderEventType.CHECKED_OUT, request.note(), details, request.resolvesLinkedAlerts());
         notice(order, WorkOrderNotice.Kind.DONE, actor);
         return response(id);
     }
@@ -559,8 +576,14 @@ public class WorkOrderService {
      * @param actor null = the system
      */
     private void finish(WorkOrder order, User actor, User completedBy, Instant at, WorkOrderEventType type, String note, ObjectNode details) {
+        finish(order, actor, completedBy, at, type, note, details, true);
+    }
+
+    /** @param resolveAlerts issue #124: false leaves the linked alerts open (the assignee said the problem remains) */
+    private void finish(WorkOrder order, User actor, User completedBy, Instant at, WorkOrderEventType type, String note, ObjectNode details, boolean resolveAlerts) {
         List<String> resolved = new ArrayList<>();
         for (Alert alert : lockLinkedAlerts(order.getId())) {
+            if (!resolveAlerts) break;
             if (alert.getStatus() == AlertStatus.RESOLVED) continue;
             alert.setStatus(AlertStatus.RESOLVED);
             alert.setResolvedAt(notBefore(at, alert.getTriggeredAt()));
@@ -839,7 +862,7 @@ public class WorkOrderService {
         Instant now = now();
         Map<UUID, com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary> taskSummaries = taskHooks.getObject().summaries(ids);
         return page.stream().map(w -> new WorkOrderResponse(w.getId(), w.getCode(), w.getType(), w.getSource(), w.getMachineId(), w.getMachine().getCode(),
-                w.getMachine().getName(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()),
+                w.getMachine().getName(), w.getMachine().getStatus(), w.getTitle(), w.getDescription(), w.getPriority(), w.getStatus(), user(w.getAssignee()),
                 w.getAssignee() == null ? null : operators.contains(w.getAssignee().getId()), user(w.getCreatedBy()),
                 w.getDueAt(), w.getDueAt() != null && WorkOrderStatus.DUE_TRACKED.contains(w.getStatus()) && w.getDueAt().isBefore(now), w.getAcceptedAt(), w.getStartedAt(),
                 w.getCheckedInAt(), w.getCheckedOutAt(), w.getCompletedAt(),

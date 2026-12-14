@@ -17,6 +17,10 @@ import org.springframework.stereotype.Component;
 public class Gates {
     public static final String GATES_OPEN = "GATES_OPEN";
     public static final String HEAD_NOT_READY = "HEAD_NOT_READY";
+    /** Issue #124: the check-out names open gates COLUMN_OPEN, as the frontend does. */
+    public static final String COLUMN_OPEN = "COLUMN_OPEN";
+    /** Issue #124: a column control would open a gate that is open already. */
+    public static final String GATE_ALREADY_OPEN = "GATE_ALREADY_OPEN";
 
     private final MachineSlotRepository slots;
 
@@ -34,7 +38,7 @@ public class Gates {
         List<MachineSlot> open = slots.findWithOpenGates(machineId);
         List<String> empty = slots.findHeadNotReadyCodes(machineId);
         Map<String, String> problems = new LinkedHashMap<>();
-        if (!open.isEmpty()) problems.put(GATES_OPEN, describe(open));
+        if (!open.isEmpty()) problems.put(COLUMN_OPEN, describe(open));
         if (!empty.isEmpty()) problems.put(HEAD_NOT_READY, String.join(", ", empty));
         if (problems.isEmpty()) return;
         String message = (open.isEmpty() ? "" : "close the gates of column " + describe(open)) + (open.isEmpty() || empty.isEmpty() ? "" : "; ")

@@ -112,7 +112,7 @@ class MachineSlotManagementIntegrationTest {
                 .andReturn().getResponse();
         var data = mapper.readTree(response.getContentAsString()).path("data");
         assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
-                "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "createdAt", "updatedAt");
+                "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt");
         UUID id = UUID.fromString(data.path("id").asText());
         assertThat(response.getHeader("Location")).isEqualTo(path() + "/" + id);
         var saved = slots.findById(id).orElseThrow();
@@ -264,7 +264,7 @@ class MachineSlotManagementIntegrationTest {
                     .andReturn().getResponse().getContentAsString();
             assertThat(mapper.readTree(read).path("data").fieldNames()).toIterable()
                     .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
-                "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "createdAt", "updatedAt");
+                "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt");
             var first = mvc.perform(get(path()).header("Authorization", "Bearer " + token).param("size", "1"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(2)).andExpect(jsonPath("$.data.totalPages").value(2))
                     .andExpect(jsonPath("$.data.content", hasSize(1))).andExpect(jsonPath("$.data.content[0].slotCode").value("A"))

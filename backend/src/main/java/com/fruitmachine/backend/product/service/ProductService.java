@@ -38,6 +38,7 @@ public class ProductService {
     private static final Set<String> SORT_FIELDS = Set.of("id", "sku", "name", "price", "status", "createdAt", "updatedAt");
     private final ProductRepository products;
     private final ProductMapper mapper;
+    private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final MediaService media;
     private final MediaAudit audit;
 
@@ -89,9 +90,11 @@ public class ProductService {
     @Transactional
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse createProduct(@Valid CreateProductRequest request) {
-        if (products.existsBySku(request.sku())) throw new ConflictException("SKU is already in use");
+        String sku = request.sku() != null ? request.sku()
+                : com.fruitmachine.backend.common.code.GeneratedCode.free("SP", calendar.today(), products::existsBySku);
+        if (request.sku() != null && products.existsBySku(sku)) throw new ConflictException("SKU is already in use");
         Product product = new Product();
-        product.setSku(request.sku());
+        product.setSku(sku);
         product.setName(request.name());
         product.setDescription(request.description());
         product.setPrice(request.price());

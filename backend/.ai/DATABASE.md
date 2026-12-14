@@ -672,3 +672,10 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 
 - `role_permissions`: BATCH_CREATE removed from STAFF (the V13 seed gave it); ADMIN keeps every permission (V34). `permissions.description` of
   BATCH_CREATE is now "Create product batches (Admin)". STAFF keeps BATCH_READ to pick an existing batch while loading.
+
+## 46. Issue #124 — V43 Staff field permissions
+
+- `role_permissions`: STAFF loses ALERT_READ, ALERT_MANAGE, CUSTOMER_REPORT_READ, DASHBOARD_READ, INVENTORY_REMOVE_EXECUTE. STAFF keeps PRODUCT_READ,
+  MACHINE_READ, BATCH_READ, INVENTORY_READ, ORDER_READ, PRICING_READ, MAINTENANCE_PLAN_READ, MAINTENANCE_COMMAND_READ, WORK_ORDER_READ_ASSIGNED,
+  INVENTORY_WRITE, MAINTENANCE_COMMAND_EXECUTE, WORK_ORDER_EXECUTE, RESTOCK_EXECUTE. ADMIN unchanged (all).
+- `permissions.description` of INVENTORY_REMOVE_EXECUTE: "Record a bowl taken out by hand (Admin, stock correction)".

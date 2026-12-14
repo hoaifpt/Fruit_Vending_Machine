@@ -488,6 +488,12 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
                 jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
 
+        // Issue #124: Staff no longer holds CUSTOMER_REPORT_READ; a role that does sees only the reports of its own work orders, masked.
+        fixtures.response("GET", "/api/v1/customer-reports?size=100", null, staff.token(), 403);
+        fixtures.response("GET", "/api/v1/customer-reports/" + reportId(mine), null, staff.token(), 403);
+        UUID staffRole = jdbc.queryForObject("SELECT id FROM roles WHERE name = 'STAFF'", UUID.class);
+        jdbc.update("INSERT INTO role_permissions (role_id, permission_id) SELECT ?, id FROM permissions WHERE code = 'CUSTOMER_REPORT_READ'", staffRole);
+        try {
         JsonNode list = fixtures.api("GET", "/api/v1/customer-reports?size=100", null, staff.token(), 200);
         assertThat(codes(list)).containsExactly(mine);
         JsonNode detail = fixtures.api("GET", "/api/v1/customer-reports/" + reportId(mine), null, staff.token(), 200);
@@ -497,6 +503,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.response("GET", "/api/v1/customer-reports/" + reportId(other), null, staff.token(), 404);
         fixtures.response("POST", "/api/v1/customer-reports/" + reportId(mine) + "/review", null, staff.token(), 403);
         fixtures.response("POST", "/api/v1/machines/" + UUID.randomUUID() + "/report-token/rotate", null, staff.token(), 403);
+        } finally {
+            jdbc.update("DELETE FROM role_permissions WHERE role_id = ? AND permission_id = (SELECT id FROM permissions WHERE code = 'CUSTOMER_REPORT_READ')", staffRole);
+        }
     }
 
     @Test
@@ -552,15 +561,15 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         // The full photo's signed URL is in the detail too: the web uses it in <img src>, no cross-origin fetch of the 302 (BE-80-CORS).
         assertThat(detail.path("photos").get(0).path("url").asText()).startsWith("https://media.test.invalid/private/" + blobName + "?")
                 .contains("sig=").contains("sp=r");
-        // A Staff without a linked work order does not see the report, so no URL leaks.
-        fixtures.response("GET", "/api/v1/customer-reports/" + id, null, staff.token(), 404);
+        // Staff does not see reports (issue #124), so no URL leaks.
+        fixtures.response("GET", "/api/v1/customer-reports/" + id, null, staff.token(), 403);
         var redirect = mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse();
         assertThat(redirect.getStatus()).isEqualTo(302);
         assertThat(redirect.getHeader("Location")).startsWith("https://media.test.invalid/private/" + blobName + "?").contains("sig=");
         assertThat(redirect.getHeader("Cache-Control")).contains("no-store").contains("private");
         assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + photoId).header("Authorization", "Bearer " + staff.token()))
-                .andReturn().getResponse().getStatus()).isEqualTo(404);
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
         assertThat(output.getAll()).doesNotContain("test-signature");
 
         // Rows of issue #74 not moved yet are still streamed from the database.
@@ -578,7 +587,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(response.getHeader("Cache-Control")).contains("no-store").contains("private");
         assertThat(ImageIO.read(new java.io.ByteArrayInputStream(response.getContentAsByteArray())).getWidth()).isEqualTo(20);
         assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + legacy).header("Authorization", "Bearer " + staff.token()))
-                .andReturn().getResponse().getStatus()).isEqualTo(404);
+                .andReturn().getResponse().getStatus()).isEqualTo(403);
         assertThat(mvc.perform(get("/api/v1/customer-reports/" + id + "/photos/" + UUID.randomUUID()).header("Authorization", "Bearer " + admin.token()))
                 .andReturn().getResponse().getStatus()).isEqualTo(404);
     }
@@ -736,12 +745,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(added.path("description").asText()).isEqualTo("Gửi thêm ảnh");
         assertThat(added.path("contact").path("phone").asText()).isEqualTo(PHONE);
         assertThat(added.path("photos").get(0).path("url").asText()).contains("sig=");
-        // The worker sees it with masked contact data, and the photo through the follow-up.
-        JsonNode forStaff = fixtures.api("GET", "/api/v1/customer-reports/" + parent, null, staff.token(), 200);
-        assertThat(forStaff.path("followUps")).hasSize(2);
-        assertThat(forStaff.toString()).doesNotContain(PHONE, EMAIL);
-        assertThat(mvc.perform(get("/api/v1/customer-reports/" + reportId(second) + "/photos/" + added.path("photos").get(0).path("id").asText())
-                .header("Authorization", "Bearer " + staff.token())).andReturn().getResponse().getStatus()).isEqualTo(302);
+        // Issue #124: the worker no longer reads customer reports.
+        fixtures.response("GET", "/api/v1/customer-reports/" + parent, null, staff.token(), 403);
         assertThat(fixtures.api("GET", "/api/v1/work-orders/" + workOrder, null, admin.token(), 200).path("linkedReports")).hasSize(1);
 
         // One decision for all of them, taken on the report itself.

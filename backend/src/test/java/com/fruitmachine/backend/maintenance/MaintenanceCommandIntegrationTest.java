@@ -338,7 +338,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         // The upper gate open: the lower one may open too, both at once may not, and no bowl is dropped. B may be served meanwhile.
         run(rig, rig.a(), body("OPEN_UPPER", null));
         for (String operation : List.of("OPEN_UPPER", "OPEN_ALL", "FEED_ONE"))
-            assertThat(conflictCode(create(rig, rig.a(), body(operation, null), "upper-" + operation, 409))).as(operation).isEqualTo("GATES_OPEN");
+            assertThat(conflictCode(create(rig, rig.a(), body(operation, null), "upper-" + operation, 409))).as(operation).isEqualTo("GATE_ALREADY_OPEN");
         run(rig, rig.b(), body("OPEN_UPPER", null));
         run(rig, rig.b(), body("CLOSE_UPPER", null));
         run(rig, rig.a(), body("OPEN_LOWER", null));
@@ -632,9 +632,9 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         run(rig, rig.a(), closing("CLOSE_LOWER", 1, "DAMAGED"));
         run(rig, rig.b(), body("OPEN_UPPER", null));
         var both = fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409);
-        assertThat(both.path("fieldErrors").path("GATES_OPEN").asText()).isEqualTo("B (upper)");
+        assertThat(both.path("fieldErrors").path("COLUMN_OPEN").asText()).isEqualTo("B (upper)");
         assertThat(both.path("fieldErrors").path("HEAD_NOT_READY").asText()).isEqualTo("A");
-        assertThat(conflictCode(both)).isEqualTo("GATES_OPEN");
+        assertThat(conflictCode(both)).isEqualTo("COLUMN_OPEN");
         run(rig, rig.b(), body("CLOSE_UPPER", null));
         assertThat(conflictCode(fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409))).isEqualTo("HEAD_NOT_READY");
 
@@ -1073,5 +1073,28 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(json.valueToTree(MachineCommands.reset("FV-DEV-001", "MC-y")).path("payload").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("type", "commandId");
         assertThatThrownBy(() -> MachineCommands.maintenance("FV-DEV-001", "DISPENSE", "MC-z", "A")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** Issue #124: CLOSE_LOWER takes removed {count, reason} like removedCount + reason; slots show when the gates were opened. */
+    @Test
+    void closeLowerAcceptsTheRemovedObjectAndSlotsShowTheGateTime() throws Exception {
+        var rig = rig(2, 0);
+        String slotPath = "/api/v1/machines/" + rig.machine() + "/slots/" + rig.a();
+        assertThat(fixtures.api("GET", slotPath, null, staff.token(), 200).path("gateOpenedAt").isNull()).isTrue();
+        run(rig, rig.a(), body("OPEN_LOWER", null));
+        assertThat(fixtures.api("GET", slotPath, null, staff.token(), 200).path("gateOpenedAt").asText()).startsWith("20");
+        var both = closing("CLOSE_LOWER", 1, "DAMAGED");
+        both.put("removed", Map.of("count", 1, "reason", "DAMAGED"));
+        assertThat(create(rig, rig.a(), both, "removed-both", 400).path("fieldErrors").has("removed")).isTrue();
+        var allAtOnce = body("CLOSE_ALL", null);
+        allAtOnce.put("removed", Map.of("count", 1));
+        create(rig, rig.a(), allAtOnce, "removed-all01", 400);
+        var removed = body("CLOSE_LOWER", null);
+        removed.put("removed", Map.of("count", 1, "reason", "DAMAGED"));
+        var read = complete(rig, created(rig, rig.a(), removed), Map.of());
+        assertThat(read.path("removedCount").asInt()).isEqualTo(1);
+        assertThat(read.path("reason").asText()).isEqualTo("DAMAGED");
+        assertThat(present(rig.a())).isEqualTo(1);
+        assertThat(fixtures.api("GET", slotPath, null, staff.token(), 200).path("gateOpenedAt").isNull()).isTrue();
     }
 }

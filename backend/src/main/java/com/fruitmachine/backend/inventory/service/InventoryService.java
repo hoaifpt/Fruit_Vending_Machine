@@ -204,11 +204,17 @@ public class InventoryService {
         if (!machines.existsById(machineId)) throw missing("Machine");
         return slots.findByIdAndMachineId(slotId, machineId).orElseThrow(() -> missing("Slot in specified machine"));
     }
+    static final Set<InventoryTransactionType> STOCK_MOVEMENTS = java.util.EnumSet.of(InventoryTransactionType.LOAD, InventoryTransactionType.SALE,
+            InventoryTransactionType.EXPIRE, InventoryTransactionType.REMOVE, InventoryTransactionType.ADJUSTMENT);
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public InventoryTransactionPageResponse listInventoryTransactions(int page, int size, UUID itemId, UUID machineId, UUID slotId, UUID referenceId, InventoryTransactionType type) {
+        // Issue #124: stock movements only; reservations and their returns stay written but are not history for people.
+        if (type != null && !STOCK_MOVEMENTS.contains(type))
+            throw new BadRequestException("type must be a stock movement", Map.of("type", "LOAD, SALE, EXPIRE, REMOVE or ADJUSTMENT"));
         Specification<InventoryTransaction> filter = (root, query, cb) -> {
             var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
+            predicates.add(root.get("type").in(STOCK_MOVEMENTS));
             if (itemId != null) predicates.add(cb.equal(root.get("inventoryItem").get("id"), itemId));
             if (machineId != null) predicates.add(cb.equal(root.get("machineId"), machineId));
             if (slotId != null) predicates.add(cb.equal(root.get("slotId"), slotId));

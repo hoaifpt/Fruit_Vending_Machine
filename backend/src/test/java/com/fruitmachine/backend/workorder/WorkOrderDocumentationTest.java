@@ -64,7 +64,7 @@ class WorkOrderDocumentationTest {
         List<String> schemas = new ArrayList<>();
         PATHS.forEach(path -> collect(actual, actual.path("paths").path(path), schemas));
         assertThat(schemas).contains("WorkOrderResponse", "WorkOrderPageResponse", "WorkOrderEventResponse", "CreateWorkOrderRequest",
-                "CreateWorkOrderFromAlertRequest", "CheckOutRequest", "DeclineWorkOrderRequest", "WorkLogResponse", "AlertResponse", "NotificationResponse");
+                "CreateWorkOrderFromAlertRequest", "AcceptWorkOrderRequest", "DeclineWorkOrderRequest", "WorkLogResponse", "AlertResponse", "NotificationResponse");
         for (String schema : schemas) {
             if (schema.equals("ApiErrorResponse")) continue;
             assertThat(canonical(actual.at("/components/schemas/" + schema))).as("schema %s", schema).isEqualTo(canonical(expected.at("/components/schemas/" + schema)));

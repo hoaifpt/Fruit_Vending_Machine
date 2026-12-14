@@ -26,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @TestPropertySource(properties = "spring.jpa.properties.hibernate.generate_statistics=true")
 @Import(PermissionAuthoritiesIntegrationTest.KioskProbe.class)
 class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
-    static final List<String> STAFF_CODES = List.of("ALERT_MANAGE", "ALERT_READ", "BATCH_READ", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_READ", "INVENTORY_REMOVE_EXECUTE", "INVENTORY_WRITE",
+    static final List<String> STAFF_CODES = List.of("BATCH_READ", "INVENTORY_READ", "INVENTORY_WRITE",
             "MACHINE_READ", "MAINTENANCE_COMMAND_EXECUTE", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_PLAN_READ", "ORDER_READ", "PRICING_READ", "PRODUCT_READ",
             "RESTOCK_EXECUTE", "WORK_ORDER_EXECUTE", "WORK_ORDER_READ_ASSIGNED");
     static final UUID ADMIN_ROLE = UUID.fromString("10000000-0000-0000-0000-000000000001");
@@ -122,5 +122,19 @@ class PermissionAuthoritiesIntegrationTest extends AbstractCoreIntegrationTest {
         assertThat(result.getStatus()).isEqualTo(200);
         assertThat(json.readTree(result.getContentAsString())).hasSize(1);
         assertThat(json.readTree(result.getContentAsString()).get(0).asText()).isEqualTo("ROLE_KIOSK");
+    }
+
+    /** Issue #124 (V43): Staff holds the field permissions only. */
+    @Test
+    void staffNoLongerReadsAlertsReportsOrTheDashboardNorRemovesByHand() throws Exception {
+        for (String path : List.of("/api/v1/alerts", "/api/v1/customer-reports", "/api/v1/dashboard/overview")) {
+            fixtures.response("GET", path, null, staff.token(), 403);
+            fixtures.api("GET", path, null, admin.token(), 200);
+        }
+        fixtures.response("POST", "/api/v1/inventory/" + UUID.randomUUID() + "/remove", java.util.Map.of("workOrderId", UUID.randomUUID(), "reason", "x"), staff.token(), 403);
+        fixtures.response("POST", "/api/v1/inventory/" + UUID.randomUUID() + "/remove", java.util.Map.of("workOrderId", UUID.randomUUID(), "reason", "x"), admin.token(), 404);
+        assertThat(authorities(staff.id())).doesNotContain("ALERT_READ", "ALERT_MANAGE", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_REMOVE_EXECUTE")
+                .contains("WORK_ORDER_EXECUTE", "MAINTENANCE_COMMAND_EXECUTE", "RESTOCK_EXECUTE");
+        assertThat(authorities(admin.id())).contains("ALERT_READ", "ALERT_MANAGE", "CUSTOMER_REPORT_READ", "DASHBOARD_READ", "INVENTORY_REMOVE_EXECUTE");
     }
 }

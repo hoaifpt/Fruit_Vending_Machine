@@ -62,7 +62,7 @@ class RestockDocumentationTest {
         List<String> schemas = new ArrayList<>();
         PATHS.forEach(path -> collect(actual, actual.path("paths").path(path), schemas));
         assertThat(schemas).contains("RestockSuggestionResponse", "RestockLineResponse", "RestockLoadRequest", "RestockViewResponse", "RestockLineInput",
-                "WorkOrderRestockSummary", "LineVariance", "CreateMaintenanceCommandRequest");
+                "WorkOrderRestockSummary", "CreateMaintenanceCommandRequest");
         for (String schema : schemas) {
             if (schema.equals("ApiErrorResponse")) continue;
             assertThat(canonical(actual.at("/components/schemas/" + schema))).as("schema %s", schema).isEqualTo(canonical(expected.at("/components/schemas/" + schema)));

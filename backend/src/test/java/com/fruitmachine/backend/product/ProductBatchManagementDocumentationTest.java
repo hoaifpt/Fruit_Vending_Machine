@@ -58,7 +58,7 @@ class ProductBatchManagementDocumentationTest {
                     .isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
         var create = actual.at("/components/schemas/CreateProductBatchRequest");
         assertThat(create.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(create.path("required")).hasSize(5);
+        assertThat(create.path("required")).hasSize(4); // issue #124: batchCode is generated when left out
         assertThat(create.path("properties").fieldNames()).toIterable().containsExactlyInAnyOrder("batchCode", "productId", "manufacturedAt", "expiresAt", "quantity");
         assertThat(create.at("/properties/batchCode/maxLength").asInt()).isEqualTo(64);
         assertThat(create.at("/properties/quantity/type").asText()).isEqualTo("integer");

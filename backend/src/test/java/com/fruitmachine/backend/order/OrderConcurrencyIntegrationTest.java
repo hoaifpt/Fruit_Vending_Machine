@@ -139,7 +139,7 @@ class OrderConcurrencyIntegrationTest extends AbstractOrderIntegrationTest {
             UUID workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, shop.machineId(), staff.id());
             var statuses = parallel(List.of(create(shop), () -> {
                 var req = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/inventory/" + item + "/remove")
-                        .header("Authorization", "Bearer " + staff.token()).contentType("application/json").content("{\"workOrderId\":\"" + workOrder + "\",\"reason\":\"Race removal\"}");
+                        .header("Authorization", "Bearer " + admin.token()).contentType("application/json").content("{\"workOrderId\":\"" + workOrder + "\",\"reason\":\"Race removal\"}");
                 return mvc.perform(req).andReturn().getResponse().getStatus();
             }));
             String finalStatus = jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, item);
