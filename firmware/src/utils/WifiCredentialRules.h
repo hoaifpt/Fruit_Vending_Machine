@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 // Checks for the Wi-Fi settings typed in the staff portal. Pure logic (unit-tested on a PC, tests/host).
@@ -26,6 +27,18 @@ namespace WifiCredentialRules
         for (size_t i = 0; i < p; ++i)
             if (static_cast<unsigned char>(password[i]) < 0x20 || password[i] == 0x7F) return Result::BAD_CHARACTER;
         return Result::OK;
+    }
+
+    // 32-bit FNV-1a of the build-time Wi-Fi (ssid, NUL, password). Saved next to the credentials staff typed in the portal: when a new
+    // firmware is built with a different firmware/.env Wi-Fi, the fingerprint no longer matches and the .env value wins again.
+    inline uint32_t fingerprint(const char *ssid, const char *password)
+    {
+        uint32_t h = 2166136261u;
+        auto mix = [&h](unsigned char c) { h ^= c; h *= 16777619u; };
+        for (size_t i = 0; ssid && ssid[i]; ++i) mix(static_cast<unsigned char>(ssid[i]));
+        mix(0);
+        for (size_t i = 0; password && password[i]; ++i) mix(static_cast<unsigned char>(password[i]));
+        return h;
     }
 
     // Writes `in` as the inside of a JSON string into `out` (quotes, backslash and control characters escaped); false if it does not fit.

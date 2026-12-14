@@ -197,6 +197,13 @@ static void wifiMoreTests()
     CHECK(WifiCredentialRules::check("Ca\x7f", "12345678") == R::BAD_CHARACTER);
     CHECK(WifiCredentialRules::check("Cafe", "1234\n5678") == R::BAD_CHARACTER);
     CHECK(WifiCredentialRules::check("Quán cà phê", "mật-khẩu-123") == R::OK); // UTF-8 bytes >= 0x80 are allowed
+    // Fingerprint: stable, sensitive to both fields and to the field boundary, null-safe.
+    const uint32_t f1 = WifiCredentialRules::fingerprint("Cafe", "12345678");
+    CHECK(f1 == WifiCredentialRules::fingerprint("Cafe", "12345678"));
+    CHECK(f1 != WifiCredentialRules::fingerprint("Cafe", "12345679"));
+    CHECK(f1 != WifiCredentialRules::fingerprint("Cafe2", "12345678"));
+    CHECK(WifiCredentialRules::fingerprint("ab", "c") != WifiCredentialRules::fingerprint("a", "bc"));
+    CHECK(WifiCredentialRules::fingerprint(nullptr, nullptr) == WifiCredentialRules::fingerprint("", ""));
     char buf[16];
     CHECK(WifiCredentialRules::jsonEscape(nullptr, buf, sizeof(buf)) && buf[0] == '\0');
     CHECK(WifiCredentialRules::jsonEscape("a\tb", buf, sizeof(buf)) && std::strcmp(buf, "a\\u0009b") == 0);
