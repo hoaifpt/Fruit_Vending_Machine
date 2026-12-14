@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronsUpDown, Home, Leaf, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, Home, Leaf, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Role } from '../../api/session.ts'
@@ -71,14 +71,14 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
       <a href="#admin-main" className="fixed top-2 left-2 z-[70] -translate-y-16 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground transition-transform focus:translate-y-0">Đến nội dung</a>
 
       <aside className={cn('sticky top-0 hidden h-svh print:hidden! shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out lg:flex', collapsed ? 'w-[3.75rem]' : 'w-60')}>
-        <SidebarBody nav={nav} route={route} collapsed={collapsed} account={account} />
+        <SidebarBody nav={nav} route={route} collapsed={collapsed} />
       </aside>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
         <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
           <SheetTitle className="sr-only">Điều hướng</SheetTitle>
           <SheetDescription className="sr-only">Các khu vực quản trị</SheetDescription>
-          <SidebarBody nav={nav} route={route} collapsed={false} account={account} />
+          <SidebarBody nav={nav} route={route} collapsed={false} />
         </SheetContent>
       </Sheet>
 
@@ -100,6 +100,7 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
             </Button>
             {bell}
             <ThemeMenu />
+            <AccountMenu {...account} />
           </div>
         </header>
         <main id="admin-main" tabIndex={-1} className="vt-content admin-app mx-auto text-[14px] leading-normal text-foreground w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
@@ -111,7 +112,7 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
   </TooltipProvider>
 }
 
-function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route: RouteMatch | undefined; collapsed: boolean; account: { email: string; roles: Role[]; onLogout: () => void } }) {
+function SidebarBody({ nav, route, collapsed }: { nav: NavItem[]; route: RouteMatch | undefined; collapsed: boolean }) {
   const groups = [...new Set(nav.map(item => item.group))]
   const [folded, setFolded] = useState(readFolded)
   const currentGroup = nav.find(item => !!route && item.match.includes(route.page))?.group
@@ -158,22 +159,23 @@ function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route
         </div>
       })}
     </nav>
-    <div className="shrink-0 border-t border-sidebar-border p-2"><AccountMenu {...account} collapsed={collapsed} /></div>
   </>
 }
 
-function AccountMenu({ email, roles, onLogout, collapsed }: { email: string; roles: Role[]; onLogout: () => void; collapsed: boolean }) {
+/** Account menu at the top right of the top bar: avatar (plus email and role on wide screens), home page and sign out. */
+function AccountMenu({ email, roles, onLogout }: { email: string; roles: Role[]; onLogout: () => void }) {
   const initial = (email[0] ?? '?').toUpperCase()
   const roleText = roles.map(role => ROLE_LABELS[role]).join(' · ')
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
-      <button type="button" className={cn('flex w-full items-center gap-2.5 rounded-md p-1.5 text-left transition-colors hover:bg-sidebar-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-sidebar-accent', collapsed && 'justify-center')} aria-label={collapsed ? `Tài khoản ${email}` : undefined}>
-        {!collapsed && <span className="sr-only">Tài khoản: </span>}
-        <span aria-hidden={collapsed || undefined} className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">{initial}</span>
-        {!collapsed && <><span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-sm font-medium text-foreground">{email || 'Tài khoản'}</span><span className="block truncate text-xs text-muted-foreground">{roleText}</span></span><ChevronsUpDown className="size-4 text-muted-foreground" /></>}
+      <button type="button" aria-label={`Tài khoản: ${email || 'Tài khoản'}`}
+        className="ml-1 flex items-center gap-2 rounded-full p-0.5 text-left transition-colors hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-accent xl:rounded-md xl:py-1 xl:pr-2 xl:pl-1">
+        <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-semibold text-primary">{initial}</span>
+        <span aria-hidden="true" className="hidden max-w-44 min-w-0 leading-tight xl:block"><span className="block truncate text-sm font-medium text-foreground">{email || 'Tài khoản'}</span><span className="block truncate text-xs text-muted-foreground">{roleText}</span></span>
+        <ChevronDown aria-hidden="true" className="hidden size-4 text-muted-foreground xl:block" />
       </button>
     </DropdownMenuTrigger>
-    <DropdownMenuContent side="top" align="start" className="w-60">
+    <DropdownMenuContent side="bottom" align="end" className="w-60">
       <DropdownMenuLabel className="font-normal"><span className="block truncate text-sm font-medium text-foreground">{email}</span><span className="block text-xs">{roleText}</span></DropdownMenuLabel>
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={() => { window.location.href = '/' }}><Home />Trang giới thiệu</DropdownMenuItem>
