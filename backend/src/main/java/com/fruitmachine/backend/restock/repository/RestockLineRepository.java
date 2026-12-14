@@ -13,7 +13,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface RestockLineRepository extends JpaRepository<RestockLine, UUID> {
-    @Query("select l from RestockLine l join fetch l.slot join fetch l.product where l.workOrderId = :workOrderId order by l.slot.slotCode, l.createdAt, l.id")
+    @Query("select l from RestockLine l join fetch l.slot join fetch l.product left join fetch l.batch where l.workOrderId = :workOrderId order by l.slot.slotCode, l.createdAt, l.id")
     List<RestockLine> findDetailsByWorkOrderId(@Param("workOrderId") UUID workOrderId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

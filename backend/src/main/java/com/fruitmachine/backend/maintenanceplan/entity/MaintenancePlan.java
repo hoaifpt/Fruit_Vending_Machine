@@ -40,6 +40,12 @@ public class MaintenancePlan extends UpdatedEntity {
     @Column(name = "interval_days", nullable = false)
     private int intervalDays;
 
+    /** Issue #128: null = every intervalDays. */
+    @Enumerated(EnumType.STRING)
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.VARCHAR)
+    @Column(name = "repeat_unit", length = 16)
+    private com.fruitmachine.backend.maintenanceplan.enums.RepeatUnit repeatUnit;
+
     @Column(name = "lead_days", nullable = false)
     private int leadDays;
 

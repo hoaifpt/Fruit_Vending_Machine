@@ -64,8 +64,11 @@ public class RestockLoads {
         for (MaintenanceLoadInput input : inputs) {
             RestockLine line = lines.findById(input.lineId()).filter(l -> l.getWorkOrderId().equals(order.getId()) && l.getSlotId().equals(slot.getId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Restock line not found on this slot of the work order"));
-            ProductBatch batch = input.batchId() == null ? firstToExpire(line, input.quantity(), holdUntil)
-                    : batches.findById(input.batchId()).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+            if (line.getBatchId() != null && input.batchId() != null && !input.batchId().equals(line.getBatchId()))
+                throw conflict(RestockExecutionService.BATCH_NOT_LINE_BATCH, "this line is loaded from its chosen batch");
+            UUID batchId = line.getBatchId() != null ? line.getBatchId() : input.batchId();
+            ProductBatch batch = batchId == null ? firstToExpire(line, input.quantity(), holdUntil)
+                    : batches.findById(batchId).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
             if (!seen.add(line.getId() + "/" + batch.getId())) throw new BadRequestException("one load per restock line and batch");
             if (!batch.getProduct().getId().equals(line.getProductId()))
                 throw conflict(RestockExecutionService.BATCH_PRODUCT_MISMATCH, "the batch is " + batch.getProduct().getName() + ", the line plans another product");

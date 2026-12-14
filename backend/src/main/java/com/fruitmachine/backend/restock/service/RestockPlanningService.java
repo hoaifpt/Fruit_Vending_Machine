@@ -58,6 +58,9 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private final MachineRepository machines;
     private final MachineSlotRepository slots;
     private final ProductRepository products;
+    private final com.fruitmachine.backend.product.batch.repository.ProductBatchRepository batches;
+    private final java.time.Clock clock;
+    private final com.fruitmachine.backend.config.properties.OrderProperties orders;
     private final jakarta.persistence.EntityManager entityManager;
 
     // ---- work order hooks ----
@@ -95,7 +98,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
             if (slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD)
                 tasks.add(new com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput(slot.slotId(),
                         com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.EMPTY_COLUMN, null, null));
-            planned.add(new RestockLineInput(slot.slotId(), slot.currentProduct().id(), slot.suggestedLoadQuantity()));
+            planned.add(new RestockLineInput(slot.slotId(), slot.currentProduct().id(), slot.suggestedLoadQuantity(), null));
             slotIds.add(slot.slotId());
         }
         if (planned.isEmpty()) throw conflict(NOTHING_TO_RESTOCK, "no slot of this machine needs restocking (or no product is known for it)");
@@ -128,7 +131,10 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
             if (lines.existsByWorkOrderIdAndSlotIdAndProductId(order.getId(), line.getSlotId(), request.productId()))
                 throw conflict(DUPLICATE_LINE, "this work order already plans that product for that slot");
             line.setProductId(request.productId());
+            // Issue #128: a batch of the old product no longer fits.
+            if (!request.batchSent()) line.setBatchId(null);
         }
+        if (request.batchSent()) line.setBatchId(request.batch() == null ? null : requireBatch(request.batch(), line.getProductId()));
         if (request.plannedQuantity() != null) {
             requireCapacity(slot, request.plannedQuantity());
             line.setPlannedQuantity(request.plannedQuantity());
@@ -165,10 +171,22 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         line.setSlotId(slot.getId());
         line.setProductId(input.productId());
         line.setPlannedQuantity(input.plannedQuantity());
+        if (input.batchId() != null) line.setBatchId(requireBatch(input.batchId(), input.productId()));
         lines.saveAndFlush(line);
         // Read-only slot/product associations of a new or re-pointed line are only populated by a reload.
         entityManager.refresh(line);
         return line;
+    }
+
+    /** Issue #128: a batch the line can be loaded from (the rules of a load). */
+    private UUID requireBatch(UUID batchId, UUID productId) {
+        var batch = batches.findById(batchId).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+        if (!batch.getProduct().getId().equals(productId))
+            throw conflict(RestockExecutionService.BATCH_PRODUCT_MISMATCH, "batch " + batch.getBatchCode() + " is " + batch.getProduct().getName() + ", the line plans another product");
+        if (!batch.getExpiresAt().isAfter(clock.instant().plus(orders.reservationTtl())))
+            throw conflict(RestockExecutionService.BATCH_EXPIRED, "batch " + batch.getBatchCode() + " is expired or expires within the reservation hold");
+        if (batch.isSaleBlocked()) throw conflict(com.fruitmachine.backend.inventory.service.InventoryLoader.BATCH_SALE_BLOCKED, "batch " + batch.getBatchCode() + " is off sale");
+        return batch.getId();
     }
 
     private void activeProduct(UUID productId) {

@@ -67,7 +67,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications and GET /auth/me, #104); anonymous and kiosk keys are unauthenticated here.
      */
-    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
+    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/inventory/batch-stock", "GET /api/v1/inventory/batch-stock/summary", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
             "GET /api/v1/products/options", "GET /api/v1/product-batches/options", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
             "GET /api/v1/machines/{machineId}/events", 
             "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",

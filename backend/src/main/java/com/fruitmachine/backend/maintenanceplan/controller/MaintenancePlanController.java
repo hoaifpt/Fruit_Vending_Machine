@@ -55,7 +55,7 @@ public class MaintenancePlanController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Machine inactive", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<MaintenancePlanResponse>> create(@RequestBody CreateMaintenancePlanRequest request) {
+    public ResponseEntity<ApiResponse<MaintenancePlanResponse>> create(@jakarta.validation.Valid @RequestBody CreateMaintenancePlanRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).header("Cache-Control", "no-store").body(ApiResponse.success("Maintenance plan created", commands.create(request)));
     }
 
@@ -122,7 +122,7 @@ public class MaintenancePlanController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Stale version", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MaintenancePlanResponse>> update(@PathVariable @Parameter(description = "Plan UUID.") UUID id,
-            @RequestBody UpdateMaintenancePlanRequest request) {
+            @jakarta.validation.Valid @RequestBody UpdateMaintenancePlanRequest request) {
         return ok("Maintenance plan updated", commands.update(id, request));
     }
 

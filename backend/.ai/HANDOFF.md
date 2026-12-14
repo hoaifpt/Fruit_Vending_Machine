@@ -1,3 +1,15 @@
+# Chat handoff - Issue #128, 2026-12-14
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-128 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/128, Staff flow aligned with the frontend, part 3.
+Branch feature/128-staff-flow-part3 from origin/dev ce3058a (#125 merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-14: 1044 tests, 0 failures. Plan controller bodies now @Valid; UpdateRestockLineRequest.batchId is a JsonNode documented as a nullable UUID (left out vs null).
+Checkboxes of #128 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #125, 2026-12-14
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-125 (git worktree of the backend repository), Spring module backend/.

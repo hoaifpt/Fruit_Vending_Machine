@@ -214,6 +214,13 @@ bằng `GET /api/v1/work-orders/{id}/work-log`: giờ giấc, ảnh (URL ký, Az
 Admin lập kế hoạch bảo trì theo máy (mỗi N ngày, báo trước, giờ hạn, người nhận); hệ thống tự tạo work order MAINTENANCE khi tới hạn
 và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam. Xem [docs/maintenance-plans.md](docs/maintenance-plans.md).
 
+## Lô theo dòng nạp, tồn kho theo lô, lịch theo ngày/tuần/tháng/năm — Issue #128
+
+- Dòng nạp hàng nhận `batchId` (POST / PATCH; PATCH `null` bỏ chọn). Màn hình dòng hiện lô cần nạp: lô Admin đã chọn (`batchChosen: true`)
+  hoặc lô FEFO mặc định. Staff nạp qua `POST …/restock-lines/{lineId}/loads`, không cần gửi `batchId`; gửi lô khác lô đã chọn → 409 `BATCH_NOT_LINE_BATCH`.
+- `GET /api/v1/inventory/batch-stock` (phân trang, lọc `stock`, sắp xếp `sort`) và `/batch-stock/summary`: khai báo, đã nạp, trong máy, đã bán, đã gỡ, còn lại theo lô.
+- Kế hoạch bảo trì có `repeatUnit` DAILY / WEEKLY / MONTHLY / YEARLY (MONTHLY 31/01 → 28/02); không có thì vẫn mỗi `intervalDays` ngày.
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

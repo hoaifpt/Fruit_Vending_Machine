@@ -10,7 +10,9 @@ import java.util.UUID;
 
 @Schema(description = "A maintenance plan. Dates are business-zone dates; dueTime is a local time there.")
 public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCode, String machineName, String title,
-        @Schema(nullable = true) String instructions, int intervalDays, int leadDays,
+        @Schema(nullable = true) String instructions, int intervalDays,
+        @Schema(nullable = true, description = "Issue #128: DAILY, WEEKLY, MONTHLY or YEARLY by the calendar; null: every intervalDays.") com.fruitmachine.backend.maintenanceplan.enums.RepeatUnit repeatUnit,
+        int leadDays,
         @JsonFormat(pattern = "HH:mm") @Schema(type = "string", example = "17:00") LocalTime dueTime,
         WorkOrderPriority priority,
         @Schema(nullable = true) PlanUser defaultAssignee,
@@ -38,7 +40,7 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
 
     /** Issue #101: the same plan with the work order the request just created. */
     public MaintenancePlanResponse withGenerated(PlanWorkOrder generated) {
-        return new MaintenancePlanResponse(id, machineId, machineCode, machineName, title, instructions, intervalDays, leadDays, dueTime, priority,
+        return new MaintenancePlanResponse(id, machineId, machineCode, machineName, title, instructions, intervalDays, repeatUnit, leadDays, dueTime, priority,
                 defaultAssignee, nextDueDate, active, overdue, currentWorkOrder, lastCompletedAt, createdBy, checklist, tasks, needsAssignee,
                 generationAt, lastGenerationNote, lastGenerationAt, generated, version, createdAt, updatedAt);
     }

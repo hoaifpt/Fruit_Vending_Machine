@@ -359,9 +359,8 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var lineA = planned.get(0);
         var lineB = planned.get(1);
         UUID batch = batch(rig.product(), 20, 5);
-        // Issue #118: this machine opens its upper gate on command, so the loads come with CLOSE_UPPER.
-        assertThat(conflictCode(fixtures.response("POST", loads(order, lineA), Map.of("batchId", batch, "quantity", 5), staff.token(), 409))).isEqualTo("USE_CLOSE_UPPER");
-        fill(rig, rig.a(), woId, List.of(Map.of("lineId", lineA.path("id").asText(), "batchId", batch, "quantity", 5)));
+        // Issue #128: the loads endpoint is how Staff loads a line, whatever the firmware; CLOSE_UPPER with loads still works.
+        fixtures.api("POST", loads(order, lineA), Map.of("batchId", batch, "quantity", 5), staff.token(), 201);
         fill(rig, rig.b(), woId, List.of(Map.of("lineId", lineB.path("id").asText(), "batchId", batch, "quantity", 3)));
 
         var missing = fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409);
@@ -495,5 +494,74 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", path + "/reconcile", Map.of("outcome", "NOT_DONE"), staff.token(), 200);
         complete(rig, maintenanceCommand(rig, rig.a(), closeUpper(woId, List.of(Map.of("lineId", lineA, "batchId", big, "quantity", 5))), 201).path("data"), "MAINTENANCE_CLOSE_REFILL");
         assertThat(present(rig.a())).isEqualTo(5);
+    }
+
+    // ---- issue #128: the batch of a line ----
+
+    JsonNode lineOf(JsonNode order, int index) throws Exception {
+        return lines(order).get(index);
+    }
+
+    @Test
+    void aLineCarriesItsBatchChosenOrTheFefoDefaultAndStaffLoadsIt() throws Exception {
+        var rig = rig(10, 10);
+        UUID later = batch(rig.product(), 10, 8), first = batch(rig.product(), 10, 3), other = batch(createProduct("Thanh long 128", "35000"), 5, 4);
+        UUID blocked = batch(rig.product(), 5, 6), expiring = batch(rig.product(), 5, 6);
+        jdbc.update("UPDATE product_batches SET sale_blocked = TRUE, sale_blocked_at = now(), sale_block_reason = 'x' WHERE id = ?", blocked);
+        jdbc.update("UPDATE product_batches SET expires_at = ? WHERE id = ?", java.sql.Timestamp.from(clock.instant().plusSeconds(60)), expiring);
+        var order = restockOrder(rig, staff.id(), List.of(line(rig.a(), rig.product(), 6)));
+        // No choice: the FEFO default.
+        var line = lineOf(order, 0);
+        assertThat(line.path("batchChosen").asBoolean()).isFalse();
+        assertThat(line.path("batchId").asText()).isEqualTo(first.toString());
+        assertThat(line.path("batchCode").asText()).isNotBlank();
+        assertThat(line.path("batchExpiresAt").asText()).isNotBlank();
+        String path = wo(order, "restock-lines/" + line.path("id").asText());
+        long version = 0;
+        for (var wrong : Map.of(other, "BATCH_PRODUCT_MISMATCH", blocked, "BATCH_SALE_BLOCKED", expiring, "BATCH_EXPIRED").entrySet())
+            assertThat(conflictCode(fixtures.response("PATCH", path, Map.of("batchId", wrong.getKey()), admin.token(), 409))).as(wrong.getValue()).isEqualTo(wrong.getValue());
+        fixtures.response("PATCH", path, Map.of("batchId", UUID.randomUUID()), admin.token(), 404);
+        var chosen = fixtures.api("PATCH", path, Map.of("batchId", later), admin.token(), 200);
+        assertThat(chosen.path("batchChosen").asBoolean()).isTrue();
+        assertThat(chosen.path("batchId").asText()).isEqualTo(later.toString());
+        // Left out keeps it, null clears it.
+        assertThat(fixtures.api("PATCH", path, Map.of("plannedQuantity", 5), admin.token(), 200).path("batchId").asText()).isEqualTo(later.toString());
+        var cleared = fixtures.api("PATCH", path, java.util.Collections.singletonMap("batchId", null), admin.token(), 200);
+        assertThat(cleared.path("batchChosen").asBoolean()).isFalse();
+        assertThat(cleared.path("batchId").asText()).isEqualTo(first.toString());
+        fixtures.api("PATCH", path, Map.of("batchId", later), admin.token(), 200);
+        // A new product without batchId clears the choice.
+        UUID melon = createProduct("Dưa lưới 128", "35000");
+        var moved = fixtures.api("PATCH", path, Map.of("productId", melon), admin.token(), 200);
+        assertThat(moved.path("batchChosen").asBoolean()).isFalse();
+        assertThat(moved.path("batchId").isNull()).as("no batch of that product can be loaded").isTrue();
+        fixtures.api("PATCH", path, Map.of("productId", rig.product(), "batchId", later), admin.token(), 200);
+        // A line added with its batch.
+        var added = fixtures.api("POST", wo(order, "restock-lines"), Map.of("slotId", rig.b(), "productId", rig.product(), "plannedQuantity", 3, "batchId", first), admin.token(), 201);
+        assertThat(added.path("batchChosen").asBoolean()).isTrue();
+
+        // Staff loads the line's batch: another one is refused, none means the chosen one, loads add up.
+        fixtures.startWork(order.path("id").asText(), staff.token());
+        String loadsPath = wo(order, "restock-lines/" + line.path("id").asText() + "/loads");
+        assertThat(conflictCode(fixtures.response("POST", loadsPath, Map.of("batchId", first, "quantity", 1), staff.token(), 409))).isEqualTo("BATCH_NOT_LINE_BATCH");
+        var loaded = fixtures.api("POST", loadsPath, Map.of("quantity", 2), staff.token(), 201);
+        fixtures.api("POST", loadsPath, Map.of("batchId", later, "quantity", 1), staff.token(), 201);
+        assertThat(jdbc.queryForList("SELECT DISTINCT batch_id FROM inventory_items WHERE slot_id = ?", UUID.class, rig.a())).containsExactly(later);
+        assertThat(lineOf(order, 0).path("loadedQuantity").asInt()).isEqualTo(3);
+        assertThat(loaded.path("line").path("batchChosen").asBoolean()).isTrue();
+        assertThat(conflictCode(fixtures.response("PATCH", path, Map.of("batchId", first), admin.token(), 409))).isEqualTo("LINE_ALREADY_LOADED");
+        // Without a chosen batch and without batchId: the FEFO default.
+        String loadsB = wo(order, "restock-lines/" + added.path("id").asText() + "/loads");
+        fixtures.api("PATCH", wo(order, "restock-lines/" + added.path("id").asText()), java.util.Collections.singletonMap("batchId", null), admin.token(), 200);
+        fixtures.api("POST", loadsB, Map.of("quantity", 1), staff.token(), 201);
+        assertThat(jdbc.queryForList("SELECT DISTINCT batch_id FROM inventory_items WHERE slot_id = ?", UUID.class, rig.b())).containsExactly(first);
+        // The batch became unusable after it was chosen: the load gets the usual 409.
+        var second = restockOrder(rig, staff.id(), List.of(line(rig.b(), rig.product(), 2)));
+        String secondLine = lineOf(second, 0).path("id").asText();
+        fixtures.api("PATCH", wo(second, "restock-lines/" + secondLine), Map.of("batchId", later), admin.token(), 200);
+        jdbc.update("UPDATE product_batches SET sale_blocked = TRUE, sale_blocked_at = now(), sale_block_reason = 'x' WHERE id = ?", later);
+        fixtures.startWork(second.path("id").asText(), staff.token());
+        assertThat(conflictCode(fixtures.response("POST", wo(second, "restock-lines/" + secondLine + "/loads"), Map.of("quantity", 1), staff.token(), 409)))
+                .isEqualTo("BATCH_SALE_BLOCKED");
     }
 }

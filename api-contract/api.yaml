@@ -65,7 +65,7 @@ tags:
   - name: "Reports"
     description: "Sales reports (issue #76), ADMIN only. Amounts in whole VND; days and hours in the business zone (Asia/Ho_Chi_Minh). A sale is a delivered order, attributed to completed_at; refunds are attributed to refunded_at; discounts and refunds are shown separately. Definitions: docs/reports.md. Common filters: from, to (inclusive dates, at most 366 days), machineId and productId (repeatable, at most 20; unknown id is 400)."
   - name: "Restock"
-    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, USE_CLOSE_UPPER."
+    description: "Restock workflow on RESTOCK work orders: Admin (RESTOCK_PLAN) gets per-slot suggestions and plans lines; the assignee (RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, BATCH_NOT_LINE_BATCH, BATCH_REQUIRED, BATCH_SALE_BLOCKED."
   - name: "Users"
     description: "Management accounts. Every operation requires an ACTIVE ADMIN; STAFF receives 403."
   - name: "Work Orders"
@@ -9120,8 +9120,8 @@ paths:
     "post":
       "tags":
         - "Restock"
-      "summary": "Load bowls against a restock line (machines without a remote upper gate)"
-      "description": "Issue #118: kept for one release; 409 USE_CLOSE_UPPER when the machine runs firmware 0.4.0 or newer: the loads are sent with CLOSE_UPPER. RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line."
+      "summary": "Load bowls against a restock line"
+      "description": "Issue #128: the line's batch is loaded: the chosen one (another batchId: 409 BATCH_NOT_LINE_BATCH; none sent: the chosen one), else the batch sent, else the FEFO default (none: 409 BATCH_REQUIRED). May be called many times (adds up). RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line."
       "operationId": "loadRestockLine"
       "parameters":
         -
@@ -15158,7 +15158,280 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "WORK_ORDER_EXECUTE"
-
+  "/api/v1/inventory/batch-stock":
+    "get":
+      "tags":
+        - "Inventory"
+      "summary": "Stock per batch"
+      "description": "Issue #128. INVENTORY_READ. Per batch: declared, loaded (any status), inMachine (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED), sold, removed, remaining = max(0, declared - loaded). Optional productId; stock IN_STOCK (not expired, remaining > 0), EXPIRED_IN_STOCK (expired, remaining > 0) or EMPTY (remaining 0); sort expiresAt (default), remaining, batchCode or createdAt with asc / desc; other values 400. Paged in the database (page >= 0, size 1 to 100, default 20)."
+      "operationId": "listBatchStock"
+      "parameters":
+        -
+          "name": "page"
+          "in": "query"
+          "description": "Zero-based page index."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 0
+        -
+          "name": "size"
+          "in": "query"
+          "description": "Page size, 1 to 100."
+          "required": false
+          "schema":
+            "type": "integer"
+            "format": "int32"
+            "default": 20
+        -
+          "name": "productId"
+          "in": "query"
+          "description": "Optional product UUID."
+          "required": false
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "stock"
+          "in": "query"
+          "description": "IN_STOCK, EXPIRED_IN_STOCK or EMPTY."
+          "required": false
+          "schema":
+            "type": "string"
+        -
+          "name": "sort"
+          "in": "query"
+          "description": "expiresAt (default), remaining, batchCode or createdAt; optional ,asc or ,desc."
+          "required": false
+          "schema":
+            "type": "string"
+      "responses":
+        "400":
+          "description": "Invalid parameters, malformed/unknown JSON or validation failure"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/inventory/batch-stock"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/inventory/batch-stock"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/inventory/batch-stock"
+        "404":
+          "description": "Requested item, batch, machine or scoped slot not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Inventory item not found"
+                "status": 404
+                "path": "/api/v1/inventory/batch-stock"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/inventory/batch-stock"
+        "200":
+          "description": "Batch stock page"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseBatchStockPage"
+              "example":
+                "timestamp": "2026-10-10T02:00:00Z"
+                "data":
+                  "content":
+                    -
+                      "createdAt": "2026-10-10T02:00:00Z"
+                      "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
+                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                      "updatedAt": "2026-10-10T02:00:00Z"
+                      "productName": "Mango Fruit Box"
+                      "expiresAt": "2026-10-12T01:00:00Z"
+                      "expired": false
+                      "batchCode": "MANGO-20261010-01"
+                      "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                      "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                      "loadedAt": "2026-10-10T02:00:00Z"
+                      "slotCode": "A"
+                      "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
+                      "status": "AVAILABLE"
+                  "size": 20
+                  "page": 0
+                  "totalPages": 1
+                  "totalElements": 1
+                "message": "Inventory retrieved"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "INVENTORY_READ"
+  "/api/v1/inventory/batch-stock/summary":
+    "get":
+      "tags":
+        - "Inventory"
+      "summary": "Summary of the stock left to load"
+      "description": "Issue #128. INVENTORY_READ. batchesInStock and boxesInStock (not expired, bowls left to load), boxesExpiringSoon (the part of boxesInStock whose batch expires within 2 days), boxesExpired. Optional productId."
+      "operationId": "getBatchStockSummary"
+      "parameters":
+        -
+          "name": "productId"
+          "in": "query"
+          "description": "Optional product UUID."
+          "required": false
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "400":
+          "description": "Invalid parameters, malformed/unknown JSON or validation failure"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Bad Request"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Request body is missing or malformed"
+                "status": 400
+                "path": "/api/v1/inventory/batch-stock/summary"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Unauthorized"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Authentication required or access token invalid"
+                "status": 401
+                "path": "/api/v1/inventory/batch-stock/summary"
+        "403":
+          "description": "Authenticated account lacks ADMIN/STAFF role"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Forbidden"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Access denied"
+                "status": 403
+                "path": "/api/v1/inventory/batch-stock/summary"
+        "404":
+          "description": "Requested item, batch, machine or scoped slot not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Not Found"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "Inventory item not found"
+                "status": 404
+                "path": "/api/v1/inventory/batch-stock/summary"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "error": "Internal Server Error"
+                "timestamp": "2026-10-10T02:00:00Z"
+                "message": "An unexpected error occurred"
+                "status": 500
+                "path": "/api/v1/inventory/batch-stock/summary"
+        "200":
+          "description": "Batch stock summary"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseBatchStockSummary"
+              "example":
+                "timestamp": "2026-10-10T02:00:00Z"
+                "data":
+                  "content":
+                    -
+                      "createdAt": "2026-10-10T02:00:00Z"
+                      "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
+                      "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02"
+                      "updatedAt": "2026-10-10T02:00:00Z"
+                      "productName": "Mango Fruit Box"
+                      "expiresAt": "2026-10-12T01:00:00Z"
+                      "expired": false
+                      "batchCode": "MANGO-20261010-01"
+                      "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                      "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                      "loadedAt": "2026-10-10T02:00:00Z"
+                      "slotCode": "A"
+                      "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
+                      "status": "AVAILABLE"
+                  "size": 20
+                  "page": 0
+                  "totalPages": 1
+                  "totalElements": 1
+                "message": "Inventory retrieved"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "INVENTORY_READ"
 components:
   securitySchemes:
     bearerAuth:
@@ -19192,6 +19465,12 @@ components:
           "example": 6
           "maximum": 1000
           "minimum": 0
+        "batchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #128, optional: the batch Staff loads for this line (of its product, not expired, not off sale). Left out: the FEFO default when loading."
       "required":
         - "plannedQuantity"
         - "productId"
@@ -19240,6 +19519,24 @@ components:
           "type": "array"
           "items":
             "$ref": "#/components/schemas/RestockLoad"
+        "batchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #128: the batch to load: the one the Administrator chose, else the FEFO default; null when no batch can be loaded."
+        "batchCode":
+          "type":
+            - "string"
+            - "null"
+        "batchExpiresAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+        "batchChosen":
+          "type": "boolean"
+          "description": "Issue #128: true = chosen for this line (Staff loads it); false = the FEFO default."
     "RestockLoad":
       "type": "object"
       "properties":
@@ -19289,14 +19586,23 @@ components:
             - "string"
             - "null"
           "format": "uuid"
+        "batchId":
+          "type":
+            - "string"
+            - "null"
+          "format": "uuid"
+          "description": "Issue #128: the batch to load; null clears the choice (FEFO default), left out keeps it. A new productId without batchId clears it."
     "RestockLoadRequest":
       "type": "object"
       "additionalProperties": false
       "description": "Bowls physically loaded into the line's column from one batch."
       "properties":
         "batchId":
-          "type": "string"
+          "type":
+            - "string"
+            - "null"
           "format": "uuid"
+          "description": "Issue #128: left out = the line's batch (chosen, else the FEFO default). Another batch than the chosen one: 409 BATCH_NOT_LINE_BATCH."
         "quantity":
           "type": "integer"
           "format": "int32"
@@ -19309,7 +19615,6 @@ components:
             - "null"
           "description": "Load anyway although the batch expires earlier than bowls already in the column (it will be sold after them). Default false: 409 EXPIRY_INVERSION."
       "required":
-        - "batchId"
         - "quantity"
     "ApiResponseRestockLoadResponse":
       "type": "object"
@@ -19459,6 +19764,16 @@ components:
         "intervalDays":
           "type": "integer"
           "format": "int32"
+        "repeatUnit":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #128: DAILY, WEEKLY, MONTHLY or YEARLY by the calendar; null: every intervalDays."
+          "enum":
+            - "DAILY"
+            - "WEEKLY"
+            - "MONTHLY"
+            - "YEARLY"
         "leadDays":
           "type": "integer"
           "format": "int32"
@@ -19582,11 +19897,24 @@ components:
           "maxLength": 2000
           "minLength": 0
         "intervalDays":
-          "type": "integer"
+          "type":
+            - "integer"
+            - "null"
           "format": "int32"
+          "description": "Every N days; required without repeatUnit. With repeatUnit it is stored as 1 / 7 / 30 / 365."
           "example": 7
           "maximum": 365
           "minimum": 1
+        "repeatUnit":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #128: repeat by the calendar (MONTHLY 31/01 -> 28/02). Other values: 400 fieldErrors.repeatUnit."
+          "enum":
+            - "DAILY"
+            - "WEEKLY"
+            - "MONTHLY"
+            - "YEARLY"
         "leadDays":
           "type":
             - "integer"
@@ -19627,7 +19955,6 @@ components:
           "example": "2026-11-20"
       "required":
         - "defaultAssigneeId"
-        - "intervalDays"
         - "machineId"
         - "title"
     "ApiResponseMaintenancePlanResponse":
@@ -19678,8 +20005,19 @@ components:
             - "integer"
             - "null"
           "format": "int32"
+          "description": "Issue #128: sent without repeatUnit, the plan repeats every N days (repeatUnit cleared)."
           "maximum": 365
           "minimum": 1
+        "repeatUnit":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #128: repeat by the calendar; intervalDays then 1 / 7 / 30 / 365."
+          "enum":
+            - "DAILY"
+            - "WEEKLY"
+            - "MONTHLY"
+            - "YEARLY"
         "leadDays":
           "type":
             - "integer"
@@ -22965,3 +23303,115 @@ components:
       "required":
         - "count"
         - "note"
+    "BatchStockResponse":
+      "type": "object"
+      "description": "Issue #128: stock of one batch: what was declared, loaded, is in machines, sold or removed, and what is left to load."
+      "properties":
+        "batchId":
+          "type": "string"
+          "format": "uuid"
+        "batchCode":
+          "type": "string"
+        "productId":
+          "type": "string"
+          "format": "uuid"
+        "productSku":
+          "type": "string"
+        "productName":
+          "type": "string"
+        "manufacturedAt":
+          "type": "string"
+          "format": "date-time"
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+        "expired":
+          "type": "boolean"
+          "description": "expiresAt is now or earlier."
+        "saleBlocked":
+          "type": "boolean"
+        "declared":
+          "type": "integer"
+          "format": "int64"
+          "description": "The batch's declared quantity."
+        "loaded":
+          "type": "integer"
+          "format": "int64"
+          "description": "Bowls created from the batch, whatever their status."
+        "inMachine":
+          "type": "integer"
+          "format": "int64"
+          "description": "AVAILABLE, RESERVED, EXPIRED and DISPENSE_FAILED bowls."
+        "sold":
+          "type": "integer"
+          "format": "int64"
+        "removed":
+          "type": "integer"
+          "format": "int64"
+        "remaining":
+          "type": "integer"
+          "format": "int64"
+          "description": "declared - loaded, never below 0."
+    "ApiResponseBatchStockPage":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/BatchStockPage"
+    "BatchStockPage":
+      "type": "object"
+      "description": "Issue #128: one page of batch stock."
+      "properties":
+        "content":
+          "type": "array"
+          "items":
+            "$ref": "#/components/schemas/BatchStockResponse"
+        "page":
+          "type": "integer"
+          "format": "int32"
+        "size":
+          "type": "integer"
+          "format": "int32"
+        "totalElements":
+          "type": "integer"
+          "format": "int64"
+        "totalPages":
+          "type": "integer"
+          "format": "int32"
+    "ApiResponseBatchStockSummary":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/BatchStockSummary"
+    "BatchStockSummary":
+      "type": "object"
+      "description": "Issue #128: what is left to load, over every batch (or one product)."
+      "properties":
+        "asOf":
+          "type": "string"
+          "format": "date-time"
+        "batchesInStock":
+          "type": "integer"
+          "format": "int64"
+          "description": "Batches not expired with bowls left to load."
+        "boxesInStock":
+          "type": "integer"
+          "format": "int64"
+          "description": "Their bowls left to load."
+        "boxesExpiringSoon":
+          "type": "integer"
+          "format": "int64"
+          "description": "Part of boxesInStock whose batch expires within 2 days."
+        "boxesExpired":
+          "type": "integer"
+          "format": "int64"
+          "description": "Bowls left to load of expired batches."

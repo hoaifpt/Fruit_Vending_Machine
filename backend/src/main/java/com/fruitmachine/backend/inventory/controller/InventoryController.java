@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.*;
 })
 public class InventoryController {
     private final InventoryService inventory;
+    private final com.fruitmachine.backend.inventory.service.BatchStockService batchStock;
     private final StockMapService stockMaps;
     @PreAuthorize(Permissions.HAS_INVENTORY_LOAD_DIRECT)
     @PostMapping(value = "/api/v1/inventory/load", consumes = "application/json")
@@ -126,6 +127,30 @@ public class InventoryController {
     })
     public ResponseEntity<ApiResponse<StockMapResponse>> stockMap(@PathVariable @Parameter(description = "Machine UUID.") UUID machineId) {
         return ok("Stock map retrieved", stockMaps.stockMap(machineId));
+    }
+    @PreAuthorize(Permissions.HAS_INVENTORY_READ)
+    @GetMapping("/api/v1/inventory/batch-stock")
+    @Operation(operationId = "listBatchStock", summary = "Stock per batch", description = "Issue #128. INVENTORY_READ. Per batch: declared, loaded (any status), "
+            + "inMachine (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED), sold, removed, remaining = max(0, declared - loaded). Optional productId; stock IN_STOCK "
+            + "(not expired, remaining > 0), EXPIRED_IN_STOCK (expired, remaining > 0) or EMPTY (remaining 0); sort expiresAt (default), remaining, batchCode or "
+            + "createdAt with asc / desc; other values 400. Paged in the database (page >= 0, size 1 to 100, default 20).")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Batch stock page")
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.inventory.dto.BatchStockPage>> batchStock(
+            @RequestParam(defaultValue = "0") @Parameter(description = "Zero-based page index.") int page,
+            @RequestParam(defaultValue = "20") @Parameter(description = "Page size, 1 to 100.") int size,
+            @RequestParam(required = false) @Parameter(description = "Optional product UUID.") UUID productId,
+            @RequestParam(required = false) @Parameter(description = "IN_STOCK, EXPIRED_IN_STOCK or EMPTY.") String stock,
+            @RequestParam(required = false) @Parameter(description = "expiresAt (default), remaining, batchCode or createdAt; optional ,asc or ,desc.") String sort) {
+        return ok("Batch stock retrieved", batchStock.page(page, size, productId, stock, sort));
+    }
+    @PreAuthorize(Permissions.HAS_INVENTORY_READ)
+    @GetMapping("/api/v1/inventory/batch-stock/summary")
+    @Operation(operationId = "getBatchStockSummary", summary = "Summary of the stock left to load", description = "Issue #128. INVENTORY_READ. batchesInStock and "
+            + "boxesInStock (not expired, bowls left to load), boxesExpiringSoon (the part of boxesInStock whose batch expires within 2 days), boxesExpired. Optional productId.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Batch stock summary")
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.inventory.dto.BatchStockSummary>> batchStockSummary(
+            @RequestParam(required = false) @Parameter(description = "Optional product UUID.") UUID productId) {
+        return ok("Batch stock summary retrieved", batchStock.summary(productId));
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory/transactions")
