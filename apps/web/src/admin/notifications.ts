@@ -19,6 +19,15 @@ export function notificationTypeLabel(notification: Pick<Notification, 'type' | 
   if (notification.type && NOTIFICATION_TYPE_LABELS[notification.type]) return NOTIFICATION_TYPE_LABELS[notification.type]
   return notification.workOrderId ? 'Phiếu công việc' : notification.alertId ? 'Cảnh báo máy' : 'Thông báo'
 }
+const MACHINE_IN_TEXT = /(?:^|[\s,(])[Mm]áy\s+([A-Z0-9]+(?:-[A-Z0-9]+)+)/u
+/**
+ * Machine code of a notification: `machineCode` once the backend sends it (draft, BE spec 9f); until then the code the
+ * title or message names ("Máy FV-DEV-001, ngăn B…", "Ngăn A máy FV-DEV-001…").
+ */
+export function notificationMachineCode(notification: Pick<Notification, 'title' | 'message'> & { machineCode?: string | null }): string | undefined {
+  if (notification.machineCode) return notification.machineCode
+  return MACHINE_IN_TEXT.exec(`${notification.title ?? ''}\n${notification.message ?? ''}`)?.[1]
+}
 /** What clicking does, said on the item for screen readers and as a hint. */
 export const NOTIFICATION_ACTION_TEXT: Readonly<Record<NotificationType, string>> = {
   ALERT: 'Mở cảnh báo để giao việc', LOW_STOCK: 'Mở form tạo việc nạp hàng đã điền sẵn', CUSTOMER_REPORT: 'Mở phản ánh của khách',
