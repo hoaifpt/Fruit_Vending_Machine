@@ -320,7 +320,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         online(rig.machine());
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0' WHERE id = ?", rig.machine());
         // Issue #93: the Admin plans the emptying as a task; in a RESTOCK work order its default reason is RESTOCK.
-        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "REMOVE"), admin.token(), 201).path("task");
+        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201).path("task");
         assertThat(emptyTask.path("status").asText()).isEqualTo("OPEN");
         var empty = Map.<String, Object>of("operation", "OPEN_ALL", "workOrderId", woId);
         assertThat(conflictCode(maintenanceCommand(rig, rig.a(), empty, 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
@@ -337,18 +337,22 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         // Issue #91: the column is open, nothing removed yet, and the work order cannot be checked out until it is closed.
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
         assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
-        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_ALL", "removedCount", 2, "workOrderId", woId), 201).path("data");
+        // Issue #125: counts with the close are refused while the column has a result task; the plain close only closes.
+        assertThat(conflictCode(maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_ALL", "removedCount", 2, "workOrderId", woId), 409))).isEqualTo("USE_TASK_RESULT");
+        var close = maintenanceCommand(rig, rig.a(), Map.of("operation", "CLOSE_ALL", "workOrderId", woId), 201).path("data");
         assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
-        assertThat(close.path("reason").asText()).isEqualTo("RESTOCK");
+        assertThat(close.path("reason").isNull()).isTrue();
         assertThat(close.path("taskId").asText()).isEqualTo(emptyTask.path("id").asText());
         maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), null, null, 2));
+        assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
+        var task = fixtures.api("POST", wo(order, "tasks/" + emptyTask.path("id").asText() + "/result"), Map.of("count", 2), staff.token(), 200);
         var view = fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200);
         assertThat(view.path("removedByReason").path("RESTOCK").asInt()).isEqualTo(2);
-        // The column is empty and closed: the task was met automatically, counting the removed bowls once.
-        var task = fixtures.api("GET", wo(order, "tasks"), null, staff.token(), 200).get(0);
+        // The bowls were counted once, through the result.
         assertThat(task.path("status").asText()).isEqualTo("DONE");
         assertThat(task.path("removedCount").asInt()).isEqualTo(2);
-        assertThat(task.path("doneBy").isNull()).isTrue();
+        assertThat(task.path("reportedCount").asInt()).isEqualTo(2);
+        assertThat(task.path("doneBy").path("id").asText()).isEqualTo(staff.id().toString());
         assertThat(view.path("maintenanceCommands")).hasSize(2);
 
         var planned = lines(order);

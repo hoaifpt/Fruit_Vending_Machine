@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.workorder.task.service;
 
+import org.springframework.data.domain.PageRequest;
+import java.util.Comparator;
 import com.fruitmachine.backend.machine.service.FirmwareVersion;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceReason;
 import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
@@ -100,7 +102,13 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     public static final String ASSIGNEE_CANNOT_OPERATE = "ASSIGNEE_CANNOT_OPERATE";
     public static final String STALE_VERSION = "STALE_VERSION";
     public static final String TASK_TYPE_RETIRED = "TASK_TYPE_RETIRED";
-    private static final Set<MaintenanceReason> HINTS = EnumSet.of(MaintenanceReason.EXPIRED, MaintenanceReason.DAMAGED, MaintenanceReason.BATCH_BLOCKED);
+    public static final String RESULT_REQUIRED = "RESULT_REQUIRED";
+    public static final String RESULT_NOT_NEEDED = "RESULT_NOT_NEEDED";
+    public static final String INSPECTION_NOT_NEEDED = "INSPECTION_NOT_NEEDED";
+    public static final String COLUMN_OPEN = "COLUMN_OPEN";
+    public static final String MACHINE_COMMAND_IN_PROGRESS = "MACHINE_COMMAND_IN_PROGRESS";
+    /** Bowls a result may take out: never a reserved one, nor a jammed one (it belongs to an order and leaves through REMOVE_JAMMED). */
+    static final Set<InventoryStatus> REMOVABLE_BY_RESULT = EnumSet.of(InventoryStatus.AVAILABLE, InventoryStatus.EXPIRED);
     static final Set<InventoryStatus> PHYSICAL = EnumSet.of(InventoryStatus.AVAILABLE, InventoryStatus.RESERVED, InventoryStatus.EXPIRED,
             InventoryStatus.DISPENSE_FAILED);
     private static final Set<DispenseStatus> DISPENSE_IN_FLIGHT = EnumSet.of(DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
@@ -118,6 +126,9 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     private final UserRepository users;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final com.fruitmachine.backend.machine.repository.MachineCommandLockRepository machineLock;
+    private final com.fruitmachine.backend.inventory.repository.InventoryTransactionRepository history;
+    private final TaskProgress taskProgress;
     private final jakarta.persistence.EntityManager entityManager;
 
     // ---- planning (Admin) ----
@@ -176,9 +187,11 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         requireOpen(task);
         MachineSlot slot = slots.findById(task.getSlotId()).orElseThrow();
         Instant now = now();
-        // Issue #118: the Staff may say that a REFILL or REMOVE is done; a jam is cleared or it is not.
+        // Issue #125: the bowls of a result task are counted through its result; the others are done with every gate closed.
+        if (task.getType().needsResult())
+            throw conflict(RESULT_REQUIRED, "enter the bowls taken out with POST /work-orders/" + order.getId() + "/tasks/" + task.getId() + "/result");
         if (slot.anyGateOpen()) throw conflict(TASK_CONDITION_NOT_MET, "close the gates of column " + slot.describeGates() + " first");
-        if (task.getType() == WorkOrderTaskType.CLEAR_JAM) {
+        if (task.getType() == WorkOrderTaskType.REMOVE_JAMMED) {
             var counts = tasks.countSlot(slot.getId(), now);
             if (!TaskConditions.met(task, counts, slot, false))
                 throw conflict(TASK_CONDITION_NOT_MET, counts.getJammed() > 0 ? counts.getJammed() + " jammed bowl(s) remain in column " + slot.getSlotCode()
@@ -214,8 +227,9 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         WorkOrder order = workOrderService.lockInProgress(workOrderId);
         requireAssignee(order, actor);
         WorkOrderTask task = lockTask(order, taskId);
-        if (task.getType().retired()) throw conflict(TASK_TYPE_RETIRED, "a " + task.getType() + " task cannot be reopened; add a REMOVE or CLEAR_JAM task");
-        boolean manuallyDone = task.getStatus() == WorkOrderTaskStatus.DONE && task.getDoneBy() != null;
+        if (task.getType().retired()) throw conflict(TASK_TYPE_RETIRED, "a " + task.getType() + " task cannot be reopened; add a task of its job instead");
+        // Issue #125: a result took the bowls out already.
+        boolean manuallyDone = task.getStatus() == WorkOrderTaskStatus.DONE && task.getDoneBy() != null && task.getReportedCount() == null;
         if (task.getStatus() != WorkOrderTaskStatus.SKIPPED && !manuallyDone)
             throw conflict(TASK_NOT_REOPENABLE, "only a SKIPPED task or one marked DONE by hand can be reopened (task is " + task.getStatus()
                     + (task.getStatus() == WorkOrderTaskStatus.DONE ? ", met automatically" : "") + ")");
@@ -269,21 +283,21 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     @Transactional(propagation = Propagation.MANDATORY)
     public void alertDefaults(WorkOrder order, Alert alert, User actor, boolean strict) {
         if (alert.getSlotId() == null) return;
-        WorkOrderTaskType type = alert.getType() == AlertType.PRODUCT_EXPIRED ? WorkOrderTaskType.REMOVE
-                : alert.getType() == AlertType.DISPENSE_FAILED ? WorkOrderTaskType.CLEAR_JAM : null;
+        WorkOrderTaskType type = alert.getType() == AlertType.PRODUCT_EXPIRED ? WorkOrderTaskType.REMOVE_EXPIRED
+                : alert.getType() == AlertType.DISPENSE_FAILED ? WorkOrderTaskType.REMOVE_JAMMED : null;
         if (type == null) return;
         if (!strict && !assigneeCanOperate(order)) {
             log.warn("Work order {}: default tasks for alert {} left out, the assignee cannot operate the machine", order.getCode(), alert.getId());
             return;
         }
         if (!tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), alert.getSlotId(), type))
-            addTask(order, new WorkOrderTaskInput(alert.getSlotId(), type, type == WorkOrderTaskType.REMOVE ? MaintenanceReason.EXPIRED : null, null), actor);
+            addTask(order, new WorkOrderTaskInput(alert.getSlotId(), type, null, null), actor);
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void recallBatch(WorkOrder order, Collection<UUID> slotIds, String instructions) {
-        for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE, MaintenanceReason.BATCH_BLOCKED, instructions), null);
+        for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE_DAMAGED, MaintenanceReason.BATCH_BLOCKED, instructions), null);
     }
 
     /** Issue #93: the plan's task templates, copied into a work order it generated (system, like the checklist). */
@@ -338,9 +352,11 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
 
     /** Also for the templates of a plan. */
     public static void requireUsable(WorkOrderTaskInput input) {
-        if (input.type().retired()) throw new BadRequestException(TASK_TYPE_RETIRED + ": " + input.type() + " is no longer used; send REFILL, REMOVE or CLEAR_JAM");
-        if (input.reasonHint() != null && (input.type() != WorkOrderTaskType.REMOVE || !HINTS.contains(input.reasonHint())))
-            throw new BadRequestException("reasonHint is only used with REMOVE: EXPIRED, DAMAGED or BATCH_BLOCKED");
+        if (input.type().retired())
+            throw new BadRequestException(TASK_TYPE_RETIRED + ": " + input.type() + " is no longer used; send REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN, "
+                    + "REMOVE_JAMMED or GATE_SERVICE");
+        if (input.reasonHint() != null && (input.type() != WorkOrderTaskType.REMOVE_DAMAGED || input.reasonHint() != MaintenanceReason.BATCH_BLOCKED))
+            throw new BadRequestException("reasonHint is only BATCH_BLOCKED, with REMOVE_DAMAGED");
     }
 
     private boolean assigneeCanOperate(WorkOrder order) {
@@ -387,11 +403,16 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             List<MaintenanceOperation> allowed = new ArrayList<>();
             String blocked = task.getStatus() != WorkOrderTaskStatus.OPEN ? "TASK_CLOSED" : machineBlock;
             if (blocked == null) blocked = allowed(task, slot, counts, open, machine.getFirmwareVersion(), allowed);
+            else if (task.getStatus() == WorkOrderTaskStatus.OPEN && task.awaitsInspection() && machineBlock == null) allowed(task, slot, counts, open, machine.getFirmwareVersion(), allowed);
             var commandViews = byTask.getOrDefault(task.getId(), List.of()).stream().map(c -> new WorkOrderTaskResponse.TaskCommand(c.getId(),
                     c.getCommandCode(), c.getOperation(), c.getStatus(), c.getRemovedCount(), c.getFinishedAt())).toList();
+            Integer expected = task.getStatus() == WorkOrderTaskStatus.OPEN ? expected(task, physical, now) : task.getExpectedCount();
             out.add(new WorkOrderTaskResponse(task.getId(), task.getWorkOrderId(), slot.getId(), slot.getSlotCode(), task.getType(), task.getReasonHint(), task.getStatus(),
                     task.getInstructions(), task.getRemovedCount(), TaskConditions.remaining(task, counts), headStatus,
-                    slot.isLowerOpen(), slot.isUpperOpen(), slot.isHeadReady(), allowed.isEmpty() ? List.of() : List.copyOf(allowed), allowed.isEmpty() ? blocked : null,
+                    slot.isLowerOpen(), slot.isUpperOpen(), slot.isHeadReady(), task.getType().needsResult(), expected, task.getReportedCount(), task.getResultNote(),
+                    task.getInspectedCount(), task.getInspectionNote(), task.isCountMismatch(),
+                    allowed.isEmpty() ? List.of() : List.copyOf(allowed),
+                    TaskScope.INSPECTION_REQUIRED.equals(blocked) || allowed.isEmpty() ? blocked : null,
                     commandViews, task.getSkipReason(), task.getDoneAt(), WorkOrderService.user(task.getDoneBy()), WorkOrderService.user(task.getCreatedBy()),
                     task.getVersion(), task.getCreatedAt()));
         }
@@ -413,7 +434,11 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             List<MaintenanceOperation> allowed) {
         boolean elsewhere = open.stream().anyMatch(s -> s.isLowerOpen() && !s.getId().equals(slot.getId()));
         boolean old = false;
-        for (MaintenanceOperation operation : task.getType().operations()) {
+        if (task.getType().retired()) return "TASK_CLOSED";
+        for (MaintenanceOperation operation : List.of(MaintenanceOperation.OPEN_LOWER, MaintenanceOperation.CLOSE_LOWER, MaintenanceOperation.OPEN_UPPER,
+                MaintenanceOperation.CLOSE_UPPER, MaintenanceOperation.OPEN_ALL, MaintenanceOperation.CLOSE_ALL, MaintenanceOperation.FEED_ONE)) {
+            // Issue #125: a damaged-bowl task opens nothing before its inspection; closing stays possible.
+            if (operation.opens() && task.awaitsInspection()) continue;
             boolean fits = operation.closes() ? (!operation.lower() || slot.isLowerOpen()) && (!operation.upper() || slot.isUpperOpen())
                     : operation == MaintenanceOperation.FEED_ONE ? !slot.anyGateOpen() && counts.getPhysical() > 0
                     : !(operation.lower() && slot.isLowerOpen()) && !(operation.upper() && slot.isUpperOpen());
@@ -421,8 +446,119 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             if (operation.needsColumnControls() && !FirmwareVersion.hasColumnControls(firmware)) old = true;
             else allowed.add(operation);
         }
+        if (task.awaitsInspection()) return TaskScope.INSPECTION_REQUIRED;
         if (!allowed.isEmpty()) return null;
         return old ? "FIRMWARE_UNSUPPORTED" : elsewhere ? "GATES_OPEN" : "SLOT_HAS_RESERVED_ITEM";
+    }
+
+    /** Issue #125: what the result of an OPEN task is compared with; null when there is nothing to compare (other types, before the inspection). */
+    private static Integer expected(WorkOrderTask task, List<InventoryItem> physical, Instant now) {
+        if (!task.getType().needsResult()) return null;
+        if (task.getType() == WorkOrderTaskType.REMOVE_DAMAGED && task.getReasonHint() != MaintenanceReason.BATCH_BLOCKED) return task.getInspectedCount();
+        return (int) physical.stream().filter(i -> REMOVABLE_BY_RESULT.contains(i.getStatus()) && TaskScope.covers(task, i, now)).count();
+    }
+
+    // ---- issue #125: inspection and result ----
+
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    public WorkOrderTaskResponse inspect(UUID workOrderId, UUID taskId, @Valid com.fruitmachine.backend.workorder.task.dto.TaskInspectionRequest request) {
+        User actor = actor();
+        WorkOrder order = workOrderService.lockInProgress(workOrderId);
+        WorkOrderTask task = lockTask(order, taskId);
+        requireOpen(task);
+        if (task.getType() != WorkOrderTaskType.REMOVE_DAMAGED || task.getReasonHint() == MaintenanceReason.BATCH_BLOCKED)
+            throw conflict(INSPECTION_NOT_NEEDED, "only a REMOVE_DAMAGED task of damaged bowls is inspected (task is " + task.getType()
+                    + (task.getReasonHint() == null ? "" : " " + task.getReasonHint()) + ")");
+        long bowls = items.countBySlotIdAndStatusIn(task.getSlotId(), PHYSICAL);
+        if (request.count() > bowls)
+            throw new BadRequestException("count is more than the column holds", Map.of("count", "at most " + bowls));
+        task.setInspectedCount(request.count());
+        task.setInspectionNote(request.note());
+        task.setInspectedAt(now());
+        task.setInspectedBy(actor);
+        tasks.flush();
+        workOrderService.recordTaskEvent(order, WorkOrderEventType.TASK_INSPECTED, actor, request.note(), details(task).put("count", request.count()));
+        return single(order, task.getId());
+    }
+
+    /**
+     * Issue #125: the bowls taken out for a task, entered once with every gate of the column closed. Lock order: machine command lock, work
+     * order, slot, bowls (id order), task. The bowls go head first (the task's own bowls first); the task is DONE.
+     */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    public WorkOrderTaskResponse result(UUID workOrderId, UUID taskId, @Valid com.fruitmachine.backend.workorder.task.dto.TaskResultRequest request) {
+        User actor = actor();
+        UUID machineId = workOrders.findMachineIdById(workOrderId).orElseThrow(() -> new ResourceNotFoundException("Work order not found"));
+        machineLock.acquire(machineId);
+        WorkOrder order = workOrderService.lockInProgress(workOrderId);
+        WorkOrderTask peek = tasks.findById(taskId).filter(t -> t.getWorkOrderId().equals(order.getId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Work order task not found"));
+        MachineSlot slot = slots.findForUpdateById(peek.getSlotId()).orElseThrow();
+        items.findForUpdateBySlotIdAndStatusInOrderById(slot.getId(), REMOVABLE_BY_RESULT);
+        WorkOrderTask task = lockTask(order, taskId);
+        requireOpen(task);
+        if (!task.getType().needsResult())
+            throw conflict(RESULT_NOT_NEEDED, "only REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN take a result (task is " + task.getType() + ")");
+        if (task.awaitsInspection())
+            throw conflict(TaskScope.INSPECTION_REQUIRED, "record the damaged bowls first (POST .../tasks/" + task.getId() + "/inspection)");
+        if (slot.anyGateOpen()) throw conflict(COLUMN_OPEN, "close the gates of column " + slot.describeGates() + " first");
+        if (commands.existsByMachineIdAndStatusIn(machineId, MaintenanceCommandStatus.UNFINISHED))
+            throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
+        Instant now = now();
+        List<InventoryItem> removable = new ArrayList<>(items.findHeadCandidates(slot.getId(), REMOVABLE_BY_RESULT, Pageable.unpaged()));
+        if (request.count() > removable.size())
+            throw new BadRequestException("count is more than the bowls that can be taken out", Map.of("count", "at most " + removable.size()));
+        List<InventoryItem> all = items.findHeadCandidates(slot.getId(), PHYSICAL, Pageable.unpaged());
+        int expected = expected(task, all, now);
+        if (request.count() != expected && request.note() == null)
+            throw new BadRequestException("the count differs from the " + expected + " expected: say why", Map.of("note", "required when count is not " + expected));
+        // The task's own bowls first (expired, of the blocked batch), then from the head: a stable sort keeps the column order.
+        removable.sort(Comparator.comparingInt(i -> TaskScope.covers(task, i, now) ? 0 : 1));
+        MaintenanceReason reason = TaskScope.defaultReason(order, task);
+        String why = reason.name() + (request.note() == null ? "" : ": " + request.note());
+        for (InventoryItem bowl : removable.subList(0, request.count())) remove(bowl, slot, task, actor, why.length() > 500 ? why.substring(0, 500) : why, now);
+        items.flush();
+        history.flush();
+
+        Integer sensed = commands.sumSensorCount(slot.getId(), order.getId());
+        task.setStatus(WorkOrderTaskStatus.DONE);
+        task.setDoneAt(now);
+        task.setDoneBy(actor);
+        task.setExpectedCount(expected);
+        task.setReportedCount(request.count());
+        task.setResultNote(request.note());
+        task.setRemovedCount(task.getRemovedCount() + request.count());
+        task.setCountMismatch(sensed != null && sensed != request.count());
+        tasks.flush();
+        // Decision 3: bowls left on the upper gate after the lower one was the last to close: the selling position is empty.
+        if (request.count() > 0 && items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) > 0
+                && commands.lastBookedClose(slot.getId(), order.getId(), PageRequest.of(0, 1)).stream().findFirst().map(MaintenanceOperation::lower).orElse(false)) {
+            slot.setHeadReady(false);
+            slots.flush();
+        }
+        workOrderService.recordTaskEvent(order, WorkOrderEventType.TASK_RESULT, actor, request.note(), details(task).put("expected", expected)
+                .put("reported", request.count()).put("sensorCount", sensed).put("countMismatch", task.isCountMismatch()));
+        taskProgress.slotChanged(slot.getId(), now);
+        return single(order, task.getId());
+    }
+
+    private void remove(InventoryItem bowl, MachineSlot slot, WorkOrderTask task, User actor, String reason, Instant now) {
+        InventoryStatus before = bowl.getStatus();
+        bowl.setStatus(InventoryStatus.REMOVED);
+        bowl.setRemovedAt(bowl.getLoadedAt() != null && now.isBefore(bowl.getLoadedAt()) ? bowl.getLoadedAt() : now);
+        var event = new com.fruitmachine.backend.inventory.entity.InventoryTransaction();
+        event.setInventoryItem(bowl);
+        event.setMachineId(slot.getMachineId() != null ? slot.getMachineId() : task.getMachineId());
+        event.setSlotId(slot.getId());
+        event.setType(com.fruitmachine.backend.inventory.enums.InventoryTransactionType.REMOVE);
+        event.setReferenceId(task.getId());
+        event.setPerformedBy(actor);
+        event.setReason(reason);
+        event.setStatusBefore(before);
+        event.setStatusAfter(InventoryStatus.REMOVED);
+        history.save(event);
     }
 
     private List<InventoryItem> physical(UUID slotId) {

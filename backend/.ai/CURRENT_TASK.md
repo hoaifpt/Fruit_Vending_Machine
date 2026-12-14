@@ -1,29 +1,26 @@
-# Issue #124 — [BE] Staff Flow Alignment with the Frontend – Part 1
+# Issue #125 — [BE] Staff Flow Alignment with the Frontend – Part 2: Task Types, Plain Gate Closing, Inspection and Result
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/124
-Branch: feature/124-staff-flow-part1 (from origin/dev 680471f), git worktree ../backend-124.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/125
+Branch: feature/125-staff-flow-part2 (from origin/dev 1f2b84a), git worktree ../backend-125.
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- V43 (DATABASE.md §46): Staff holds the field permissions only.
-- accept {version?}; check-in version, stopMachine (INCIDENT only; 409 STOP_MACHINE_REQUIRED with column tasks); check-out multipart photos (1..5),
-  note, version, resolveLinkedAlerts, lineVariances (JSON string); responses carry machineStatus.
-- Check-out gate error COLUMN_OPEN; opening an open gate GATE_ALREADY_OPEN; slots gateOpenedAt; CLOSE_LOWER removed {count, reason}.
-- Work log names of the frontend (assignee, durationMinutes, checkOutPhotos, slots[].columnCode / handedToCustomer, commands[].columnCode / at).
-- Generated SKU (SP-YYMMDD-XXXX) and batch code (LO-YYMMDD-XXXX); stock history lists LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT only.
-- multipart max-request-size 55MB.
+- V44 (DATABASE.md §47): job names, result and inspection columns, events.
+- Every control on a column with an OPEN task or restock line; INSPECTION_REQUIRED before opening a REMOVE_DAMAGED column; plain closes change no stock;
+  counts with a close on a column with a result task → 409 USE_TASK_RESULT (a jammed bowl still leaves with CLOSE_LOWER).
+- POST …/tasks/{taskId}/inspection and …/result; /done RESULT_REQUIRED, GATE_SERVICE with the gates closed; reopen refused after a result.
+- Auto-done only for REFILL and REMOVE_JAMMED; head_ready false after a result when the lower gate closed last and bowls are left.
+- Task response: needsResult, expectedCount, reportedCount, resultNote, inspectedCount, inspectionNote, countMismatch; restock removedByReason counts results.
 
 ## Decisions / deviations
-- Decline already had the optional version; unchanged.
-- machineStatus is on every WorkOrderResponse (not only the check-out).
-- Generated codes: up to 5 free codes are tried before saving (existsBy…); a collision between two parallel requests is still a 409 from the
-  database, not a retry in a new transaction.
-- The Staff notification of a CRITICAL alert already opened the work order (#106); unchanged and covered by the existing test.
-- FEED_ONE with a gate of its column open is GATE_ALREADY_OPEN as well.
+- An OPEN REMOVE / CLEAR_JAM whose job name is already used in its work order and column stops V44 with a message (none expected).
+- expectedCount of EMPTY_COLUMN / REMOVE_EXPIRED / blocked batch counts AVAILABLE and EXPIRED bowls only (what a result may remove).
+- The command reason of a REMOVE task without a type of its own is RESTOCK (issue: "RESTOCK otherwise"); without any task, INSPECTION outside a restock.
+- The result's removals reference the task (as manual removals do), so the work log counts them in slots[].removed.
 
 ## Non-goals
-Part 2 (task types, closing without counts, /inspection, /result), Part 3 (restock batches, batch stock, plan units); frontend changes.
+Firmware 0.5.0; Part 3 (restock line batches, batch stock, plan units); frontend changes.
 
 ## Status and verification
 See HANDOFF.md.

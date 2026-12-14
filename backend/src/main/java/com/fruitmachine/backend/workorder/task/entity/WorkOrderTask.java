@@ -65,6 +65,41 @@ public class WorkOrderTask extends UpdatedEntity {
     @Column(name = "done_at", columnDefinition = "timestamptz")
     private Instant doneAt;
 
+    /** Issue #125: the count the result was compared with (when read for an OPEN task, computed instead). */
+    @Column(name = "expected_count")
+    private Integer expectedCount;
+
+    /** Issue #125: bowls the person took out, entered once through the result. */
+    @Column(name = "reported_count")
+    private Integer reportedCount;
+
+    @Column(name = "result_note", length = 500)
+    private String resultNote;
+
+    /** Issue #125, REMOVE_DAMAGED: damaged bowls found before the column is opened. */
+    @Column(name = "inspected_count")
+    private Integer inspectedCount;
+
+    @Column(name = "inspection_note", length = 500)
+    private String inspectionNote;
+
+    @Column(name = "inspected_at", columnDefinition = "timestamptz")
+    private Instant inspectedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "inspected_by")
+    private User inspectedBy;
+
+    /** Issue #125: the sensor counted another number than the result. Never blocks. */
+    @Column(name = "count_mismatch", nullable = false)
+    private boolean countMismatch;
+
+    /** REMOVE_DAMAGED of damaged bowls (not a blocked batch) that has no inspection yet: no gate may be opened. */
+    public boolean awaitsInspection() {
+        return type == WorkOrderTaskType.REMOVE_DAMAGED && reasonHint != com.fruitmachine.backend.maintenance.enums.MaintenanceReason.BATCH_BLOCKED
+                && inspectedCount == null;
+    }
+
     /** NULL with doneAt: met automatically. */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "done_by")

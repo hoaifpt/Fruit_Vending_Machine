@@ -68,4 +68,24 @@ public interface MaintenanceCommandRepository extends JpaRepository<MaintenanceC
     /** Issue #93: commands done for these tasks, oldest first. */
     @Query("select c from MaintenanceCommand c where c.taskId in :taskIds order by c.createdAt, c.id")
     List<MaintenanceCommand> findByTaskIds(@Param("taskIds") Collection<UUID> taskIds);
+
+    /** Issue #125: bowls the sensor counted while closing the lower gate of the column under the work order (booked commands); null when none reported. */
+    @Query("""
+            select sum(c.bowlCount) from MaintenanceCommand c where c.slotId = :slotId and c.workOrderId = :workOrderId and c.bowlCount is not null
+              and c.operation in (com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.CLOSE_LOWER, com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.CLOSE_ALL)
+              and (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.COMPLETED
+                   or (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.RECONCILED
+                       and c.reconciliationOutcome = com.fruitmachine.backend.maintenance.enums.ReconciliationOutcome.DONE))""")
+    Integer sumSensorCount(@Param("slotId") UUID slotId, @Param("workOrderId") UUID workOrderId);
+
+    /** Issue #125: the operation of the last close of the column under the work order that took effect. */
+    @Query("""
+            select c.operation from MaintenanceCommand c where c.slotId = :slotId and c.workOrderId = :workOrderId
+              and c.operation in (com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.CLOSE_LOWER, com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.CLOSE_UPPER,
+                  com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.CLOSE_ALL)
+              and (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.COMPLETED
+                   or (c.status = com.fruitmachine.backend.maintenance.enums.MaintenanceCommandStatus.RECONCILED
+                       and c.reconciliationOutcome = com.fruitmachine.backend.maintenance.enums.ReconciliationOutcome.DONE))
+            order by c.createdAt desc, c.id desc""")
+    List<MaintenanceOperation> lastBookedClose(@Param("slotId") UUID slotId, @Param("workOrderId") UUID workOrderId, Pageable limit);
 }

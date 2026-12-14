@@ -280,7 +280,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         both.put("handedToCustomer", Map.of("orderId", UUID.randomUUID()));
         var loads = closing("CLOSE_ALL", 0, null);
         loads.put("loads", List.of(Map.of("lineId", UUID.randomUUID(), "quantity", 1)));
-        for (var bad : List.<Map<String, Object>>of(body("CLOSE_LOWER", null), body("CLOSE_ALL", null), closing("CLOSE_LOWER", 2, "DAMAGED"), closing("CLOSE_ALL", -1, null),
+        for (var bad : List.<Map<String, Object>>of(closing("CLOSE_LOWER", 2, "DAMAGED"), closing("CLOSE_ALL", -1, null),
                 closing("CLOSE_ALL", 0, "DAMAGED"), closing("CLOSE_ALL", 1, "OTHER"), closing("CLOSE_ALL", 1, null), closing("OPEN_LOWER", 1, "DAMAGED"), closing("CLOSE_UPPER", 0, null),
                 body("OPEN_UPPER", "DAMAGED"), both, loads, body("RESET", null), Map.of("operation", "CLOSE_ALL", "removedCount", 1.5), body("EMPTY_COLUMN", null),
                 Map.of("operation", "OPEN_LOWER", "extra", 1), Map.of("operation", "FLY", "reason", "DAMAGED")))

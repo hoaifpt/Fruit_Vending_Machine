@@ -105,8 +105,8 @@ public class InventoryService {
             reason = request.reason();
         } else {
             var used = taskScope.forManualRemoval(workOrder, slot, item, request.taskId(), clock.instant());
-            if (request.handedToCustomer() != null && used.getType() != com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.CLEAR_JAM)
-                throw com.fruitmachine.backend.order.service.ManualDeliveryService.notAllowed("a bowl is handed over for a CLEAR_JAM task, not " + used.getType());
+            if (request.handedToCustomer() != null && used.getType() != com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.REMOVE_JAMMED)
+                throw com.fruitmachine.backend.order.service.ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, not " + used.getType());
             var why = request.reason() == null ? com.fruitmachine.backend.workorder.task.service.TaskScope.defaultReason(workOrder, used) : maintenanceReason(request.reason());
             com.fruitmachine.backend.workorder.task.service.TaskScope.requireNote(why, request.note());
             task = used.getId();

@@ -91,10 +91,10 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks = new ArrayList<>();
         for (var slot : suggested.slots()) {
             if (slot.suggestedAction() == RestockSuggestionResponse.Action.NONE || slot.currentProduct() == null || slot.suggestedLoadQuantity() <= 0) continue;
-            // Issue #93: a column to empty before loading gets its REMOVE task (issue #118).
+            // Issue #93: a column to empty before loading gets its EMPTY_COLUMN task (issue #125).
             if (slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD)
                 tasks.add(new com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput(slot.slotId(),
-                        com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.REMOVE, null, null));
+                        com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.EMPTY_COLUMN, null, null));
             planned.add(new RestockLineInput(slot.slotId(), slot.currentProduct().id(), slot.suggestedLoadQuantity()));
             slotIds.add(slot.slotId());
         }

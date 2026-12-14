@@ -144,7 +144,7 @@ public class CustomerReportController {
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "checkCustomerReportBatch", summary = "Take the batch of a report off sale",
             description = "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it "
-                    + "gets a MAINTENANCE work order (HIGH) with a REMOVE task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it.")
+                    + "gets a MAINTENANCE work order (HIGH) with a REMOVE_DAMAGED task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The batch and the work orders created"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

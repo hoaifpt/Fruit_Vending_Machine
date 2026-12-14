@@ -104,4 +104,13 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
             FROM maintenance_commands c LEFT JOIN machine_slots s ON s.id = c.slot_id
             WHERE c.work_order_id = :workOrderId ORDER BY c.created_at, c.id""", nativeQuery = true)
     List<LinkedCommand> linkedCommands(@Param("workOrderId") UUID workOrderId);
+
+    /** Issue #125: bowls taken out through task results under the work order. */
+    interface TaskResult {
+        String getType(); String getReasonHint(); Integer getReportedCount();
+    }
+
+    @Query(value = "SELECT type AS \"type\", reason_hint AS \"reasonHint\", reported_count AS \"reportedCount\" FROM work_order_tasks "
+            + "WHERE work_order_id = :workOrderId AND reported_count > 0", nativeQuery = true)
+    List<TaskResult> taskResults(@Param("workOrderId") UUID workOrderId);
 }

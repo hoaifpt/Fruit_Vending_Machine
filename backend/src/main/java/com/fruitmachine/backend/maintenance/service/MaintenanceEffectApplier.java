@@ -113,7 +113,8 @@ public class MaintenanceEffectApplier {
             handOver.deliver(order, jammed, command.getMachineId(), command.getId(), command.getRequestedBy(), now);
             taken = 1;
             compare(command, 1, 1);
-        } else if (operation.lower()) {
+        } else if (operation.lower() && command.getRemovedCount() != null) {
+            // Issue #125: a close without a count only closes the gates.
             taken = takeOut(command, slot, now);
         }
         if (!loads.isEmpty()) {
@@ -124,7 +125,7 @@ public class MaintenanceEffectApplier {
 
         slot.setGates(slot.isLowerOpen() && !operation.lower(), slot.isUpperOpen() && !operation.upper(), now);
         if (items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) == 0) slot.setHeadReady(true);
-        else if (operation == MaintenanceOperation.CLOSE_ALL || taken > 0) slot.setHeadReady(false);
+        else if (taken > 0) slot.setHeadReady(false);
         else if (operation == MaintenanceOperation.CLOSE_UPPER && !slot.isLowerOpen()) slot.setHeadReady(true);
         slots.flush();
         items.flush();

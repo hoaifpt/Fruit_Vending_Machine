@@ -359,7 +359,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
             assertThat(jdbc.queryForMap("SELECT type, source, priority, status, machine_id FROM work_orders WHERE id = ?", id)).containsEntry("type", "MAINTENANCE")
                     .containsEntry("source", "CUSTOMER_REPORT").containsEntry("priority", "HIGH").containsEntry("status", "OPEN")
                     .containsEntry("machine_id", here ? shop.machineId() : other.machineId());
-            assertThat(jdbc.queryForList("SELECT slot_id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE' AND reason_hint = 'BATCH_BLOCKED' AND status = 'OPEN'", UUID.class, id))
+            assertThat(jdbc.queryForList("SELECT slot_id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE_DAMAGED' AND reason_hint = 'BATCH_BLOCKED' AND status = 'OPEN'", UUID.class, id))
                     .containsExactlyInAnyOrderElementsOf(here ? List.of(shop.slotId(), elsewhere) : List.of(other.slotId()));
         }
         assertThat(jdbc.queryForMap("SELECT user_id, new_value ->> 'reason' AS reason FROM audit_logs WHERE action = 'BATCH_SALE_BLOCKED' AND entity_id = ?", batch))

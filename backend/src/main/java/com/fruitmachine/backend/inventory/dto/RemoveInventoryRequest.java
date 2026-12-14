@@ -8,8 +8,8 @@ import jakarta.validation.constraints.*;
 import java.util.UUID;
 
 @Schema(description = "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: "
-        + "the removal belongs to an OPEN task of that work order on the bowl's slot (issue #118: REMOVE, with the hint EXPIRED or BATCH_BLOCKED only "
-        + "such bowls; CLEAR_JAM: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history "
+        + "the removal belongs to an OPEN task of that work order on the bowl's slot (issue #125: REMOVE_EXPIRED: an expired bowl; REMOVE_DAMAGED: any, with "
+        + "BATCH_BLOCKED a bowl of that batch; EMPTY_COLUMN: any but a jammed one; REMOVE_JAMMED: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history "
         + "reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled.",
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record RemoveInventoryRequest(
@@ -22,7 +22,7 @@ public record RemoveInventoryRequest(
         @Schema(types = {"string", "null"}, format = "uuid", description = "Issue #93, optional: the task the removal is for when several fit.") UUID taskId,
         @Size(max = 450) @Schema(types = {"string", "null"}, maxLength = 450, description = "Issue #93: what was found; required with "
                 + "reason OTHER. Stored after the reason in the history.") String note,
-        @Valid @Schema(nullable = true, description = "Issue #116, DISPENSE_FAILED bowl of a CLEAR_JAM task only: it is given to the customer of this order: the bowl becomes SOLD and "
+        @Valid @Schema(nullable = true, description = "Issue #116, DISPENSE_FAILED bowl of a REMOVE_JAMMED task only: it is given to the customer of this order: the bowl becomes SOLD and "
                 + "the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved "
                 + "for this paid, DISPENSE_FAILED, not refunded order.") HandedToCustomer handedToCustomer) {
     public RemoveInventoryRequest {

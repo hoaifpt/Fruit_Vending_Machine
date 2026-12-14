@@ -54,7 +54,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         dispense.handleMachineEvent(machineCode(order), DispenseService.EVENT_ABORTED, dispenseCommand(order));
         assertThat(orderStatus(order.orderId())).isEqualTo("DISPENSE_FAILED");
         UUID workOrder = WorkOrderFixtures.scoped(jdbc, order.shop().machineId(), staff.id());
-        UUID task = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/tasks", Map.of("slotId", order.shop().slotId(), "type", "CLEAR_JAM"),
+        UUID task = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/tasks", Map.of("slotId", order.shop().slotId(), "type", "REMOVE_JAMMED"),
                 admin.token(), 201).path("task").path("id").asText());
         online(order.shop().machineId());
         jdbc.update("UPDATE machines SET firmware_version = '0.5.0' WHERE id = ?", order.shop().machineId());
@@ -310,8 +310,8 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         command(jam, "CLOSE_ALL", handTo(jam.order().orderId()), "hand-over-empty", 400);
 
         // A bowl that is not jammed (a good one behind it), and a task that is not about jammed bowls.
-        fixtures.api("POST", "/api/v1/work-orders/" + jam.workOrder() + "/tasks", Map.of("slotId", jam.order().shop().slotId(), "type", "REMOVE", "reasonHint", "DAMAGED"), admin.token(), 201);
-        UUID damaged = jdbc.queryForObject("SELECT id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE'", UUID.class, jam.workOrder());
+        fixtures.api("POST", "/api/v1/work-orders/" + jam.workOrder() + "/tasks", Map.of("slotId", jam.order().shop().slotId(), "type", "REMOVE_DAMAGED"), admin.token(), 201);
+        UUID damaged = jdbc.queryForObject("SELECT id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE_DAMAGED'", UUID.class, jam.workOrder());
         UUID good = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' LIMIT 1", UUID.class, jam.order().shop().slotId());
         var damagedHandOver = new HashMap<String, Object>(handTo(jam.order().orderId()));
         damagedHandOver.putAll(Map.of("taskId", damaged, "note", "Nứt"));

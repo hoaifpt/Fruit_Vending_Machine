@@ -81,7 +81,9 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "DELETE /api/v1/work-orders/{id}/attachments/{attachmentId}", "POST /api/v1/work-orders/{id}/checklist/{itemId}/check",
             // Issue #93: reading tasks and working them (WORK_ORDER_READ_ASSIGNED / WORK_ORDER_EXECUTE).
             "GET /api/v1/work-orders/{id}/tasks", "POST /api/v1/work-orders/{id}/tasks/{taskId}/done", "POST /api/v1/work-orders/{id}/tasks/{taskId}/skip",
-            "POST /api/v1/work-orders/{id}/tasks/{taskId}/reopen");
+            "POST /api/v1/work-orders/{id}/tasks/{taskId}/reopen",
+            // Issue #125: the assignee (or a manager) records the inspection and the result.
+            "POST /api/v1/work-orders/{id}/tasks/{taskId}/inspection", "POST /api/v1/work-orders/{id}/tasks/{taskId}/result");
     /** Issue #74: the public customer report form, the only anonymous operations under /api/v1 (any identity, never 401/403). */
     static final Set<String> PUBLIC_OPERATIONS = Set.of("GET /api/v1/public/order-reports/{orderToken}", "POST /api/v1/public/order-reports/{orderToken}/reports",
             "GET /api/v1/public/report-forms/{reportToken}",

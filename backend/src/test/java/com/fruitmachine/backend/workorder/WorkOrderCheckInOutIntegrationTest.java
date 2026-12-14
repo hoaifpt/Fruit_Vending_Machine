@@ -281,7 +281,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         UUID alert = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING);
         var order = fixtures.api("POST", BASE, Map.of("type", "RESTOCK", "machineId", machine, "title", "Nạp", "assigneeId", staff.id(),
                 "restockLines", List.of(Map.of("slotId", slot, "productId", product, "plannedQuantity", 3)),
-                "tasks", List.of(Map.of("slotId", slot, "type", "REMOVE"))), admin.token(), 201);
+                "tasks", List.of(Map.of("slotId", slot, "type", "EMPTY_COLUMN"))), admin.token(), 201);
         link(order, alert);
         String path = BASE + "/" + id(order);
         assertThat(code(fixtures.response("GET", path + "/work-log", null, staff.token(), 409))).isEqualTo("WORK_ORDER_NOT_FINISHED");
@@ -293,7 +293,8 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, admin.token()), "quantity", 3,
                 "acknowledgeExpiryInversion", true), staff.token(), 201);
         String task = fixtures.api("GET", path + "/tasks", null, staff.token(), 200).get(0).path("id").asText();
-        fixtures.api("POST", path + "/tasks/" + task + "/done", null, staff.token(), 200);
+        assertThat(code(fixtures.response("POST", path + "/tasks/" + task + "/done", null, staff.token(), 409))).isEqualTo("RESULT_REQUIRED");
+        fixtures.api("POST", path + "/tasks/" + task + "/result", Map.of("count", 0, "note", "Để lại tô mới nạp"), staff.token(), 200);
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, failure_reason, requested_by, idempotency_key, work_order_id, finished_at, bowl_count) "
                 + "VALUES (?, ?, ?, 'OPEN_UPPER', 'FAILED', 'NO_ANSWER', ?, 'work-log-key', ?, now(), 1)", "MC-lg" + UUID.randomUUID().toString().substring(0, 8), machine, slot,
                 staff.id(), uuid(order));
@@ -454,7 +455,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
 
         // With a column task the machine must stop.
         var withTask = fixtures.api("POST", BASE, Map.of("type", "INCIDENT", "machineId", machine, "title", "Kẹt", "assigneeId", staff.id(),
-                "tasks", List.of(Map.of("slotId", slot, "type", "CLEAR_JAM"))), admin.token(), 201);
+                "tasks", List.of(Map.of("slotId", slot, "type", "REMOVE_JAMMED"))), admin.token(), 201);
         fixtures.accept(id(withTask), staff.token());
         assertThat(code(fixtures.check(id(withTask), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false), staff.token(), 409)))
                 .isEqualTo("STOP_MACHINE_REQUIRED");

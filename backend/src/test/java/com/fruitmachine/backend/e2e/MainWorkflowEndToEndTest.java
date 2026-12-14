@@ -202,7 +202,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         JsonNode tasks = fixtures.api("GET", wo + "/tasks", null, staff.token(), 200);
         assertThat(tasks).anySatisfy(t -> {
             assertThat(t.path("slotId").asText()).isEqualTo(slotA.toString());
-            assertThat(t.path("type").asText()).isEqualTo("REMOVE");
+            assertThat(t.path("type").asText()).isEqualTo("EMPTY_COLUMN");
         });
 
         // Staff: accept and check in with a photo (the machine stops selling), empty column A through the machine, register a batch, load both lines.
@@ -214,9 +214,16 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         maintenanceCommand(slotA, Map.of("operation", "OPEN_ALL", "workOrderId", order.path("id").asText()));
         awaitValue(() -> jdbc.queryForObject("SELECT lower_open AND upper_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.TRUE::equals,
                 "the machine opened column A");
-        maintenanceCommand(slotA, Map.of("operation", "CLOSE_ALL", "removedCount", 2, "reason", "EXPIRED", "workOrderId", order.path("id").asText()));
-        awaitValue(() -> jdbc.queryForObject("SELECT lower_open AND upper_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.FALSE::equals,
+        // Issue #125: closing only closes; the bowls taken out are entered once, through the task result.
+        maintenanceCommand(slotA, Map.of("operation", "CLOSE_ALL", "workOrderId", order.path("id").asText()));
+        awaitValue(() -> jdbc.queryForObject("SELECT lower_open OR upper_open FROM machine_slots WHERE id = ?", Boolean.class, slotA), Boolean.FALSE::equals,
                 "the machine closed column A");
+        assertThat(count("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", slotA)).isZero();
+        String emptyTask = null;
+        for (JsonNode t : fixtures.api("GET", wo + "/tasks", null, staff.token(), 200)) if (t.path("type").asText().equals("EMPTY_COLUMN")) emptyTask = t.path("id").asText();
+        var result = fixtures.api("POST", wo + "/tasks/" + emptyTask + "/result", Map.of("count", 2), staff.token(), 200);
+        assertThat(result.path("expectedCount").asInt()).isEqualTo(2);
+        assertThat(result.path("countMismatch").asBoolean()).isFalse();
         assertThat(count("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", slotA)).isEqualTo(2);
         assertThat(device.events).contains("MAINTENANCE_EMPTY_COLUMN_COMPLETED", "MAINTENANCE_CLOSE_COLUMN_COMPLETED");
         assertThat(fixtures.api("GET", wo + "/tasks", null, staff.token(), 200)).anySatisfy(t -> assertThat(t.path("status").asText()).isEqualTo("DONE"));

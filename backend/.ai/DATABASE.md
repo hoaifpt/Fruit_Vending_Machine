@@ -679,3 +679,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   MACHINE_READ, BATCH_READ, INVENTORY_READ, ORDER_READ, PRICING_READ, MAINTENANCE_PLAN_READ, MAINTENANCE_COMMAND_READ, WORK_ORDER_READ_ASSIGNED,
   INVENTORY_WRITE, MAINTENANCE_COMMAND_EXECUTE, WORK_ORDER_EXECUTE, RESTOCK_EXECUTE. ADMIN unchanged (all).
 - `permissions.description` of INVENTORY_REMOVE_EXECUTE: "Record a bowl taken out by hand (Admin, stock correction)".
+
+## 47. Issue #125 — V44 task result and inspection
+
+- `work_order_tasks.type` and `maintenance_plan_task_templates.type`: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN, REMOVE_JAMMED, GATE_SERVICE (job names,
+  stored as sent). V44 maps REMOVE + hint EXPIRED → REMOVE_EXPIRED, DAMAGED / BATCH_BLOCKED → REMOVE_DAMAGED, no hint → EMPTY_COLUMN, CLEAR_JAM → REMOVE_JAMMED;
+  a finished task whose job name is taken keeps REMOVE / CLEAR_JAM (history only); an OPEN one stops the migration. reason_hint only BATCH_BLOCKED on REMOVE_DAMAGED.
+- New task columns: expected_count, reported_count, result_note (the result; reported_count only on DONE tasks), inspected_count, inspection_note, inspected_at,
+  inspected_by (the inspection; count and time together, note required), count_mismatch.
+- work_order_events: TASK_INSPECTED, TASK_RESULT.

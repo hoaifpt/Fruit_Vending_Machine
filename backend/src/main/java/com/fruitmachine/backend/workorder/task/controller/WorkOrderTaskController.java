@@ -60,7 +60,8 @@ public class WorkOrderTaskController {
             description = "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine "
                     + "(400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 "
                     + "ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE "
-                    + "(optional reasonHint) and CLEAR_JAM; the older types are 400 TASK_TYPE_RETIRED.")
+                    + "(optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, "
+                    + "REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Task added"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_DUPLICATE or INVALID_WORK_ORDER_TRANSITION (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -101,9 +102,9 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "completeWorkOrderTask", summary = "Mark a task done",
             description = "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). "
-                    + "Issue #118: the gates of the column must be closed; REFILL and REMOVE may then be marked done by hand, CLEAR_JAM only without a jammed "
-                    + "bowl and with a bowl in the selling position, else 409 TASK_CONDITION_NOT_MET. Tasks also complete by themselves: REFILL when its restock "
-                    + "lines are loaded as planned, REMOVE when no bowl of its hint is left (no hint: the column is empty), CLEAR_JAM as above.")
+                    + "Issue #125: REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN finish through their result (409 RESULT_REQUIRED). The others need every gate of "
+                    + "the column closed (409 TASK_CONDITION_NOT_MET); REMOVE_JAMMED also no jammed bowl and a bowl in the selling position. REFILL (restock lines "
+                    + "loaded as planned) and REMOVE_JAMMED also complete by themselves.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task DONE"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN, TASK_CONDITION_NOT_MET or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -131,7 +132,7 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "reopenWorkOrderTask", summary = "Reopen a task",
             description = "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; "
-                    + "a task met automatically cannot be reopened (409 TASK_NOT_REOPENABLE).")
+                    + "a task met automatically, or finished through its result (issue #125), cannot be reopened (409 TASK_NOT_REOPENABLE).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task OPEN"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_REOPENABLE or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -139,6 +140,39 @@ public class WorkOrderTaskController {
     public ResponseEntity<ApiResponse<WorkOrderTaskResponse>> reopen(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @PathVariable @Parameter(description = "Task UUID.") UUID taskId) {
         return ok("Work order task reopened", service.reopen(id, taskId));
+    }
+
+    @PostMapping(value = TASK + "/inspection", consumes = "application/json")
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    @Operation(operationId = "inspectWorkOrderTask", summary = "Record the damaged bowls found before opening the column",
+            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS); task OPEN (409 TASK_NOT_OPEN); "
+                    + "REMOVE_DAMAGED without BATCH_BLOCKED only (409 INSPECTION_NOT_NEEDED). count 0..999, at most the bowls in the column (400 fieldErrors.count), note "
+                    + "required. May be sent again while the task is OPEN (overwrites). Until then no gate of the column may be opened (409 INSPECTION_REQUIRED).")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task with the inspection"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN, INSPECTION_NOT_NEEDED or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkOrderTaskResponse>> inspect(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @PathVariable @Parameter(description = "Task UUID.") UUID taskId, @jakarta.validation.Valid @RequestBody com.fruitmachine.backend.workorder.task.dto.TaskInspectionRequest request) {
+        return ok("Work order task inspected", service.inspect(id, taskId, request));
+    }
+
+    @PostMapping(value = TASK + "/result", consumes = "application/json")
+    @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
+    @Operation(operationId = "resultWorkOrderTask", summary = "Enter the bowls taken out for a task (once)",
+            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 "
+                    + "RESULT_NOT_NEEDED); REMOVE_DAMAGED of damaged bowls needs its inspection (409 INSPECTION_REQUIRED). Every gate of the column closed (409 COLUMN_OPEN), "
+                    + "no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column (400 fieldErrors.count); "
+                    + "a count other than expectedCount needs a note (400 fieldErrors.note). Effect: count bowls REMOVED (the task's own first, then from the head), the task "
+                    + "DONE with expectedCount, reportedCount and countMismatch (sensor count of the lower-gate closes, information only); bowls left after the lower gate "
+                    + "was the last to close: headReady false (drop one bowl).")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task DONE"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN, RESULT_NOT_NEEDED, INSPECTION_REQUIRED, COLUMN_OPEN, MACHINE_COMMAND_IN_PROGRESS or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<WorkOrderTaskResponse>> result(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
+            @PathVariable @Parameter(description = "Task UUID.") UUID taskId, @jakarta.validation.Valid @RequestBody com.fruitmachine.backend.workorder.task.dto.TaskResultRequest request) {
+        return ok("Work order task result recorded", service.result(id, taskId, request));
     }
 
     private static <T> ResponseEntity<ApiResponse<T>> ok(String message, T data) {

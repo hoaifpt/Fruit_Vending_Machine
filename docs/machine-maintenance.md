@@ -28,16 +28,23 @@ làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhậ
 trên. Check-out trả `409` với `fieldErrors.GATES_OPEN` (cửa đang mở) và / hoặc `fieldErrors.HEAD_NOT_READY` (cột có vị trí bán trống). Khi còn cửa mở,
 cả máy không bán, không nhả hàng, không kích hoạt lại được.
 
-## Công việc theo cột
+## Công việc theo cột (issue #125)
 
-| Loại | Nút được dùng | Tự xong khi |
+Đóng cửa chỉ đóng cửa, không đổi tồn kho. Số tô lấy ra được nhập **một lần** cho mỗi công việc, sau khi đóng hết cửa của ngăn:
+`POST /api/v1/work-orders/{id}/tasks/{taskId}/result` `{count, note?}`. Mọi nút điều khiển dùng được trên ngăn có công việc đang mở hoặc dòng nạp hàng.
+
+| Loại | Các bước | Xong khi |
 |---|---|---|
-| `REFILL` | cửa trên, thả một tô | các dòng restock của cột đã nạp đủ |
-| `REMOVE` (`reasonHint`: `EXPIRED`, `DAMAGED`, `BATCH_BLOCKED`, hoặc để trống = cả cột) | cả hai cửa, cửa dưới, thả một tô | hết tô theo gợi ý; để trống: cột rỗng và đóng |
-| `CLEAR_JAM` | cửa dưới, thả một tô | hết tô kẹt và vị trí bán có tô |
+| `REMOVE_EXPIRED` | nút điều khiển → kết quả | chỉ qua kết quả (tô hết hạn được lấy trước) |
+| `REMOVE_DAMAGED` | kiểm tra (`…/inspection` `{count, note}`) → nút điều khiển → kết quả | chỉ qua kết quả |
+| `REMOVE_DAMAGED` + `reasonHint: BATCH_BLOCKED` | nút điều khiển → kết quả (không cần kiểm tra) | chỉ qua kết quả (tô của lô bị khóa trước) |
+| `EMPTY_COLUMN` | nút điều khiển → kết quả | chỉ qua kết quả |
+| `REMOVE_JAMMED` | đóng cửa dưới kèm giao khách hoặc bỏ tô | tự xong khi hết tô kẹt và vị trí bán có tô |
+| `GATE_SERVICE` | nút điều khiển | `/done` khi đã đóng hết cửa |
+| `REFILL` / dòng nạp hàng | nút điều khiển, nạp hàng | tự xong khi nạp đủ, hoặc `/done` |
 
-Dòng restock của phiếu RESTOCK cho phép cửa trên mà không cần công việc. Các loại cũ (`REMOVE_EXPIRED`, `REMOVE_JAMMED`, `REMOVE_DAMAGED`, `EMPTY_COLUMN`,
-`GATE_SERVICE`) chỉ còn trong lịch sử; tạo mới: `400 TASK_TYPE_RETIRED`.
+Kết quả khác `expectedCount` thì phải có `note`. Gửi số tô kèm lệnh đóng trên ngăn có công việc cần kết quả: `409 USE_TASK_RESULT`.
+`REMOVE` và `CLEAR_JAM` (issue #118) không dùng nữa: `400 TASK_TYPE_RETIRED`.
 
 ## Không chắc kết quả, khởi động lại
 

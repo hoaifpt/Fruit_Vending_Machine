@@ -12,10 +12,10 @@ import java.util.UUID;
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record WorkOrderTaskInput(
         @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid", description = "A slot of the work order's machine.") UUID slotId,
-        @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"REFILL", "REMOVE", "CLEAR_JAM"}, example = "REMOVE",
-                description = "Issue #118. The older types are 400 TASK_TYPE_RETIRED.") WorkOrderTaskType type,
-        @Schema(types = {"string", "null"}, allowableValues = {"EXPIRED", "DAMAGED", "BATCH_BLOCKED"}, description = "Issue #118, REMOVE only: which bowls to take "
-                + "out; the default reason when they are removed, and when the task is met (no such bowl left; DAMAGED: marked by hand). Left out: the whole column.")
+        @NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, allowableValues = {"REFILL", "REMOVE_EXPIRED", "REMOVE_DAMAGED", "EMPTY_COLUMN", "REMOVE_JAMMED", "GATE_SERVICE"}, example = "REMOVE_EXPIRED",
+                description = "Issue #125. REMOVE and CLEAR_JAM (issue #118) are 400 TASK_TYPE_RETIRED.") WorkOrderTaskType type,
+        @Schema(types = {"string", "null"}, allowableValues = {"BATCH_BLOCKED"}, description = "Issue #125, REMOVE_DAMAGED only: the bowls of a batch taken off sale; "
+                + "no inspection needed.")
         MaintenanceReason reasonHint,
         @Size(max = 500) @Schema(types = {"string", "null"}, maxLength = 500, description = "Optional instructions for the Staff. Blank means none.",
                 example = "Lấy 2 tô hết hạn ở đáy cột") String instructions) {
