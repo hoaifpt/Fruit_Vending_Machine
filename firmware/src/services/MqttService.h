@@ -24,6 +24,7 @@ public:
     bool begin(DeviceConfig &config);
     void loop();
     bool connected();
+    size_t queuedEvents() const { return pendingEvents.size(); }
     // While false, no (re)connect is started: a connect attempt blocks the loop for seconds, so it must not run while a gate moves.
     void allowConnect(bool allowed) { connectAllowed = allowed; }
     void onDispense(DispenseHandler handler) { dispenseHandler = handler; }

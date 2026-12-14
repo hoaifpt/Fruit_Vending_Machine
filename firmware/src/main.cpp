@@ -37,6 +37,8 @@ static TemperatureReporter temperatureReporter(AppConfig::TEMPERATURE_MEDIAN_WIN
                                                AppConfig::TELEMETRY_INTERVAL_MS, AppConfig::TEMPERATURE_MIN_REPORT_GAP_MS);
 static float pendingTemperatureC = 0.0F; // a median the backend has not accepted yet (MQTT down): retried every loop
 static bool temperaturePending = false;
+static float lastTemperatureC = 0.0F;
+static bool haveTemperature = false;
 static bool bowlStuck[2] = {false, false};
 static BowlEventPolicy bowlPolicy(AppConfig::BOWL_IDLE_MIN_GAP_MS, AppConfig::UNEXPECTED_BOWL_REPORT_GAP_MS,
                                   AppConfig::BOWL_AFTER_CYCLE_GRACE_MS);
@@ -103,6 +105,8 @@ static void handleTemperature()
             Logger::info("Temperature sensor readable again");
             temperatureFaultReported = false;
         }
+        lastTemperatureC = temperatureC;
+        haveTemperature = true;
         float median = 0.0F;
         if (temperatureReporter.onSample(temperatureC, millis(), median))
         {
@@ -556,6 +560,16 @@ void loop()
 
     handleTemperature();
 
+    WifiPortal::Status portalStatus;
+    portalStatus.dispenserState = dispenser.stateName();
+    portalStatus.hasTemperature = haveTemperature;
+    portalStatus.temperatureC = lastTemperatureC;
+    portalStatus.temperatureFault = temperatureFaultReported;
+    portalStatus.mqttConnected = mqttService.connected();
+    portalStatus.queuedEvents = static_cast<uint8_t>(mqttService.queuedEvents() > 255 ? 255 : mqttService.queuedEvents());
+    portalStatus.bowlA = sensorDriver.active(HardwareInputType::DROP_A);
+    portalStatus.bowlB = sensorDriver.active(HardwareInputType::DROP_B);
+    wifiPortal.setStatus(portalStatus);
     wifiService.loop();
     wifiPortal.loop(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT,
                     WiFi.status() == WL_CONNECTED);

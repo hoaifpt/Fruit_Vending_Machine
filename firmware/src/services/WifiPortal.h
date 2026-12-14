@@ -7,7 +7,8 @@ class WifiService;
 class WebServer;
 class DNSServer;
 
-// Staff Wi-Fi setup in a browser. Opens a WPA2 access point "FreshVend-<machine>" (password FV_PORTAL_PASSWORD from firmware/.env);
+// Staff dashboard + Wi-Fi setup in a browser. The page shows the machine state (Wi-Fi, MQTT, dispenser, temperature, bowl contacts) and the Wi-Fi form.
+// Opens a WPA2 access point "FreshVend-<machine>" (password FV_PORTAL_PASSWORD from firmware/.env);
 // the staff phone joins it, the captive-portal page (or http://192.168.4.1) lists the Wi-Fi networks in range, takes the password,
 // tests it for AppConfig::PORTAL_CONNECT_TEST_MS and only then saves it to NVS and reboots. A wrong password is never saved, so the
 // machine keeps its working settings. Never moves a servo; opens only while the dispenser is IDLE or FAULT.
@@ -22,6 +23,20 @@ public:
     // controllerSafe: dispenser IDLE or FAULT. staConnected: station Wi-Fi up.
     void loop(bool controllerSafe, bool staConnected);
     void requestOpen() { openRequested = true; }
+
+    // What the dashboard shows besides the Wi-Fi: filled by main.cpp every loop (copy only, no work here).
+    struct Status
+    {
+        const char *dispenserState = "";
+        bool hasTemperature = false;
+        float temperatureC = 0.0F;
+        bool temperatureFault = false;
+        bool mqttConnected = false;
+        uint8_t queuedEvents = 0;
+        bool bowlA = false;
+        bool bowlB = false;
+    };
+    void setStatus(const Status &s) { status = s; }
     bool active() const { return running; }
 
 private:
@@ -33,6 +48,8 @@ private:
     void handleScan();
     void handleSave();
     void handleStatus();
+    void handleApiStatus();
+    void handleUseDefault();
     void handleRedirect();
     void sendJson(int code, const char *json);
 
@@ -40,6 +57,7 @@ private:
     WifiService *wifi = nullptr;
     WebServer *server = nullptr;
     DNSServer *dns = nullptr;
+    Status status;
     bool running = false;
     bool openRequested = false;
     bool autoOpened = false;

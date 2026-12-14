@@ -16,46 +16,71 @@ namespace
 {
     constexpr uint8_t DNS_PORT = 53;
 
-    // Vietnamese mobile page. SSIDs are put in with textContent / option.value, never as HTML.
+    // Vietnamese mobile page: dashboard (polls /api/status) + Wi-Fi form. Text from the device is always put in with textContent.
     const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="vi"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>FreshVend - Cài đặt Wi-Fi</title>
-<style>body{font-family:system-ui,sans-serif;margin:0;background:#f3f6f4;color:#14231a}main{max-width:460px;margin:0 auto;padding:16px}
-h1{font-size:1.25rem}.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px #0002}
-label{display:block;margin:12px 0 4px;font-weight:600}select,input,button{width:100%;box-sizing:border-box;font-size:1rem;padding:10px;border-radius:8px;border:1px solid #9ab}
-button{background:#1a7f45;color:#fff;border:0;margin-top:16px;font-weight:600}button:disabled{background:#889}
-#msg{margin-top:14px;font-weight:600}.err{color:#b3261e}.ok{color:#1a7f45}small{color:#566}</style></head><body><main>
-<h1>FreshVend · Cài đặt Wi-Fi</h1><div class="card">
-<small id="mc"></small>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>FreshVend - Máy bán hàng</title>
+<style>body{font-family:system-ui,sans-serif;margin:0;background:#f3f6f4;color:#14231a}main{max-width:520px;margin:0 auto;padding:14px}
+h1{font-size:1.25rem;margin:4px 0 10px}h2{font-size:1rem;margin:0 0 8px}.card{background:#fff;border-radius:12px;padding:14px;box-shadow:0 1px 4px #0002;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.k{background:#eef3ef;border-radius:8px;padding:8px}.k b{display:block;font-size:.75rem;color:#566;font-weight:600}
+.k span{font-size:1.05rem;font-weight:700;word-break:break-word}.ok{color:#1a7f45}.bad{color:#b3261e}.warn{color:#a86400}
+label{display:block;margin:10px 0 4px;font-weight:600}select,input,button{width:100%;box-sizing:border-box;font-size:1rem;padding:10px;border-radius:8px;border:1px solid #9ab}
+button{background:#1a7f45;color:#fff;border:0;margin-top:12px;font-weight:600}button.alt{background:#456}button:disabled{background:#889}
+#msg{margin-top:12px;font-weight:600}small{color:#566}</style></head><body><main>
+<h1 id="title">FreshVend</h1>
+<div class="card"><h2>Trạng thái máy</h2><div class="grid">
+<div class="k"><b>Wi-Fi</b><span id="wifi">...</span></div><div class="k"><b>Máy chủ (MQTT)</b><span id="mqtt">...</span></div>
+<div class="k"><b>Trạng thái xuất hàng</b><span id="state">...</span></div><div class="k"><b>Nhiệt độ</b><span id="temp">...</span></div>
+<div class="k"><b>Công tắc bát A / B</b><span id="bowl">...</span></div><div class="k"><b>Sự kiện chờ gửi</b><span id="queue">...</span></div>
+<div class="k"><b>Địa chỉ IP / tín hiệu</b><span id="ip">...</span></div><div class="k"><b>Hoạt động / bộ nhớ trống</b><span id="up">...</span></div>
+</div><small id="src"></small></div>
+<div class="card"><h2>Cài đặt Wi-Fi</h2>
 <label for="ssid">Mạng Wi-Fi</label><select id="ssid"><option value="">Đang quét...</option></select>
 <input id="manual" placeholder="Hoặc nhập tên Wi-Fi (SSID) thủ công" maxlength="32" style="margin-top:6px">
 <label for="pw">Mật khẩu Wi-Fi</label><input id="pw" type="password" maxlength="63" autocomplete="off" placeholder="Để trống nếu Wi-Fi không có mật khẩu">
-<button id="rescan" type="button" style="background:#456">Quét lại</button>
-<button id="go" type="button">Kết nối &amp; lưu</button><div id="msg"></div></div>
-<p><small>Chỉ hỗ trợ Wi-Fi 2.4 GHz. Máy chỉ lưu cấu hình sau khi kết nối thử thành công, rồi tự khởi động lại.</small></p></main>
-<script>
+<button id="rescan" class="alt" type="button">Quét lại</button>
+<button id="go" type="button">Kết nối &amp; lưu</button>
+<button id="def" class="alt" type="button" style="display:none">Dùng lại Wi-Fi mặc định (.env)</button><div id="msg"></div>
+<p><small>Chỉ hỗ trợ Wi-Fi 2.4 GHz. Máy chỉ lưu cấu hình sau khi kết nối thử thành công, rồi tự khởi động lại và kết nối máy chủ.</small></p></div>
+</main><script>
 const $=id=>document.getElementById(id);let busy=false;
 function say(t,c){const m=$('msg');m.textContent=t;m.className=c||''}
+function set(id,t,c){const e=$(id);e.textContent=t;e.className=c||''}
+async function status(){try{const j=await (await fetch('/api/status')).json();
+ $('title').textContent='FreshVend · '+j.machine+' · fw '+j.fw;
+ set('wifi',j.wifi.connected?('Đã kết nối: '+j.wifi.ssid):(j.wifi.ssid?('Chưa kết nối: '+j.wifi.ssid):'Chưa cấu hình'),j.wifi.connected?'ok':'bad');
+ set('mqtt',j.mqtt.connected?'Đã kết nối':(j.mqtt.configured?'Mất kết nối':'Chưa cấu hình'),j.mqtt.connected?'ok':'bad');
+ set('state',j.state,j.state==='FAULT'?'bad':'');
+ set('temp',j.temp.fault?'Lỗi cảm biến':(j.temp.value===null?'Đang đọc...':j.temp.value.toFixed(1)+' °C'),j.temp.fault?'bad':'');
+ set('bowl',(j.bowl.a?'ĐANG CHẠM':'nghỉ')+' / '+(j.bowl.b?'ĐANG CHẠM':'nghỉ'),(j.bowl.a||j.bowl.b)?'warn':'');
+ set('queue',String(j.queued),j.queued>0?'warn':'');
+ set('ip',j.wifi.connected?(j.wifi.ip+' · '+j.wifi.rssi+' dBm'):'-');
+ set('up',Math.floor(j.uptimeS/60)+' phút · '+Math.round(j.freeHeap/1024)+' KB');
+ const s={portal:'Wi-Fi hiện tại do nhân viên cài qua trình duyệt.',env:'Wi-Fi hiện tại lấy từ cấu hình lúc nạp firmware (.env).',none:'Chưa có Wi-Fi nào được cấu hình.'};
+ $('src').textContent=(s[j.wifi.source]||'')+(j.wifi.supersededByEnv?' (Wi-Fi cũ đã bị thay vì .env mới.)':'');
+ $('def').style.display=(j.wifi.source==='portal'&&j.wifi.envAvailable)?'block':'none';
+}catch(e){}}
 async function scan(){$('ssid').innerHTML='<option value="">Đang quét...</option>';
- try{for(let i=0;i<12;i++){const r=await fetch('/scan');const j=await r.json();
+ try{for(let i=0;i<12;i++){const j=await (await fetch('/scan')).json();
   if(j.scanning){await new Promise(s=>setTimeout(s,1000));continue}
   const s=$('ssid');s.innerHTML='<option value="">-- chọn Wi-Fi --</option>';
-  j.networks.forEach(n=>{const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+(n.open?' (mở)':'')+'  '+n.rssi+' dBm';s.appendChild(o)});
-  if(j.machine)$('mc').textContent='Máy: '+j.machine;return}
+  j.networks.forEach(n=>{const o=document.createElement('option');o.value=n.ssid;o.textContent=n.ssid+(n.open?' (mở)':'')+'  '+n.rssi+' dBm';s.appendChild(o)});return}
  }catch(e){}$('ssid').innerHTML='<option value="">Không quét được, hãy nhập tay</option>'}
 async function poll(){for(let i=0;i<40;i++){await new Promise(s=>setTimeout(s,1000));
  try{const j=await (await fetch('/status')).json();
-  if(j.state==='ok'){say('Đã kết nối và lưu. Máy đang khởi động lại, vài giây nữa sẽ hoạt động.','ok');return}
-  if(j.state==='failed'){say('Không kết nối được. Kiểm tra tên/mật khẩu Wi-Fi (chỉ 2.4 GHz) rồi thử lại. Chưa lưu gì.','err');busy=false;$('go').disabled=false;return}
+  if(j.state==='ok'){say('Đã kết nối và lưu. Máy đang khởi động lại và kết nối máy chủ, vài giây nữa sẽ hoạt động.','ok');return}
+  if(j.state==='failed'){say('Không kết nối được. Kiểm tra tên/mật khẩu Wi-Fi (chỉ 2.4 GHz) rồi thử lại. Chưa lưu gì.','bad');busy=false;$('go').disabled=false;return}
  }catch(e){}}
  say('Mất kết nối với máy, nếu đã khởi động lại thì cấu hình đã được lưu.','')}
 $('go').onclick=async()=>{if(busy)return;const ssid=$('manual').value.trim()||$('ssid').value;
- if(!ssid){say('Hãy chọn hoặc nhập tên Wi-Fi.','err');return}
+ if(!ssid){say('Hãy chọn hoặc nhập tên Wi-Fi.','bad');return}
  busy=true;$('go').disabled=true;say('Đang kết nối thử...','');
  const body=new URLSearchParams({ssid:ssid,pass:$('pw').value});
  try{const r=await fetch('/save',{method:'POST',body:body});const j=await r.json();
-  if(!r.ok){say(j.error||'Lỗi','err');busy=false;$('go').disabled=false;return}poll()}
- catch(e){say('Lỗi mạng, thử lại.','err');busy=false;$('go').disabled=false}};
-$('rescan').onclick=scan;scan();
+  if(!r.ok){say(j.error||'Lỗi','bad');busy=false;$('go').disabled=false;return}poll()}
+ catch(e){say('Lỗi mạng, thử lại.','bad');busy=false;$('go').disabled=false}};
+$('def').onclick=async()=>{if(!confirm('Quay lại Wi-Fi mặc định trong firmware? Máy sẽ khởi động lại.'))return;
+ try{await fetch('/use-default',{method:'POST'});say('Đang khởi động lại với Wi-Fi mặc định...','ok')}catch(e){say('Lỗi mạng, thử lại.','bad')}};
+$('rescan').onclick=scan;scan();status();setInterval(status,3000);
 </script></body></html>)HTML";
 }
 
@@ -102,6 +127,8 @@ void WifiPortal::start()
     server->on("/scan", HTTP_GET, [this]() { handleScan(); });
     server->on("/save", HTTP_POST, [this]() { handleSave(); });
     server->on("/status", HTTP_GET, [this]() { handleStatus(); });
+    server->on("/api/status", HTTP_GET, [this]() { handleApiStatus(); });
+    server->on("/use-default", HTTP_POST, [this]() { handleUseDefault(); });
     server->onNotFound([this]() { handleRedirect(); }); // captive-portal probes (generate_204, hotspot-detect, ...)
     server->begin();
     WiFi.scanNetworks(true);
@@ -238,6 +265,45 @@ void WifiPortal::handleStatus()
     char body[48];
     snprintf(body, sizeof(body), "{\"state\":\"%s\"}", state);
     sendJson(200, body);
+}
+
+void WifiPortal::handleApiStatus()
+{
+    // Not counted as activity: a phone left open on the dashboard must not keep the access point up forever.
+    char ssid[100] = {};
+    WifiCredentialRules::jsonEscape(WiFi.status() == WL_CONNECTED ? WiFi.SSID().c_str() : config->wifiSsid(), ssid, sizeof(ssid));
+    char machine[64] = {};
+    WifiCredentialRules::jsonEscape(config->machineCode(), machine, sizeof(machine));
+    char temp[24];
+    if (status.hasTemperature) snprintf(temp, sizeof(temp), "%.2f", status.temperatureC); else snprintf(temp, sizeof(temp), "null");
+    char body[640];
+    const bool staUp = WiFi.status() == WL_CONNECTED;
+    snprintf(body, sizeof(body),
+             "{\"machine\":\"%s\",\"fw\":\"%s\",\"uptimeS\":%lu,\"freeHeap\":%lu,"
+             "\"wifi\":{\"connected\":%s,\"ssid\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"source\":\"%s\",\"envAvailable\":%s,\"supersededByEnv\":%s},"
+             "\"mqtt\":{\"connected\":%s,\"configured\":%s},\"state\":\"%s\","
+             "\"temp\":{\"value\":%s,\"fault\":%s},\"bowl\":{\"a\":%s,\"b\":%s},\"queued\":%u}",
+             machine, AppConfig::FIRMWARE_VERSION, millis() / 1000UL, static_cast<unsigned long>(ESP.getFreeHeap()),
+             staUp ? "true" : "false", ssid, staUp ? WiFi.localIP().toString().c_str() : "", staUp ? WiFi.RSSI() : 0,
+             config->wifiSource(), config->envWifiAvailable() ? "true" : "false", config->savedWifiSupersededByEnv() ? "true" : "false",
+             status.mqttConnected ? "true" : "false", config->mqttHost()[0] != '\0' ? "true" : "false", status.dispenserState,
+             temp, status.temperatureFault ? "true" : "false", status.bowlA ? "true" : "false", status.bowlB ? "true" : "false",
+             static_cast<unsigned>(status.queuedEvents));
+    sendJson(200, body);
+}
+
+void WifiPortal::handleUseDefault()
+{
+    lastRequestAt = millis();
+    if (!config->envWifiAvailable())
+    {
+        sendJson(409, "{\"error\":\"Firmware không có Wi-Fi mặc định.\"}");
+        return;
+    }
+    config->clearSavedWifi();
+    Logger::info("Wi-Fi portal: saved Wi-Fi removed, back to the firmware/.env Wi-Fi; rebooting");
+    rebootAt = millis() + 2000UL;
+    sendJson(200, "{\"state\":\"rebooting\"}");
 }
 
 void WifiPortal::loop(bool controllerSafe, bool staConnected)
