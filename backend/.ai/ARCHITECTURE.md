@@ -716,7 +716,10 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - Check-in stops an ACTIVE machine (`MachineService.enterMaintenanceBySystem`) for every type. `WorkOrderService.finish` is the one place with
   the effects of finished work: alerts resolved, typed summaries, the machine back to ACTIVE (`activateBySystem`) unless another work order of
   it is IN_PROGRESS or a column / refill gate is open, then `WorkOrderCompletedEvent`.
-- `accept`, `decline`, `checkIn` and `checkOut` are for the assignee only; a manager takes the work first (`selfAssign: true` on creation, or assign).
+- Issue #132: only the assignee executes a work order (`WorkOrderAccess.requireAssignee`): accept, decline, check-in / out, photos, checklist ticks,
+  task done / skip / reopen / inspection / result, restock loads, column commands, reconcile while IN_PROGRESS, removal by hand. A caller with
+  WORK_ORDER_READ_ALL who is not the assignee gets 403 NOT_ASSIGNEE (`ForbiddenException`), anyone else 404. A manager takes the work first
+  (`selfAssign: true` on creation, or assign; IN_PROGRESS is kept). Notes stay open to WORK_ORDER_MANAGE holders (management action).
 - `WorkLogService` / `WorkLogQueries` build `GET /work-orders/{id}/work-log` from the existing tables; nothing is stored for it.
 - A status that means "unfinished" belongs in `WorkOrderStatus.UNFINISHED` and in the native SQL lists.
 

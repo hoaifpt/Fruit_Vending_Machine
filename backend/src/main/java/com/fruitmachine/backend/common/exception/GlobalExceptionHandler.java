@@ -48,6 +48,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return error(HttpStatus.GONE, "Gone", ex.getMessage(), Map.of(), request);
     }
 
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<Object> handleForbidden(ForbiddenException ex, WebRequest request) {
+        return error(HttpStatus.FORBIDDEN, "Forbidden", ex.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(org.springframework.security.access.AccessDeniedException.class)
     public ResponseEntity<Object> handleAccessDenied(WebRequest request) {
         return error(HttpStatus.FORBIDDEN, "Forbidden", "Access denied", Map.of(), request);

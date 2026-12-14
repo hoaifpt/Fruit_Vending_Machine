@@ -166,7 +166,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.response("GET", path(open, null), null, other.token(), 404);
         // Accepted before the check-in; accepting again changes nothing; a manager does not accept for the assignee.
         assertThat(conflictCode(fixtures.checkIn(idOf(open), staff.token(), 409))).isEqualTo("INVALID_WORK_ORDER_TRANSITION");
-        fixtures.response("POST", path(open, "accept"), null, admin.token(), 404);
+        assertThat(conflictCode(fixtures.response("POST", path(open, "accept"), null, admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
         var accepted = fixtures.accept(idOf(open), staff.token());
         assertThat(accepted.path("status").asText()).isEqualTo("ACCEPTED");
         assertThat(accepted.path("acceptedAt").isNull()).isFalse();

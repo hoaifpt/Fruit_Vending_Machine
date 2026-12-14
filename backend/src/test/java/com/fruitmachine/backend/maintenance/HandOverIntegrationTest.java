@@ -117,7 +117,13 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     JsonNode byHand(Jam jam, UUID bowl, Map<String, Object> more, int expected) throws Exception {
         var body = new HashMap<String, Object>(more);
         body.put("workOrderId", jam.workOrder());
-        return fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", body, admin.token(), expected);
+        // Issue #124: removal by hand is the Admin's; issue #132: as the assignee, so the Admin takes the work order over for it.
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), jam.workOrder());
+        try {
+            return fixtures.response("POST", "/api/v1/inventory/" + bowl + "/remove", body, admin.token(), expected);
+        } finally {
+            jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", staff.id(), jam.workOrder());
+        }
     }
 
     UUID customerReport(Jam jam) throws Exception {
@@ -338,6 +344,8 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     void aRefundAndAHandOverAtTheSameMomentNeverBothHappen() throws Exception {
         for (int round = 0; round < 3; round++) {
             Jam jam = jam();
+            // Issue #132: the Admin removes by hand as the work order's assignee.
+            jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), jam.workOrder());
             String refund = "/api/v1/payments/" + paymentId(referenceOf(jam.order().orderId())) + "/refund", reference = "FT-RACE-" + round;
             List<Integer> statuses = parallel(List.of(
                     () -> call("/api/v1/inventory/" + jam.bowl() + "/remove", Map.of("workOrderId", jam.workOrder(), "handedToCustomer", Map.of("orderId", jam.order().orderId())), admin.token()),

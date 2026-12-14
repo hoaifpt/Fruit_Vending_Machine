@@ -33,8 +33,8 @@ import org.springframework.web.bind.annotation.*;
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order or task not found, or not visible / not assigned to the caller", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks the WORK_ORDER_* permission of the operation; or (issue #132) 403 NOT_ASSIGNEE: the caller sees the work order but is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order or task not found, or not visible to the caller (one who can see it but is not its assignee: 403 NOT_ASSIGNEE)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
 })
 public class WorkOrderTaskController {
@@ -145,7 +145,7 @@ public class WorkOrderTaskController {
     @PostMapping(value = TASK + "/inspection", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "inspectWorkOrderTask", summary = "Record the damaged bowls found before opening the column",
-            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS); task OPEN (409 TASK_NOT_OPEN); "
+            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404); work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS); task OPEN (409 TASK_NOT_OPEN); "
                     + "REMOVE_DAMAGED without BATCH_BLOCKED only (409 INSPECTION_NOT_NEEDED). count 0..999, at most the bowls in the column (400 fieldErrors.count), note "
                     + "required. May be sent again while the task is OPEN (overwrites). Until then no gate of the column may be opened (409 INSPECTION_REQUIRED).")
     @ApiResponses({
@@ -160,7 +160,7 @@ public class WorkOrderTaskController {
     @PostMapping(value = TASK + "/result", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "resultWorkOrderTask", summary = "Enter the bowls taken out for a task (once)",
-            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 "
+            description = "Issue #125. WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404); IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 "
                     + "RESULT_NOT_NEEDED); REMOVE_DAMAGED of damaged bowls needs its inspection (409 INSPECTION_REQUIRED). Every gate of the column closed (409 COLUMN_OPEN), "
                     + "no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column (400 fieldErrors.count); "
                     + "a count other than expectedCount needs a note (400 fieldErrors.note). Effect: count bowls REMOVED (the task's own first, then from the head), the task "

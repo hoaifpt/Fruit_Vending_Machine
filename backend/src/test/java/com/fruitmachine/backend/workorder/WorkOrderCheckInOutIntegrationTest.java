@@ -117,7 +117,8 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
             if (accepted) fixtures.accept(id(order), staff.token());
             String path = BASE + "/" + id(order) + "/decline";
             fixtures.response("POST", path, Map.of("reason", "x"), other.token(), 404);
-            fixtures.response("POST", path, Map.of("reason", "x"), admin.token(), 404);
+            // Issue #132: the Admin sees the work order but is not its assignee.
+            assertThat(code(fixtures.response("POST", path, Map.of("reason", "x"), admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
             for (Map<String, Object> bad : List.<Map<String, Object>>of(Map.of(), Map.of("reason", " "), Map.of("reason", "x".repeat(501)), Map.of("reason", "x", "why", 1)))
                 fixtures.response("POST", path, bad, staff.token(), 400);
             assertThat(code(fixtures.response("POST", path, Map.of("reason", "x", "version", 99), staff.token(), 409))).isEqualTo("STALE_VERSION");
@@ -188,8 +189,8 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(code(fixtures.check(id(order), "check-in", null, null, staff.token(), 400))).isEqualTo("CHECK_IN_PHOTO_REQUIRED");
         assertThat(code(fixtures.check(id(order), "check-in", new byte[0], null, staff.token(), 400))).isEqualTo("CHECK_IN_PHOTO_REQUIRED");
         assertThat(fixtures.check(id(order), "check-in", "not an image".getBytes(StandardCharsets.UTF_8), null, staff.token(), 400).path("fieldErrors").has("photo")).isTrue();
-        // Nobody checks in for the assignee.
-        fixtures.checkIn(id(order), admin.token(), 404);
+        // Nobody checks in for the assignee (issue #132: the Admin who sees it gets 403 NOT_ASSIGNEE).
+        assertThat(code(fixtures.checkIn(id(order), admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
         fixtures.checkIn(id(order), fixtures.staff(admin.token(), PASSWORD).token(), 404);
         fixtures.checkIn(id(order), null, 401);
         assertThat(status(order)).isEqualTo("ACCEPTED");
@@ -216,7 +217,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.checkOut(id(order), Map.of(), staff.token(), 400);
         fixtures.checkOut(id(order), Map.of("resultNote", "x", "lineVariances", "not json"), staff.token(), 400);
         fixtures.checkOut(id(order), Map.of("resultNote", "x".repeat(2001)), staff.token(), 400);
-        fixtures.checkOut(id(order), data, admin.token(), 404);
+        assertThat(code(fixtures.checkOut(id(order), data, admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
 
         jdbc.update("UPDATE machine_slots SET lower_open = TRUE, upper_open = TRUE, gates_opened_at = now() WHERE id = ?", slot);
         var open = fixtures.checkOut(id(order), data, staff.token(), 409);
@@ -288,7 +289,10 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.startWork(id(order), staff.token());
         fixtures.api("POST", path + "/notes", Map.of("note", "Cột A hơi bẩn"), staff.token(), 200);
         UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, slot);
+        // Removal by hand is the Admin's (issue #124), as the assignee (issue #132): the Admin takes the work order over for it.
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", admin.id(), uuid(order));
         fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id(order), "note", "Nứt nắp"), admin.token(), 200);
+        jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", staff.id(), uuid(order));
         String line = fixtures.api("GET", path + "/restock", null, staff.token(), 200).path("lines").get(0).path("id").asText();
         String task = fixtures.api("GET", path + "/tasks", null, staff.token(), 200).get(0).path("id").asText();
         assertThat(code(fixtures.response("POST", path + "/tasks/" + task + "/done", null, staff.token(), 409))).isEqualTo("RESULT_REQUIRED");

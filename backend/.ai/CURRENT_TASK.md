@@ -1,36 +1,36 @@
-# Issue #130 — [BE] Restock on a Column That Must Be Emptied First: Removal Task Always Present, Clear Load Error, Line Shows It
+# Issue #132 — [BE] Only the Assignee Executes a Work Order (No Acting for the Assignee)
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/130
-Branch: feature/130-restock-removal-task (from origin/dev 8d91394), in the backend folder (no worktree).
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/132
+Branch: feature/132-assignee-only-executes (from origin/dev e22e474), in the backend folder (no worktree).
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- RestockRemovalPlanner: a column needs emptying when its suggestion is EMPTY_THEN_LOAD. ensure(order, slot) adds an EMPTY_COLUMN task (system,
-  created_by null, TASK_ADDED event, instructions "Xả ngăn trước khi nạp") unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED /
-  REMOVE_DAMAGED task on the slot. Applied when a line is added (POST /work-orders with restockLines, POST …/restock-lines, from suggestions), when
-  PATCH changes plannedQuantity, and at check-in (non-strict: an assignee who cannot operate columns gets no task, logged). Reads add nothing.
-- WorkOrderTaskHooks.addSystemTask (implemented by WorkOrderTaskService); TASK_ADDED notice when the work order is IN_PROGRESS.
-- Planning check: plannedQuantity > capacity − staying bowls → 400 fieldErrors.plannedQuantity; staying = 0 for a column emptied in the work order,
-  else the physical bowls now.
-- Loads: an OPEN removal task on the column → 409 REMOVAL_RESULT_REQUIRED "ghi số tô đã lấy ra của ngăn {slot} trước khi nạp", fieldErrors.taskId,
-  before the capacity check.
-- RestockLineResponse: slotStock {physical, capacity, freeSpace} and removalTask {taskId, type, status, expectedCount} (OPEN first, then DONE, SKIPPED;
-  expectedCount only while OPEN).
-- §5: POST /work-orders/{id}/tasks is allowed while IN_PROGRESS (lockForPlanning: not finished) — covered by a test.
+- `WorkOrderAccess.requireAssignee(order, actor)`: the assignee passes; a caller with WORK_ORDER_READ_ALL gets 403 NOT_ASSIGNEE
+  ("only the assignee {name} does this work; reassign the work order to yourself first"), anyone else 404 (reconcile: "Maintenance command not found").
+- Used by `WorkOrderService.requireExecutor` (lockForExecution / lockInProgress: attachments, checklist check, task inspection / result, restock
+  loads), `lockAsAssignee` (accept, decline, check-in, check-out), `WorkOrderTaskService.requireAssignee` (done / skip / reopen),
+  `ColumnOperationGuard.require` (column commands, removal by hand) and `MaintenanceCommandService.requireReconciler`. The WORK_ORDER_MANAGE
+  branch (`ColumnOperationGuard.mayOperate`) is removed.
+- Notes: `requireNoteAuthor` — the assignee or a WORK_ORDER_MANAGE holder.
+- `ForbiddenException` + handler: 403 with its own message (code first).
+- Unchanged: assign / unassign / cancel / PATCH / checklist before check-in (WORK_ORDER_MANAGE), RESET (MACHINE_RESET), reconcile of a command
+  without work order or of a DONE / CANCELLED one (legacy rule), reads.
+- Swagger texts and api.yaml; README, docs/machine-maintenance.md, .ai PROJECT / ARCHITECTURE.
 
 ## Decisions / deviations
-- A removal task sent in the same create request (e.g. createFromSuggestions) counts as present, so there is one task, not two.
-- Loads entered with CLOSE_UPPER (legacy, firmware with a remote upper gate) are unchanged: only the loads endpoint returns REMOVAL_RESULT_REQUIRED.
-- Any OPEN removal task blocks loading, also one the Administrator added on a healthy column (WorkOrderCheckInOutIntegrationTest now records the
-  result before loading).
-- A SKIPPED EMPTY_COLUMN task cannot be added again (TASK_DUPLICATE rule); such a column is planned against its free space.
+- Accept and decline follow the same rule as check-in / check-out (403 NOT_ASSIGNEE for a visible caller), as "the assignee's own statements".
+- A previous Staff after reassignment cannot see the work order any more (STAFF has WORK_ORDER_READ_ASSIGNED only): 404. With WORK_ORDER_READ_ALL
+  (test role) they read it and get 403 NOT_ASSIGNEE — both covered by the test.
+- The 403 NOT_ASSIGNEE check comes before the work order's machine and status checks (a non-assignee learns nothing more).
+- backend/AGENTS.md has no BR-29 wording to change; the rule is in .ai/PROJECT.md and ARCHITECTURE.md, updated there.
+- Tests where the Admin removed bowls by hand under a Staff work order now reassign it to the Admin first (removal by hand is Admin-only since #124).
 
 ## Database impact
 None (no migration).
 
 ## Non-goals
-Frontend step "Số tô đã lấy ra"; firmware.
+Frontend (buttons already removed on fix/checklist-phieu-tu-lich); apps/web/src/admin/tickets.ts comment on BR-29 is FE-owned.
 
 ## Status and verification
 See HANDOFF.md.

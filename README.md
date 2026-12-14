@@ -229,6 +229,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Nạp khi task xả còn OPEN → 409 `REMOVAL_RESULT_REQUIRED` kèm `fieldErrors.taskId`: Staff ghi số tô đã lấy ra (`/result`) rồi nạp.
 - Dòng nạp có `slotStock` (`physical`, `capacity`, `freeSpace`) và `removalTask` (`taskId`, `type`, `status`, `expectedCount`).
 
+## Chỉ người được giao mới làm công việc — Issue #132
+
+- Admin không còn làm thay Staff: check-in / check-out, ảnh, tick checklist, task, nạp hàng, điều khiển cột, đối soát, gỡ tô bằng tay chỉ
+  dành cho người được giao. Admin thấy công việc nhưng không được giao → 403 `NOT_ASSIGNEE`; người không thấy → 404.
+- Muốn làm tiếp: Admin tự giao lại cho mình (`POST /work-orders/{id}/assign`, IN_PROGRESS giữ nguyên). Ghi chú, giao, huỷ, sửa, checklist
+  trước check-in vẫn là của Admin. Thay cho quy tắc #104 (BR-29) "quản lý được làm thay".
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

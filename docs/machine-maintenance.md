@@ -22,6 +22,13 @@ làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhậ
 - Cửa dưới của một cột đang mở thì không mở hay thả tô ở cột khác (chung cảm biến). Đóng cửa không bao giờ bị từ chối vì công việc.
 - `REMOVE_ITEM` đã bỏ: `400 OPERATION_RETIRED`. Gỡ tô để sửa tồn kho mà không động tới cửa: `POST /api/v1/inventory/{id}/remove`.
 
+## Chỉ người được giao mới làm (issue #132)
+
+Mọi thao tác thực hiện công việc (check-in / check-out, ảnh, tick checklist, task, nạp hàng, điều khiển cột, đối soát khi công việc đang
+IN_PROGRESS, gỡ tô bằng tay) chỉ dành cho người được giao. Admin muốn làm tiếp thì tự giao lại cho mình (`POST /work-orders/{id}/assign`,
+công việc IN_PROGRESS giữ nguyên trạng thái) rồi làm như Staff. Người thấy được công việc nhưng không được giao nhận 403 `NOT_ASSIGNEE`;
+người không thấy nhận 404. Ghi chú, giao việc, huỷ, sửa và sửa checklist trước check-in vẫn là việc quản lý của Admin.
+
 ## Vị trí bán trống (`headReady`)
 
 Đóng cửa dưới sau khi lấy tô thì vị trí bán trống, cột còn tô cũng không bán được (`headReady = false`) cho tới khi **Thả một tô** hoặc nạp hàng rồi đóng cửa

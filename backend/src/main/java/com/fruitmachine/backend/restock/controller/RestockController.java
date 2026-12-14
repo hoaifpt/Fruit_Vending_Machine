@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.*;
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Malformed UUID or body, slot of another machine, quantity above capacity, not a RESTOCK work order", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks RESTOCK_PLAN / RESTOCK_EXECUTE / WORK_ORDER_READ_ASSIGNED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks RESTOCK_PLAN / RESTOCK_EXECUTE / WORK_ORDER_READ_ASSIGNED; or (issue #132) 403 NOT_ASSIGNEE: the caller sees the work order but is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
 })
 public class RestockController {
@@ -129,7 +129,7 @@ public class RestockController {
     @Operation(operationId = "loadRestockLine", summary = "Load bowls against a restock line",
             description = "Issue #128: the line's batch is loaded: the chosen one (another batchId: 409 BATCH_NOT_LINE_BATCH; none sent: the chosen one), else the "
                     + "batch sent, else the FEFO default (none: 409 BATCH_REQUIRED). May be called many times (adds up). "
-                    + "RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation "
+                    + "RESTOCK_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation "
                     + "hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is "
                     + "409 EXPIRY_INVERSION unless acknowledged. Issue #130: while the column's removal task (EMPTY_COLUMN, REMOVE_EXPIRED or REMOVE_DAMAGED) "
                     + "is OPEN: 409 REMOVAL_RESULT_REQUIRED with fieldErrors.taskId (before the capacity check); record its result first. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.")
