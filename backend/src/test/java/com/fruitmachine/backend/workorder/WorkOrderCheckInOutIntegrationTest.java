@@ -290,11 +290,12 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, slot);
         fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id(order), "note", "Nứt nắp"), admin.token(), 200);
         String line = fixtures.api("GET", path + "/restock", null, staff.token(), 200).path("lines").get(0).path("id").asText();
-        fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, admin.token()), "quantity", 3,
-                "acknowledgeExpiryInversion", true), staff.token(), 201);
         String task = fixtures.api("GET", path + "/tasks", null, staff.token(), 200).get(0).path("id").asText();
         assertThat(code(fixtures.response("POST", path + "/tasks/" + task + "/done", null, staff.token(), 409))).isEqualTo("RESULT_REQUIRED");
-        fixtures.api("POST", path + "/tasks/" + task + "/result", Map.of("count", 0, "note", "Để lại tô mới nạp"), staff.token(), 200);
+        // Issue #130: the removal result comes before loading.
+        fixtures.api("POST", path + "/tasks/" + task + "/result", Map.of("count", 0, "note", "Để lại tô còn tốt"), staff.token(), 200);
+        fixtures.api("POST", path + "/restock-lines/" + line + "/loads", Map.of("batchId", fixtures.batch(product, 3, admin.token()), "quantity", 3,
+                "acknowledgeExpiryInversion", true), staff.token(), 201);
         jdbc.update("INSERT INTO maintenance_commands (command_code, machine_id, slot_id, operation, status, failure_reason, requested_by, idempotency_key, work_order_id, finished_at, bowl_count) "
                 + "VALUES (?, ?, ?, 'OPEN_UPPER', 'FAILED', 'NO_ANSWER', ?, 'work-log-key', ?, now(), 1)", "MC-lg" + UUID.randomUUID().toString().substring(0, 8), machine, slot,
                 staff.id(), uuid(order));

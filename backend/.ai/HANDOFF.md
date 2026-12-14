@@ -1,3 +1,15 @@
+# Chat handoff - Issue #130, 2026-12-14
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/130, restock on a column that must be emptied first.
+Branch feature/130-restock-removal-task from origin/dev 8d91394. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-14: 1046 tests, 0 failures. Adapted tests: RestockIntegrationTest (system EMPTY_COLUMN task), WorkOrderCheckInOutIntegrationTest (result before loading), SlotThresholdIntegrationTest (line planned before the column is full). api.yaml synced (RestockLineResponse, SlotStock, RemovalTask, restock line and loads descriptions).
+Checkboxes of #130 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #128, 2026-12-14
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-128 (git worktree of the backend repository), Spring module backend/.

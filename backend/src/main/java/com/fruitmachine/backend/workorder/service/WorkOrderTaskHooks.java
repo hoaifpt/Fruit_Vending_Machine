@@ -20,6 +20,14 @@ public interface WorkOrderTaskHooks {
     /** Issue #114: one REMOVE_DAMAGED task (BATCH_BLOCKED, issue #125) per slot on a work order the system just created. */
     void recallBatch(WorkOrder order, Collection<UUID> slotIds, String instructions);
 
+    /**
+     * Issue #130: adds one task of the system (created_by null) to a locked work order unless it already has one of that type on the slot.
+     * {@code strict}: an assignee who cannot operate the machine is a 400; otherwise the task is left out (logged).
+     *
+     * @return whether the task was added
+     */
+    boolean addSystemTask(WorkOrder order, UUID slotId, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type, String instructions, boolean strict);
+
     Map<UUID, WorkOrderTaskSummary> summaries(Collection<UUID> workOrderIds);
 
     boolean hasTasks(UUID workOrderId);

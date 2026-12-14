@@ -1,29 +1,36 @@
-# Issue #128 — [BE] Staff Flow Alignment with the Frontend – Part 3: Batch per Restock Line, Batch Stock, Calendar Plans
+# Issue #130 — [BE] Restock on a Column That Must Be Emptied First: Removal Task Always Present, Clear Load Error, Line Shows It
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/128
-Branch: feature/128-staff-flow-part3 (from origin/dev ce3058a), git worktree ../backend-128.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/130
+Branch: feature/130-restock-removal-task (from origin/dev 8d91394), in the backend folder (no worktree).
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- V45 (DATABASE.md §48).
-- Restock lines: POST / PATCH take batchId (PATCH null clears, left out keeps; a new productId without batchId clears). 409 BATCH_PRODUCT_MISMATCH,
-  BATCH_EXPIRED (expires within the reservation hold), BATCH_SALE_BLOCKED; LINE_ALREADY_LOADED as before. Line view: batchId, batchCode, batchExpiresAt,
-  batchChosen (chosen, else the FEFO default; no loadable batch → nulls). Suggestions unchanged.
-- Loads: chosen batch; another batchId → 409 BATCH_NOT_LINE_BATCH; no chosen batch → batchId sent or the FEFO default (none → 409 BATCH_REQUIRED).
-  RestockLoadRequest.batchId optional. Loads sent with CLOSE_UPPER follow the same chosen-batch rule.
-- GET /api/v1/inventory/batch-stock and /batch-stock/summary (INVENTORY_READ, BatchStockService, SQL grouped and paged; EXPIRING_SOON = 2 days).
-- Plans: repeatUnit on create / PATCH / response, leadDays limits per unit (DAILY 0, WEEKLY 6, MONTHLY 27, YEARLY 30; none: < intervalDays) with
-  fieldErrors.leadDays, unknown unit fieldErrors.repeatUnit; PlanSchedule.next for the first due date, after DONE and after CANCELLED.
-  The plan controller now validates bodies with @Valid (field errors keyed by field name).
+- RestockRemovalPlanner: a column needs emptying when its suggestion is EMPTY_THEN_LOAD. ensure(order, slot) adds an EMPTY_COLUMN task (system,
+  created_by null, TASK_ADDED event, instructions "Xả ngăn trước khi nạp") unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED /
+  REMOVE_DAMAGED task on the slot. Applied when a line is added (POST /work-orders with restockLines, POST …/restock-lines, from suggestions), when
+  PATCH changes plannedQuantity, and at check-in (non-strict: an assignee who cannot operate columns gets no task, logged). Reads add nothing.
+- WorkOrderTaskHooks.addSystemTask (implemented by WorkOrderTaskService); TASK_ADDED notice when the work order is IN_PROGRESS.
+- Planning check: plannedQuantity > capacity − staying bowls → 400 fieldErrors.plannedQuantity; staying = 0 for a column emptied in the work order,
+  else the physical bowls now.
+- Loads: an OPEN removal task on the column → 409 REMOVAL_RESULT_REQUIRED "ghi số tô đã lấy ra của ngăn {slot} trước khi nạp", fieldErrors.taskId,
+  before the capacity check.
+- RestockLineResponse: slotStock {physical, capacity, freeSpace} and removalTask {taskId, type, status, expectedCount} (OPEN first, then DONE, SKIPPED;
+  expectedCount only while OPEN).
+- §5: POST /work-orders/{id}/tasks is allowed while IN_PROGRESS (lockForPlanning: not finished) — covered by a test.
 
 ## Decisions / deviations
-- #118's 409 USE_CLOSE_UPPER on POST …/restock-lines/{lineId}/loads is removed: the frontend loads lines through that endpoint (issue §2), whatever the firmware.
-- The FEFO default is the same query as suggestedBatchId (loadable at the end of the business day), so the line view and the suggestion agree.
-- "Expired" in batch-stock means expiresAt <= now; summary boxesExpiringSoon = not expired, expiresAt <= now + 2 days.
+- A removal task sent in the same create request (e.g. createFromSuggestions) counts as present, so there is one task, not two.
+- Loads entered with CLOSE_UPPER (legacy, firmware with a remote upper gate) are unchanged: only the loads endpoint returns REMOVAL_RESULT_REQUIRED.
+- Any OPEN removal task blocks loading, also one the Administrator added on a healthy column (WorkOrderCheckInOutIntegrationTest now records the
+  result before loading).
+- A SKIPPED EMPTY_COLUMN task cannot be added again (TASK_DUPLICATE rule); such a column is planned against its free space.
+
+## Database impact
+None (no migration).
 
 ## Non-goals
-Frontend changes; firmware.
+Frontend step "Số tô đã lấy ra"; firmware.
 
 ## Status and verification
 See HANDOFF.md.

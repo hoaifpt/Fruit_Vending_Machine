@@ -41,7 +41,9 @@ public class RestockController {
             + "(RESTOCK_EXECUTE) loads bowls against a line of the IN_PROGRESS work order (history references the line); completion compares planned and "
             + "loaded. Direct POST /api/v1/inventory/load is ADMIN only. 409 messages start with a code: RESTOCK_WITHOUT_LINES, LINE_ALREADY_LOADED, "
             + "DUPLICATE_LINE, SLOT_INACTIVE, PRODUCT_INACTIVE, NOTHING_TO_RESTOCK, WORK_ORDER_NOT_IN_PROGRESS, BATCH_PRODUCT_MISMATCH, BATCH_EXPIRED, "
-            + "EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, BATCH_NOT_LINE_BATCH, BATCH_REQUIRED, BATCH_SALE_BLOCKED.";
+            + "EXPIRY_INVERSION, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED, RESTOCK_VARIANCE_REASON_REQUIRED, BATCH_NOT_LINE_BATCH, BATCH_REQUIRED, BATCH_SALE_BLOCKED, "
+            + "REMOVAL_RESULT_REQUIRED. Issue #130: a column that must be emptied first (the suggestion EMPTY_THEN_LOAD) always has its removal task: "
+            + "an EMPTY_COLUMN task (system, \"Xả ngăn trước khi nạp\") is added with the line and again at check-in when it has none.";
 
     private final RestockSuggestionService suggestions;
     private final RestockPlanningService planning;
@@ -79,7 +81,10 @@ public class RestockController {
 
     @PostMapping(value = "/api/v1/work-orders/{id}/restock-lines", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_RESTOCK_PLAN)
-    @Operation(operationId = "addRestockLine", summary = "Add a restock line", description = "RESTOCK_PLAN. RESTOCK work order not DONE / CANCELLED.")
+    @Operation(operationId = "addRestockLine", summary = "Add a restock line", description = "RESTOCK_PLAN. RESTOCK work order not DONE / CANCELLED. "
+            + "Issue #130: a column that must be emptied (expired, failed, expiring-today, off-sale or blocking head bowls) gets its EMPTY_COLUMN task "
+            + "(system) unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED / REMOVE_DAMAGED task on it; it may then be planned up to its "
+            + "capacity. Any other column only up to its free space (capacity minus the bowls in it now): 400 with fieldErrors.plannedQuantity.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Line after the change"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, line, slot or product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -92,7 +97,9 @@ public class RestockController {
 
     @PatchMapping(value = "/api/v1/work-orders/{id}/restock-lines/{lineId}", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_RESTOCK_PLAN)
-    @Operation(operationId = "updateRestockLine", summary = "Change a restock line", description = "RESTOCK_PLAN. Only while nothing was loaded against it (409 LINE_ALREADY_LOADED).")
+    @Operation(operationId = "updateRestockLine", summary = "Change a restock line", description = "RESTOCK_PLAN. Only while nothing was loaded against it (409 LINE_ALREADY_LOADED). "
+            + "Issue #130: a new plannedQuantity follows the rule of adding a line (the column's removal task is added when needed; else 400 "
+            + "fieldErrors.plannedQuantity above the free space).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Line after the change"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, line, slot or product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -124,7 +131,8 @@ public class RestockController {
                     + "batch sent, else the FEFO default (none: 409 BATCH_REQUIRED). May be called many times (adds up). "
                     + "RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation "
                     + "hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is "
-                    + "409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.")
+                    + "409 EXPIRY_INVERSION unless acknowledged. Issue #130: while the column's removal task (EMPTY_COLUMN, REMOVE_EXPIRED or REMOVE_DAMAGED) "
+                    + "is OPEN: 409 REMOVAL_RESULT_REQUIRED with fieldErrors.taskId (before the capacity check); record its result first. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Bowls loaded"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, line or batch not found, or work order of someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

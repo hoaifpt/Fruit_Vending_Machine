@@ -29,7 +29,10 @@ import com.fruitmachine.backend.workorder.service.WorkOrderStartCheck;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -62,6 +65,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private final java.time.Clock clock;
     private final com.fruitmachine.backend.config.properties.OrderProperties orders;
     private final jakarta.persistence.EntityManager entityManager;
+    private final RestockRemovalPlanner removals;
+    private final com.fruitmachine.backend.inventory.repository.InventoryItemRepository items;
 
     // ---- work order hooks ----
 
@@ -69,7 +74,11 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     public void afterCreate(WorkOrder order, CreateWorkOrderRequest request) {
         if (request.restockLines() == null || request.restockLines().isEmpty()) return;
         if (!has(Permissions.RESTOCK_PLAN)) throw new AccessDeniedException("Restock lines need RESTOCK_PLAN");
-        for (RestockLineInput input : request.restockLines()) add(order, input);
+        // Issue #130: a removal task sent with the request is added by the task feature (in either order), so it counts as present.
+        Set<UUID> sent = request.tasks() == null ? Set.of() : request.tasks().stream().filter(t -> RestockRemovalPlanner.REMOVAL.contains(t.type()))
+                .map(com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput::slotId).collect(Collectors.toSet());
+        Set<UUID> toEmpty = removals.toEmpty(order.getMachineId());
+        for (RestockLineInput input : request.restockLines()) add(order, input, toEmpty, sent);
     }
 
     @Override
@@ -77,9 +86,13 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         return type == WorkOrderType.RESTOCK;
     }
 
+    /** Check-in: lines are planned; issue #130: every column with a line that must be emptied (bowls may have expired since planning) gets its task. */
     @Override
     public void check(WorkOrder order) {
         if (!lines.existsByWorkOrderId(order.getId())) throw conflict(RESTOCK_WITHOUT_LINES, "plan at least one restock line before starting");
+        Set<UUID> toEmpty = removals.toEmpty(order.getMachineId());
+        lines.findDetailsByWorkOrderId(order.getId()).stream().map(RestockLine::getSlotId).distinct()
+                .forEach(slotId -> removals.ensure(order, slotId, toEmpty, false));
     }
 
     // ---- planning API ----
@@ -114,7 +127,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     public RestockLineResponse addLine(UUID workOrderId, @Valid RestockLineInput input) {
         WorkOrder order = workOrders.lockForPlanning(workOrderId);
         requireRestock(order);
-        RestockLine line = add(order, input);
+        RestockLine line = add(order, input, removals.toEmpty(order.getMachineId()), Set.of());
         return views.line(line.getId());
     }
 
@@ -136,7 +149,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         }
         if (request.batchSent()) line.setBatchId(request.batch() == null ? null : requireBatch(request.batch(), line.getProductId()));
         if (request.plannedQuantity() != null) {
-            requireCapacity(slot, request.plannedQuantity());
+            requireCapacity(slot, request.plannedQuantity(), removals.ensure(order, slot.getId(), removals.toEmpty(order.getMachineId()), true));
             line.setPlannedQuantity(request.plannedQuantity());
         }
         lines.flush();
@@ -157,14 +170,20 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
 
     // ---- helpers ----
 
-    private RestockLine add(WorkOrder order, RestockLineInput input) {
+    /**
+     * @param toEmpty the machine's columns that must be emptied ({@link RestockRemovalPlanner#toEmpty})
+     * @param sent    columns whose removal task comes with the same create request
+     */
+    private RestockLine add(WorkOrder order, RestockLineInput input, Set<UUID> toEmpty, Set<UUID> sent) {
         MachineSlot slot = slots.findByIdAndMachineId(input.slotId(), order.getMachineId())
                 .orElseThrow(() -> new BadRequestException("slotId must be a slot of the work order's machine"));
         if (slot.getStatus() == SlotStatus.INACTIVE) throw conflict(SLOT_INACTIVE, "slot " + slot.getSlotCode() + " is INACTIVE");
         activeProduct(input.productId());
-        requireCapacity(slot, input.plannedQuantity());
         if (lines.existsByWorkOrderIdAndSlotIdAndProductId(order.getId(), slot.getId(), input.productId()))
             throw conflict(DUPLICATE_LINE, "this work order already plans that product for slot " + slot.getSlotCode());
+        // Issue #130: the column to empty gets its removal task now, and is then planned up to its capacity.
+        boolean emptied = toEmpty.contains(slot.getId()) && sent.contains(slot.getId()) || removals.ensure(order, slot.getId(), toEmpty, true);
+        requireCapacity(slot, input.plannedQuantity(), emptied);
         var line = new RestockLine();
         line.setWorkOrderId(order.getId());
         line.setMachineId(order.getMachineId());
@@ -194,9 +213,18 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (product.getStatus() != ProductStatus.ACTIVE) throw conflict(PRODUCT_INACTIVE, "product " + product.getName() + " is not ACTIVE");
     }
 
-    private static void requireCapacity(MachineSlot slot, int planned) {
-        if (planned > slot.getCapacity())
-            throw new BadRequestException("plannedQuantity " + planned + " exceeds the capacity " + slot.getCapacity() + " of slot " + slot.getSlotCode());
+    /**
+     * Issue #130: the planned bowls must fit next to the bowls that stay: none when the column is emptied in this work order, else the bowls
+     * in it now (sales before check-in only free more space; loading checks the capacity again).
+     */
+    private void requireCapacity(MachineSlot slot, int planned, boolean emptied) {
+        long staying = emptied ? 0 : items.countBySlotIdAndStatusIn(slot.getId(), com.fruitmachine.backend.inventory.service.InventoryLoader.PHYSICAL);
+        long free = Math.max(0, slot.getCapacity() - staying);
+        if (planned > free) {
+            String message = "plannedQuantity " + planned + " exceeds the free space " + free + " of slot " + slot.getSlotCode() + " (capacity "
+                    + slot.getCapacity() + ", " + staying + " bowl(s) staying)";
+            throw new BadRequestException(message, Map.of("plannedQuantity", message));
+        }
     }
 
     private RestockLine lockLine(WorkOrder order, UUID lineId) {

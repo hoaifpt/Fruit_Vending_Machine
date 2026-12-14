@@ -319,9 +319,11 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         String woId = order.path("id").asText();
         online(rig.machine());
         jdbc.update("UPDATE machines SET status = 'MAINTENANCE', firmware_version = '0.5.0' WHERE id = ?", rig.machine());
-        // Issue #93: the Admin plans the emptying as a task; in a RESTOCK work order its default reason is RESTOCK.
-        var emptyTask = fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201).path("task");
+        // Issue #130: the column of expired bowls got its EMPTY_COLUMN task with the line; in a RESTOCK work order its default reason is RESTOCK.
+        var emptyTask = task(order, rig.a(), "EMPTY_COLUMN");
         assertThat(emptyTask.path("status").asText()).isEqualTo("OPEN");
+        assertThat(conflictCode(fixtures.response("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 409)))
+                .isEqualTo("TASK_DUPLICATE");
         var empty = Map.<String, Object>of("operation", "OPEN_ALL", "workOrderId", woId);
         assertThat(conflictCode(maintenanceCommand(rig, rig.a(), empty, 409))).isEqualTo("WORK_ORDER_NOT_IN_PROGRESS");
         fixtures.startWork(order.path("id").asText(), staff.token());
@@ -563,5 +565,108 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.startWork(second.path("id").asText(), staff.token());
         assertThat(conflictCode(fixtures.response("POST", wo(second, "restock-lines/" + secondLine + "/loads"), Map.of("quantity", 1), staff.token(), 409)))
                 .isEqualTo("BATCH_SALE_BLOCKED");
+    }
+
+    // ---- issue #130: a column that must be emptied first ----
+
+    List<JsonNode> tasks(JsonNode order, UUID slot, String type) throws Exception {
+        var out = new ArrayList<JsonNode>();
+        for (JsonNode task : fixtures.api("GET", wo(order, "tasks"), null, admin.token(), 200))
+            if (task.path("slotId").asText().equals(slot.toString()) && task.path("type").asText().equals(type)) out.add(task);
+        return out;
+    }
+
+    JsonNode task(JsonNode order, UUID slot, String type) throws Exception {
+        var found = tasks(order, slot, type);
+        assertThat(found).as(type + " task").hasSize(1);
+        return found.getFirst();
+    }
+
+    JsonNode lineOn(JsonNode order, UUID slot) throws Exception {
+        return lines(order).stream().filter(l -> l.path("slotId").asText().equals(slot.toString())).findFirst().orElseThrow();
+    }
+
+    @Test
+    void aColumnToEmptyAlwaysHasItsRemovalTaskAndIsEmptiedBeforeLoading() throws Exception {
+        var rig = rig(6, 6);
+        load(batch(rig.product(), 6, 3), rig.a(), 6);
+        jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE slot_id = ?", rig.a());
+        load(batch(rig.product(), 2, 3), rig.b(), 2);
+
+        // A line added by hand on the full column of expired bowls: planned up to the capacity, the task is added once, by the system.
+        var order = restockOrder(rig, staff.id(), List.of(line(rig.a(), rig.product(), 6)));
+        var empty = task(order, rig.a(), "EMPTY_COLUMN");
+        assertThat(empty.path("status").asText()).isEqualTo("OPEN");
+        assertThat(empty.path("instructions").asText()).isEqualTo("Xả ngăn trước khi nạp");
+        assertThat(empty.path("createdBy").isNull()).isTrue();
+        UUID melon = createProduct("Dưa lưới 130", "35000");
+        fixtures.api("POST", wo(order, "restock-lines"), line(rig.a(), melon, 1), admin.token(), 201);
+        assertThat(tasks(order, rig.a(), "EMPTY_COLUMN")).hasSize(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE work_order_id = ? AND type = 'TASK_ADDED'", Long.class,
+                UUID.fromString(order.path("id").asText()))).isEqualTo(1);
+
+        // A healthy column is planned up to its free space only.
+        var tooMany = fixtures.response("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 5), admin.token(), 400);
+        assertThat(tooMany.path("fieldErrors").path("plannedQuantity").asText()).contains("free space 4");
+        var lineB = fixtures.api("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 4), admin.token(), 201);
+        assertThat(tasks(order, rig.b(), "EMPTY_COLUMN")).isEmpty();
+        assertThat(lineB.path("removalTask").isNull()).isTrue();
+        assertThat(lineB.path("slotStock").path("freeSpace").asInt()).isEqualTo(4);
+        fixtures.response("PATCH", wo(order, "restock-lines/" + lineB.path("id").asText()), Map.of("plannedQuantity", 5), admin.token(), 400);
+
+        // The line shows the column's stock and its removal task.
+        var lineA = lineOn(order, rig.a());
+        assertThat(lineA.path("slotStock").path("physical").asInt()).isEqualTo(6);
+        assertThat(lineA.path("slotStock").path("capacity").asInt()).isEqualTo(6);
+        assertThat(lineA.path("slotStock").path("freeSpace").asInt()).isZero();
+        assertThat(lineA.path("removalTask").path("taskId").asText()).isEqualTo(empty.path("id").asText());
+        assertThat(lineA.path("removalTask").path("type").asText()).isEqualTo("EMPTY_COLUMN");
+        assertThat(lineA.path("removalTask").path("status").asText()).isEqualTo("OPEN");
+        assertThat(lineA.path("removalTask").path("expectedCount").asInt()).isEqualTo(6);
+
+        // The bowls of B expire after planning: check-in adds its task.
+        jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE slot_id = ?", rig.b());
+        assertThat(tasks(order, rig.b(), "EMPTY_COLUMN")).as("reads add nothing").isEmpty();
+        fixtures.startWork(order.path("id").asText(), staff.token());
+        assertThat(task(order, rig.b(), "EMPTY_COLUMN").path("createdBy").isNull()).isTrue();
+        assertThat(tasks(order, rig.a(), "EMPTY_COLUMN")).hasSize(1);
+
+        // Loading before the removal is recorded says what to do; after the result the column takes its capacity.
+        UUID fresh = batch(rig.product(), 20, 5);
+        var refused = fixtures.response("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 409);
+        assertThat(conflictCode(refused)).isEqualTo("REMOVAL_RESULT_REQUIRED");
+        assertThat(refused.path("message").asText()).contains("ghi số tô đã lấy ra của ngăn A trước khi nạp");
+        assertThat(refused.path("fieldErrors").path("taskId").asText()).isEqualTo(empty.path("id").asText());
+        fixtures.api("POST", wo(order, "tasks/" + empty.path("id").asText() + "/result"), Map.of("count", 6), staff.token(), 200);
+        var loaded = fixtures.api("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 201);
+        assertThat(loaded.path("loaded").asInt()).isEqualTo(6);
+        assertThat(loaded.path("line").path("removalTask").path("status").asText()).isEqualTo("DONE");
+        assertThat(loaded.path("line").path("removalTask").path("expectedCount").isNull()).isTrue();
+        assertThat(loaded.path("line").path("slotStock").path("physical").asInt()).isEqualTo(6);
+
+        // Check-out waits for the open removal task of B.
+        var variances = new ArrayList<Map<String, Object>>();
+        for (var l : lines(order)) if (l.path("loadedQuantity").asInt() < l.path("plannedQuantity").asInt())
+            variances.add(Map.of("lineId", l.path("id").asText(), "reason", "Chưa nạp"));
+        var incomplete = fixtures.checkOut(order.path("id").asText(), Map.of("resultNote", "Đã nạp", "lineVariances", variances), staff.token(), 409);
+        assertThat(conflictCode(incomplete)).isEqualTo("TASKS_INCOMPLETE");
+        assertThat(incomplete.path("message").asText()).contains("B EMPTY_COLUMN");
+    }
+
+    @Test
+    void aWorkOrderFromSuggestionsHasOneRemovalTaskPerColumn() throws Exception {
+        var rig = rig(6, 6);
+        load(batch(rig.product(), 3, 3), rig.a(), 3);
+        jdbc.update("UPDATE inventory_items SET status = 'EXPIRED' WHERE slot_id = ?", rig.a());
+        var order = fixtures.api("POST", "/api/v1/machines/" + rig.machine() + "/restock-work-orders", Map.of("fromSuggestions", true, "assigneeId", staff.id()),
+                admin.token(), 201);
+        assertThat(task(order, rig.a(), "EMPTY_COLUMN").path("status").asText()).isEqualTo("OPEN");
+        assertThat(lineOn(order, rig.a()).path("plannedQuantity").asInt()).isEqualTo(6);
+        fixtures.startWork(order.path("id").asText(), staff.token());
+        assertThat(tasks(order, rig.a(), "EMPTY_COLUMN")).hasSize(1);
+        assertThat(lineOn(order, rig.a()).path("removalTask").path("expectedCount").asInt()).isEqualTo(3);
+        // A work order already stuck before #130: the Administrator adds the task while IN_PROGRESS.
+        fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.b(), "type", "EMPTY_COLUMN"), admin.token(), 201);
+        assertThat(tasks(order, rig.b(), "EMPTY_COLUMN")).hasSize(1);
     }
 }
