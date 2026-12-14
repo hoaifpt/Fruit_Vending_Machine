@@ -21,7 +21,7 @@ test('labels match with or without diacritics, on whole substrings', () => {
   assert.equal(rank('may ban')[0], 'Máy bán hàng')
   assert.equal(rank('đơn')[0], 'Đơn hàng')
   assert.equal(rank('ton kho')[0], 'Tồn kho')
-  assert.equal(rank('hang')[0], 'Máy bán hàng')
+  assert.equal(rank('hang')[0], 'Lô hàng', 'equal scores keep the menu order')
   assert.deepEqual(rank('xyz'), [])
   // Scattered letters no longer match (cmdk's fuzzy match made "thanh" hit "Tồn kho" via "van hanh").
   assert.equal(commandScore('Tồn kho', 'thanh', ['Vận hành']), 0)

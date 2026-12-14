@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsUpDown, Home, Leaf, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsUpDown, Home, Leaf, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Role } from '../../api/session.ts'
@@ -11,6 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '../../compone
 import { Toaster } from '../../components/ui/sonner.tsx'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../components/ui/tooltip.tsx'
 import { cn } from '../../lib/cn.ts'
+import { groupOpen, readFolded, storeFolded, toggleFolded } from '../nav-groups.ts'
 import { commandScore } from '../../lib/command-filter.ts'
 import { linkHandler, navigate, publicPath } from '../../lib/router.ts'
 import { useTheme } from '../../lib/theme.ts'
@@ -108,6 +109,8 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
 
 function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route: RouteMatch | undefined; collapsed: boolean; account: { email: string; roles: Role[]; onLogout: () => void } }) {
   const groups = [...new Set(nav.map(item => item.group))]
+  const [folded, setFolded] = useState(readFolded)
+  const currentGroup = nav.find(item => !!route && item.match.includes(route.page))?.group
   return <>
     <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border', collapsed ? 'justify-center px-0' : 'px-4')}>
       {/* The accessible name starts with the visible text (WCAG 2.5.3); the destination is added for screen readers only. */}
@@ -119,24 +122,37 @@ function SidebarBody({ nav, route, collapsed, account }: { nav: NavItem[]; route
       </a>
     </div>
     <nav aria-label="Quản trị" className="flex-1 overflow-y-auto px-2 py-3">
-      {groups.map(group => <div key={group} className="mb-4 last:mb-0">
-        {collapsed ? <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border first:hidden" /> : <p className="mb-1 px-2.5 text-xs font-medium text-muted-foreground">{group}</p>}
-        <ul className="grid gap-0.5">
-          {nav.filter(item => item.group === group).map(item => {
-            const current = !!route && item.match.includes(route.page)
-            const Icon = NAV_ICONS[item.to]
-            const link = <a href={publicPath(item.to)} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined}
-              className={cn('group/nav relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150',
-                collapsed && 'justify-center px-0',
-                current ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-foreground')}>
-              {current && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary" />}
-              {Icon && <Icon className={cn('size-4 shrink-0', current ? 'text-primary' : 'text-muted-foreground group-hover/nav:text-foreground')} />}
-              {!collapsed && <span className="truncate">{item.label}</span>}
-            </a>
-            return <li key={item.to}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>
-          })}
-        </ul>
-      </div>)}
+      {groups.map(group => {
+        // Icon-only sidebar: every group shows (no headers to click).
+        const open = collapsed || groupOpen(group, folded, currentGroup)
+        const listId = `nav-group-${groups.indexOf(group)}`
+        return <div key={group} className="mb-4 last:mb-0">
+          {collapsed
+            ? <div className="mx-auto mb-2 h-px w-6 bg-sidebar-border first:hidden" />
+            : <button type="button" aria-expanded={open} aria-controls={listId} disabled={group === currentGroup}
+              title={group === currentGroup ? 'Nhóm của trang đang mở' : open ? `Thu gọn ${group}` : `Mở rộng ${group}`}
+              onClick={() => setFolded(previous => { const next = toggleFolded(previous, group); storeFolded(next); return next })}
+              className="mb-1 flex w-full items-center justify-between rounded-md px-2.5 py-0.5 text-left text-xs! font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:cursor-default disabled:hover:text-muted-foreground">
+              <span>{group}</span>
+              <ChevronDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-150', !open && '-rotate-90', group === currentGroup && 'opacity-0')} />
+            </button>}
+          {open && <ul id={listId} className="grid gap-0.5">
+            {nav.filter(item => item.group === group).map(item => {
+              const current = !!route && item.match.includes(route.page)
+              const Icon = NAV_ICONS[item.to]
+              const link = <a href={publicPath(item.to)} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined}
+                className={cn('group/nav relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150',
+                  collapsed && 'justify-center px-0',
+                  current ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-foreground')}>
+                {current && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary" />}
+                {Icon && <Icon className={cn('size-4 shrink-0', current ? 'text-primary' : 'text-muted-foreground group-hover/nav:text-foreground')} />}
+                {!collapsed && <span className="truncate">{item.label}</span>}
+              </a>
+              return <li key={item.to}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>
+            })}
+          </ul>}
+        </div>
+      })}
     </nav>
     <div className="shrink-0 border-t border-sidebar-border p-2"><AccountMenu {...account} collapsed={collapsed} /></div>
   </>

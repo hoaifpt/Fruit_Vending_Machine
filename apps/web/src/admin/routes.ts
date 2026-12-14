@@ -98,11 +98,11 @@ export const NAV: NavItem[] = [
   { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Công việc', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'], onSite: true },
   // Maintenance plans of backend #70.
   { to: '/admin/maintenance-schedules', label: 'Lịch bảo trì', group: 'Công việc', permission: 'MAINTENANCE_PLAN_READ', match: ['maintenance-schedules'], onSite: true },
-  // Máy & hàng hóa: machines, what they sell and the stock.
-  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Máy & hàng hóa', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
+  // Máy & hàng hóa, in the order of the flow: create the product, then its batch, see the stock, load the machines.
   { to: '/admin/products', label: 'Sản phẩm', group: 'Máy & hàng hóa', permission: 'PRODUCT_READ', match: ['products'], onSite: true },
   { to: '/admin/batches', label: 'Lô hàng', group: 'Máy & hàng hóa', permission: 'BATCH_READ', match: ['batches'], onSite: true },
   { to: '/admin/inventory', label: 'Tồn kho', group: 'Máy & hàng hóa', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-batches', 'inventory-history'] },
+  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Máy & hàng hóa', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
   // Bán hàng: orders and money.
   { to: '/admin/orders', label: 'Đơn hàng', group: 'Bán hàng', permission: 'ORDER_READ', match: ['orders', 'order-detail'] },
   { to: '/admin/payments', label: 'Thanh toán', group: 'Bán hàng', permission: 'PAYMENT_READ', match: ['payments', 'payment-detail'] },
