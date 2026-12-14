@@ -81,12 +81,12 @@ test('ALERT_READ / ALERT_MANAGE (V17): ADMIN only since Đợt 4; opening a work
   assert.equal(canOpen(subject, matchRoute('/admin/alerts')), false)
   assert.deepEqual([...permissionsOf({ roles: ['STAFF'], permissions: ['ALERT_READ'] })], ['ALERT_READ'])
 })
-test('routes: list and detail need ALERT_READ; the nav item sits in "Vận hành"', () => {
+test('routes: list and detail need ALERT_READ; the nav item sits in "Theo dõi"', () => {
   assert.deepEqual(matchRoute('/admin/alerts'), { page: 'alerts', id: undefined, permission: 'ALERT_READ', roles: ['ADMIN'] })
   assert.equal(matchRoute(`/admin/alerts/${SEEDED}`).page, 'alert-detail')
   assert.equal(matchRoute(`/admin/alerts/${SEEDED}`).id, SEEDED)
   const item = NAV.find(entry => entry.to === '/admin/alerts')
-  assert.equal(item.group, 'Vận hành')
+  assert.equal(item.group, 'Theo dõi')
   assert.deepEqual(item.match, ['alerts', 'alert-detail'])
 })
 

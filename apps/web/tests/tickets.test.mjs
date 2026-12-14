@@ -57,12 +57,12 @@ test('statuses are WorkOrderStatus of api.yaml (DONE), in lifecycle order, and t
   for (const path of ['/work-orders', '/work-orders/me', '/work-orders/{id}/assign', '/work-orders/{id}/unassign']) assert.ok(yaml.includes(`"/api/v1${path}":`), path)
 })
 
-test('permissions: READ_ASSIGNED for both roles, READ_ALL and MANAGE ADMIN only, EXECUTE both; route and nav in "Vận hành"', () => {
+test('permissions: READ_ASSIGNED for both roles, READ_ALL and MANAGE ADMIN only, EXECUTE both; route and nav in "Công việc"', () => {
   for (const code of ['WORK_ORDER_READ_ASSIGNED', 'WORK_ORDER_EXECUTE']) assert.ok(ROLE_PERMISSIONS.STAFF.includes(code), code)
   for (const code of ['WORK_ORDER_READ_ALL', 'WORK_ORDER_MANAGE']) assert.ok(!ROLE_PERMISSIONS.STAFF.includes(code) && ROLE_PERMISSIONS.ADMIN.includes(code), code)
   assert.equal(matchRoute(TICKETS_PATH)?.page, 'tickets')
   assert.equal(matchRoute(`${TICKETS_PATH}/${W(2)}/restock`)?.page, 'ticket-restock')
-  assert.equal(NAV.find(item => item.to === TICKETS_PATH)?.group, 'Vận hành')
+  assert.equal(NAV.find(item => item.to === TICKETS_PATH)?.group, 'Công việc')
   for (const item of NAV) assert.ok(NAV_ICONS[item.to], item.to)
   assert.equal(groupOf('/work-orders'), 'tickets')
   assert.equal(groupOf(`/work-orders/${W(1)}/restock-lines`), 'tickets')

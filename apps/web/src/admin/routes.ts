@@ -73,7 +73,11 @@ export function matchRoute(pathname: string): RouteMatch | undefined {
   return undefined
 }
 
-export type NavGroup = 'Vận hành' | 'Giao dịch' | 'Hệ thống'
+/**
+ * Menu groups, by what the admin is doing (UX: group by task, most used first, at most 5 items a group):
+ * keep an eye on things, run the work, look after machines and goods, follow the money, run the system.
+ */
+export type NavGroup = 'Theo dõi' | 'Công việc' | 'Máy & hàng hóa' | 'Bán hàng' | 'Hệ thống'
 export interface NavItem {
   to: string; label: string; group: NavGroup; permission: Permission; match: PageKey[]
   /** Đợt 4: in the menu of someone doing field work (STAFF); the other items are the Admin's coordination screens. */
@@ -81,32 +85,35 @@ export interface NavItem {
 }
 
 export const NAV: NavItem[] = [
-  // First item: the landing screen after sign-in for everyone holding DASHBOARD_READ (homeFor).
-  { to: '/admin/overview', label: 'Tổng quan', group: 'Vận hành', permission: 'DASHBOARD_READ', match: ['overview'] },
-  // STAFF home (homeFor): the work orders assigned to the caller and what to do at their machines.
-  { to: '/admin/my-work', label: 'Việc của tôi', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['my-work'], onSite: true },
-  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Vận hành', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
-  { to: '/admin/products', label: 'Sản phẩm', group: 'Vận hành', permission: 'PRODUCT_READ', match: ['products'], onSite: true },
-  { to: '/admin/batches', label: 'Lô hàng', group: 'Vận hành', permission: 'BATCH_READ', match: ['batches'], onSite: true },
-  { to: '/admin/inventory', label: 'Tồn kho', group: 'Vận hành', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-batches', 'inventory-history'] },
+  // Theo dõi: what needs attention now. First item: the landing screen of everyone holding DASHBOARD_READ (homeFor).
+  { to: '/admin/overview', label: 'Tổng quan', group: 'Theo dõi', permission: 'DASHBOARD_READ', match: ['overview'] },
+  { to: '/admin/notifications', label: 'Thông báo', group: 'Theo dõi', permission: 'ALERT_READ', match: ['notifications'] },
   // ALERT_READ of api.yaml (backend #58, V17).
-  { to: '/admin/alerts', label: 'Cảnh báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
-  { to: '/admin/notifications', label: 'Thông báo', group: 'Vận hành', permission: 'ALERT_READ', match: ['notifications'] },
-  // Work orders of backend #66.
-  { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Vận hành', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'], onSite: true },
+  { to: '/admin/alerts', label: 'Cảnh báo', group: 'Theo dõi', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
   // Customer reports of backend #74 (ADMIN all, STAFF those of their work orders).
-  { to: '/admin/customer-reports', label: 'Phản ánh của khách', group: 'Vận hành', permission: 'CUSTOMER_REPORT_READ', match: ['customer-reports', 'customer-report-detail'] },
+  { to: '/admin/customer-reports', label: 'Phản ánh của khách', group: 'Theo dõi', permission: 'CUSTOMER_REPORT_READ', match: ['customer-reports', 'customer-report-detail'] },
+  // Công việc: the work orders. STAFF home (homeFor): the work orders assigned to the caller and what to do at their machines.
+  { to: '/admin/my-work', label: 'Việc của tôi', group: 'Công việc', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['my-work'], onSite: true },
+  // Work orders of backend #66.
+  { to: '/admin/tickets', label: 'Phiếu công việc', group: 'Công việc', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['tickets', 'ticket-detail', 'ticket-restock'], onSite: true },
   // Maintenance plans of backend #70.
-  { to: '/admin/maintenance-schedules', label: 'Lịch bảo trì', group: 'Vận hành', permission: 'MAINTENANCE_PLAN_READ', match: ['maintenance-schedules'], onSite: true },
-  { to: '/admin/orders', label: 'Đơn hàng', group: 'Giao dịch', permission: 'ORDER_READ', match: ['orders', 'order-detail'] },
-  { to: '/admin/payments', label: 'Thanh toán', group: 'Giao dịch', permission: 'PAYMENT_READ', match: ['payments', 'payment-detail'] },
+  { to: '/admin/maintenance-schedules', label: 'Lịch bảo trì', group: 'Công việc', permission: 'MAINTENANCE_PLAN_READ', match: ['maintenance-schedules'], onSite: true },
+  // Máy & hàng hóa: machines, what they sell and the stock.
+  { to: '/admin/machines', label: 'Máy bán hàng', group: 'Máy & hàng hóa', permission: 'MACHINE_READ', match: ['machines', 'machine-detail'], onSite: true },
+  { to: '/admin/products', label: 'Sản phẩm', group: 'Máy & hàng hóa', permission: 'PRODUCT_READ', match: ['products'], onSite: true },
+  { to: '/admin/batches', label: 'Lô hàng', group: 'Máy & hàng hóa', permission: 'BATCH_READ', match: ['batches'], onSite: true },
+  { to: '/admin/inventory', label: 'Tồn kho', group: 'Máy & hàng hóa', permission: 'INVENTORY_READ', match: ['inventory', 'inventory-batches', 'inventory-history'] },
+  // Bán hàng: orders and money.
+  { to: '/admin/orders', label: 'Đơn hàng', group: 'Bán hàng', permission: 'ORDER_READ', match: ['orders', 'order-detail'] },
+  { to: '/admin/payments', label: 'Thanh toán', group: 'Bán hàng', permission: 'PAYMENT_READ', match: ['payments', 'payment-detail'] },
   // Refunds of backend #72, ADMIN only.
-  { to: '/admin/refunds', label: 'Hoàn tiền', group: 'Giao dịch', permission: 'REFUND_READ', match: ['refunds'] },
-  { to: '/admin/webhook-logs', label: 'Webhook thanh toán', group: 'Giao dịch', permission: 'PAYMENT_WEBHOOK_LOG_READ', match: ['webhook-logs', 'webhook-log-detail'] },
+  { to: '/admin/refunds', label: 'Hoàn tiền', group: 'Bán hàng', permission: 'REFUND_READ', match: ['refunds'] },
   // Sales reports of backend #76, ADMIN only.
-  { to: '/admin/reports/revenue', label: 'Báo cáo doanh thu', group: 'Giao dịch', permission: 'REPORT_SALES_READ', match: ['revenue-report'] },
+  { to: '/admin/reports/revenue', label: 'Báo cáo doanh thu', group: 'Bán hàng', permission: 'REPORT_SALES_READ', match: ['revenue-report'] },
+  // Hệ thống: accounts and technical logs (the payment gateway's raw calls included).
   { to: '/admin/users', label: 'Tài khoản', group: 'Hệ thống', permission: 'USER_READ', match: ['users'] },
   { to: '/admin/audit-logs', label: 'Nhật ký thao tác', group: 'Hệ thống', permission: 'AUDIT_LOG_READ', match: ['audit-logs'] },
+  { to: '/admin/webhook-logs', label: 'Webhook thanh toán', group: 'Hệ thống', permission: 'PAYMENT_WEBHOOK_LOG_READ', match: ['webhook-logs', 'webhook-log-detail'] },
 ]
 
 /** Breadcrumb trail for a route: group, section (linked) and, on detail screens, the record level. */

@@ -41,10 +41,10 @@ test('every row links straight to where it is handled, and every target is a kno
 
 // ---- route, nav, landing
 
-test('Tổng quan needs DASHBOARD_READ: first item of Vận hành and the landing screen for ADMIN; not for STAFF (Đợt 4)', () => {
+test('Tổng quan needs DASHBOARD_READ: first item of Theo dõi and the landing screen for ADMIN; not for STAFF (Đợt 4)', () => {
   assert.deepEqual(matchRoute('/admin/overview'), { page: 'overview', id: undefined, permission: 'DASHBOARD_READ', roles: ['ADMIN'] })
   assert.equal(NAV[0].to, '/admin/overview')
-  assert.equal(NAV[0].group, 'Vận hành')
+  assert.equal(NAV[0].group, 'Theo dõi')
   assert.equal(NAV[0].label, 'Tổng quan')
   assert.equal(NAV[0].permission, 'DASHBOARD_READ')
   assert.equal(homeFor(['ADMIN']), '/admin/overview')
@@ -54,7 +54,7 @@ test('Tổng quan needs DASHBOARD_READ: first item of Vận hành and the landin
   assert.equal(homeFor(['STAFF']), '/admin/my-work')
   assert.ok(!navFor(['STAFF']).some(item => item.to === '/admin/overview'))
   assert.equal(canOpen(['STAFF'], matchRoute('/admin/overview')), false)
-  assert.deepEqual(breadcrumbFor(matchRoute('/admin/overview')), [{ label: 'Vận hành' }, { label: 'Tổng quan', to: undefined }])
+  assert.deepEqual(breadcrumbFor(matchRoute('/admin/overview')), [{ label: 'Theo dõi' }, { label: 'Tổng quan', to: undefined }])
   // MACHINE_READ alone no longer opens it: the dashboard endpoint is DASHBOARD_READ.
   assert.equal(canOpen({ roles: ['STAFF'], permissions: ['MACHINE_READ'] }, matchRoute('/admin/overview')), false)
   assert.equal(homeFor({ roles: ['STAFF'], permissions: ['MACHINE_READ'] }), '/admin/machines')

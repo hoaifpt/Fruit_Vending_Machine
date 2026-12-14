@@ -58,7 +58,7 @@ test('REFUND_READ and PAYMENT_REFUND are ADMIN only: STAFF sees no menu and the 
   assert.equal(canOpen(['ADMIN'], matchRoute('/admin/refunds')), true)
   assert.equal(navFor(['STAFF']).some(item => item.to === '/admin/refunds'), false)
   const item = NAV.find(entry => entry.to === '/admin/refunds')
-  assert.equal(item.group, 'Giao dịch')
+  assert.equal(item.group, 'Bán hàng')
   assert.equal(item.label, 'Hoàn tiền')
   assert.equal(canOpen({ roles: ['ADMIN'], permissions: ['PAYMENT_READ'] }, matchRoute('/admin/refunds')), false)
 })

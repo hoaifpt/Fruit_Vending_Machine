@@ -103,7 +103,7 @@ test('CUSTOMER_REPORT_READ opens the report screens for ADMIN only (Đợt 4); m
   assert.equal(canOpen(['STAFF'], matchRoute('/admin/customer-reports')), false)
   assert.equal(canOpen(['ADMIN'], matchRoute('/admin/customer-reports')), true)
   const item = NAV.find(entry => entry.to === '/admin/customer-reports')
-  assert.deepEqual([item.group, item.label], ['Vận hành', 'Phản ánh của khách'])
+  assert.deepEqual([item.group, item.label], ['Theo dõi', 'Phản ánh của khách'])
   assert.ok(!navFor(['STAFF']).includes(item))
   assert.ok(navFor(['ADMIN']).includes(item))
   assert.equal(customerReportPath(id('70000000', 1)), `/admin/customer-reports/${id('70000000', 1)}`)

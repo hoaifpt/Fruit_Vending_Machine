@@ -71,7 +71,7 @@ test('query and links send only the contract parameters; ids repeat as lists, em
   assert.equal(revenueKey(back), revenueKey({ ...DEFAULTS, granularity: 'WEEK' }))
 })
 
-test('route R1: REPORT_SALES_READ, ADMIN only, in the Giao dịch group; export needs REPORT_EXPORT', () => {
+test('route R1: REPORT_SALES_READ, ADMIN only, in the Bán hàng group; export needs REPORT_EXPORT', () => {
   const route = matchRoute(REVENUE_PATH)
   assert.equal(route.page, 'revenue-report')
   assert.equal(route.permission, 'REPORT_SALES_READ')
@@ -81,7 +81,7 @@ test('route R1: REPORT_SALES_READ, ADMIN only, in the Giao dịch group; export 
   assert.equal(can(['STAFF'], 'REPORT_EXPORT'), false)
   assert.equal(can({ roles: ['ADMIN'], permissions: ['REPORT_SALES_READ'] }, 'REPORT_EXPORT'), false, 'reading does not imply exporting')
   const item = navFor(['ADMIN']).find(entry => entry.to === REVENUE_PATH)
-  assert.equal(item.group, 'Giao dịch')
+  assert.equal(item.group, 'Bán hàng')
   assert.equal(item.label, 'Báo cáo doanh thu')
   assert.equal(navFor(['STAFF']).some(entry => entry.to === REVENUE_PATH), false)
 })
