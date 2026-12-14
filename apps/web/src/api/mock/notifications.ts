@@ -16,6 +16,8 @@ export interface MockNotification {
   targetId: string
   /** Machine of the target (low stock: the restock form of that machine). */
   machineId: string | null
+  /** An ALERT about low stock: its page is the prefilled restock form. */
+  lowStock?: boolean
   title: string
   message: string | null
   severity: 'INFO' | 'WARNING' | 'CRITICAL'
@@ -25,7 +27,12 @@ export interface MockNotification {
   readAt: string | null
 }
 
-const NOTIFICATION_TYPES: readonly NotificationType[] = ['ALERT', 'LOW_STOCK', 'CUSTOMER_REPORT', 'REFUND_CANDIDATE', 'WORK_ORDER_ASSIGNED', 'WORK_ORDER_CHANGED', 'WORK_ORDER_CANCELLED', 'WORK_ORDER_DECLINED', 'GATE_OPEN_TOO_LONG']
+const NOTIFICATION_TYPES: readonly NotificationType[] = [
+  'ALERT', 'CUSTOMER_REPORT', 'BATCH_SPOILAGE_SUSPECTED', 'REFUND_CANDIDATE', 'LATE_SUCCESS_AFTER_REFUND', 'WORK_ORDER_ASSIGNED', 'WORK_ORDER_UNASSIGNED',
+  'WORK_ORDER_UPDATED', 'WORK_ORDER_CANCELLED', 'WORK_ORDER_DUE_SOON', 'WORK_ORDER_OVERDUE', 'WORK_ORDER_SYSTEM_CREATED', 'WORK_ORDER_TASK_ADDED',
+  'WORK_ORDER_ACCEPTED', 'WORK_ORDER_DECLINED', 'WORK_ORDER_DONE', 'WORK_ORDER_SUBMITTED', 'WORK_ORDER_REVIEW_REMINDER', 'WORK_ORDER_APPROVED',
+  'WORK_ORDER_REJECTED', 'COLUMN_OPEN_TOO_LONG', 'COMMAND_ATTENTION', 'PLAN_SKIPPED', 'SYSTEM',
+]
 const SEVERITY_RANK: Readonly<Record<MockNotification['severity'], number>> = { INFO: 0, WARNING: 1, CRITICAL: 2 }
 const iso = (ms: number) => new Date(ms).toISOString()
 const newId = () => crypto.randomUUID()
@@ -50,11 +57,12 @@ export function notify(store: MockStore, userIds: readonly (string | null | unde
 export function actionPathOf(notification: MockNotification): string {
   const target = encodeURIComponent(notification.targetId)
   switch (notification.type) {
-    case 'LOW_STOCK': return `/admin/tickets?new=restock&machineId=${encodeURIComponent(notification.machineId ?? '')}&alertId=${target}`
-    case 'ALERT': return `/admin/alerts/${target}`
+    case 'ALERT': return notification.lowStock
+      ? `/admin/tickets?new=restock&machineId=${encodeURIComponent(notification.machineId ?? '')}&alertId=${target}`
+      : `/admin/alerts/${target}`
     case 'CUSTOMER_REPORT': return `/admin/customer-reports/${target}`
     case 'REFUND_CANDIDATE': return `/admin/refunds?paymentId=${target}`
-    case 'GATE_OPEN_TOO_LONG': return `/admin/tickets/${target}`
+    case 'COLUMN_OPEN_TOO_LONG': return `/admin/tickets/${target}`
     default: return `/admin/tickets/${target}`
   }
 }
@@ -70,7 +78,7 @@ const view = (store: MockStore, notification: MockNotification): NotificationWit
 export function notifyAlert(store: MockStore, alert: MockAlert, now: number) {
   const lowStock = alert.type === 'LOW_STOCK'
   notify(store, adminIds(store), {
-    type: lowStock ? 'LOW_STOCK' : 'ALERT', targetType: 'ALERT', targetId: alert.id!, machineId: alert.machineId ?? null,
+    type: 'ALERT', ...(lowStock ? { lowStock } : {}), targetType: 'ALERT', targetId: alert.id!, machineId: alert.machineId ?? null,
     title: alert.title ?? 'Cảnh báo', message: alert.message ?? null, severity: alert.severity, alertId: alert.id!, workOrderId: null,
   }, now)
 }
@@ -83,7 +91,7 @@ export function notifyWorkOrderEvent(store: MockStore, order: OrderLike, type: s
   const assignee = extra.assigneeId ?? order.assigneeId ?? null
   const toAssignee = assignee && assignee !== actorId ? [assignee] : []
   if (type === 'ASSIGNED') notify(store, toAssignee, { ...base, type: 'WORK_ORDER_ASSIGNED', title: `Bạn được giao phiếu ${label}`, message: 'Mở phiếu và bấm “Nhận việc” hoặc “Từ chối”.', severity: 'INFO' }, now)
-  else if (type === 'UPDATED') notify(store, toAssignee, { ...base, type: 'WORK_ORDER_CHANGED', title: `Phiếu ${label} vừa được sửa`, message: null, severity: 'INFO' }, now)
+  else if (type === 'UPDATED') notify(store, toAssignee, { ...base, type: 'WORK_ORDER_UPDATED', title: `Phiếu ${label} vừa được sửa`, message: null, severity: 'INFO' }, now)
   else if (type === 'CANCELLED') notify(store, toAssignee, { ...base, type: 'WORK_ORDER_CANCELLED', title: `Phiếu ${label} đã bị hủy`, message: extra.note ?? null, severity: 'WARNING' }, now)
   else if (type === 'DECLINED') {
     const who = store.users.find(user => user.id === actorId)?.fullName ?? 'Nhân viên'

@@ -263,6 +263,8 @@ const EVENT_LABELS: Readonly<Record<NonNullable<WorkOrderEvent['type']>, string>
   // V33 (ĐX-3)
   ACCEPTED: 'Nhận việc', DECLINED: 'Từ chối nhận việc', CHECKED_IN: 'Check-in tại máy', CHECKED_OUT: 'Check-out, hoàn tất',
   CANCELLED: 'Hủy phiếu', UPDATED: 'Sửa phiếu', NOTE: 'Ghi chú', OVERDUE: 'Quá hạn',
+  // #124, #125
+  AUTO_APPROVED: 'Tự duyệt', TASK_RESULT: 'Báo kết quả việc', TASK_INSPECTED: 'Kiểm tra kết quả việc',
   // backend #82 (docs/work-order-evidence.md)
   ATTACHMENT_ADDED: 'Thêm ảnh bằng chứng', ATTACHMENT_REMOVED: 'Gỡ ảnh bằng chứng', CHECKLIST_CHECKED: 'Đánh dấu mục kiểm tra',
   CHECKLIST_UNCHECKED: 'Bỏ đánh dấu mục kiểm tra', SUBMITTED: 'Nộp chờ duyệt', APPROVED: 'Duyệt phiếu', REJECTED: 'Trả lại phiếu',
@@ -431,7 +433,8 @@ export function validateEdit(values: EditValues, now = Date.now(), current?: str
 }
 
 /** Check-out (POST /check-out): the result note is mandatory and at least one photo; at most 10 photos. */
-export const CHECK_OUT_MAX_PHOTOS = 10
+/** Backend #124: check-out takes 1 to 5 photos. */
+export const CHECK_OUT_MAX_PHOTOS = 5
 export function checkOutErrors(note: string, photos: number): { note?: string; photos?: string } {
   const text = note.trim()
   const errors: { note?: string; photos?: string } = {}

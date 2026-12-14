@@ -76,9 +76,11 @@ export type { MockMaintenanceCommand, MockPlan, MockRestockLine, MockWorkOrder, 
 export interface MockStore {
   users: MockUser[]
   products: S['ProductResponse'][]
-  machines: S['MachineResponse'][]
+  /** effectiveLowStockThreshold is computed by machineView. */
+  machines: (Omit<S['MachineResponse'], 'effectiveLowStockThreshold'> & { effectiveLowStockThreshold?: number })[]
   /** Đợt 4 (ĐX-5): lowerOpen / upperOpen (V33) next to the pre-V33 columnOpen / refillGateOpen, kept in step. */
-  slots: (S['MachineSlotResponse'] & { lowerOpen?: boolean; upperOpen?: boolean; gateOpenedAt?: string | null; gateAlertedAt?: string | null })[]
+  /** columnOpen / refillGateOpen: state of the pre-#118 column commands the mock still runs (not sent to the pages). */
+  slots: (Omit<S['MachineSlotResponse'], 'lowerOpen' | 'upperOpen' | 'headReady' | 'effectiveLowStockThreshold' | 'effectiveRefillTarget'> & { lowerOpen?: boolean; upperOpen?: boolean; headReady?: boolean; effectiveLowStockThreshold?: number; effectiveRefillTarget?: number; gateOpenedAt?: string | null; gateAlertedAt?: string | null; columnOpen?: boolean; refillGateOpen?: boolean })[]
   credentials: MockCredential[]
   batches: MockBatch[]
   items: MockItem[]
@@ -217,7 +219,7 @@ export function createStore(nowMs: number): MockStore {
   const adminId = users[0].id
   const staffId = users[1].id
 
-  const machine = (n: number, code: string, name: string, status: S['MachineResponse']['status'], lastSeenAt: string | null): S['MachineResponse'] =>
+  const machine = (n: number, code: string, name: string, status: S['MachineResponse']['status'], lastSeenAt: string | null): MockStore['machines'][number] =>
     ({ id: uuid('20000000', n), code, name, location: 'Local development', status, minTemperature: 2, maxTemperature: 8, lastSeenAt, connectivity: lastSeenAt ? 'ONLINE' : 'NEVER_SEEN', ...stamp })
   const machines = [
     machine(1, 'DEV-MACHINE-01', 'Development fruit machine', 'ACTIVE', iso(0)),
@@ -228,7 +230,7 @@ export function createStore(nowMs: number): MockStore {
     { ...machine(3, 'DEV-MACHINE-03', 'New machine awaiting setup', 'INACTIVE', null), location: 'Warehouse bay 3', createdAt: iso(-2 * DAY), updatedAt: iso(-2 * DAY) },
   ]
 
-  const slot = (n: number, machineIndex: number, slotCode: string, capacity: number): S['MachineSlotResponse'] =>
+  const slot = (n: number, machineIndex: number, slotCode: string, capacity: number): MockStore['slots'][number] =>
     // The real backend only allows slot codes A and B (one per column); the mock keeps its older multi-slot layout so the
     // sample stock stays rich, hence the cast.
     ({ id: uuid('30000000', n), machineId: machines[machineIndex].id, slotCode: slotCode as S['MachineSlotResponse']['slotCode'], capacity, status: 'ACTIVE', refillGateOpen: false, columnOpen: false, ...stamp })
@@ -468,21 +470,21 @@ export function seedCommandCode(n: number): string {
  * 3 OPEN (one CRITICAL), 2 ACKNOWLEDGED (one CRITICAL hardware fault), 3 RESOLVED (one closed with a note, one closed
  * without being acknowledged first, one closed by the system).
  */
-function seedAlerts(nowMs: number, { machines, slots, orders, admin, staff }: { machines: S['MachineResponse'][]; slots: S['MachineSlotResponse'][]; orders: MockOrder[]; admin: MockUser; staff: MockUser }): MockAlert[] {
+function seedAlerts(nowMs: number, { machines, slots, orders, admin, staff }: { machines: MockStore['machines']; slots: MockStore['slots']; orders: MockOrder[]; admin: MockUser; staff: MockUser }): MockAlert[] {
   const iso = (offset: number) => new Date(nowMs + offset).toISOString()
   const [m1, m2] = machines
-  const slotOf = (machine: S['MachineResponse'], code: string) => slots.find(slot => slot.machineId === machine.id && slot.slotCode === code)
+  const slotOf = (machine: MockStore['machines'][number], code: string) => slots.find(slot => slot.machineId === machine.id && slot.slotCode === code)
   const failed = orders.find(order => order.id === uuid('93000000', 1))
   const failedMachine = machines.find(machine => machine.id === failed?.machineId) ?? m1
   const failedSlot = failed?.items[0]?.allocations[0]?.slotCode ?? 'A1'
-  const alert = (n: number, machine: S['MachineResponse'], fields: Partial<MockAlert> & Pick<MockAlert, 'type' | 'severity' | 'title' | 'status'>, triggered: number): MockAlert => ({
+  const alert = (n: number, machine: MockStore['machines'][number], fields: Partial<MockAlert> & Pick<MockAlert, 'type' | 'severity' | 'title' | 'status'>, triggered: number): MockAlert => ({
     id: uuid('60000000', n), machineId: machine.id, machineCode: machine.code, message: null, errorCode: null,
     slotId: null, slotCode: null, acknowledgedAt: null, acknowledgedBy: null, resolvedAt: null, resolvedBy: null, resolutionNote: null,
     triggeredAt: iso(triggered), ...fields,
   })
   const ack = (user: MockUser, at: number) => ({ acknowledgedAt: iso(at), acknowledgedBy: user.email })
   const done = (by: string, at: number, note: string | null = null) => ({ resolvedAt: iso(at), resolvedBy: by, resolutionNote: note })
-  const slot = (machine: S['MachineResponse'], code: string) => ({ slotId: slotOf(machine, code)?.id ?? null, slotCode: code })
+  const slot = (machine: MockStore['machines'][number], code: string) => ({ slotId: slotOf(machine, code)?.id ?? null, slotCode: code })
   return [
     alert(1, m1, { type: 'HIGH_TEMPERATURE', severity: 'WARNING', title: 'Temperature above range', message: 'Seeded reading of 9.50 C exceeds the 8.00 C maximum.', status: 'OPEN' }, -2 * HOUR),
     alert(2, m2, { type: 'MACHINE_OFFLINE', severity: 'CRITICAL', title: 'Máy mất kết nối', message: 'Máy không gửi tín hiệu quá 180 giây.', status: 'OPEN' }, -35 * 60_000),
@@ -504,7 +506,7 @@ function seedAlerts(nowMs: number, { machines, slots, orders, admin, staff }: { 
  *   (CONTROLLER_FAULT) and a refused command because of it; readings stop when it went quiet.
  * - DEV-MACHINE-03: never connected (presence all null, no readings, no events).
  */
-function seedTelemetry(nowMs: number, machines: S['MachineResponse'][]): { heartbeats: MockHeartbeat[]; readings: MockReading[]; machineEvents: MockMachineEvent[] } {
+function seedTelemetry(nowMs: number, machines: MockStore['machines']): { heartbeats: MockHeartbeat[]; readings: MockReading[]; machineEvents: MockMachineEvent[] } {
   const iso = (offset: number) => new Date(nowMs + offset).toISOString()
   const MIN = 60_000
   const [m1, m2] = machines
@@ -522,15 +524,15 @@ function seedTelemetry(nowMs: number, machines: S['MachineResponse'][]): { heart
   // MACHINE events keep the envelope payload { eventType, details } (mqtt-contract §4) and a messageId; BACKEND events
   // carry ids and a reason only (docs/machine-event-logging.md).
   let eventN = 0
-  const event = (machine: S['MachineResponse'], eventType: string, details: Record<string, unknown>, offset: number): MockMachineEvent => {
+  const event = (machine: MockStore['machines'][number], eventType: string, details: Record<string, unknown>, offset: number): MockMachineEvent => {
     const n = ++eventN
     return { id: uuid('95000000', n), machineId: machine.id, eventType, source: 'MACHINE', messageId: `seed-${String(n).padStart(4, '0')}`, payload: { eventType, details }, createdAt: iso(offset) }
   }
-  const status = (machine: S['MachineResponse'], online: boolean, payload: Record<string, unknown>, offset: number): MockMachineEvent => {
+  const status = (machine: MockStore['machines'][number], online: boolean, payload: Record<string, unknown>, offset: number): MockMachineEvent => {
     const n = ++eventN
     return { id: uuid('95000000', n), machineId: machine.id, eventType: online ? 'STATUS_ONLINE' : 'STATUS_OFFLINE', source: 'MACHINE', messageId: `seed-${String(n).padStart(4, '0')}`, payload, createdAt: iso(offset) }
   }
-  const backend = (machine: S['MachineResponse'], eventType: string, payload: Record<string, unknown>, offset: number): MockMachineEvent =>
+  const backend = (machine: MockStore['machines'][number], eventType: string, payload: Record<string, unknown>, offset: number): MockMachineEvent =>
     ({ id: uuid('95000000', ++eventN), machineId: machine.id, eventType, source: 'BACKEND', messageId: null, payload, createdAt: iso(offset) })
   const machineEvents: MockMachineEvent[] = [
     event(m1, 'FAULT', { code: 'GATE_POSITION_LOST' }, -6 * DAY),

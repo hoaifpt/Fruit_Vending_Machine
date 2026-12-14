@@ -267,8 +267,8 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
         {PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect>
     </FormField>
-    <FormField label="Người nhận mặc định (không bắt buộc)" error={errors.defaultAssigneeId} className="mb-4"
-      hint={!canUsers ? 'Tài khoản này không xem được danh sách nhân viên; quản trị viên phân công sau.' : staff.error ? 'Không tải được danh sách nhân viên; có thể chọn sau.' : staff.loading ? 'Đang tải danh sách nhân viên…' : 'Phiếu tạo từ lịch sẽ giao cho người này. Để trống thì quản trị viên phân công.'}>
+    <FormField label="Người nhận mặc định" required error={errors.defaultAssigneeId} className="mb-4"
+      hint={!canUsers ? 'Tài khoản này không xem được danh sách nhân viên.' : staff.error ? 'Không tải được danh sách nhân viên; tải lại trang rồi chọn.' : staff.loading ? 'Đang tải danh sách nhân viên…' : 'Phiếu tạo từ lịch sẽ giao cho người này. Có thể đổi người, không bỏ trống.'}>
       <NativeSelect value={values.defaultAssigneeId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('defaultAssigneeId')(event.target.value)}>
         <option value="">Chưa chọn</option>
         {plan?.defaultAssignee?.id && !staff.options.some(option => option.value === plan.defaultAssignee?.id) && <option value={plan.defaultAssignee.id}>{plan.defaultAssignee.fullName || 'Người nhận hiện tại'}</option>}

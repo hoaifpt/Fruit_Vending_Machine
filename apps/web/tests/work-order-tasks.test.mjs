@@ -91,7 +91,7 @@ test('removal by hand: tasks whose scope holds the bowl, most specific first; bo
 })
 
 test('wording: progress, summary, input body, duplicates, errors, warnings, TASK_* history', () => {
-  assert.equal(taskProgressText(task({ removedCount: 1, remaining: 2, requiresEmptyColumn: true })), 'đã rút 1 hộp · còn 2 hộp cần xử lý · có hộp cần xử lý nằm sau hộp tốt: cần thêm việc xả cả cột')
+  assert.equal(taskProgressText(task({ removedCount: 1, remaining: 2 })), 'đã rút 1 hộp · còn 2 hộp cần xử lý')
   assert.equal(taskProgressText(task({ type: 'GATE_SERVICE', removedCount: 0, remaining: null })), '')
   assert.equal(taskSummaryText({ open: 0, done: 0, skipped: 0 }), '')
   assert.equal(taskSummaryText({ open: 1, done: 2, skipped: 0 }), '1 việc đang mở · 2 đã xong · 0 bỏ qua')

@@ -35,11 +35,9 @@ export const GATE_PURPOSE: Readonly<Record<Gate, string>> = {
 // ---- gates of a column
 
 export interface GateState { lower: boolean; upper: boolean }
-/** Gates as the slot reports them; a backend before V33 sends columnOpen (both) and refillGateOpen (upper). */
-export function gatesOf(slot: Pick<Slot, 'lowerOpen' | 'upperOpen' | 'columnOpen' | 'refillGateOpen'> | undefined): GateState {
-  if (!slot) return { lower: false, upper: false }
-  const column = !!slot.columnOpen
-  return { lower: slot.lowerOpen ?? column, upper: slot.upperOpen ?? (column || !!slot.refillGateOpen) }
+/** Gates as the slot reports them (MachineSlotResponse.lowerOpen / upperOpen, #118). */
+export function gatesOf(slot: Pick<Slot, 'lowerOpen' | 'upperOpen'> | undefined): GateState {
+  return { lower: !!slot?.lowerOpen, upper: !!slot?.upperOpen }
 }
 export const anyOpen = (gates: GateState) => gates.lower || gates.upper
 export function gateStateText(gates: GateState): string {
@@ -186,7 +184,7 @@ export function closeRecordText(command: Pick<MaintenanceCommand, 'removed' | 'l
   if (command.handedToCustomer) return `giao tay cho khách đơn ${command.handedToCustomer.orderCode ?? ''}`.trim()
   const parts: string[] = []
   if (command.removed?.count) parts.push(`lấy ra ${bowlsText(command.removed.count)} (${(REASON_LABELS[command.removed.reason] ?? command.removed.reason).toLowerCase()})`)
-  const loaded = (command.loads ?? []).reduce((sum, load) => sum + load.quantity, 0)
+  const loaded = (command.loads ?? []).reduce((sum, load) => sum + (load.quantity ?? 0), 0)
   if (loaded) parts.push(`nạp ${bowlsText(loaded)}${(command.loads ?? []).some(load => load.batchCode) ? ` lô ${[...new Set((command.loads ?? []).map(load => load.batchCode).filter(Boolean))].join(', ')}` : ''}`)
   return parts.join(', ')
 }

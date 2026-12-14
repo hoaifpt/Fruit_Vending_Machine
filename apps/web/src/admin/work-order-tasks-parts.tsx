@@ -251,10 +251,8 @@ function AddTaskSheet({ ticket, tasks, close, changed }: { ticket: WorkOrder; ta
       const { body, errors: problems } = taskInputBody(values)
       if (!body) form.fail(problems ?? {})
       if (duplicateTask(tasks, values.slotId, values.type)) form.fail({ type: 'Ngăn này đã có việc cùng loại.' })
-      let added
-      try { added = await workOrderTasksApi.add(ticket.id!, body!) } catch (error) { throw describeTaskError(error) }
+      try { await workOrderTasksApi.add(ticket.id!, body!) } catch (error) { throw describeTaskError(error) }
       changed()
-      if (added?.requiresEmptyColumn) toast.warning('Có hộp cần rút nằm sau hộp tốt', { description: 'Lệnh rút hộp đáy không tới được các hộp đó: thêm việc “Xả cả cột” cho ngăn này nếu cần.', duration: 15_000 })
     }}>
     <FormField label="Ngăn" required error={errors.slotId} className="mb-3">
       <NativeSelect value={values.slotId} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('slotId')(event.target.value)}>

@@ -24,7 +24,8 @@ type Status = WorkOrderStatusRead
 type WorkOrderType = NonNullable<S['WorkOrderResponse']['type']>
 type Source = NonNullable<S['WorkOrderResponse']['source']>
 type Priority = NonNullable<S['WorkOrderResponse']['priority']>
-type LegacyOperation = NonNullable<S['MaintenanceCommandResponse']['operation']>
+/** The mock still runs the pre-#118 column commands its older tests use; the backend refuses them. */
+type LegacyOperation = NonNullable<S['MaintenanceCommandResponse']['operation']> | 'EMPTY_COLUMN' | 'CLOSE_COLUMN' | 'OPEN_REFILL' | 'CLOSE_REFILL'
 type Operation = LegacyOperation | GateOperation
 type CommandStatus = NonNullable<S['MaintenanceCommandResponse']['status']>
 type Reason = NonNullable<S['MaintenanceCommandResponse']['reason']>
@@ -619,7 +620,7 @@ export function workLogOf(ctx: HandlerContext, order: MockWorkOrder): WorkLog {
   const { store, now } = ctx
   const photo = (attachmentId: string | null | undefined) => {
     const attachment = store.workOrderAttachments.find(candidate => candidate.id === attachmentId)
-    return attachment ? { id: attachment.id, url: attachment.url, thumbnailUrl: attachment.thumbnailUrl, takenAt: attachment.capturedAt, uploadedAt: attachment.uploadedAt } : null
+    return attachment ? { id: attachment.id, url: attachment.url, thumbnailUrl: attachment.thumbnailUrl, capturedAt: attachment.capturedAt, uploadedAt: attachment.uploadedAt, uploadedBy: (user => (user ? { id: user.id, fullName: user.fullName } : null))(store.users.find(candidate => candidate.id === attachment.uploadedById)) } : null
   }
   const assignee = person(store, order.assigneeId)
   const end = order.checkedOutAt ? Date.parse(order.checkedOutAt) : order.status === 'IN_PROGRESS' ? now : null
@@ -644,10 +645,10 @@ export function workLogOf(ctx: HandlerContext, order: MockWorkOrder): WorkLog {
     checkOutPhotos: (order.checkOutPhotoIds ?? []).flatMap(attachmentId => photo(attachmentId) ?? []),
     commands: commands.map(command => ({ at: command.createdAt, columnCode: slotCode(command.slotId), operation: command.operation, status: command.status, bowlCount: command.bowlCount ?? null })),
     slots: [...slots.values()].sort((a, b) => a.columnCode.localeCompare(b.columnCode, 'en')),
-    notes: notes.map(event => ({ at: event.createdAt, by: event.actor?.fullName ?? '', note: event.note ?? '' })),
+    notes: notes.map(event => ({ at: event.createdAt, author: event.actor ? { id: event.actor.id, fullName: event.actor.fullName } : null, note: event.note ?? '' })),
     resolvedAlerts: order.status === 'DONE' && order.resolveLinkedAlerts !== false ? order.alertIds.flatMap(alertId => {
       const alert = store.alerts.find(candidate => candidate.id === alertId)
-      return alert && alert.status === 'RESOLVED' ? [{ id: alert.id!, title: alert.title, type: alert.type }] : []
+      return alert && alert.status === 'RESOLVED' ? [{ id: alert.id!, type: alert.type }] : []
     }) : [],
   }
 }
@@ -811,7 +812,7 @@ function alertLongOpenGates(store: MockStore, now: number) {
     const order = store.workOrders.find(candidate => candidate.id === last?.workOrderId)
     const machine = store.machines.find(candidate => candidate.id === slot.machineId)
     notify(store, [order?.assigneeId, ...adminIds(store)], {
-      type: 'GATE_OPEN_TOO_LONG', targetType: 'WORK_ORDER', targetId: order?.id ?? slot.machineId!, machineId: slot.machineId ?? null, alertId: null, workOrderId: order?.id ?? null,
+      type: 'COLUMN_OPEN_TOO_LONG', targetType: 'WORK_ORDER', targetId: order?.id ?? slot.machineId!, machineId: slot.machineId ?? null, alertId: null, workOrderId: order?.id ?? null,
       title: `Ngăn ${slot.slotCode} máy ${machine?.code ?? ''} mở quá 15 phút`, message: 'Máy không bán khi cổng còn mở. Đóng cổng ở màn điều khiển ngăn của phiếu.', severity: 'WARNING',
     }, now)
   }

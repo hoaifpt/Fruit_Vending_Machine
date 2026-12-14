@@ -26,6 +26,8 @@ export const TASK_TYPE_LABELS: Readonly<Record<WorkOrderTaskType, string>> = {
   REMOVE_DAMAGED: 'Rút hộp hỏng',
   EMPTY_COLUMN: 'Xả cả cột',
   GATE_SERVICE: 'Kiểm tra cổng nạp',
+  // #118, #124: types the backend creates (restock, plan templates) or kept from older work orders.
+  REFILL: 'Nạp tô', REMOVE: 'Lấy tô ra', CLEAR_JAM: 'Gỡ tô kẹt',
 }
 /** What the task allows, for the Admin choosing it and the Staff doing it. */
 export const TASK_TYPE_HELP: Readonly<Record<WorkOrderTaskType, string>> = {
@@ -34,6 +36,9 @@ export const TASK_TYPE_HELP: Readonly<Record<WorkOrderTaskType, string>> = {
   REMOVE_DAMAGED: 'Kiểm tra cả ngăn và ghi số tô hỏng cần bỏ trước, rồi dùng 6 nút cổng lấy ra, đóng hết cổng, “Sang bước tiếp theo”, nhập số tô đã lấy ra và đối chiếu.',
   EMPTY_COLUMN: 'Dùng 6 nút cổng để lấy hết tô, đóng hết cổng, “Sang bước tiếp theo”, nhập số tô đã lấy ra rồi đối chiếu.',
   GATE_SERVICE: 'Dùng 6 nút cổng để kiểm tra, không đổi tồn kho. Đóng hết cổng rồi bấm “Đánh dấu xong”.',
+  REFILL: 'Mở ngăn trên, xếp tô vào, rồi đóng ngăn trên và ghi số tô đã nạp theo lô.',
+  REMOVE: 'Mở ngăn (dưới hoặc tất cả) để lấy tô ra, đóng lại rồi ghi số tô đã lấy ra.',
+  CLEAR_JAM: 'Mở ngăn dưới để gỡ tô kẹt; khi đóng chọn Giao tay cho khách hoặc Bỏ đi.'
 }
 export const taskTypeLabel = (type: string | undefined) => TASK_TYPE_LABELS[type as WorkOrderTaskType] ?? type ?? '—'
 
@@ -227,7 +232,6 @@ export function taskProgressText(task: WorkOrderTask): string {
   }
   if (typeof task.removedCount === 'number' && task.type !== 'GATE_SERVICE') parts.push(`đã rút ${task.removedCount} hộp`)
   if (typeof task.remaining === 'number') parts.push(task.remaining ? `còn ${task.remaining} hộp cần xử lý` : 'ngăn không còn hộp cần xử lý')
-  if (task.requiresEmptyColumn) parts.push('có hộp cần xử lý nằm sau hộp tốt: cần thêm việc xả cả cột')
   return parts.join(' · ')
 }
 
@@ -243,11 +247,11 @@ export const hasOpenTasks = (workOrder: Pick<WorkOrder, 'taskSummary'> | undefin
 export function taskInputBody(values: { slotId: string; type: string; instructions: string }): { body?: WorkOrderTaskInput; errors?: Record<string, string> } {
   const errors: Record<string, string> = {}
   if (!values.slotId) errors.slotId = 'Chọn ngăn.'
-  if (!TASK_TYPES.includes(values.type as WorkOrderTaskType)) errors.type = 'Chọn loại việc.'
+  if (!TASK_TYPES.includes(values.type as typeof TASK_TYPES[number])) errors.type = 'Chọn loại việc.'
   const instructions = values.instructions.trim()
   if (instructions.length > TASK_TEXT_MAX) errors.instructions = `Tối đa ${TASK_TEXT_MAX} ký tự.`
   if (Object.keys(errors).length) return { errors }
-  const body: WorkOrderTaskInput = { slotId: values.slotId, type: values.type as WorkOrderTaskType }
+  const body: WorkOrderTaskInput = { slotId: values.slotId, type: values.type as WorkOrderTaskInput['type'] }
   if (instructions) body.instructions = instructions
   return { body }
 }
@@ -282,7 +286,7 @@ export const taskErrorText = (code: string) => TASK_ERRORS[code]
 
 /** Plan templates (PlanTaskResponse) → rows of the editor; and whether the rows differ from the saved templates. */
 export function planTaskDraft(tasks: readonly { slotId?: string; type?: string; instructions?: string | null }[] | undefined): WorkOrderTaskInput[] {
-  return (tasks ?? []).map(task => ({ slotId: task.slotId ?? '', type: task.type as WorkOrderTaskType, ...(task.instructions ? { instructions: task.instructions } : {}) }))
+  return (tasks ?? []).map(task => ({ slotId: task.slotId ?? '', type: task.type as WorkOrderTaskInput['type'], ...(task.instructions ? { instructions: task.instructions } : {}) }))
 }
 export function planTaskBody(rows: readonly WorkOrderTaskInput[]): { tasks: WorkOrderTaskInput[] } {
   return { tasks: rows.filter(row => row.slotId && row.type).map(row => row.instructions?.trim() ? { slotId: row.slotId, type: row.type, instructions: row.instructions.trim() } : { slotId: row.slotId, type: row.type }) }

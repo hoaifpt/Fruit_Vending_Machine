@@ -16,8 +16,8 @@ export function durationText(minutes: number | null | undefined, running = false
 
 type Photo = WorkLog['checkOutPhotos'][number]
 const asAttachment = (photo: Photo, who: WorkLog['assignee']): WorkOrderAttachment => ({
-  id: photo.id, url: photo.url, thumbnailUrl: photo.thumbnailUrl ?? undefined, uploadedAt: photo.uploadedAt, capturedAt: photo.takenAt ?? undefined,
-  uploadedBy: who ? { id: who.id, fullName: who.fullName ?? undefined } : undefined,
+  id: photo.id, url: photo.url, thumbnailUrl: photo.thumbnailUrl ?? undefined, uploadedAt: photo.uploadedAt, capturedAt: photo.capturedAt ?? undefined,
+  uploadedBy: photo.uploadedBy?.id ? { id: photo.uploadedBy.id, fullName: photo.uploadedBy.fullName ?? undefined } : who ? { id: who.id, fullName: who.fullName ?? undefined } : undefined,
 })
 /** Photos of the log in the shape the photo grid shows. */
 export function workLogPhotos(log: WorkLog): { checkIn: WorkOrderAttachment[]; checkOut: WorkOrderAttachment[] } {

@@ -11,9 +11,14 @@ export const NOTIFICATION_PAGE_SIZE = 10
 export const notificationQuery = (unreadOnly: boolean, page = 0): NotificationQuery => ({ ...(unreadOnly ? { unreadOnly: true } : {}), page, size: NOTIFICATION_PAGE_SIZE })
 
 export const NOTIFICATION_TYPE_LABELS: Readonly<Record<NotificationType, string>> = {
-  ALERT: 'Cảnh báo máy', LOW_STOCK: 'Ngăn sắp hết hàng', CUSTOMER_REPORT: 'Khách báo sự cố', REFUND_CANDIDATE: 'Cần hoàn tiền',
-  WORK_ORDER_ASSIGNED: 'Được giao việc', WORK_ORDER_CHANGED: 'Phiếu thay đổi', WORK_ORDER_CANCELLED: 'Phiếu bị hủy',
-  WORK_ORDER_DECLINED: 'Nhân viên từ chối việc', GATE_OPEN_TOO_LONG: 'Cổng mở quá lâu',
+  ALERT: 'Cảnh báo máy', CUSTOMER_REPORT: 'Khách báo sự cố', BATCH_SPOILAGE_SUSPECTED: 'Nghi lô bị hư', REFUND_CANDIDATE: 'Cần hoàn tiền',
+  LATE_SUCCESS_AFTER_REFUND: 'Tiền về sau khi đã hoàn',
+  WORK_ORDER_ASSIGNED: 'Được giao việc', WORK_ORDER_UNASSIGNED: 'Bị bỏ phân công', WORK_ORDER_UPDATED: 'Phiếu thay đổi',
+  WORK_ORDER_CANCELLED: 'Phiếu bị hủy', WORK_ORDER_DUE_SOON: 'Phiếu sắp đến hạn', WORK_ORDER_OVERDUE: 'Phiếu quá hạn',
+  WORK_ORDER_SYSTEM_CREATED: 'Hệ thống tạo phiếu', WORK_ORDER_TASK_ADDED: 'Phiếu thêm việc', WORK_ORDER_ACCEPTED: 'Nhân viên nhận việc',
+  WORK_ORDER_DECLINED: 'Nhân viên từ chối việc', WORK_ORDER_DONE: 'Phiếu hoàn tất', WORK_ORDER_SUBMITTED: 'Phiếu chờ duyệt',
+  WORK_ORDER_REVIEW_REMINDER: 'Nhắc duyệt phiếu', WORK_ORDER_APPROVED: 'Phiếu được duyệt', WORK_ORDER_REJECTED: 'Phiếu bị trả lại',
+  COLUMN_OPEN_TOO_LONG: 'Cổng mở quá lâu', COMMAND_ATTENTION: 'Lệnh máy cần xử lý', PLAN_SKIPPED: 'Lịch bảo trì bị bỏ qua', SYSTEM: 'Hệ thống',
 }
 export function notificationTypeLabel(notification: Pick<Notification, 'type' | 'alertId' | 'workOrderId'>): string {
   if (notification.type && NOTIFICATION_TYPE_LABELS[notification.type]) return NOTIFICATION_TYPE_LABELS[notification.type]
@@ -21,9 +26,13 @@ export function notificationTypeLabel(notification: Pick<Notification, 'type' | 
 }
 /** What clicking does, said on the item for screen readers and as a hint. */
 export const NOTIFICATION_ACTION_TEXT: Readonly<Record<NotificationType, string>> = {
-  ALERT: 'Mở cảnh báo để giao việc', LOW_STOCK: 'Mở form tạo việc nạp hàng đã điền sẵn', CUSTOMER_REPORT: 'Mở phản ánh của khách',
-  REFUND_CANDIDATE: 'Mở trang hoàn tiền, đã chọn sẵn khoản này', WORK_ORDER_ASSIGNED: 'Mở phiếu để nhận việc', WORK_ORDER_CHANGED: 'Mở phiếu',
-  WORK_ORDER_CANCELLED: 'Mở phiếu', WORK_ORDER_DECLINED: 'Mở phiếu để giao lại', GATE_OPEN_TOO_LONG: 'Mở phiếu đang làm',
+  ALERT: 'Mở cảnh báo để giao việc', CUSTOMER_REPORT: 'Mở phản ánh của khách', BATCH_SPOILAGE_SUSPECTED: 'Mở phản ánh của khách',
+  REFUND_CANDIDATE: 'Mở trang hoàn tiền, đã chọn sẵn khoản này', LATE_SUCCESS_AFTER_REFUND: 'Mở trang hoàn tiền',
+  WORK_ORDER_ASSIGNED: 'Mở phiếu để nhận việc', WORK_ORDER_UNASSIGNED: 'Mở phiếu', WORK_ORDER_UPDATED: 'Mở phiếu',
+  WORK_ORDER_CANCELLED: 'Mở phiếu', WORK_ORDER_DUE_SOON: 'Mở phiếu', WORK_ORDER_OVERDUE: 'Mở phiếu', WORK_ORDER_SYSTEM_CREATED: 'Mở phiếu để giao việc',
+  WORK_ORDER_TASK_ADDED: 'Mở phiếu', WORK_ORDER_ACCEPTED: 'Mở phiếu', WORK_ORDER_DECLINED: 'Mở phiếu để giao lại', WORK_ORDER_DONE: 'Mở phiếu',
+  WORK_ORDER_SUBMITTED: 'Mở phiếu', WORK_ORDER_REVIEW_REMINDER: 'Mở phiếu', WORK_ORDER_APPROVED: 'Mở phiếu', WORK_ORDER_REJECTED: 'Mở phiếu',
+  COLUMN_OPEN_TOO_LONG: 'Mở phiếu đang làm', COMMAND_ATTENTION: 'Mở máy để xem lệnh', PLAN_SKIPPED: 'Mở lịch bảo trì', SYSTEM: 'Mở thông báo',
 }
 
 /** A page of this web: `/admin/…`, no scheme, no `//`, no backslash (never navigate somewhere a message says). */
@@ -40,6 +49,8 @@ export function notificationTarget(notification: Pick<Notification, 'actionPath'
     case 'CUSTOMER_REPORT': return id && `/admin/customer-reports/${id}`
     case 'PAYMENT': return id && `/admin/refunds?paymentId=${id}`
     case 'MACHINE': return id && `/admin/machines/${id}`
+    case 'ORDER': return id && `/admin/orders/${id}`
+    case 'MAINTENANCE_PLAN': return '/admin/maintenance-schedules'
   }
   if (notification.workOrderId) return `/admin/tickets/${encodeURIComponent(notification.workOrderId)}`
   if (notification.alertId) return `/admin/alerts/${encodeURIComponent(notification.alertId)}`

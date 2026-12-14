@@ -22,8 +22,8 @@ test('duration in Vietnamese, running while not checked out', () => {
 test('photos of the log in the shape of the photo grid, with the assignee as uploader', () => {
   const log = {
     assignee: { id: 'u1', fullName: 'Nhân viên A' },
-    checkInPhoto: { id: 'p1', url: 'https://x/p1.jpg', thumbnailUrl: null, uploadedAt: '2026-12-04T03:00:00Z', takenAt: null },
-    checkOutPhotos: [{ id: 'p2', url: 'https://x/p2.jpg', thumbnailUrl: 'https://x/t2.jpg', uploadedAt: '2026-12-04T04:00:00Z', takenAt: '2026-12-04T03:59:00Z' }],
+    checkInPhoto: { id: 'p1', url: 'https://x/p1.jpg', thumbnailUrl: null, uploadedAt: '2026-12-04T03:00:00Z', capturedAt: null },
+    checkOutPhotos: [{ id: 'p2', url: 'https://x/p2.jpg', thumbnailUrl: 'https://x/t2.jpg', uploadedAt: '2026-12-04T04:00:00Z', capturedAt: '2026-12-04T03:59:00Z' }],
   }
   const photos = workLogPhotos(log)
   assert.deepEqual(photos.checkIn.map(photo => [photo.id, photo.uploadedBy.fullName, photo.thumbnailUrl]), [['p1', 'Nhân viên A', undefined]])

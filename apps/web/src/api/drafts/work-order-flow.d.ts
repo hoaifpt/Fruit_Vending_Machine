@@ -45,15 +45,16 @@ export interface CheckInInput { photo: File | Blob; version: number; stopMachine
  */
 export interface CheckOutInput {
   photos: readonly (File | Blob)[]; version: number; note: string; resolveLinkedAlerts?: boolean
-  lineVariances?: readonly S['LineVariance'][]
+  lineVariances?: readonly { lineId: string; reason: string }[]
 }
 export type CheckOutResponse = WorkOrderFlow & { machineStatus?: NonNullable<S['MachineResponse']['status']> }
 
-export interface WorkLogPhoto { id: string; url: string; thumbnailUrl?: string | null; takenAt?: string | null; uploadedAt: string }
+/** WorkOrderAttachmentResponse of the backend (the fields the log uses). */
+export interface WorkLogPhoto { id: string; url: string; thumbnailUrl?: string | null; capturedAt?: string | null; uploadedAt: string; uploadedBy?: { id?: string; fullName?: string | null } | null }
 export interface WorkLogCommand { at: string; columnCode: string | null; operation: string; status: string; bowlCount?: number | null }
 export interface WorkLogSlot { columnCode: string; loaded: number; removed: number; handedToCustomer: number; sensorCount?: number | null }
-export interface WorkLogNote { at: string; by: string; note: string }
-export interface WorkLogAlert { id: string; title?: string | null; type?: string | null }
+export interface WorkLogNote { at: string; author?: { id?: string; fullName?: string | null } | null; note: string }
+export interface WorkLogAlert { id: string; type?: string | null }
 /** GET /work-orders/{id}/work-log: what the assignee did, for the admin to check later (read access of the work order). */
 export interface WorkLog {
   assignee: { id: string; fullName?: string | null } | null

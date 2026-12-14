@@ -111,7 +111,7 @@ test('old bowls of a column in words; bowls removed by reason; linked command ne
   assert.equal(removedText({ EXPIRED: 2, DAMAGED: 1 }), 'Đã rút 3 hộp trong phiếu này (Hộp hết hạn: 2, Hộp dập, hỏng: 1).')
   assert.equal(linkedAttention([{ status: 'COMPLETED', createdAt: '2' }, { status: 'FAILED', createdAt: '1' }]), undefined, 'only the newest matters')
   assert.equal(linkedAttention([{ status: 'NEEDS_RECONCILIATION', createdAt: '2' }])?.status, 'NEEDS_RECONCILIATION')
-  assert.deepEqual(openGates([{ id: 'a', refillGateOpen: true }, { id: 'b', refillGateOpen: false }]).map(slot => slot.id), ['a'])
+  assert.deepEqual(openGates([{ id: 'a', upperOpen: true, lowerOpen: false }, { id: 'b', upperOpen: false }, { id: 'c', upperOpen: true, lowerOpen: true }]).map(slot => slot.id), ['a'])
   assert.equal(suggestionText({ slotCode: 'B1', currentProduct: { name: 'Mango' }, suggestedAction: 'EMPTY_THEN_LOAD', suggestedLoadQuantity: 10, expiredCount: 2 }), 'Ngăn B1 · Mango: xả ngăn (2 hộp hết hạn, sắp hết hạn hoặc nhả lỗi) rồi nạp 10 hộp')
   assert.equal(suggestionText({ slotCode: 'A1', suggestedAction: 'NONE' }), 'Ngăn A1 · chưa rõ sản phẩm: không cần nạp')
 })

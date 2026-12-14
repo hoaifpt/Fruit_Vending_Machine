@@ -308,10 +308,9 @@ export function describeCompleteError(error: unknown, rows: readonly ReconcileRo
 
 // ---- refill gates and linked maintenance commands
 
-/** Slots of the machine whose refill gate is open (POST /complete refuses with REFILL_GATE_OPEN while any is). */
-/** Columns whose upper (refill) gate is open alone; V33 upperOpen without the lower one, or the pre-V33 refillGateOpen. */
-export function openGates<T extends Pick<Slot, 'refillGateOpen' | 'upperOpen' | 'lowerOpen' | 'columnOpen'>>(slots: readonly T[] | undefined): T[] {
-  return (slots ?? []).filter(slot => (slot.upperOpen ?? (!!slot.refillGateOpen || !!slot.columnOpen)) && !(slot.lowerOpen ?? !!slot.columnOpen))
+/** Columns whose upper (refill) gate is open alone: upperOpen without lowerOpen. */
+export function openGates<T extends Pick<Slot, 'upperOpen' | 'lowerOpen'>>(slots: readonly T[] | undefined): T[] {
+  return (slots ?? []).filter(slot => !!slot.upperOpen && !slot.lowerOpen)
 }
 /** The newest maintenance command of this work order that needs attention: it failed, or waits for a reconciliation. */
 export function linkedAttention<T extends Pick<LinkedMaintenanceCommand, 'status' | 'createdAt'>>(commands: readonly T[] | undefined): T | undefined {

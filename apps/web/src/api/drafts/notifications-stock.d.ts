@@ -6,11 +6,10 @@ import type { components } from '../schema'
 type S = components['schemas']
 
 /** What a notification is about (V33 notifications.type). */
-export type NotificationType =
-  | 'ALERT' | 'LOW_STOCK' | 'CUSTOMER_REPORT' | 'REFUND_CANDIDATE'
-  | 'WORK_ORDER_ASSIGNED' | 'WORK_ORDER_CHANGED' | 'WORK_ORDER_CANCELLED' | 'WORK_ORDER_DECLINED' | 'GATE_OPEN_TOO_LONG'
+/** NotificationResponse.type of the backend (#124 and later). */
+export type NotificationType = NonNullable<S['NotificationResponse']['type']>
 /** The record the target page shows (notifications.target_type / target_id). */
-export type NotificationTargetType = 'ALERT' | 'WORK_ORDER' | 'CUSTOMER_REPORT' | 'PAYMENT' | 'MACHINE'
+export type NotificationTargetType = NonNullable<S['NotificationResponse']['targetType']>
 
 /**
  * NotificationResponse of V33: the old fields plus `type`, `targetType`, `targetId` and `actionPath`, the page of the

@@ -224,7 +224,9 @@ export function validateSchedule(values: ScheduleValues, now = Date.now(), curre
   else if (repeat !== undefined && lead >= repeat.shortest) errors.leadDays = repeat.shortest === 1 ? 'Lịch hàng ngày chỉ tạo phiếu đúng ngày (0).' : `Phải nhỏ hơn ${repeat.shortest} ngày.`
   if (!TIME.test(values.dueTime)) errors.dueTime = 'Chọn giờ hạn dạng HH:mm.'
   if (values.priority && !PRIORITIES.includes(values.priority)) errors.priority = 'Chọn mức ưu tiên.'
-  if (values.defaultAssigneeId && !uuidParam(values.defaultAssigneeId)) errors.defaultAssigneeId = 'Chọn lại nhân viên nhận việc.'
+  // Backend #101: every plan has a default assignee (400 DEFAULT_ASSIGNEE_REQUIRED); it can be changed, not cleared.
+  if (!values.defaultAssigneeId) errors.defaultAssigneeId = 'Chọn nhân viên nhận phiếu tạo từ lịch.'
+  else if (!uuidParam(values.defaultAssigneeId)) errors.defaultAssigneeId = 'Chọn lại nhân viên nhận việc.'
   const unchanged = !!current && values.dueDate === current.nextDueDate
   if (current && !values.dueDate) errors.dueDate = 'Chọn ngày đến hạn kế tiếp.'
   else if (values.dueDate && !unchanged) {
@@ -237,7 +239,7 @@ export function validateSchedule(values: ScheduleValues, now = Date.now(), curre
 /** Body of POST /maintenance-plans: required fields, optional ones only when filled in. */
 export function createScheduleBody(values: ScheduleValues): CreateMaintenancePlanBody {
   const repeat = repeatDays(values)
-  const body: CreateMaintenancePlanBody = { machineId: values.machineId, title: values.title.trim(), intervalDays: repeat?.days ?? 0 }
+  const body: CreateMaintenancePlanBody = { machineId: values.machineId, title: values.title.trim(), intervalDays: repeat?.days ?? 0, defaultAssigneeId: values.defaultAssigneeId }
   if (repeat?.unit) body.repeatUnit = repeat.unit
   const instructions = values.instructions.trim()
   if (instructions) body.instructions = instructions
@@ -245,7 +247,6 @@ export function createScheduleBody(values: ScheduleValues): CreateMaintenancePla
   if (lead !== undefined) body.leadDays = lead
   if (TIME.test(values.dueTime)) body.dueTime = values.dueTime
   if (values.priority) body.priority = values.priority
-  if (uuidParam(values.defaultAssigneeId)) body.defaultAssigneeId = values.defaultAssigneeId
   if (isDateString(values.dueDate)) body.firstDueDate = values.dueDate
   return body
 }
@@ -269,7 +270,6 @@ export function updateScheduleBody(plan: MaintenancePlan, values: ScheduleValues
   if (values.priority && values.priority !== plan.priority) body.priority = values.priority
   const assignee = uuidParam(values.defaultAssigneeId)
   if (assignee && assignee !== plan.defaultAssignee?.id) body.defaultAssigneeId = assignee
-  else if (!assignee && plan.defaultAssignee?.id) body.clearDefaultAssignee = true
   if (isDateString(values.dueDate) && values.dueDate !== plan.nextDueDate) body.nextDueDate = values.dueDate
   return Object.keys(body).length > 1 ? body : undefined
 }

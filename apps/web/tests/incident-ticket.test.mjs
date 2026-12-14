@@ -75,7 +75,7 @@ test('INCIDENT is a listed work order type "Sự cố"; the real API also lets a
 
 test('incident labels, list origin, next step and photo links', () => {
   assert.equal(incidentTypeLabel('PAID_NOT_RECEIVED'), 'Đã trả tiền nhưng không nhận hàng')
-  assert.equal(incidentTypeLabel('PRODUCT_QUALITY'), 'Trái cây không đạt chất lượng')
+  assert.equal(incidentTypeLabel('SPOILED_FRUIT'), 'Trái cây hư')
   assert.equal(incidentTypeLabel('MACHINE_FAULT'), 'Máy lỗi')
   assert.equal(incidentTypeLabel('NEW_KIND'), 'NEW_KIND')
   assert.equal(ticketOrigin({ source: 'CUSTOMER_REPORT' }), 'từ phản ánh của khách')

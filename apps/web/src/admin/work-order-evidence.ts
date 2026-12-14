@@ -23,7 +23,7 @@ const executes = (ticket: Who, viewer: TicketViewer) => viewer.canExecute && !!t
 export const EVIDENCE_PHASES = ['AT_MACHINE', 'BEFORE', 'AFTER'] as const satisfies readonly WorkOrderAttachmentPhase[]
 export type EvidencePhase = typeof EVIDENCE_PHASES[number]
 export const PHASE_LABELS: Readonly<Record<WorkOrderAttachmentPhase, string>> = {
-  AT_MACHINE: 'Ảnh tại máy', BEFORE: 'Trước khi làm', AFTER: 'Sau khi làm', CHECKLIST: 'Ảnh mục kiểm tra',
+  AT_MACHINE: 'Ảnh tại máy', BEFORE: 'Trước khi làm', AFTER: 'Sau khi làm', CHECKLIST: 'Ảnh mục kiểm tra', CHECK_IN: 'Ảnh check-in', CHECK_OUT: 'Ảnh check-out',
 }
 export const PHASE_HINTS: Readonly<Record<EvidencePhase, string>> = {
   AT_MACHINE: 'Chụp mặt trước máy, thấy rõ nhãn mã máy hoặc màn hình. Chụp tại chỗ, sau khi bắt đầu phiếu.',
@@ -58,7 +58,7 @@ export function mayEditChecklist(ticket: Pick<WorkOrder, 'status'>, viewer: Pick
 
 /** Photos by phase, oldest first as the server lists them. */
 export function groupPhotos(attachments: readonly WorkOrderAttachment[] | undefined): Record<WorkOrderAttachmentPhase, WorkOrderAttachment[]> {
-  const groups: Record<WorkOrderAttachmentPhase, WorkOrderAttachment[]> = { AT_MACHINE: [], BEFORE: [], AFTER: [], CHECKLIST: [] }
+  const groups: Record<WorkOrderAttachmentPhase, WorkOrderAttachment[]> = { AT_MACHINE: [], BEFORE: [], AFTER: [], CHECKLIST: [], CHECK_IN: [], CHECK_OUT: [] }
   for (const attachment of attachments ?? []) if (attachment.phase && groups[attachment.phase]) groups[attachment.phase].push(attachment)
   return groups
 }

@@ -256,7 +256,8 @@ export type { CheckInInput, CheckOutInput, CheckOutResponse, WorkLog }
 /** selfAssign (ĐX-1 "Tự làm"): created ACCEPTED and assigned to the caller. */
 export type CreateWorkOrderBody = S['CreateWorkOrderRequest'] & { selfAssign?: boolean }
 export type CancelWorkOrderBody = S['CancelWorkOrderRequest']
-export type LineVariance = S['LineVariance']
+/** Check-out (#124): one RESTOCK line loaded differently than planned, sent as JSON text in `lineVariances`. */
+export interface LineVariance { lineId: string; reason: string }
 
 export const workOrdersApi = {
   /** WORK_ORDER_READ_ALL. URGENT first, then due time (none last), then oldest; `status` may repeat. */
@@ -445,7 +446,8 @@ export type MaintenanceCommand = MaintenanceCommandV33
 export type MaintenanceOperation = MaintenanceOperationV33
 export type MaintenanceCommandStatus = NonNullable<MaintenanceCommand['status']>
 export type MaintenanceReason = NonNullable<S['CreateMaintenanceCommandRequest']['reason']>
-export type CreateMaintenanceCommandBody = S['CreateMaintenanceCommandRequest']
+/** Column command body. The pre-#118 operations (OPEN_REFILL … CLOSE_COLUMN, REMOVE_ITEM with inventoryItemId) are refused by the backend now. */
+export type CreateMaintenanceCommandBody = Omit<S['CreateMaintenanceCommandRequest'], 'operation'> & { operation: MaintenanceOperation; inventoryItemId?: string }
 export type ResetMachineBody = S['ResetMachineRequest']
 export type ReconcileMaintenanceCommandBody = S['ReconcileMaintenanceCommandRequest']
 export type MaintenanceCommandQuery = Query<'listMaintenanceCommands'>

@@ -252,7 +252,7 @@ function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMain
         </span>
       </div>
       {inactive && <StatusBadge domain="slot" value={slot.status} />}
-      {slot.columnOpen && <p className="flex items-start gap-1.5 text-[13px] font-medium text-status-warning-foreground"><CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{columnOpenText(true)}</p>}
+      {slot.lowerOpen && slot.upperOpen && <p className="flex items-start gap-1.5 text-[13px] font-medium text-status-warning-foreground"><CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{columnOpenText(true)}</p>}
       <p className={cn('flex items-start gap-1.5 text-[13px]', inactive ? 'text-muted-foreground' : SALE_TONE[column.state.kind], column.state.kind === 'ready' && !column.selling && 'font-medium text-foreground')}>
         {column.state.kind === 'blocked' && !inactive && <CircleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}
         {column.state.kind === 'reserved' && !inactive && <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />}

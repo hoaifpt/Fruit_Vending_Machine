@@ -170,7 +170,7 @@ test('errors in Vietnamese by backend code with the next step; 404/501 explained
 test('history wording: column, target bowl, reason, removed count once applied, failure and reconciliation', () => {
   assert.equal(commandDetail({ slotCode: 'B1', operation: 'EMPTY_COLUMN', reason: 'EXPIRED', status: 'COMPLETED' }), 'Ngăn B1 · Hộp hết hạn · cột đã mở, chờ bước 2')
   assert.equal(commandDetail({ slotCode: 'B1', operation: 'CLOSE_COLUMN', reason: 'EXPIRED', removedCount: 2, bowlCount: 2, status: 'COMPLETED' }), 'Ngăn B1 · Hộp hết hạn · đã rút 2 hộp · máy đếm 2 hộp rơi qua cảm biến')
-  assert.match(commandDetail({ slotCode: 'B1', operation: 'CLOSE_COLUMN', removedCount: 2, bowlCount: 1, bowlCountMismatch: true, status: 'COMPLETED' }), /khác số hộp đã rút/)
+  assert.match(commandDetail({ slotCode: 'B1', operation: 'CLOSE_COLUMN', removedCount: 2, bowlCount: 1, countMismatch: true, status: 'COMPLETED' }), /khác số hộp đã rút/)
   assert.equal(commandDetail({ slotCode: 'A1', operation: 'REMOVE_ITEM', targetItem: { productName: 'Mango', batchCode: 'L1' }, status: 'SENT' }), 'Ngăn A1 · hộp Mango (lô L1)')
   assert.match(commandDetail({ slotCode: null, operation: 'RESET', status: 'FAILED', failureReason: 'ACCEPT_TIMEOUT' }), /30 giây/)
   assert.match(commandDetail({ operation: 'REMOVE_ITEM', status: 'RECONCILED', reconciliationOutcome: 'NOT_DONE' }), /máy chưa làm/)

@@ -89,9 +89,11 @@ test('URL filters keep contract values only and become the list query (no sort p
 })
 
 test('form checks: a repeat, lead 0..30 and below the shortest repeat, time HH:mm, due day from today (an unchanged past one is fine)', () => {
-  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: 'Vệ sinh' }
+  const values = { ...newScheduleValues(), machineId: MACHINE_1, title: 'Vệ sinh', defaultAssigneeId: STAFF }
   assert.equal(values.repeatUnit, 'WEEKLY')
   assert.deepEqual(validateSchedule(values, NOW), {})
+  // Backend #101: the default assignee is required.
+  assert.match(validateSchedule({ ...values, defaultAssigneeId: '' }, NOW).defaultAssigneeId, /Chọn nhân viên/)
   assert.ok(validateSchedule({ ...values, repeatUnit: 'HOURLY' }, NOW).repeatUnit)
   assert.ok(validateSchedule({ ...values, repeatUnit: '', intervalDays: '0' }, NOW).repeatUnit)
   assert.ok(validateSchedule({ ...values, leadDays: '7' }, NOW).leadDays)
@@ -101,7 +103,7 @@ test('form checks: a repeat, lead 0..30 and below the shortest repeat, time HH:m
   assert.ok(validateSchedule({ ...values, leadDays: '31', repeatUnit: 'YEARLY' }, NOW).leadDays)
   assert.ok(validateSchedule({ ...values, dueTime: '25:00' }, NOW).dueTime)
   assert.ok(validateSchedule({ ...values, dueDate: '2026-12-03' }, NOW).dueDate)
-  const current = plan({ nextDueDate: '2026-12-01' })
+  const current = plan({ nextDueDate: '2026-12-01', defaultAssignee: { id: STAFF, fullName: 'Nhân viên vận hành' } })
   assert.deepEqual(validateSchedule(scheduleValues(current), NOW, current), {}, 'an overdue plan can still be edited')
   assert.ok(validateSchedule({ ...scheduleValues(current), dueDate: '' }, NOW, current).dueDate)
 })
@@ -128,11 +130,11 @@ test('create body: required fields and the filled optional ones; preview of the 
   assert.equal(previewFirstDue({ ...values, repeatUnit: 'YEARLY' }, NOW).due, '2027-12-04')
 })
 
-test('update body: version plus only what changed; cleared instructions "", removed assignee clearDefaultAssignee; undefined when unchanged', () => {
+test('update body: version plus only what changed; cleared instructions ""; the assignee is never cleared; undefined when unchanged', () => {
   const current = plan({ instructions: 'Lau khay', defaultAssignee: { id: STAFF, fullName: 'Nhân viên vận hành' } })
   assert.equal(updateScheduleBody(current, scheduleValues(current)), undefined)
   assert.deepEqual(updateScheduleBody(current, { ...scheduleValues(current), instructions: '', defaultAssigneeId: '', repeatUnit: 'MONTHLY', dueDate: '2026-12-12' }),
-    { version: 3, instructions: '', repeatUnit: 'MONTHLY', intervalDays: 30, clearDefaultAssignee: true, nextDueDate: '2026-12-12' })
+    { version: 3, instructions: '', repeatUnit: 'MONTHLY', intervalDays: 30, nextDueDate: '2026-12-12' })
   const older = plan({ intervalDays: 14 })
   assert.equal(scheduleValues(older).repeatUnit, '', 'an older 14-day plan keeps its days until a repeat is chosen')
   assert.equal(updateScheduleBody(older, scheduleValues(older)), undefined)

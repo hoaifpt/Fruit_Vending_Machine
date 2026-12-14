@@ -46,7 +46,7 @@ export function verdictHelp(verdict: string | undefined | null): string {
 export const RESOLVE_OPTIONS: readonly ReportResolution[] = ['FIXED', 'NO_ACTION_NEEDED', 'REFUNDED']
 export const REJECT_OPTIONS: readonly ReportResolution[] = ['NOT_VALID', 'SPAM', 'DUPLICATE']
 export const RESOLUTION_LABELS: Readonly<Record<ReportResolution, string>> = {
-  FIXED: 'Đã khắc phục', NO_ACTION_NEEDED: 'Không cần xử lý', REFUNDED: 'Đã hoàn tiền', SPAM: 'Tin rác', DUPLICATE: 'Trùng phản ánh khác', NOT_VALID: 'Không đúng sự thật / không đủ căn cứ',
+  FIXED: 'Đã khắc phục', NO_ACTION_NEEDED: 'Không cần xử lý', REFUNDED: 'Đã hoàn tiền', SPAM: 'Tin rác', DUPLICATE: 'Trùng phản ánh khác', NOT_VALID: 'Không đúng sự thật / không đủ căn cứ', DELIVERED_MANUALLY: 'Đã giao tay cho khách',
 }
 export function resolutionLabel(value: string | undefined | null): string {
   return value && Object.hasOwn(RESOLUTION_LABELS, value) ? RESOLUTION_LABELS[value as ReportResolution] : (value || '—')

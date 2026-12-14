@@ -53,11 +53,11 @@ async function press(state, machineId, slotId, body) {
 
 // ---- pure rules
 
-test('gatesOf: new gate fields win, old columnOpen/refillGateOpen still read', () => {
+test('gatesOf: reads lowerOpen / upperOpen only (columnOpen / refillGateOpen are gone)', () => {
   assert.deepEqual(gatesOf(undefined), { lower: false, upper: false })
   assert.deepEqual(gatesOf({ lowerOpen: true, upperOpen: false }), { lower: true, upper: false })
-  assert.deepEqual(gatesOf({ columnOpen: true }), { lower: true, upper: true })
-  assert.deepEqual(gatesOf({ refillGateOpen: true }), { lower: false, upper: true })
+  assert.deepEqual(gatesOf({ lowerOpen: true, upperOpen: true }), { lower: true, upper: true })
+  assert.deepEqual(gatesOf({ columnOpen: true, refillGateOpen: true }), { lower: false, upper: false })
   const now = Date.parse('2026-12-08T03:00:00Z')
   const opened = new Date(now - GATE_OPEN_LIMIT_MS).toISOString()
   assert.equal(gateOpenTooLong({ upperOpen: true, gateOpenedAt: opened }, now), true)
@@ -218,7 +218,7 @@ test('"Cổng mở quá 15 phút" goes once to the worker, then the gates close 
   await machinesApi.setStatus(MACHINE_1, 'MAINTENANCE')
   await signIn(state, 'staff')
   await press(state, MACHINE_1, M1_A1, { operation: 'OPEN_UPPER', workOrderId: WO3 })
-  const alerts = async () => (await notificationsApi.mine({ page: 0, size: 50 })).content.filter(row => row.type === 'GATE_OPEN_TOO_LONG')
+  const alerts = async () => (await notificationsApi.mine({ page: 0, size: 50 })).content.filter(row => row.type === 'COLUMN_OPEN_TOO_LONG')
   assert.equal((await alerts()).length, 0)
   state.clock += GATE_OPEN_LIMIT_MS
   await maintenanceCommandsApi.list({ machineId: MACHINE_1, page: 0, size: 1 })

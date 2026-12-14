@@ -39,7 +39,7 @@ export const NOTE_MAX = 500
 
 export const REASONS = ['EXPIRED', 'DAMAGED', 'DISPENSE_FAILED', 'RESTOCK', 'INSPECTION', 'OTHER'] as const satisfies readonly MaintenanceReason[]
 export const REASON_LABELS: Readonly<Record<MaintenanceReason, string>> = {
-  EXPIRED: 'Hộp hết hạn', DAMAGED: 'Hộp dập, hỏng', DISPENSE_FAILED: 'Hộp nhả hàng thất bại', RESTOCK: 'Xả ngăn để nạp hàng mới', INSPECTION: 'Lấy ra kiểm tra', OTHER: 'Lý do khác',
+  EXPIRED: 'Hộp hết hạn', DAMAGED: 'Hộp dập, hỏng', DISPENSE_FAILED: 'Hộp nhả hàng thất bại', RESTOCK: 'Xả ngăn để nạp hàng mới', INSPECTION: 'Lấy ra kiểm tra', BATCH_BLOCKED: 'Lô bị chặn bán', OTHER: 'Lý do khác',
 }
 export const REASON_OPTIONS = REASONS.map(reason => ({ value: reason, label: REASON_LABELS[reason] }))
 export const reasonLabel = (reason: string | null | undefined) => (reason ? REASON_LABELS[reason as MaintenanceReason] ?? reason : '')
@@ -101,6 +101,10 @@ export const COMMAND_INFO: Readonly<Record<MaintenanceOperation, CommandInfo>> =
     label: 'Đóng tất cả', confirm: true, danger: true,
     does: 'Máy đóng cổng trên rồi cổng dưới. Khi đóng, ghi số tô đã lấy ra và lý do; tô được ghi Đã rút từ đầu cột.',
   },
+  FEED_ONE: {
+    label: 'Đưa tô xuống vị trí bán', confirm: false, danger: false,
+    does: 'Máy thả một tô xuống vị trí bán khi cột còn tô mà vị trí bán đang trống. Cần đóng hết cổng.',
+  },
   RESET: {
     label: 'Khởi động lại bộ điều khiển', confirm: true, danger: false,
     does: 'Máy xóa lỗi FAULT của bộ điều khiển. Không đổi tồn kho; máy vẫn ở Bảo trì cho tới khi quản trị viên bật lại.',
@@ -147,7 +151,7 @@ export function commandDetail(command: MaintenanceCommand): string {
   const record = closeRecordText(command)
   if (record) parts.push(applied ? record : `sẽ ghi: ${record}`)
   if (typeof command.bowlCount === 'number') parts.push(`máy đếm ${command.bowlCount} hộp rơi qua cảm biến`)
-  if (command.bowlCountMismatch) parts.push('số máy đếm khác số hộp đã rút (không chặn, người duyệt sẽ xem)')
+  if (command.countMismatch) parts.push('số máy đếm khác số hộp đã rút (không chặn, người duyệt sẽ xem)')
   if (command.status === 'FAILED' || command.status === 'NEEDS_RECONCILIATION') parts.push(failureText(command.failureReason))
   if (command.status === 'RECONCILED') parts.push(command.reconciliationOutcome === 'DONE' ? 'đối soát: máy đã làm' : 'đối soát: máy chưa làm, không đổi tồn kho')
   return parts.join(' · ')
@@ -158,13 +162,13 @@ export function gateText(open: boolean | undefined): string {
   return open ? 'Cổng nạp đang mở: ngăn không bán.' : 'Cổng nạp đang đóng.'
 }
 
-/** #91: both gates of the column open (EMPTY_COLUMN completed, CLOSE_COLUMN not yet). */
+/** Both gates of the column open (lowerOpen and upperOpen). */
 export function columnOpenText(open: boolean | undefined): string {
-  return open ? 'Cột đang mở để xả: máy không bán và không chạy lệnh nào khác cho tới khi đóng cột (bước 2).' : ''
+  return open ? 'Cột đang mở cả hai cổng: máy không bán và không chạy lệnh nào khác cho tới khi đóng hết cổng.' : ''
 }
-/** Codes of the open columns of a machine (slot.columnOpen). */
-export const openColumns = (slots: readonly { slotCode?: string; columnOpen?: boolean }[] | undefined): string[] =>
-  (slots ?? []).filter(slot => slot.columnOpen).map(slot => slot.slotCode ?? '?')
+/** Codes of the columns of a machine with both gates open. */
+export const openColumns = (slots: readonly { slotCode?: string; lowerOpen?: boolean; upperOpen?: boolean }[] | undefined): string[] =>
+  (slots ?? []).filter(slot => slot.lowerOpen && slot.upperOpen).map(slot => slot.slotCode ?? '?')
 
 // ---- when the buttons are locked, and why
 

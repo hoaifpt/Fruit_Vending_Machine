@@ -18,7 +18,9 @@ type S = components['schemas']
 
 export type GateOperation = 'OPEN_LOWER' | 'CLOSE_LOWER' | 'OPEN_UPPER' | 'CLOSE_UPPER' | 'OPEN_ALL' | 'CLOSE_ALL'
 /** Operations as read: commands written before V33 keep their old names. */
-export type MaintenanceOperationV33 = NonNullable<S['MaintenanceCommandResponse']['operation']> | GateOperation
+/** Names of commands sent before #118, still found in the history of a machine. */
+export type LegacyOperation = 'OPEN_REFILL' | 'CLOSE_REFILL' | 'EMPTY_COLUMN' | 'CLOSE_COLUMN'
+export type MaintenanceOperationV33 = NonNullable<S['MaintenanceCommandResponse']['operation']> | GateOperation | LegacyOperation
 export type RemovalReason = NonNullable<S['CreateMaintenanceCommandRequest']['reason']>
 
 export interface RemovedBowls { count: number; reason: RemovalReason; note?: string }

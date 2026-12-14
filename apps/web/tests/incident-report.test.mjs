@@ -52,24 +52,25 @@ test('the kiosk\'s ?order= pre-selects "Đã trả tiền nhưng không nhận h
 // ---- rules
 
 test('the types of the backend and what each requires; the form offers the types the server lists', () => {
-  assert.deepEqual(REPORT_TYPES.map(option => option.value), ['PAID_NOT_RECEIVED', 'PRODUCT_QUALITY', 'WRONG_ITEM', 'SPOILED_FRUIT', 'MACHINE_FAULT', 'SCREEN_FAULT', 'OTHER'])
+  assert.deepEqual(REPORT_TYPES.map(option => option.value), ['PAID_NOT_RECEIVED', 'WRONG_ITEM', 'SPOILED_FRUIT', 'MACHINE_FAULT', 'SCREEN_FAULT', 'OTHER'])
   assert.deepEqual(REPORT_TYPES.filter(option => option.orderRequired).map(option => option.value), ['PAID_NOT_RECEIVED'])
-  assert.deepEqual(REPORT_TYPES.filter(option => !option.descriptionRequired).map(option => option.value), ['PAID_NOT_RECEIVED'])
-  assert.deepEqual(REPORT_TYPES.filter(option => option.contactRequired).map(option => option.value), ['PAID_NOT_RECEIVED', 'PRODUCT_QUALITY', 'WRONG_ITEM', 'SPOILED_FRUIT'])
+  // The backend requires a description on every report.
+  assert.deepEqual(REPORT_TYPES.filter(option => !option.descriptionRequired).map(option => option.value), [])
+  assert.deepEqual(REPORT_TYPES.filter(option => option.contactRequired).map(option => option.value), ['PAID_NOT_RECEIVED', 'WRONG_ITEM', 'SPOILED_FRUIT'])
   assert.deepEqual(offeredTypes({ types: ['OTHER', 'NEW_KIND', 'MACHINE_FAULT'] }).map(option => option.value), ['OTHER', 'MACHINE_FAULT'])
-  assert.equal(offeredTypes(undefined).length, 7)
+  assert.equal(offeredTypes(undefined).length, 6)
   assert.deepEqual(limitsOf({ maxPhotos: 2, maxPhotoBytes: 1000 }), { maxPhotos: 2, maxPhotoBytes: 1000 })
   assert.deepEqual(limitsOf({ maxPhotos: 0 }), { maxPhotos: 3, maxPhotoBytes: 2 * 1024 * 1024 })
 })
 
 test('required fields change with the type; contact for money and quality; consent always', () => {
   assert.deepEqual(Object.keys(validateIncident(draft({}))), ['type'])
-  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PAID_NOT_RECEIVED' }))).sort(), ['contactPhone', 'orderCode'])
-  assert.deepEqual(validateIncident(draft({ type: 'PAID_NOT_RECEIVED', orderCode: ' ord-20261109-ab12cd34 ', contactEmail: 'An@Example.com' })), {})
+  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PAID_NOT_RECEIVED' }))).sort(), ['contactPhone', 'description', 'orderCode'])
+  assert.deepEqual(validateIncident(draft({ type: 'PAID_NOT_RECEIVED', orderCode: ' ord-20261109-ab12cd34 ', description: 'Không ra hàng', contactEmail: 'An@Example.com' })), {})
   // Spoiled fruit: a photo of the bowl is mandatory (ko, 2026-12-12).
-  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678' }))), ['description', 'photos'])
-  assert.match(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678', description: 'Dưa bị dập' })).photos, /ảnh tô trái cây bị hư/)
-  assert.deepEqual(validateIncident(draft({ type: 'PRODUCT_QUALITY', contactPhone: '0912345678', description: 'Dưa bị dập', photos: [file(png(), 'hu.png', 'image/png')] })), {})
+  assert.deepEqual(Object.keys(validateIncident(draft({ type: 'SPOILED_FRUIT', contactPhone: '0912345678' }))), ['description', 'photos'])
+  assert.match(validateIncident(draft({ type: 'SPOILED_FRUIT', contactPhone: '0912345678', description: 'Dưa bị dập' })).photos, /ảnh tô trái cây bị hư/)
+  assert.deepEqual(validateIncident(draft({ type: 'SPOILED_FRUIT', contactPhone: '0912345678', description: 'Dưa bị dập', photos: [file(png(), 'hu.png', 'image/png')] })), {})
   assert.deepEqual(Object.keys(validateIncident(draft({ type: 'MACHINE_FAULT' }))), ['description'])
   assert.deepEqual(validateIncident(draft({ type: 'MACHINE_FAULT', description: 'Màn hình đen' })), {})
   assert.deepEqual(Object.keys(validateIncident({ ...draft({ type: 'OTHER', description: 'x' }), consent: false })), ['consent'])
@@ -102,8 +103,8 @@ test('photos: at most 3 JPG/PNG of at most 2 MB each (limits from the server)', 
 
 test('the multipart body: part `report` (application/json, contract fields only, normalised) and one `photos` part per photo', async () => {
   const photos = [file(jpeg(), 'a.jpg'), file(png(), 'b.png', 'image/png')]
-  const value = draft({ type: 'PAID_NOT_RECEIVED', orderCode: 'ord-20261109-ab12cd34', description: '  ', contactName: ' An ', contactPhone: '+84 912 345 678', contactEmail: ' ', photos })
-  assert.deepEqual(reportBody(value), { type: 'PAID_NOT_RECEIVED', orderCode: 'ORD-20261109-AB12CD34', contactName: 'An', contactPhone: '+84912345678', consent: true })
+  const value = draft({ type: 'PAID_NOT_RECEIVED', orderCode: 'ord-20261109-ab12cd34', description: '  Không ra hàng  ', contactName: ' An ', contactPhone: '+84 912 345 678', contactEmail: ' ', photos })
+  assert.deepEqual(reportBody(value), { type: 'PAID_NOT_RECEIVED', orderCode: 'ORD-20261109-AB12CD34', description: 'Không ra hàng', contactName: 'An', contactPhone: '+84912345678', consent: true })
   const form = buildReportForm(value)
   assert.deepEqual([...form.keys()], ['report', 'photos', 'photos'])
   const report = form.get('report')

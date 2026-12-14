@@ -26,7 +26,10 @@ import { addDays, isDateString, vietnamDate } from '../../admin/maintenance-sche
 import { adminIds, notify, notifyCustomerReport } from './notifications.ts'
 
 type S = components['schemas']
-export type ReportType = NonNullable<S['PublicReportRequest']['type']> | 'WRONG_ITEM' | 'SPOILED_FRUIT' | 'SCREEN_FAULT'
+/** PAID_NOT_RECEIVED and PRODUCT_QUALITY: older machine-form types the mock still accepts (the backend takes them on the order form only, PRODUCT_QUALITY no more). */
+export type ReportType = NonNullable<S['PublicReportRequest']['type']> | 'WRONG_ITEM' | 'SPOILED_FRUIT' | 'SCREEN_FAULT' | 'PAID_NOT_RECEIVED' | 'PRODUCT_QUALITY'
+/** PRODUCT_QUALITY is SPOILED_FRUIT for the pages since the backend replaced it. */
+const wireType = (type: ReportType): Exclude<ReportType, 'PRODUCT_QUALITY'> => (type === 'PRODUCT_QUALITY' ? 'SPOILED_FRUIT' : type)
 export type ReportStatus = NonNullable<S['CustomerReportSummaryResponse']['status']>
 export type ReportVerdict = NonNullable<S['CustomerReportSummaryResponse']['verdict']>
 export type ReportResolution = NonNullable<S['CustomerReportSummaryResponse']['resolution']> | 'NOT_VALID'
@@ -274,7 +277,7 @@ export function candidateReportView(report: MockCustomerReport): RefundCandidate
   const bankAccount = report.bankAccountNumber
     ? { bankName: report.bankName ?? '', accountNumber: report.bankAccountNumber, accountHolder: report.bankAccountHolder ?? '', masked: false }
     : null
-  return { id: report.id, reportCode: report.code, type: report.type, verdict: report.verdict, contactName: maskName(report.contactName) ?? undefined, contactPhone: maskPhone(report.contactPhone) ?? undefined, contactEmail: maskEmail(report.contactEmail) ?? undefined, bankAccount }
+  return { id: report.id, reportCode: report.code, type: wireType(report.type), verdict: report.verdict, contactName: maskName(report.contactName) ?? undefined, contactPhone: maskPhone(report.contactPhone) ?? undefined, contactEmail: maskEmail(report.contactEmail) ?? undefined, bankAccount }
 }
 
 // ---- public form
@@ -617,7 +620,7 @@ export function detailView(ctx: HandlerContext, report: MockCustomerReport): Cus
   const batch = report.batchCode ? store.batches.find(candidate => candidate.batchCode === report.batchCode) : undefined
   const resolver = store.users.find(user => user.id === report.resolvedById)
   return {
-    id: report.id, code: report.code, type: report.type, status: report.status, verdict: report.verdict, machineId: report.machineId, machineCode: machine?.code, machineName: machine?.name,
+    id: report.id, code: report.code, type: wireType(report.type), status: report.status, verdict: report.verdict, machineId: report.machineId, machineCode: machine?.code, machineName: machine?.name,
     description: report.description ?? undefined, orderCodeInput: report.orderCodeInput ?? undefined,
     order: order ? { id: order.id, orderCode: order.orderCode, status: order.status } : undefined,
     batch: batch ? {

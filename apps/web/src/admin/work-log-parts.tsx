@@ -8,6 +8,7 @@ import { HEADING, HINT, PANEL } from './payment-parts.tsx'
 import { useApi } from './useApi.ts'
 import { URL_REFRESH_MS } from './work-order-evidence-hooks.ts'
 import { PhotoGrid } from './work-order-evidence-parts.tsx'
+import { alertTypeLabel } from './alerts.ts'
 import { commandLabel, commandStatusLabel } from './maintenance-commands.ts'
 import { durationText, hasWorkLog, workLogPhotos } from './work-log.ts'
 import { workOrdersApi } from '../api/resources.ts'
@@ -62,9 +63,9 @@ function WorkLogBody({ log, refresh }: { log: WorkLog; refresh: () => void }) {
     {log.notes.length > 0 && <div className="grid gap-2">
       <h3 className="text-[14px] font-semibold">Ghi chú</h3>
       <ul className="grid gap-1.5 text-[13px]">{log.notes.map((note, index) => <li key={`${note.at}-${index}`} className="whitespace-pre-wrap break-words">
-        <span className="text-muted-foreground">{formatDateTime(note.at)} · {note.by}: </span>{note.note}
+        <span className="text-muted-foreground">{formatDateTime(note.at)} · {note.author?.fullName || 'Không rõ người ghi'}: </span>{note.note}
       </li>)}</ul>
     </div>}
-    {log.resolvedAlerts.length > 0 && <p className={HINT}>Đã đóng {log.resolvedAlerts.length} cảnh báo: {log.resolvedAlerts.map(alert => alert.title || alert.type).filter(Boolean).join('; ')}.</p>}
+    {log.resolvedAlerts.length > 0 && <p className={HINT}>Đã đóng {log.resolvedAlerts.length} cảnh báo: {log.resolvedAlerts.map(alert => alertTypeLabel(alert.type ?? undefined)).filter(Boolean).join('; ')}.</p>}
   </div>
 }

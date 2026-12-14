@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List append-only per-item inventory history
-         * @description ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters. N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.
+         * @description ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.
          */
         get: operations["listInventoryTransactions"];
         put?: never;
@@ -135,7 +135,7 @@ export interface paths {
         put?: never;
         /**
          * Record physically confirmed stock loading
-         * @description INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required. Physical occupancy includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED. Total registered batch items include all statuses. Lock order Product/Batch/Machine/Slot serializes state and count checks. Quantity 1..1000 per bounded bulk request, strict JSON integer. Actor is current principal. Operation UUID groups per-item history using reference_id; not an idempotency key. Retries may register more boxes if limits permit. No hardware action.
+         * @description INVENTORY_LOAD_DIRECT (ADMIN only since issue #68: Staff loads through a RESTOCK work order, POST /api/v1/work-orders/{id}/restock-lines/{lineId}/loads). Creates N AVAILABLE items and N append-only LOAD rows in one transaction. Product ACTIVE, batch unexpired, Machine ACTIVE/MAINTENANCE and Slot ACTIVE required; the slot must not still hold bowls of another product (409 SLOT_HOLDS_ANOTHER_PRODUCT, DF-04). Physical occupancy includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED. Total registered batch items include all statuses. Lock order Product/Batch/Machine/Slot serializes state and count checks. Quantity 1..1000 per bounded bulk request, strict JSON integer. Actor is current principal. Operation UUID groups per-item history using reference_id; not an idempotency key. Retries may register more boxes if limits permit. No hardware action.
          */
         post: operations["loadInventory"];
         delete?: never;
@@ -154,8 +154,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Record a bowl taken out by hand (Staff, assigned work order)
-         * @description Issue #89: STAFF only (INVENTORY_REMOVE_EXECUTE; ADMIN 403), and only by the assignee of an IN_PROGRESS work order of the bowl's machine (workOrderId missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the reason (400 REASON_MISMATCH; REMOVE_DAMAGED needs a note: 400 NOTE_REQUIRED), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference.
+         * Record a bowl taken out by hand (Staff or Admin, work order)
+         * @description INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee or a manager (WORK_ORDER_MANAGE, issue #104); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Stock corrections without moving a gate (issue #118). A DISPENSE_FAILED bowl may be handed to the customer of its order instead (handedToCustomer, issue #116): -> SOLD, one SALE history row, order COMPLETED. Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the default reason (issue #118; OTHER needs a note), is the history reference and counts the removal. Work orders started before tasks existed keep the free reason and the work order as reference.
          */
         post: operations["removeInventory"];
         delete?: never;
@@ -199,7 +199,7 @@ export interface paths {
         put?: never;
         /**
          * Register immutable product batch
-         * @description ADMIN or STAFF. Client supplies globally unique code; stripped and uppercased. Product must exist and be ACTIVE. Expiration must be strictly after preparation and current server time; offset timestamps become UTC at microsecond precision. Quantity is a positive 32-bit JSON integer token, not stock. Creator is taken from current authenticated user. Only batchCode/productId/manufacturedAt/expiresAt/quantity are accepted; creator, identity, inventory and location fields are rejected. No inventory or related entity changes. Database uniqueness protects concurrent creates.
+         * @description BATCH_CREATE (Admin, issue #122: Staff picks existing batches with BATCH_READ). Client supplies globally unique code; stripped and uppercased. Product must exist and be ACTIVE. Expiration must be strictly after preparation and current server time; offset timestamps become UTC at microsecond precision. Quantity is a positive 32-bit JSON integer token, not stock. Creator is taken from current authenticated user. Only batchCode/productId/manufacturedAt/expiresAt/quantity are accepted; creator, identity, inventory and location fields are rejected. No inventory or related entity changes. Database uniqueness protects concurrent creates.
          */
         post: operations["createProductBatch"];
         delete?: never;
@@ -221,8 +221,8 @@ export interface paths {
          */
         get: operations["getMachineSlot"];
         /**
-         * Replace slot capacity
-         * @description ADMIN only. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management.
+         * Replace slot configuration
+         * @description ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management.
          */
         put: operations["updateMachineSlot"];
         post?: never;
@@ -271,7 +271,7 @@ export interface paths {
         head?: never;
         /**
          * Change slot status
-         * @description ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 REFILL_GATE_OPEN while the refill gate is open; 409 COLUMN_OPEN while a column of the machine is open (issue #91).
+         * @description ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118).
          */
         patch: operations["updateMachineSlotStatus"];
         trace?: never;
@@ -290,7 +290,7 @@ export interface paths {
         get: operations["getMachine"];
         /**
          * Replace machine configuration
-         * @description ADMIN only. Replaces required name/location and four environmental thresholds. Minimum must be strictly below maximum; schema bounds and two decimal places enforced. code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records.
+         * @description ADMIN only. Replaces required name/location and four environmental thresholds. Minimum must be strictly below maximum; schema bounds and two decimal places enforced. lowStockThreshold (issue #110) is part of the replacement: omitted or null clears it. code/status/id/lastSeenAt/timestamps are rejected. Preserves slots, sensor history and all related records.
          */
         put: operations["updateMachine"];
         post?: never;
@@ -339,7 +339,7 @@ export interface paths {
         head?: never;
         /**
          * Change administrative machine status
-         * @description ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS or PENDING_REVIEW; 409 COLUMN_OPEN while a column of the machine is open (issue #91).
+         * @description ADMIN only. Sets ACTIVE, INACTIVE or MAINTENANCE, preserving identity and all related history. INACTIVE disables future operational use, not deletion. Same-status requests are idempotent. No slot/inventory/IoT changes or hard deletion. Activating: 409 WORK_ORDER_IN_PROGRESS while a work order of the machine is IN_PROGRESS; 409 GATES_OPEN while a gate of the machine is open (issue #118).
          */
         patch: operations["updateMachineStatus"];
         trace?: never;
@@ -355,7 +355,7 @@ export interface paths {
         put?: never;
         /**
          * Login using email and password
-         * @description Public endpoint for existing ACTIVE management accounts with BCrypt password hashes. Email is stripped and lowercased before validation. Password is never trimmed or normalized. Password must be nonblank, at most 72 characters AND 72 UTF-8 bytes. Unknown email, wrong password, INACTIVE and LOCKED accounts return the same generic 401. No refresh token. Send the access token as Authorization: Bearer <token> for protected APIs. Do not attach an invalid or expired Authorization header to login: the JWT filter rejects it.
+         * @description Public endpoint. Only ACTIVE accounts may login. Returns a stateless access token; no refresh token. Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. Do not attach an expired/invalid Authorization header to this public endpoint.
          */
         post: operations["login"];
         delete?: never;
@@ -804,86 +804,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List all permissions
-         * @description Requires PERMISSION_MANAGE. The full catalog (code, description) sorted by code. Permissions are added by migrations only.
-         */
-        get: operations["listPermissions"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List roles with their permissions
-         * @description Requires PERMISSION_MANAGE. Every role with its sorted permission codes.
-         */
-        get: operations["listRoles"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/roles/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a role
-         * @description Requires PERMISSION_MANAGE. The role with its sorted permission codes.
-         */
-        get: operations["getRole"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/roles/{id}/permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /**
-         * Replace the permission set of a role
-         * @description Requires PERMISSION_MANAGE. Replaces the whole set (an empty list leaves the role without access). Unknown or duplicate codes are rejected (400, codes listed in fieldErrors). The ADMIN role must keep PERMISSION_MANAGE and USER_WRITE (409). The role row is locked while replacing, so concurrent changes never lose an update. One audit_logs row ROLE_PERMISSIONS_CHANGED records the old and new sorted codes and the actor. Members get the new permissions on their next request; the JWT does not change.
-         */
-        put: operations["replaceRolePermissions"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/machines/{machineId}/telemetry": {
         parameters: {
             query?: never;
@@ -1073,7 +993,7 @@ export interface paths {
         };
         /**
          * List my notifications
-         * @description Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20).
+         * @description Signed-in user. Own notifications, newest first; unreadOnly=true keeps unread ones. page >= 0, size 1 to 100 (default 20). Issue #106: type (repeatable) keeps those types; an unknown type is 400. actionPath is the page to open for the caller's role: mark the notification read, then navigate to it.
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -1179,7 +1099,7 @@ export interface paths {
         put?: never;
         /**
          * Send a maintenance command to one column
-         * @description MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403), issue #89: workOrderId required, the caller must be the assignee of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). Issue #93: the operation must belong to an OPEN task of that work order on this slot (REMOVE_EXPIRED / REMOVE_JAMMED / REMOVE_DAMAGED: REMOVE_ITEM of a fitting head; EMPTY_COLUMN; GATE_SERVICE or a RESTOCK line: OPEN_REFILL), else 409 OPERATION_NOT_IN_TASKS; CLOSE_COLUMN and CLOSE_REFILL are always allowed; the reason comes from the task (400 REASON_MISMATCH, 400 NOTE_REQUIRED). Work orders started before tasks existed keep the previous rule. Then: machine in MAINTENANCE and online, no unfinished maintenance or running dispense command, no RESERVED bowl in the column. Issue #91: while any column of the machine is open, every operation but CLOSE_COLUMN is 409 COLUMN_OPEN. REMOVE_ITEM takes the head bowl (AVAILABLE, EXPIRED or DISPENSE_FAILED) only; REMOVE_ITEM and EMPTY_COLUMN need the refill gate closed and a reason; EMPTY_COLUMN needs at least one bowl and only opens the column (no stock change). CLOSE_COLUMN needs the column open, or an accepted EMPTY_COLUMN whose result is uncertain (safety close), else 409 COLUMN_NOT_OPEN; it inherits reason and note from that EMPTY_COLUMN (parentCommandId) and, once COMPLETED, removes every bowl of the column. OPEN_REFILL needs the refill gate closed; CLOSE_REFILL is always allowed. Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.
+         * @description MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee or a manager (WORK_ORDER_MANAGE, issue #104) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN), and an OPEN task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. The sensor count is only compared (countMismatch). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.
          */
         post: operations["createMaintenanceCommand"];
         delete?: never;
@@ -1259,7 +1179,7 @@ export interface paths {
         put?: never;
         /**
          * Reconcile an uncertain maintenance command
-         * @description MAINTENANCE_COMMAND_EXECUTE (STAFF only; ADMIN 403). Issue #89: a command made under a work order is reconciled only by that work order's assignee while it is IN_PROGRESS or PENDING_REVIEW (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE.
+         * @description MAINTENANCE_COMMAND_EXECUTE (Staff or Admin). Issues #89, #104: a command made under a work order is reconciled by that work order's assignee or a manager (WORK_ORDER_MANAGE) while it is IN_PROGRESS (another user: 404; other status: 409 WORK_ORDER_NOT_IN_PROGRESS); a command without work order, or whose work order is DONE or CANCELLED, by any holder of the permission. Only NEEDS_RECONCILIATION (aborted, no result in time, head changed). DONE applies the effect (409 EFFECT_NOT_POSSIBLE when the head bowl is no longer the target); NOT_DONE changes nothing. Both end RECONCILED with an audit_logs row; a second reconcile is 409 NOT_RECONCILABLE.
          */
         post: operations["reconcileMaintenanceCommand"];
         delete?: never;
@@ -1283,7 +1203,7 @@ export interface paths {
         put?: never;
         /**
          * Create a work order
-         * @description WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past.
+         * @description WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past.
          */
         post: operations["createWorkOrder"];
         delete?: never;
@@ -1345,7 +1265,7 @@ export interface paths {
         };
         /**
          * Work order history
-         * @description Same visibility as the detail. Oldest first; append-only.
+         * @description Same visibility as the detail. Append-only. Issue #107: paginated, default page 0, size 20 (maximum 100), createdAt,asc.
          */
         get: operations["listWorkOrderEvents"];
         put?: never;
@@ -1367,7 +1287,7 @@ export interface paths {
         put?: never;
         /**
          * Assign or reassign
-         * @description WORK_ORDER_MANAGE. OPEN -> ASSIGNED; ASSIGNED and IN_PROGRESS keep their status with the new assignee, who is notified.
+         * @description WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified.
          */
         post: operations["assignWorkOrder"];
         delete?: never;
@@ -1387,29 +1307,9 @@ export interface paths {
         put?: never;
         /**
          * Unassign
-         * @description WORK_ORDER_MANAGE. ASSIGNED -> OPEN.
+         * @description WORK_ORDER_MANAGE. ASSIGNED or ACCEPTED -> OPEN.
          */
         post: operations["unassignWorkOrder"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/work-orders/{id}/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Start a work order
-         * @description WORK_ORDER_EXECUTE, assignee (or Admin). ASSIGNED -> IN_PROGRESS; again: 200 unchanged. RESTOCK / MAINTENANCE (INCIDENT with stopMachine) put an ACTIVE machine in MAINTENANCE: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE. Body optional.
-         */
-        post: operations["startWorkOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1436,26 +1336,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/work-orders/{id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Submit a work order for review
-         * @description WORK_ORDER_EXECUTE, assignee (or Admin). Issue #82: IN_PROGRESS -> PENDING_REVIEW with resultNote; the reviewers are notified. 409 MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs; 409 COLUMN_OPEN while a column of the machine is open (issue #91); 409 EVIDENCE_INCOMPLETE lists every missing item (message and fieldErrors: AT_MACHINE_PHOTO_REQUIRED = a photo of the machine uploaded by the assignee after the (re)start, BEFORE_PHOTO_REQUIRED / AFTER_PHOTO_REQUIRED per type, CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). An assignee holding WORK_ORDER_REVIEW (Admin on their own work) goes straight to DONE (self-approved). Linked OPEN/ACKNOWLEDGED alerts are resolved on approval (resolveLinkedAlerts, default true). The machine stays MAINTENANCE.
-         */
-        post: operations["completeWorkOrder"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/work-orders/{id}/cancel": {
         parameters: {
             query?: never;
@@ -1467,7 +1347,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a work order
-         * @description WORK_ORDER_MANAGE. Any unfinished status (PENDING_REVIEW included) -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning).
+         * @description WORK_ORDER_MANAGE. Any unfinished status -> CANCELLED with a reason; the machine status is not changed. Issue #91: allowed with a column of the machine open; the response then lists it in columnOpen (warning).
          */
         post: operations["cancelWorkOrder"];
         delete?: never;
@@ -1527,7 +1407,7 @@ export interface paths {
         put?: never;
         /**
          * Create a work order for an alert
-         * @description WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED (the message names that work order). Body optional.
+         * @description WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED (the message names that work order). selfAssign: ACCEPTED by the caller. Body optional.
          */
         post: operations["createWorkOrderFromAlert"];
         delete?: never;
@@ -1631,7 +1511,7 @@ export interface paths {
         put?: never;
         /**
          * Load bowls against a restock line
-         * @description RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.
+         * @description Issue #128: the line's batch is loaded: the chosen one (another batchId: 409 BATCH_NOT_LINE_BATCH; none sent: the chosen one), else the batch sent, else the FEFO default (none: 409 BATCH_REQUIRED). May be called many times (adds up). RESTOCK_EXECUTE, assignee (or Admin) of the IN_PROGRESS RESTOCK work order. Batch of the line's product, valid beyond the reservation hold; slot ACTIVE or ERROR; capacity and the batch's declared quantity; a batch expiring earlier than bowls already in the column is 409 EXPIRY_INVERSION unless acknowledged. Creates AVAILABLE bowls with strictly increasing loaded_at and LOAD history referencing the line.
          */
         post: operations["loadRestockLine"];
         delete?: never;
@@ -1675,7 +1555,7 @@ export interface paths {
         put?: never;
         /**
          * Create a maintenance plan
-         * @description MAINTENANCE_PLAN_MANAGE. Machine not INACTIVE (409 MACHINE_INACTIVE); interval 1..365, lead 0..30 and below the interval; firstDueDate today or later (default today + interval); default assignee ACTIVE with WORK_ORDER_EXECUTE.
+         * @description MAINTENANCE_PLAN_MANAGE. Machine not INACTIVE (409 MACHINE_INACTIVE); interval 1..365, lead 0..30 and below the interval; firstDueDate today or later (default today + interval); defaultAssigneeId required (400 DEFAULT_ASSIGNEE_REQUIRED), an ACTIVE user with WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID). Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.
          */
         post: operations["createMaintenancePlan"];
         delete?: never;
@@ -1723,7 +1603,7 @@ export interface paths {
         head?: never;
         /**
          * Change a maintenance plan
-         * @description MAINTENANCE_PLAN_MANAGE. Partial; version required (stale 409 STALE_VERSION). nextDueDate today or later; changing intervalDays does not move nextDueDate. No change: 200 without an audit row.
+         * @description MAINTENANCE_PLAN_MANAGE. Partial; version required (stale 409 STALE_VERSION). nextDueDate today or later; changing intervalDays does not move nextDueDate. No change: 200 without an audit row. The default assignee can be changed (400 DEFAULT_ASSIGNEE_NOT_VALID, which includes MAINTENANCE_COMMAND_EXECUTE when the plan has tasks), not cleared (400 DEFAULT_ASSIGNEE_REQUIRED). Generation runs when nextDueDate, leadDays or the default assignee changed. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.
          */
         patch: operations["updateMaintenancePlan"];
         trace?: never;
@@ -1737,7 +1617,7 @@ export interface paths {
         };
         /**
          * Work orders of a plan
-         * @description MAINTENANCE_PLAN_READ. Newest occurrence first.
+         * @description MAINTENANCE_PLAN_READ. Issue #107: paginated, default page 0, size 20 (maximum 100), scheduledFor,desc (newest occurrence first).
          */
         get: operations["listMaintenancePlanWorkOrders"];
         put?: never;
@@ -1759,7 +1639,7 @@ export interface paths {
         put?: never;
         /**
          * Activate a plan
-         * @description MAINTENANCE_PLAN_MANAGE. Idempotent.
+         * @description MAINTENANCE_PLAN_MANAGE. Idempotent. Issue #101: a plan that is due (nextDueDate - leadDays <= today) gets its work order in this request, after the change committed; it is in generatedWorkOrder (null otherwise) and the outcome in lastGenerationNote.
          */
         post: operations["activateMaintenancePlan"];
         delete?: never;
@@ -1819,7 +1699,7 @@ export interface paths {
         put?: never;
         /**
          * Record a manual refund of a payment
-         * @description PAYMENT_REFUND (ADMIN). The money was already transferred; the amount is always the payment amount. SUCCESS -> REFUNDED with the transfer reference, reason and note; the order becomes REFUNDED only when this is its paying payment (the first money that arrived) and the order is DISPENSE_FAILED or COMPLETED. Reasons: DISPENSE_FAILED (order DISPENSE_FAILED, paying payment), LATE_PAYMENT (order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY (order COMPLETED, paying payment), OTHER (COMPLETED or DISPENSE_FAILED, paying payment, note required). One audit_logs row PAYMENT_REFUNDED with actor and IP. workOrderId optionally adds a NOTE to an INCIDENT work order. Inventory is never changed.
+         * @description PAYMENT_REFUND (ADMIN). The money was already transferred; the amount is always the payment amount. SUCCESS -> REFUNDED with the transfer reference, reason and note; the order becomes REFUNDED only when this is its paying payment (the first money that arrived) and the order is DISPENSE_FAILED or COMPLETED. Reasons: DISPENSE_FAILED (order DISPENSE_FAILED, paying payment), LATE_PAYMENT (order CANCELLED, stays CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists; order unchanged), PRODUCT_QUALITY, WRONG_ITEM, SPOILED_FRUIT (order COMPLETED, paying payment), OTHER (COMPLETED or DISPENSE_FAILED, paying payment, note required). One audit_logs row PAYMENT_REFUNDED with actor and IP. workOrderId optionally adds a NOTE to an INCIDENT work order. Inventory is never changed.
          */
         post: operations["refundPayment"];
         delete?: never;
@@ -1857,7 +1737,7 @@ export interface paths {
         };
         /**
          * Payments waiting for a refund
-         * @description REFUND_READ (ADMIN). SUCCESS payments of finished orders: LATE_PAYMENT (order CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT is reserved and returns nothing yet. Refunded payments disappear. payer comes from the verified webhook of the payment only (null when the provider did not send it). Oldest waiting first; from/to are business-zone dates of paidAt (inclusive).
+         * @description REFUND_READ (ADMIN). SUCCESS payments of finished orders: LATE_PAYMENT (order CANCELLED), DUPLICATE_PAYMENT (an earlier payment of the order exists), DISPENSE_FAILED (order DISPENSE_FAILED, paying payment). CUSTOMER_REPORT: an open customer report of the order; customerReport.bank is the account the customer declared, masked; in full only with paymentId and PAYMENT_REFUND (issue #114). Refunded payments disappear. payer comes from the verified webhook of the payment only (null when the provider did not send it). Oldest waiting first; from/to are business-zone dates of paidAt (inclusive).
          */
         get: operations["listRefundCandidates"];
         put?: never;
@@ -1897,7 +1777,7 @@ export interface paths {
         };
         /**
          * Form information for a machine's report QR
-         * @description Public. Machine name and code, report types and photo limits. 30 requests / minute / source.
+         * @description Public, kind MACHINE. Machine name and code, its report types with their required fields, the consent text and the photo limits. 30 requests / minute / source.
          */
         get: operations["getReportForm"];
         put?: never;
@@ -1919,7 +1799,7 @@ export interface paths {
         put?: never;
         /**
          * Submit a customer incident report
-         * @description Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). PAID_NOT_RECEIVED needs orderCode; other types need a description; PAID_NOT_RECEIVED and PRODUCT_QUALITY need a phone or e-mail; consent must be true; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation.
+         * @description Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation.
          */
         post: operations["submitCustomerReport"];
         delete?: never;
@@ -1937,7 +1817,7 @@ export interface paths {
         };
         /**
          * Public report URL for the kiosk's "Báo sự cố" QR
-         * @description KIOSK only (issue #74). The URL of the public report form of this kiosk's machine. orderCode is added as ?order= only when it is an order of this machine; otherwise it is ignored. 409 REPORT_LINK_NOT_CONFIGURED when PUBLIC_REPORT_BASE_URL is not set.
+         * @description KIOSK only. With orderId (issue #113): the report link of that order, <base>/o/{token}, valid until expiresAt (7 days after the order); an order of another machine is 404. Without orderId (issue #74): the report form of this kiosk's machine, expiresAt null. 409 REPORT_LINK_NOT_CONFIGURED when PUBLIC_REPORT_BASE_URL is not set.
          */
         get: operations["getKioskIncidentReportLink"];
         put?: never;
@@ -1957,7 +1837,7 @@ export interface paths {
         };
         /**
          * List customer reports
-         * @description CUSTOMER_REPORT_READ. Newest first, database paging; from/to are business-zone dates of createdAt (inclusive). Contact data is always masked here. Without CUSTOMER_REPORT_MANAGE only reports of work orders assigned to the caller are listed.
+         * @description CUSTOMER_REPORT_READ. Newest first, database paging; from/to are business-zone dates of createdAt (inclusive). Contact data is always masked here. Later submissions for the same order are not listed: followUpCount of their report (issue #113). Without CUSTOMER_REPORT_MANAGE only reports of work orders assigned to the caller are listed.
          */
         get: operations["listCustomerReports"];
         put?: never;
@@ -1977,7 +1857,7 @@ export interface paths {
         };
         /**
          * Get a customer report
-         * @description CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE; reports the caller may not see are 404.
+         * @description CUSTOMER_REPORT_READ. Full contact data only for CUSTOMER_REPORT_MANAGE, the full bank account only for PAYMENT_REFUND (issue #114); reports the caller may not see are 404. followUps: later submissions for the same order (issue #113).
          */
         get: operations["getCustomerReport"];
         put?: never;
@@ -2019,7 +1899,7 @@ export interface paths {
         put?: never;
         /**
          * Take a report into review
-         * @description CUSTOMER_REPORT_MANAGE (ADMIN). NEW -> IN_REVIEW, audited. 409 REPORT_NOT_NEW or REPORT_ALREADY_CLOSED.
+         * @description CUSTOMER_REPORT_MANAGE (ADMIN). NEW -> IN_REVIEW with its follow-ups, audited. 409 REPORT_NOT_NEW, REPORT_ALREADY_CLOSED or REPORT_IS_FOLLOW_UP.
          */
         post: operations["reviewCustomerReport"];
         delete?: never;
@@ -2059,7 +1939,7 @@ export interface paths {
         put?: never;
         /**
          * Reject a report
-         * @description CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.
+         * @description CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.
          */
         post: operations["rejectCustomerReport"];
         delete?: never;
@@ -2390,7 +2270,7 @@ export interface paths {
         get?: never;
         /**
          * Set the checklist of a work order
-         * @description WORK_ORDER_MANAGE, work order OPEN or ASSIGNED (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist).
+         * @description WORK_ORDER_MANAGE, work order not yet checked in (409 INVALID_WORK_ORDER_TRANSITION), current version (409 STALE_VERSION). Replaces the whole checklist: 0..30 items in order (label, required default true, photoRequired default false). Work orders of a maintenance plan start with the plan's template; RESTOCK work orders have none by default (their lines are the checklist).
          */
         put: operations["replaceWorkOrderChecklist"];
         post?: never;
@@ -2420,26 +2300,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/work-orders/{id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Send a submitted work order back
-         * @description WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> IN_PROGRESS with a required reason and the version (409 STALE_VERSION). rejectionCount + 1; the attempt restarts now, so a new AT_MACHINE photo is required before the next submission; the assignee is notified.
-         */
-        post: operations["rejectWorkOrder"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/work-orders/{id}/checklist/{itemId}/check": {
         parameters: {
             query?: never;
@@ -2451,7 +2311,7 @@ export interface paths {
         put?: never;
         /**
          * Tick or untick a checklist item
-         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the submission.
+         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). `checked` true ticks (who and when are recorded), false unticks; optional note. Unticking is allowed until the check-out.
          */
         post: operations["checkWorkOrderChecklistItem"];
         delete?: never;
@@ -2469,55 +2329,15 @@ export interface paths {
         };
         /**
          * List the photos of a work order
-         * @description WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed, oldest first. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order).
+         * @description WORK_ORDER_READ_ASSIGNED (own work orders) or WORK_ORDER_READ_ALL. Photos not removed. Issue #107: paginated, default page 0, size 20 (maximum 100), uploadedAt,asc. url / thumbnailUrl are signed read-only links valid for a few minutes (MEDIA_SIGNED_URL_TTL, 5 min): list again for fresh ones. flags: CAPTURE_TIME_MISSING, CAPTURE_TIME_MISMATCH (EXIF time more than 30 min from the upload), DUPLICATE_PHOTO (same image on another work order).
          */
         get: operations["listWorkOrderAttachments"];
         put?: never;
         /**
          * Attach a photo to a work order
-         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept for the reviewer. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type="file" accept="image/*" capture="environment">.
+         * @description WORK_ORDER_EXECUTE, assignee (or Admin), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). multipart/form-data: `file` (JPEG or PNG by content, at most 10 MB and 25 megapixels), `phase` (AT_MACHINE = the machine with its code sticker / screen, taken on site; BEFORE; AFTER; CHECKLIST with `checklistItemId`), optional `caption` (at most 300 characters). The photo goes through the media pipeline (orientation applied, EXIF / GPS removed, resized, thumbnail) into the private container; the EXIF capture time is kept. The photos of the check-in and check-out come with those requests, not here. At most 15 photos per work order (409 EVIDENCE_LIMIT_REACHED), 30 uploads per user per minute (429). Phone camera: <input type="file" accept="image/*" capture="environment">.
          */
         post: operations["uploadWorkOrderAttachment"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/work-orders/{id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve a submitted work order
-         * @description WORK_ORDER_REVIEW (ADMIN). Issue #82: PENDING_REVIEW -> DONE with an optional note and the version the reviewer looked at (409 STALE_VERSION). completedBy = the submitter. Every completion effect runs now: linked alerts resolved (unless the submission said otherwise), RESTOCK health check, maintenance plan next due date; the assignee is notified.
-         */
-        post: operations["approveWorkOrder"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/work-orders/{id}/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Review view of a work order
-         * @description WORK_ORDER_REVIEW (ADMIN). The work order (result note, linked alerts in their current state, restock summary, checklist), the checklist with its photos, the photos grouped by phase (signed URLs and flags), the evidence rules not met now, what the machine reported from the first start to the submission (maintenance commands incl. refill gate, machine events) and earlier rejections. Any status. Pending reviews: GET /api/v1/work-orders?status=PENDING_REVIEW.
-         */
-        get: operations["getWorkOrderReview"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2536,7 +2356,7 @@ export interface paths {
         post?: never;
         /**
          * Remove a photo
-         * @description WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing.
+         * @description WORK_ORDER_EXECUTE, only the uploader (403 otherwise), work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). The check-in photo stays (409 CHECK_PHOTO_KEPT). Soft delete: the photo no longer counts and is no longer listed, but stays stored for the audit trail. Removing it again changes nothing.
          */
         delete: operations["deleteWorkOrderAttachment"];
         options?: never;
@@ -2553,13 +2373,13 @@ export interface paths {
         };
         /**
          * List the tasks of a work order
-         * @description WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, requiresEmptyColumn, the maintenance command operations the command endpoint would accept now (allowedOperations) or why none (blockedReason), and the commands done for it. Ordered by slot code, then type.
+         * @description WORK_ORDER_READ_ASSIGNED (own work orders; WORK_ORDER_READ_ALL: any). Per task: progress (removedCount, remaining), head status, the gates (lowerOpen, upperOpen, headReady), the column controls that make sense now (allowedOperations) or why none (blockedReason), and the commands done for it. Ordered by slot code, then type.
          */
         get: operations["listWorkOrderTasks"];
         put?: never;
         /**
          * Add a task to a work order
-         * @description WORK_ORDER_MANAGE. Work order not DONE, CANCELLED or PENDING_REVIEW (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. requiresEmptyColumn warns that REMOVE_ITEM cannot reach every in-scope bowl (add an EMPTY_COLUMN task).
+         * @description WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED.
          */
         post: operations["addWorkOrderTask"];
         delete?: never;
@@ -2603,7 +2423,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a task done
-         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). REMOVE_DAMAGED: always; GATE_SERVICE: refill gate closed; REMOVE_EXPIRED / REMOVE_JAMMED / EMPTY_COLUMN only when their condition holds (no bowl left in scope; EMPTY_COLUMN also closed), else 409 TASK_CONDITION_NOT_MET with the remaining bowls. Those three also complete automatically when their condition is met.
+         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). Issue #125: REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN finish through their result (409 RESULT_REQUIRED). The others need every gate of the column closed (409 TASK_CONDITION_NOT_MET); REMOVE_JAMMED also no jammed bowl and a bowl in the selling position. REFILL (restock lines loaded as planned) and REMOVE_JAMMED also complete by themselves.
          */
         post: operations["completeWorkOrderTask"];
         delete?: never;
@@ -2623,7 +2443,7 @@ export interface paths {
         put?: never;
         /**
          * Skip a task with a reason
-         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. The reason is the variance explanation the reviewer sees.
+         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. OPEN tasks only (409 TASK_NOT_OPEN), with or without progress. The reason stays in the history.
          */
         post: operations["skipWorkOrderTask"];
         delete?: never;
@@ -2643,7 +2463,7 @@ export interface paths {
         put?: never;
         /**
          * Reopen a task
-         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; a task met automatically cannot be reopened (409 TASK_NOT_REOPENABLE).
+         * @description WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; a task met automatically, or finished through its result (issue #125), cannot be reopened (409 TASK_NOT_REOPENABLE).
          */
         post: operations["reopenWorkOrderTask"];
         delete?: never;
@@ -2662,9 +2482,433 @@ export interface paths {
         get?: never;
         /**
          * Set the task templates of a plan
-         * @description MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks (and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change.
+         * @description MAINTENANCE_PLAN_MANAGE. Issue #93: replaces the whole list, 0..20 templates (slot of the plan's machine, type, optional instructions; one per slot and type, else 400). Every work order the plan generates from now on starts with these tasks (and goes unassigned when the default assignee cannot operate machine columns); work orders already generated keep theirs. Audited (MAINTENANCE_PLAN_TASKS_UPDATED) when they change. Issue #101: tasks need a default assignee holding MAINTENANCE_COMMAND_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID).
          */
         put: operations["replaceMaintenancePlanTasks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the signed-in user with their permissions
+         * @description Any signed-in user, no permission needed. Read from the database on every call, not from the JWT, so a role change shows on the next call. Permissions are sorted and distinct. A kiosk key is not a user (401).
+         */
+        get: operations["getCurrentUser"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search users for a select box
+         * @description WORK_ORDER_MANAGE or USER_READ. Issue #107: at most 20 users whose name or email contains q, by name. Only ACTIVE ones unless includeInactive=true; role=STAFF keeps Staff who can be assigned work orders.
+         */
+        get: operations["listUserOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/products/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search products for a select box
+         * @description PRODUCT_READ. Issue #107: at most 20 products whose SKU or name contains q, by name. INACTIVE products only with includeInactive=true.
+         */
+        get: operations["listProductOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-batches/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search batches for a select box
+         * @description BATCH_READ. Issue #107: at most 20 batches whose code contains q, the first to expire first. Expired batches only with includeExpired=true, batches of INACTIVE products only with includeInactive=true.
+         */
+        get: operations["listProductBatchOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/{machineId}/stock-map": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the stock of every column of a machine
+         * @description INVENTORY_READ. Issue #107: one call for the inventory map. Every column (also INACTIVE and empty ones) by slot code, with the state of its gates, the bowls present by status, the sellable count, the head bowl and the products present.
+         */
+        get: operations["getMachineStockMap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search machines for a select box
+         * @description MACHINE_READ. Issue #107: at most 20 machines whose code or name contains q, by name. INACTIVE machines only with includeInactive=true; machines in MAINTENANCE are included.
+         */
+        get: operations["listMachineOptions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a work order
+         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED or ACCEPTED -> OPEN without assignee, with a reason; the WORK_ORDER_MANAGE holders are notified. Not after the check-in (409).
+         */
+        post: operations["declineWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/check-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check out and finish the work order
+         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data (issue #124): `photos` (1 to 5 JPEG or PNG, each at most 10 MB; none: 400 CHECK_OUT_PHOTO_REQUIRED; they count toward the photos of the work order, 409 EVIDENCE_LIMIT_REACHED), `note` (required, at most 2000 characters), optional `version` (stale: 409 STALE_VERSION), `resolveLinkedAlerts` (default true; false keeps them open) and `lineVariances` (a JSON string [{lineId, reason}] for RESTOCK lines loaded differently than planned). The response carries machineStatus. 409 COLUMN_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.
+         */
+        post: operations["checkOutWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/check-in": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check in at the machine
+         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most 10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters), `version` (stale: 409 STALE_VERSION) and, issue #124, `stopMachine` (default true; only an INCIDENT may keep its machine selling, 409 STOP_MACHINE_REQUIRED when it has column tasks). An ACTIVE machine that is stopped goes to MAINTENANCE: 409 MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes.
+         */
+        post: operations["checkInWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a work order
+         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: ASSIGNED -> ACCEPTED; again: 200 unchanged. The creator is notified. Issue #124: optional JSON body {version}; a stale version is 409 STALE_VERSION.
+         */
+        post: operations["acceptWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/work-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Work log of a finished work order
+         * @description Same visibility as the detail. Issue #109: worker, times, photos with signed links and flags, maintenance commands, stock moved per column, notes and resolved alerts. DONE or CANCELLED only (409 WORK_ORDER_NOT_FINISHED).
+         */
+        get: operations["getWorkOrderWorkLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the inventory settings
+         * @description INVENTORY_READ. Current settings with their version.
+         */
+        get: operations["getInventorySettings"];
+        /**
+         * Change the inventory settings
+         * @description MACHINE_WRITE. Replaces the settings when version matches the stored one; otherwise 409. Same value: 200, version unchanged, no audit row. A change writes one audit_logs row INVENTORY_SETTINGS_UPDATED; alerts follow at the next health check.
+         */
+        put: operations["updateInventorySettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/order-reports/{orderToken}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit a report about the order of the link
+         * @description Public (issue #113), multipart/form-data like the machine form but without orderCode (sending it is 400): order and machine come from the link. Types PAID_NOT_RECEIVED, WRONG_ITEM and SPOILED_FRUIT (issue #114): name, phone, description and the bank account for the refund are required, WRONG_ITEM and SPOILED_FRUIT also need a photo; every missing field is named in fieldErrors. The account is stored encrypted and deleted after 30 days. While the order has an open report, the submission is added to it as a follow-up (no new work order or report notification); the 201 body is the same either way. 5 submissions / minute / source and 60 / hour / machine (shared with the machine form), counted before validation.
+         */
+        post: operations["submitOrderReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/order-reports/{orderToken}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Form information for the report link of an order
+         * @description Public (issue #113). The order shown read-only (machine, order code, product, amount, time; nothing about the payment), the report types with their required fields and the photo limits. 410 from 7 days after the order on. 30 requests / minute / source.
+         */
+        get: operations["getOrderReportForm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/product-batches/{id}/unblock-sale": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sell a batch again
+         * @description PRODUCT_WRITE (ADMIN). Issue #114: ends the sale block set by POST /customer-reports/{id}/check-batch. Audited with the note. Work orders already created to take its bowls out stay as they are.
+         */
+        post: operations["unblockProductBatchSale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-reports/{id}/confirm-refund": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refund the order of a report
+         * @description PAYMENT_REFUND (ADMIN). Issue #114: records the transfer already made to the customer's account, like POST /payments/{id}/refund, with the reason that fits the order: DISPENSE_FAILED, LATE_PAYMENT, or for a COMPLETED order WRONG_ITEM, SPOILED_FRUIT or OTHER (PAID_NOT_RECEIVED). Every open report of the order becomes RESOLVED / REFUNDED.
+         */
+        post: operations["confirmCustomerReportRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-reports/{id}/check-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the batch of a report off sale
+         * @description CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with a REMOVE_DAMAGED task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it.
+         */
+        post: operations["checkCustomerReportBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/tasks/{taskId}/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enter the bowls taken out for a task (once)
+         * @description Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 RESULT_NOT_NEEDED); REMOVE_DAMAGED of damaged bowls needs its inspection (409 INSPECTION_REQUIRED). Every gate of the column closed (409 COLUMN_OPEN), no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column (400 fieldErrors.count); a count other than expectedCount needs a note (400 fieldErrors.note). Effect: count bowls REMOVED (the task's own first, then from the head), the task DONE with expectedCount, reportedCount and countMismatch (sensor count of the lower-gate closes, information only); bowls left after the lower gate was the last to close: headReady false (drop one bowl).
+         */
+        post: operations["resultWorkOrderTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/tasks/{taskId}/inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the damaged bowls found before opening the column
+         * @description Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS); task OPEN (409 TASK_NOT_OPEN); REMOVE_DAMAGED without BATCH_BLOCKED only (409 INSPECTION_NOT_NEEDED). count 0..999, at most the bowls in the column (400 fieldErrors.count), note required. May be sent again while the task is OPEN (overwrites). Until then no gate of the column may be opened (409 INSPECTION_REQUIRED).
+         */
+        post: operations["inspectWorkOrderTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/batch-stock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock per batch
+         * @description Issue #128. INVENTORY_READ. Per batch: declared, loaded (any status), inMachine (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED), sold, removed, remaining = max(0, declared - loaded). Optional productId; stock IN_STOCK (not expired, remaining > 0), EXPIRED_IN_STOCK (expired, remaining > 0) or EMPTY (remaining 0); sort expiresAt (default), remaining, batchCode or createdAt with asc / desc; other values 400. Paged in the database (page >= 0, size 1 to 100, default 20).
+         */
+        get: operations["listBatchStock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inventory/batch-stock/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Summary of the stock left to load
+         * @description Issue #128. INVENTORY_READ. batchesInStock and boxesInStock (not expired, bowls left to load), boxesExpiringSoon (the part of boxesInStock whose batch expires within 2 days), boxesExpired. Optional productId.
+         */
+        get: operations["getBatchStockSummary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2837,7 +3081,7 @@ export interface components {
             message?: string;
             data?: components["schemas"]["InventoryItemResponse"];
         };
-        /** @description Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (REMOVE_EXPIRED: an expired bowl; REMOVE_JAMMED: a DISPENSE_FAILED bowl; EMPTY_COLUMN, REMOVE_DAMAGED: any), else 409 OPERATION_NOT_IN_TASKS; the task gives the reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled. */
+        /** @description Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (issue #125: REMOVE_EXPIRED: an expired bowl; REMOVE_DAMAGED: any, with BATCH_BLOCKED a bowl of that batch; EMPTY_COLUMN: any but a jammed one; REMOVE_JAMMED: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled. */
         RemoveInventoryRequest: {
             /**
              * Format: uuid
@@ -2845,7 +3089,7 @@ export interface components {
              */
             workOrderId: string;
             /**
-             * @description Issue #93: optional; when sent it must equal the task's reason (EXPIRED, DISPENSE_FAILED, DAMAGED, RESTOCK, INSPECTION), else 400 REASON_MISMATCH. Required (nonblank, at most 500 characters) under a work order started before tasks existed.
+             * @description Issue #118: EXPIRED, DAMAGED, DISPENSE_FAILED, RESTOCK, INSPECTION, BATCH_BLOCKED or OTHER (needs a note); left out: the default of the task. Free text and required (nonblank, at most 500 characters) under a work order started before tasks existed.
              * @example EXPIRED
              */
             reason?: string | null;
@@ -2854,8 +3098,10 @@ export interface components {
              * @description Issue #93, optional: the task the removal is for when several fit.
              */
             taskId?: string | null;
-            /** @description Issue #93: what was found; required for a REMOVE_DAMAGED task (400 NOTE_REQUIRED). Stored after the reason in the history. */
+            /** @description Issue #93: what was found; required with reason OTHER. Stored after the reason in the history. */
             note?: string | null;
+            /** @description Issue #116, DISPENSE_FAILED bowl of a REMOVE_JAMMED task only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order. */
+            handedToCustomer?: components["schemas"]["HandedToCustomer"];
         };
         ApiResponseProductBatchPageResponse: {
             /** Format: date-time */
@@ -2906,14 +3152,19 @@ export interface components {
             createdBy?: string | null;
             /** Format: date-time */
             createdAt?: string;
+            /** @description Issue #114: taken off sale by an Admin: its bowls are not sold and it cannot be loaded. */
+            saleBlocked?: boolean;
+            /** Format: date-time */
+            saleBlockedAt?: string | null;
+            saleBlockReason?: string | null;
         };
         /** @description Create immutable traceability batch. Creator and creation time are server-controlled; no inventory is created. */
         CreateProductBatchRequest: {
             /**
-             * @description Globally unique, immutable code, stripped and uppercased with Locale.ROOT.
+             * @description Globally unique, immutable code, stripped and uppercased with Locale.ROOT. Issue #124: left out, the backend generates LO-YYMMDD-XXXX.
              * @example MANGO-20261010-01
              */
-            batchCode: string;
+            batchCode?: string | null;
             /**
              * Format: uuid
              * @description Existing ACTIVE product UUID.
@@ -2938,7 +3189,7 @@ export interface components {
              */
             quantity: number;
         };
-        /** @description Replace capacity only. Identity, parent, slot code, status and timestamps are rejected. */
+        /** @description Replace the slot configuration: capacity, low-stock threshold and refill target (omitted or null clears the last two). Identity, parent, slot code, status and timestamps are rejected. */
         UpdateMachineSlotRequest: {
             /**
              * Format: int32
@@ -2946,6 +3197,18 @@ export interface components {
              * @example 8
              */
             capacity: number;
+            /**
+             * Format: int32
+             * @description Issue #110: the slot is low at this many sellable bowls or fewer, 0 to capacity. null: the machine's threshold, else the system default.
+             * @example 3
+             */
+            lowStockThreshold?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #110: bowls the column should hold after a refill, 1 to capacity. null: capacity.
+             * @example 8
+             */
+            refillTarget?: number | null;
         };
         ApiResponseMachineSlotResponse: {
             /** Format: date-time */
@@ -2953,7 +3216,7 @@ export interface components {
             message?: string;
             data?: components["schemas"]["MachineSlotResponse"];
         };
-        /** @description Slot identity, parent UUID, capacity and status only; no nested entities or current stock. */
+        /** @description Slot identity, parent UUID, capacity, stock thresholds and status only; no nested entities or current stock. */
         MachineSlotResponse: {
             /**
              * Format: uuid
@@ -2977,14 +3240,41 @@ export interface components {
              */
             capacity: number;
             /**
+             * Format: int32
+             * @description Issue #110: low-stock threshold set for this slot; null = inherited.
+             */
+            lowStockThreshold?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #110: the slot is low at this many sellable bowls or fewer: the slot's threshold, else the machine's, else the system default.
+             */
+            effectiveLowStockThreshold: number;
+            /**
+             * Format: int32
+             * @description Issue #110: refill target set for this slot; null = capacity.
+             */
+            refillTarget?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #110: bowls the column should hold after a refill.
+             */
+            effectiveRefillTarget: number;
+            /**
              * @description Administrative slot status; independent of machine status.
              * @enum {string}
              */
             status: "ACTIVE" | "INACTIVE" | "ERROR";
-            /** @description Issue #64: the refill (upper) gate is open; the slot does not sell and cannot be set ACTIVE until CLOSE_REFILL completes. */
-            refillGateOpen: boolean;
-            /** @description Issue #91: both gates of the column are open (EMPTY_COLUMN completed); the slot does not sell, the machine runs no other command and no slot or machine can be activated until CLOSE_COLUMN completes. */
-            columnOpen: boolean;
+            /** @description Issue #118: the lower gate is open. While any gate of the machine is open it sells nothing, and no slot or machine can be activated. */
+            lowerOpen: boolean;
+            /** @description Issue #118: the upper gate is open. */
+            upperOpen: boolean;
+            /** @description Issue #118: false when the column holds bowls but none lies in the selling position; the slot does not sell until FEED_ONE. */
+            headReady: boolean;
+            /**
+             * Format: date-time
+             * @description Issue #124: when the first gate that is open now was opened; null while all are closed.
+             */
+            gateOpenedAt?: string | null;
             /**
              * Format: date-time
              * @description Creation instant, UTC.
@@ -3072,6 +3362,12 @@ export interface components {
              * @example 8
              */
             maxTemperature: number;
+            /**
+             * Format: int32
+             * @description Issue #110: low-stock threshold of the slots that set none, 0 to 100. null or omitted: the system default (inventory settings).
+             * @example 3
+             */
+            lowStockThreshold?: number | null;
         };
         ApiResponseMachineResponse: {
             /** Format: date-time */
@@ -3104,6 +3400,16 @@ export interface components {
             minTemperature: number;
             /** @description Configured maximum Celsius threshold. */
             maxTemperature: number;
+            /**
+             * Format: int32
+             * @description Issue #110: low-stock threshold set for this machine; null = the system default.
+             */
+            lowStockThreshold?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #110: threshold its slots use unless they set one.
+             */
+            effectiveLowStockThreshold: number;
             /**
              * @description Derived from presence, never stored: NEVER_SEEN (no message yet), OFFLINE (Last Will after the last message, or silent more than 180 s), WARNING (silent more than 60 s), otherwise ONLINE. Independent of status; does not block sales.
              * @enum {string}
@@ -3340,10 +3646,10 @@ export interface components {
         /** @description Create catalog product; status is server-controlled ACTIVE. */
         CreateProductRequest: {
             /**
-             * @description Stable unique SKU, stripped and uppercased with Locale.ROOT before validation.
+             * @description Stable unique SKU, stripped and uppercased with Locale.ROOT before validation. Issue #124: left out, the backend generates SP-YYMMDD-XXXX (business date, 4 characters of 23456789ABCDEFGHJKLMNPQRSTUVWXYZ).
              * @example MANGO-BOX-001
              */
-            sku: string;
+            sku?: string | null;
             /**
              * @description Nonblank catalog name, stripped before saving.
              * @example Mango Fruit Box
@@ -3486,13 +3792,13 @@ export interface components {
         LoginRequest: {
             /**
              * Format: email
-             * @description Account email (maximum 254 characters); must be nonblank and well formed.
+             * @description Account email (maximum 254 characters)
              * @example developer@example.com
              */
             email: string;
             /**
              * Format: password
-             * @description Account password; nonblank; at most 72 UTF-8 bytes as well as 72 characters.
+             * @description Account password; BCrypt accepts at most 72 UTF-8 bytes (not just characters).
              */
             password: string;
         };
@@ -3522,7 +3828,6 @@ export interface components {
             error?: string;
             message?: string;
             path?: string;
-            /** @description Optional field-to-validation-message map; omitted when empty. No rejected values. */
             fieldErrors?: {
                 [key: string]: string;
             };
@@ -3708,6 +4013,12 @@ export interface components {
             expiresAt?: string;
             /** Format: date-time */
             cancelledAt?: string;
+            /** @description Issue #116: Staff handed the jammed bowl to the customer (shown as "Đã giao tay"). */
+            deliveredManually?: boolean;
+            /** Format: date-time */
+            deliveredManuallyAt?: string | null;
+            /** @description Who handed it over. */
+            deliveredManuallyBy?: components["schemas"]["OrderActorResponse"];
         };
         ApiResponsePaymentDetailResponse: {
             /** Format: date-time */
@@ -3837,6 +4148,12 @@ export interface components {
             payments?: components["schemas"]["PaymentSummaryResponse"][];
             /** @description Refunded payments of the order with transfer reference; empty unless the caller holds REFUND_READ. */
             refunds?: components["schemas"]["OrderRefundResponse"][];
+            /** @description Issue #116: Staff handed the jammed bowl to the customer (shown as "Đã giao tay"). */
+            deliveredManually?: boolean;
+            /** Format: date-time */
+            deliveredManuallyAt?: string | null;
+            /** @description Who handed it over. */
+            deliveredManuallyBy?: components["schemas"]["OrderActorResponse"];
         };
         OrderItemDetailResponse: {
             /** Format: uuid */
@@ -4006,66 +4323,6 @@ export interface components {
             /** Format: date-time */
             expiredAt?: string;
         };
-        ApiResponseListPermissionResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["PermissionResponse"][];
-        };
-        /** @description A permission of the catalog. Permissions are reference data added by migrations, never through the API. */
-        PermissionResponse: {
-            /**
-             * @description Stable permission code checked by the backend.
-             * @example PRODUCT_WRITE
-             */
-            code?: string;
-            /**
-             * @description What the permission allows.
-             * @example Create and update products and change product status
-             */
-            description?: string;
-        };
-        ApiResponseListRoleResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["RoleResponse"][];
-        };
-        /** @description A role and the permission codes it grants. Roles cannot be created, renamed or deleted through the API. */
-        RoleResponse: {
-            /** Format: uuid */
-            id?: string;
-            /**
-             * @description Role name (uppercase).
-             * @example STAFF
-             */
-            name?: string;
-            /**
-             * @description Role description.
-             * @example Machine operations and inventory staff
-             */
-            description?: string | null;
-            /**
-             * @description Granted permission codes, sorted.
-             * @example [
-             *       "BATCH_CREATE",
-             *       "BATCH_READ",
-             *       "INVENTORY_READ"
-             *     ]
-             */
-            permissions?: string[];
-        };
-        ApiResponseRoleResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["RoleResponse"];
-        };
-        /** @description The complete new permission set of the role (replaces the old one). An empty list is allowed (role without access). Unknown or duplicate codes are rejected; the ADMIN role must keep PERMISSION_MANAGE and USER_WRITE. */
-        ReplaceRolePermissionsRequest: {
-            /** @description Permission codes; no duplicates. */
-            permissions: string[];
-        };
         ApiResponseTelemetryPageResponse: {
             /** Format: date-time */
             timestamp?: string;
@@ -4183,7 +4440,7 @@ export interface components {
              */
             id: string;
             /**
-             * @description MACHINE: the reported eventType (DISPENSE_ACCEPTED, FAULT, BOOT, unknown types too), STATUS_ONLINE or STATUS_OFFLINE; BACKEND: BACKEND_DISPENSE_FAILED, BACKEND_DISPENSE_LATE_SUCCESS, BACKEND_DISPENSE_MULTIPLE_BOWLS, BACKEND_MAINTENANCE_ENTERED, BACKEND_REBOOT_DETECTED.
+             * @description MACHINE: the reported eventType (DISPENSE_ACCEPTED, FAULT, BOOT, unknown types too), STATUS_ONLINE or STATUS_OFFLINE; BACKEND: BACKEND_DISPENSE_FAILED, BACKEND_DISPENSE_LATE_SUCCESS, BACKEND_DISPENSE_MULTIPLE_BOWLS, BACKEND_MAINTENANCE_ENTERED, BACKEND_REBOOT_DETECTED, ACTIVATED_BY_WORK_ORDER.
              * @example DISPENSE_ABORTED
              */
             eventType: string;
@@ -4410,6 +4667,8 @@ export interface components {
             workOrderId?: string | null;
             /** @description Issue #66: its code, e.g. WO-20261113-K7QF; null if none. */
             workOrderCode?: string | null;
+            /** @description Issue #110: the restock suggestion of a LOW_STOCK alert; null for other types. */
+            details?: components["schemas"]["LowStockDetails"];
         };
         ApiResponseAlertResponse: {
             /** Format: date-time */
@@ -4494,6 +4753,26 @@ export interface components {
              * @description Creation instant, UTC.
              */
             createdAt: string;
+            /**
+             * @description Issue #106: what happened. SYSTEM: a row from before types existed.
+             * @enum {string}
+             */
+            type: "ALERT" | "CUSTOMER_REPORT" | "BATCH_SPOILAGE_SUSPECTED" | "REFUND_CANDIDATE" | "LATE_SUCCESS_AFTER_REFUND" | "WORK_ORDER_ASSIGNED" | "WORK_ORDER_UNASSIGNED" | "WORK_ORDER_UPDATED" | "WORK_ORDER_CANCELLED" | "WORK_ORDER_DUE_SOON" | "WORK_ORDER_OVERDUE" | "WORK_ORDER_SYSTEM_CREATED" | "WORK_ORDER_TASK_ADDED" | "WORK_ORDER_ACCEPTED" | "WORK_ORDER_DECLINED" | "WORK_ORDER_DONE" | "WORK_ORDER_SUBMITTED" | "WORK_ORDER_REVIEW_REMINDER" | "WORK_ORDER_APPROVED" | "WORK_ORDER_REJECTED" | "COLUMN_OPEN_TOO_LONG" | "COMMAND_ATTENTION" | "PLAN_SKIPPED" | "SYSTEM";
+            /**
+             * @description Issue #106: what targetId identifies.
+             * @enum {string|null}
+             */
+            targetType?: "ALERT" | "WORK_ORDER" | "CUSTOMER_REPORT" | "PAYMENT" | "ORDER" | "MACHINE" | "MAINTENANCE_PLAN" | "MAINTENANCE_COMMAND" | null;
+            /**
+             * Format: uuid
+             * @description Issue #106: id of the target.
+             */
+            targetId?: string | null;
+            /**
+             * @description Issue #106: web page to open, for the reader's role: holders of WORK_ORDER_MANAGE get the Admin page, others the Staff page. null when that role has no page for it (then only mark it read).
+             * @example /admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11
+             */
+            actionPath?: string | null;
         };
         ApiResponseUnreadCountResponse: {
             /** Format: date-time */
@@ -4577,34 +4856,41 @@ export interface components {
              */
             version: number;
         };
-        /** @description A maintenance command for one column. RESET is not accepted here (POST /api/v1/machines/{machineId}/reset). Unknown fields are rejected. */
+        /** @description A control of one column (issue #118). Stock changes only through what is entered when a gate is closed, once the machine confirms. RESET is not accepted here (POST /api/v1/machines/{machineId}/reset); REMOVE_ITEM is 400 OPERATION_RETIRED. Unknown fields are rejected. */
         CreateMaintenanceCommandRequest: {
             /**
-             * @example REMOVE_ITEM
+             * @example CLOSE_ALL
              * @enum {string}
              */
-            operation: "REMOVE_ITEM" | "EMPTY_COLUMN" | "CLOSE_COLUMN" | "OPEN_REFILL" | "CLOSE_REFILL";
+            operation: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE";
             /**
-             * @description REMOVE_ITEM and EMPTY_COLUMN: issue #93, derived from the work order task (EXPIRED, DISPENSE_FAILED, DAMAGED; EMPTY_COLUMN: RESTOCK in a RESTOCK work order, else INSPECTION); optional, a different value is 400 REASON_MISMATCH. Required under a work order started before tasks existed. CLOSE_COLUMN inherits reason and note from its EMPTY_COLUMN (sending them: 400), except when the column was reported open without one (then required). Not allowed otherwise.
-             * @example DAMAGED
+             * Format: int32
+             * @description CLOSE_ALL: required, the bowls taken out (the head first). CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise.
+             * @example 3
+             */
+            removedCount?: number | null;
+            /**
+             * @description Why the bowls were taken out; only with removedCount > 0. Left out: the hint of the task, DISPENSE_FAILED for CLEAR_JAM, else RESTOCK in a RESTOCK work order and INSPECTION otherwise. Required under a work order started before tasks existed.
+             * @example EXPIRED
              * @enum {string|null}
              */
-            reason?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "OTHER" | null;
-            /** @description Optional, at most 500 characters; required when reason is OTHER and for a REMOVE_DAMAGED task. Blank means none. */
+            reason?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "BATCH_BLOCKED" | "OTHER" | null;
+            /** @description Optional, at most 500 characters; required when reason is OTHER. Blank means none. */
             note?: string | null;
+            /** @description Issues #116, #118, CLOSE_LOWER only, instead of removedCount: the jammed bowl was given to the customer of this order; once the machine confirms (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Discarded instead: removedCount 1, the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order. */
+            handedToCustomer?: components["schemas"]["HandedToCustomer"];
+            /** @description Issue #124, CLOSE_LOWER: the same as removedCount and reason, as one object; with them: 400. */
+            removed?: components["schemas"]["RemovedBowls"];
+            /** @description CLOSE_UPPER only, may be left out or empty: the bowls loaded per restock line of this slot, in loading order (403 without RESTOCK_EXECUTE). */
+            loads?: components["schemas"]["MaintenanceLoadInput"][] | null;
             /**
              * Format: uuid
-             * @description REMOVE_ITEM only, optional: must be the current head bowl of the column (409 NOT_HEAD_ITEM otherwise).
-             */
-            inventoryItemId?: string | null;
-            /**
-             * Format: uuid
-             * @description Issue #89, required: the IN_PROGRESS work order of this machine assigned to the caller (missing: 400 WORK_ORDER_REQUIRED; not the assignee: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS).
+             * @description Issue #89, required: the IN_PROGRESS work order of this machine; the caller is its assignee or a manager (missing: 400 WORK_ORDER_REQUIRED; neither: 404; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS).
              */
             workOrderId: string;
             /**
              * Format: uuid
-             * @description Issue #93, optional: the task of this work order and slot the operation is for, when several fit (e.g. REMOVE_EXPIRED and REMOVE_DAMAGED). Without it the backend picks one. An operation no OPEN task allows is 409 OPERATION_NOT_IN_TASKS (CLOSE_COLUMN and CLOSE_REFILL are always allowed). REMOVE_DAMAGED needs a note (400 NOTE_REQUIRED).
+             * @description Issue #93, optional: the task of this work order and slot the control is used for, when several fit. Without it the backend picks one. An opening no OPEN task allows is 409 OPERATION_NOT_IN_TASKS; closing is always allowed.
              */
             taskId?: string | null;
         };
@@ -4614,7 +4900,7 @@ export interface components {
             message?: string;
             data?: components["schemas"]["MaintenanceCommandResponse"];
         };
-        /** @description A maintenance command and where it stands. Inventory changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #91: EMPTY_COLUMN never changes inventory (it opens the column), CLOSE_COLUMN removes the column's bowls. */
+        /** @description A column control and where it stands. Gates and stock changed only if status is COMPLETED, or RECONCILED with outcome DONE; issue #118: only closes change stock, by what the person entered. REMOVE_ITEM is history from before issue #118. */
         MaintenanceCommandResponse: {
             /** Format: uuid */
             id?: string;
@@ -4631,13 +4917,13 @@ export interface components {
             /** @description A or B; null for RESET. */
             slotCode?: string | null;
             /** @enum {string} */
-            operation?: "REMOVE_ITEM" | "EMPTY_COLUMN" | "CLOSE_COLUMN" | "OPEN_REFILL" | "CLOSE_REFILL" | "RESET";
+            operation?: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM";
             /** @enum {string} */
             status?: "PENDING" | "SENT" | "ACCEPTED" | "COMPLETED" | "FAILED" | "NEEDS_RECONCILIATION" | "RECONCILED";
             /** @enum {string|null} */
-            reason?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "OTHER" | null;
+            reason?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "BATCH_BLOCKED" | "OTHER" | null;
             note?: string | null;
-            /** @description REMOVE_ITEM: the head bowl when the command was created. */
+            /** @description REMOVE_ITEM (history only): the head bowl when the command was created. */
             targetItem?: components["schemas"]["MaintenanceTargetItem"];
             requestedBy?: components["schemas"]["MaintenanceActor"];
             /**
@@ -4658,11 +4944,11 @@ export interface components {
             acceptedAt?: string | null;
             /** Format: date-time */
             finishedAt?: string | null;
-            /** @description ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, HEAD_CHANGED, ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>] or a contract reason. */
+            /** @description ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, LOADS_NOT_POSSIBLE (issue #118: the batch or the column changed meanwhile), ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason. */
             failureReason?: string | null;
             /**
              * Format: int32
-             * @description Bowls taken out of inventory by this command.
+             * @description Issue #118: bowls taken out, as entered when the gate was closed; limited to the stock of the column when it took effect.
              */
             removedCount?: number | null;
             /** @enum {string|null} */
@@ -4672,21 +4958,28 @@ export interface components {
             reconciledAt?: string | null;
             /**
              * Format: uuid
-             * @description Issue #93: the work order task the command was done for; null under a work order started before tasks existed, or for a safety command (CLOSE_COLUMN, CLOSE_REFILL) or a restock-line OPEN_REFILL without a task.
+             * @description Issue #93: the work order task the command was done for; null under a work order started before tasks existed, or for a restock line or a close without a task.
              */
             taskId?: string | null;
             /**
              * Format: uuid
-             * @description Issue #91, CLOSE_COLUMN only: the EMPTY_COLUMN it finishes (reason and note inherited from it); null when the column was reported open at BOOT without an EMPTY_COLUMN.
+             * @description Closes only: the open they finish; null when the gate was reported open at BOOT or was closed already.
              */
             parentCommandId?: string | null;
             /**
              * Format: int32
-             * @description Issue #91, CLOSE_COLUMN only: bowls the machine's sensor counted while the column was open (informational; stacked bowls may count as one).
+             * @description CLOSE_LOWER and CLOSE_ALL: bowls the machine's sensor counted while the gate was open (informational; stacked bowls may count as one).
              */
             bowlCount?: number | null;
-            /** @description Issue #91: bowlCount and removedCount are both known and differ. Not blocking: shown in the work order review. */
-            bowlCountMismatch: boolean;
+            /** @description Issue #118: the sensor count, or the stock of the column, differs from what the person entered. Not blocking: to be checked on site. */
+            countMismatch: boolean;
+            /**
+             * Format: uuid
+             * @description The jammed bowl was given to the customer of this order (issue #116).
+             */
+            handedToOrderId?: string | null;
+            /** @description CLOSE_UPPER: what was loaded, in loading order; empty otherwise. */
+            loads?: components["schemas"]["MaintenanceLoad"][];
         };
         MaintenanceTargetItem: {
             /** Format: uuid */
@@ -4755,7 +5048,7 @@ export interface components {
             /** Format: int32 */
             totalPages?: number;
         };
-        /** @description A work order. version is sent back on edit, assign, unassign, cancel, checklist changes, approve and reject. */
+        /** @description A work order. version is sent back on edit, assign, unassign, cancel and checklist changes. */
         WorkOrderResponse: {
             /** Format: uuid */
             id?: string;
@@ -4769,14 +5062,19 @@ export interface components {
             machineId?: string;
             machineCode?: string;
             machineName?: string;
+            /**
+             * @description Issue #124: the machine status now (after a check-out: whether it sells again).
+             * @enum {string}
+             */
+            machineStatus?: "ACTIVE" | "INACTIVE" | "MAINTENANCE";
             title?: string;
             description?: string | null;
             /** @enum {string} */
             priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT";
             /** @enum {string} */
-            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
+            status?: "OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
             assignee?: components["schemas"]["WorkOrderUser"];
-            /** @description Issue #89: whether the assignee may operate the machine's columns (holds MAINTENANCE_COMMAND_EXECUTE). false warns that column work (remove, empty, refill gate, reconcile) is impossible under this work order, e.g. an ADMIN assignee; null when unassigned. */
+            /** @description Issue #89: whether the assignee may operate the machine's columns (holds MAINTENANCE_COMMAND_EXECUTE). false warns that the assignee cannot do column work (remove, empty, refill gate, reconcile); Staff and Admin both hold it since issue #104; null when unassigned. */
             canOperateMachine?: boolean | null;
             /** @description null = created by the system. */
             createdBy?: components["schemas"]["WorkOrderUser"];
@@ -4784,8 +5082,26 @@ export interface components {
             dueAt?: string | null;
             /** @description Due time passed while unfinished. */
             overdue?: boolean;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description Issue #109: when the current assignee accepted it.
+             */
+            acceptedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description = checkedInAt since issue #109.
+             */
             startedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Issue #109; null on work orders started before check-in existed.
+             */
+            checkedInAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Issue #109; null on work orders finished before check-out existed.
+             */
+            checkedOutAt?: string | null;
             /** Format: date-time */
             completedAt?: string | null;
             completedBy?: components["schemas"]["WorkOrderUser"];
@@ -4832,7 +5148,7 @@ export interface components {
             /** @description Issue #93: started before tasks existed; column operations need no task and the Staff chooses the reason. */
             legacyColumnScope?: boolean;
             /**
-             * @description Issue #91, cancel response only: columns of the machine still open (EMPTY_COLUMN done, CLOSE_COLUMN not); a warning, the cancel succeeded. null otherwise.
+             * @description Issue #91, cancel response only: columns of the machine with a gate still open (issue #118); a warning, the cancel succeeded. null otherwise.
              * @example [
              *       "A"
              *     ]
@@ -4893,6 +5209,8 @@ export interface components {
             restockLines?: components["schemas"]["RestockLineInput"][];
             /** @description Issue #93, optional (at most 20): per-slot tasks of the work order (slots of its machine; one per slot and type). With tasks the assignee must hold MAINTENANCE_COMMAND_EXECUTE (400 ASSIGNEE_CANNOT_OPERATE). */
             tasks?: components["schemas"]["WorkOrderTaskInput"][] | null;
+            /** @description Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId. */
+            selfAssign?: boolean | null;
         };
         ApiResponseWorkOrderResponse: {
             /** Format: date-time */
@@ -4917,22 +5235,16 @@ export interface components {
              */
             dueAt?: string | null;
         };
-        ApiResponseListWorkOrderEventResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["WorkOrderEventResponse"][];
-        };
         /** @description One history row of a work order (append-only). */
         WorkOrderEventResponse: {
             /** Format: uuid */
             id?: string;
             /** @enum {string} */
-            type?: "CREATED" | "ASSIGNED" | "UNASSIGNED" | "STARTED" | "COMPLETED" | "CANCELLED" | "UPDATED" | "NOTE" | "OVERDUE" | "ATTACHMENT_ADDED" | "ATTACHMENT_REMOVED" | "CHECKLIST_CHECKED" | "CHECKLIST_UNCHECKED" | "SUBMITTED" | "APPROVED" | "REJECTED" | "REVIEW_REMINDER" | "TASK_ADDED" | "TASK_REMOVED" | "TASK_DONE" | "TASK_SKIPPED" | "TASK_REOPENED";
+            type?: "CREATED" | "ASSIGNED" | "UNASSIGNED" | "STARTED" | "COMPLETED" | "CANCELLED" | "UPDATED" | "NOTE" | "OVERDUE" | "ATTACHMENT_ADDED" | "ATTACHMENT_REMOVED" | "CHECKLIST_CHECKED" | "CHECKLIST_UNCHECKED" | "SUBMITTED" | "APPROVED" | "REJECTED" | "REVIEW_REMINDER" | "TASK_ADDED" | "TASK_REMOVED" | "TASK_DONE" | "TASK_SKIPPED" | "TASK_REOPENED" | "ACCEPTED" | "DECLINED" | "CHECKED_IN" | "CHECKED_OUT" | "AUTO_APPROVED" | "TASK_INSPECTED" | "TASK_RESULT";
             /** @enum {string|null} */
-            statusBefore?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
+            statusBefore?: "OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
             /** @enum {string|null} */
-            statusAfter?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
+            statusAfter?: "OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED" | null;
             /** @description null = the system. */
             actor?: components["schemas"]["WorkOrderUser"];
             note?: string | null;
@@ -4957,21 +5269,8 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
-        /** @description Optional body. stopMachine only matters for INCIDENT (RESTOCK and MAINTENANCE always stop the machine). */
-        StartWorkOrderRequest: {
-            /** @description INCIDENT: put the machine in MAINTENANCE. Default false. */
-            stopMachine?: boolean | null;
-        };
         WorkOrderNoteRequest: {
             note: string;
-        };
-        CompleteWorkOrderRequest: {
-            /** @example Thay servo 2 */
-            resultNote: string;
-            /** @description Resolve the linked OPEN/ACKNOWLEDGED alerts. Default true. */
-            resolveLinkedAlerts?: boolean | null;
-            /** @description Issue #68, RESTOCK: a reason for each line whose loaded quantity differs from the planned one. */
-            lineVariances?: components["schemas"]["LineVariance"][];
         };
         CancelWorkOrderRequest: {
             reason: string;
@@ -4994,6 +5293,8 @@ export interface components {
             assigneeId?: string | null;
             /** Format: date-time */
             dueAt?: string | null;
+            /** @description Issue #109: true = the caller does it: created assigned to them and already ACCEPTED. Not together with assigneeId. */
+            selfAssign?: boolean | null;
         };
         ApiResponseRestockSuggestionResponse: {
             /** Format: date-time */
@@ -5008,7 +5309,7 @@ export interface components {
             machineCode?: string;
             /**
              * Format: int32
-             * @description LOW_STOCK threshold used: sellable at most this many is low.
+             * @description Threshold of the machine's slots that set none (issue #110); each slot carries the one it uses.
              */
             lowStockThreshold?: number;
             slots?: components["schemas"]["SlotSuggestion"][];
@@ -5020,7 +5321,10 @@ export interface components {
             /** Format: int32 */
             capacity?: number;
             slotStatus?: string;
-            refillGateOpen?: boolean;
+            lowerOpen?: boolean;
+            upperOpen?: boolean;
+            /** @description Issue #118: false: bowls in the column but none in the selling position (FEED_ONE). */
+            headReady?: boolean;
             /**
              * Format: int64
              * @description Bowls in the column (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED).
@@ -5045,10 +5349,36 @@ export interface components {
             suggestedAction?: "NONE" | "LOAD" | "EMPTY_THEN_LOAD";
             /**
              * Format: int32
-             * @description Capacity minus the bowls left after the suggested action.
+             * @description Refill target minus the bowls left after the suggested action.
              */
             suggestedLoadQuantity?: number;
             openAlerts?: string[];
+            /**
+             * Format: int32
+             * @description Issue #110: effective low-stock threshold of the slot.
+             */
+            lowStockThreshold?: number;
+            /**
+             * Format: int32
+             * @description Issue #110: effective refill target of the slot.
+             */
+            refillTarget?: number;
+            /** @description Issue #110: product to load: currentProduct, or the last one an empty column held; null when none was. */
+            suggestedProduct?: components["schemas"]["CurrentProduct"];
+            /**
+             * Format: uuid
+             * @description Issue #110: its batch expiring first (after today) with enough bowls left, else the one with the most; null when nothing is to be loaded or no batch is left.
+             */
+            suggestedBatchId?: string | null;
+            suggestedBatchCode?: string | null;
+            suggestedBatch?: components["schemas"]["SuggestedBatch"];
+            /** @description No batch has enough bowls left for suggestedLoadQuantity. */
+            batchShort?: boolean;
+            /**
+             * Format: int64
+             * @description Issue #114: bowls of a batch taken off sale; they have to come out first.
+             */
+            saleBlockedCount?: number;
         };
         CurrentProduct: {
             /** Format: uuid */
@@ -5093,6 +5423,11 @@ export interface components {
              * @example 6
              */
             plannedQuantity: number;
+            /**
+             * Format: uuid
+             * @description Issue #128, optional: the batch Staff loads for this line (of its product, not expired, not off sale). Left out: the FEFO default when loading.
+             */
+            batchId?: string | null;
         };
         ApiResponseRestockLineResponse: {
             /** Format: date-time */
@@ -5118,6 +5453,16 @@ export interface components {
             loadedQuantity?: number;
             varianceReason?: string | null;
             loads?: components["schemas"]["RestockLoad"][];
+            /**
+             * Format: uuid
+             * @description Issue #128: the batch to load: the one the Administrator chose, else the FEFO default; null when no batch can be loaded.
+             */
+            batchId?: string | null;
+            batchCode?: string | null;
+            /** Format: date-time */
+            batchExpiresAt?: string | null;
+            /** @description Issue #128: true = chosen for this line (Staff loads it); false = the FEFO default. */
+            batchChosen?: boolean;
         };
         RestockLoad: {
             /** Format: uuid */
@@ -5143,11 +5488,19 @@ export interface components {
             plannedQuantity?: number | null;
             /** Format: uuid */
             productId?: string | null;
+            /**
+             * Format: uuid
+             * @description Issue #128: the batch to load; null clears the choice (FEFO default), left out keeps it. A new productId without batchId clears it.
+             */
+            batchId?: string | null;
         };
         /** @description Bowls physically loaded into the line's column from one batch. */
         RestockLoadRequest: {
-            /** Format: uuid */
-            batchId: string;
+            /**
+             * Format: uuid
+             * @description Issue #128: left out = the line's batch (chosen, else the FEFO default). Another batch than the chosen one: 409 BATCH_NOT_LINE_BATCH.
+             */
+            batchId?: string | null;
             /**
              * Format: int32
              * @example 4
@@ -5205,13 +5558,6 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
         };
-        /** @description Issue #68: why a restock line was loaded with another quantity than planned. */
-        LineVariance: {
-            /** Format: uuid */
-            lineId: string;
-            /** @example Lô mới chỉ có 4 tô */
-            reason: string;
-        };
         ApiResponseMaintenancePlanPageResponse: {
             /** Format: date-time */
             timestamp?: string;
@@ -5241,6 +5587,11 @@ export interface components {
             instructions?: string | null;
             /** Format: int32 */
             intervalDays?: number;
+            /**
+             * @description Issue #128: DAILY, WEEKLY, MONTHLY or YEARLY by the calendar; null: every intervalDays.
+             * @enum {string|null}
+             */
+            repeatUnit?: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY" | null;
             /** Format: int32 */
             leadDays?: number;
             /** @example 17:00 */
@@ -5262,6 +5613,25 @@ export interface components {
             checklist?: components["schemas"]["PlanChecklistItemResponse"][];
             /** @description Issue #93: task templates copied into every generated work order (empty = none). */
             tasks?: components["schemas"]["PlanTaskResponse"][];
+            /** @description Issue #101: the plan has no default assignee, or the one it has may no longer receive its work orders (inactive, or missing WORK_ORDER_EXECUTE, or MAINTENANCE_COMMAND_EXECUTE when the plan has tasks): its work orders are generated unassigned until it is changed. */
+            needsAssignee?: boolean;
+            /**
+             * Format: date-time
+             * @description Issue #101: when the next work order will be created: nextDueDate - leadDays at 00:00 in the business zone, or now when the occurrence is already due and has no work order yet; null for an inactive plan or while the occurrence's work order is unfinished.
+             */
+            generationAt?: string | null;
+            /**
+             * @description Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED (no work order). Null until the first attempt.
+             * @enum {string|null}
+             */
+            lastGenerationNote?: "GENERATED" | "MACHINE_INACTIVE" | "PLAN_HAS_OPEN_WORK_ORDER" | "OCCURRENCE_ALREADY_GENERATED" | "ASSIGNEE_NOT_VALID" | null;
+            /**
+             * Format: date-time
+             * @description Issue #101: when lastGenerationNote was recorded.
+             */
+            lastGenerationAt?: string | null;
+            /** @description Issue #101: the work order this request created (create, update, activate of a due plan); null otherwise and in every read. */
+            generatedWorkOrder?: components["schemas"]["PlanWorkOrder"];
             /** Format: int64 */
             version?: number;
             /** Format: date-time */
@@ -5290,9 +5660,15 @@ export interface components {
             instructions?: string | null;
             /**
              * Format: int32
+             * @description Every N days; required without repeatUnit. With repeatUnit it is stored as 1 / 7 / 30 / 365.
              * @example 7
              */
-            intervalDays: number;
+            intervalDays?: number | null;
+            /**
+             * @description Issue #128: repeat by the calendar (MONTHLY 31/01 -> 28/02). Other values: 400 fieldErrors.repeatUnit.
+             * @enum {string|null}
+             */
+            repeatUnit?: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY" | null;
             /**
              * Format: int32
              * @description Days before the due date the work order is created; < intervalDays. Default 0.
@@ -5312,12 +5688,12 @@ export interface components {
             priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT" | null;
             /**
              * Format: uuid
-             * @description An ACTIVE user holding WORK_ORDER_EXECUTE.
+             * @description Issue #101: required (400 DEFAULT_ASSIGNEE_REQUIRED). The Staff member who receives every generated work order: an ACTIVE user holding WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID).
              */
-            defaultAssigneeId?: string | null;
+            defaultAssigneeId: string;
             /**
              * Format: date
-             * @description Today or later; default today + intervalDays.
+             * @description Today or later; default today + intervalDays (a 7-day plan then creates its first work order in 7 - leadDays days). A plan that is due at once (firstDueDate - leadDays <= today) creates its work order in this request.
              * @example 2026-11-20
              */
             firstDueDate?: string | null;
@@ -5343,8 +5719,16 @@ export interface components {
             version: number;
             title?: string | null;
             instructions?: string | null;
-            /** Format: int32 */
+            /**
+             * Format: int32
+             * @description Issue #128: sent without repeatUnit, the plan repeats every N days (repeatUnit cleared).
+             */
             intervalDays?: number | null;
+            /**
+             * @description Issue #128: repeat by the calendar; intervalDays then 1 / 7 / 30 / 365.
+             * @enum {string|null}
+             */
+            repeatUnit?: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY" | null;
             /** Format: int32 */
             leadDays?: number | null;
             /**
@@ -5354,21 +5738,18 @@ export interface components {
             dueTime?: string | null;
             /** @enum {string|null} */
             priority?: "LOW" | "NORMAL" | "HIGH" | "URGENT" | null;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description An ACTIVE user holding WORK_ORDER_EXECUTE, and MAINTENANCE_COMMAND_EXECUTE when the plan has tasks (400 DEFAULT_ASSIGNEE_NOT_VALID).
+             */
             defaultAssigneeId?: string | null;
-            /** @description true: no default assignee. */
+            /** @description Issue #101: true is refused (400 DEFAULT_ASSIGNEE_REQUIRED): the default assignee can be changed, not cleared. */
             clearDefaultAssignee?: boolean | null;
             /**
              * Format: date
              * @description Today or later.
              */
             nextDueDate?: string | null;
-        };
-        ApiResponseListPlanWorkOrderResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["PlanWorkOrderResponse"][];
         };
         /** @description A work order generated by the plan (history of the plan). */
         PlanWorkOrderResponse: {
@@ -5393,7 +5774,7 @@ export interface components {
         };
         RefundPaymentRequest: {
             /** @enum {string} */
-            reason: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+            reason: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
             /**
              * @description Bank transfer reference, surrounding spaces stripped; one transfer can be recorded once.
              * @example FT26317123456789
@@ -5413,7 +5794,7 @@ export interface components {
             refundedAt?: string;
             refundedBy?: components["schemas"]["RefundActorResponse"];
             /** @enum {string} */
-            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
             /** @description Bank transfer reference of the refund. */
             transferReference?: string;
             note?: string;
@@ -5450,7 +5831,7 @@ export interface components {
             refundedAt?: string;
             refundedBy?: components["schemas"]["RefundActorResponse"];
             /** @enum {string} */
-            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
             transferReference?: string;
             note?: string;
             order?: components["schemas"]["RefundOrderResponse"];
@@ -5534,7 +5915,7 @@ export interface components {
         };
         ReasonTotal: {
             /** @enum {string} */
-            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
             /** Format: int64 */
             count?: number;
             totalAmount?: number;
@@ -5548,7 +5929,7 @@ export interface components {
             refundedAt?: string;
             refundedBy?: components["schemas"]["RefundActorResponse"];
             /** @enum {string} */
-            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+            reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
             transferReference?: string;
             note?: string;
         };
@@ -5559,32 +5940,46 @@ export interface components {
             data?: components["schemas"]["ReportFormResponse"];
         };
         ReportFormResponse: {
+            /**
+             * @description Always MACHINE (issue #114).
+             * @enum {string}
+             */
+            kind?: "MACHINE";
             machineName?: string;
             machineCode?: string;
-            types?: ("PAID_NOT_RECEIVED" | "PRODUCT_QUALITY" | "MACHINE_FAULT" | "OTHER")[];
+            types?: ("PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER")[];
+            /** @description Per type the fields that must be filled in. */
+            requiredFields?: {
+                [key: string]: string[];
+            };
+            /** @description Text the customer accepts with consent = true. */
+            consentText?: string;
             /** Format: int32 */
             maxPhotos?: number;
             /** Format: int32 */
             maxPhotoBytes?: number;
         };
         PublicReportRequest: {
-            /** @enum {string} */
-            type: "PAID_NOT_RECEIVED" | "PRODUCT_QUALITY" | "MACHINE_FAULT" | "OTHER";
             /**
-             * @description ORD-yyyyMMdd-XXXXXXXX (case-insensitive); required for PAID_NOT_RECEIVED.
-             * @example ORD-20261114-K7QF2M9A
+             * @description A type of the order form is 400 REPORT_TYPE_NOT_ALLOWED.
+             * @enum {string}
+             */
+            type: "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
+            /**
+             * @deprecated
+             * @description Ignored since issue #114: reports about an order use the link of the order.
              */
             orderCode?: string | null;
-            /** @description Required except for PAID_NOT_RECEIVED; control characters are removed. */
-            description?: string | null;
+            /** @description Control characters are removed. */
+            description: string;
             contactName?: string | null;
             /**
-             * @description ^(0|\+84)[0-9]{9,10}$; phone or email is required for PAID_NOT_RECEIVED and PRODUCT_QUALITY.
+             * @description Optional; ^(0|\+84)[0-9]{9,10}$.
              * @example 0901234567
              */
             contactPhone?: string | null;
             contactEmail?: string | null;
-            /** @description Must be true: the customer accepted the privacy notice. */
+            /** @description Must be true: the customer accepted consentText of the form. */
             consent: boolean;
             /** @description Honeypot: leave empty. A filled value is accepted silently and nothing is stored. */
             website?: string | null;
@@ -5609,8 +6004,13 @@ export interface components {
         ReportLinkResponse: {
             /** Format: uuid */
             machineId?: string;
-            /** @example https://staging.freshvend.vn/report/Q2x9…?order=ORD-20261114-K7QF2M9A */
+            /** @example https://staging.freshvend.vn/report/o/Q2x9… */
             url?: string;
+            /**
+             * Format: date-time
+             * @description Issue #113: end of an order link (7 days after the order), UTC; null for a machine link.
+             */
+            expiresAt?: string | null;
         };
         ApiResponseCustomerReportPageResponse: {
             /** Format: date-time */
@@ -5634,7 +6034,7 @@ export interface components {
             id?: string;
             code?: string;
             /** @enum {string} */
-            type?: "PAID_NOT_RECEIVED" | "PRODUCT_QUALITY" | "MACHINE_FAULT" | "OTHER";
+            type?: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
             /** @enum {string} */
             status?: "NEW" | "IN_REVIEW" | "RESOLVED" | "REJECTED";
             /** @enum {string} */
@@ -5648,11 +6048,18 @@ export interface components {
             contact?: components["schemas"]["ReportContactResponse"];
             workOrder?: components["schemas"]["ReportWorkOrderResponse"];
             /** @enum {string} */
-            resolution?: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE";
+            resolution?: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE" | "DELIVERED_MANUALLY";
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
             resolvedAt?: string;
+            /**
+             * Format: int64
+             * @description Issue #113: later submissions for the same order; they are not listed on their own.
+             */
+            followUpCount?: number;
+            /** @description Issue #114: always masked in a list. */
+            bank?: components["schemas"]["ReportBankResponse"];
         };
         /** @description Customer contact. Masked (090****567, a***@example.com) in lists and for callers without CUSTOMER_REPORT_MANAGE. */
         ReportContactResponse: {
@@ -5666,7 +6073,7 @@ export interface components {
             id?: string;
             code?: string;
             /** @enum {string} */
-            status?: "OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
+            status?: "OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
         };
         ApiResponseCustomerReportDetailResponse: {
             /** Format: date-time */
@@ -5679,7 +6086,7 @@ export interface components {
             id?: string;
             code?: string;
             /** @enum {string} */
-            type?: "PAID_NOT_RECEIVED" | "PRODUCT_QUALITY" | "MACHINE_FAULT" | "OTHER";
+            type?: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
             /** @enum {string} */
             status?: "NEW" | "IN_REVIEW" | "RESOLVED" | "REJECTED";
             /** @enum {string} */
@@ -5689,17 +6096,17 @@ export interface components {
             machineCode?: string;
             machineName?: string;
             description?: string;
-            /** @description The order code as typed (normalised). */
+            /** @description The order code as typed (normalised), or the code of the order of the link. */
             orderCodeInput?: string;
             /** @description The verified order; null when not found or not checked. */
             order?: components["schemas"]["ReportOrderResponse"];
-            /** @description PRODUCT_QUALITY with a COMPLETED order: the batch of the sold bowl. */
+            /** @description WRONG_ITEM and SPOILED_FRUIT: the batch of the sold bowl. */
             batch?: components["schemas"]["ReportBatchResponse"];
             contact?: components["schemas"]["ReportContactResponse"];
             photos?: components["schemas"]["ReportPhotoResponse"][];
             workOrder?: components["schemas"]["ReportWorkOrderResponse"];
             /** @enum {string} */
-            resolution?: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE";
+            resolution?: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE" | "DELIVERED_MANUALLY";
             resolutionNote?: string;
             resolvedBy?: components["schemas"]["ReportActorResponse"];
             /** Format: date-time */
@@ -5708,6 +6115,29 @@ export interface components {
             createdAt?: string;
             /** Format: date-time */
             updatedAt?: string;
+            /**
+             * Format: uuid
+             * @description Issue #113: set on a follow-up: the report it belongs to.
+             */
+            parentReportId?: string | null;
+            /** @description Issue #113: later submissions for the same order, oldest first. */
+            followUps?: components["schemas"]["ReportFollowUpResponse"][];
+            /**
+             * @description Issue #114: null for a report from before the two forms.
+             * @enum {string|null}
+             */
+            form?: "ORDER" | "MACHINE" | null;
+            /** @description Issue #114: the column the sold bowl came from. */
+            slot?: components["schemas"]["ReportSlotResponse"];
+            /** @description Issue #114: in full for PAYMENT_REFUND holders; null without one or once deleted. */
+            bank?: components["schemas"]["ReportBankResponse"];
+            /**
+             * Format: date-time
+             * @description Issue #114: when the bank details were deleted (30 days after the report was closed or the order refunded).
+             */
+            bankPurgedAt?: string | null;
+            /** @description Issue #114: null when the report has no batch. */
+            sameBatchReports?: components["schemas"]["SameBatchReportsResponse"];
         };
         ReportOrderResponse: {
             /** Format: uuid */
@@ -5723,6 +6153,9 @@ export interface components {
             productName?: string;
             /** Format: date-time */
             expiresAt?: string;
+            /** Format: uuid */
+            productId?: string;
+            saleBlocked?: boolean;
         };
         ReportPhotoResponse: {
             /** Format: uuid */
@@ -5742,7 +6175,8 @@ export interface components {
         };
         ReportDecisionRequest: {
             /** @enum {string} */
-            resolution: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE";
+            resolution: "REFUNDED" | "FIXED" | "NO_ACTION_NEEDED" | "SPAM" | "DUPLICATE" | "DELIVERED_MANUALLY";
+            /** @description Required to reject (issue #114). */
             note?: string | null;
         };
         /** @description Issue #74: the open customer report of the order (oldest), contact masked; the full contact is in the report detail. */
@@ -5754,6 +6188,8 @@ export interface components {
             contactName?: string;
             contactPhone?: string;
             contactEmail?: string;
+            /** @description Issue #114: the account the customer wants the money on; null without one. */
+            bank?: components["schemas"]["ReportBankResponse"];
         };
         WorkOrderLinkedReport: {
             /** Format: uuid */
@@ -5823,7 +6259,7 @@ export interface components {
             /** Format: int64 */
             info?: number;
         };
-        /** @description open = OPEN or ASSIGNED, inProgress = IN_PROGRESS, overdue = OPEN / ASSIGNED / IN_PROGRESS past due, assignedToMe = unfinished (PENDING_REVIEW included) assigned to the caller. */
+        /** @description open = OPEN, ASSIGNED or ACCEPTED (not started), inProgress = IN_PROGRESS, overdue = any of them past due, assignedToMe = unfinished and assigned to the caller. */
         WorkOrders: {
             /** Format: int64 */
             open?: number;
@@ -5835,11 +6271,11 @@ export interface components {
             assignedToMe?: number;
             /**
              * Format: int64
-             * @description Issue #82: submitted work orders waiting for review (not overdue for Staff; counted in assignedToMe).
+             * @description Always 0 since issue #109 (no review step); kept for older clients.
              */
             pendingReview?: number;
         };
-        /** @description Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= the low-stock threshold; blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today. */
+        /** @description Machines not INACTIVE, health-check predicates: lowStockSlots = ACTIVE slots with sellable bowls <= their effective low-stock threshold (slot, else machine, else system default); blockedSlots = slots in ERROR or whose head bowl is DISPENSE_FAILED; bowlsExpiringToday = physical unexpired bowls that expire before the end of today. */
         Stock: {
             /** Format: int64 */
             lowStockSlots?: number;
@@ -5910,7 +6346,7 @@ export interface components {
             netSales?: number;
             /**
              * Format: int64
-             * @description Refunds of delivered orders (PRODUCT_QUALITY / OTHER on completed orders) by refunded_at in range.
+             * @description Refunds of delivered orders (PRODUCT_QUALITY / WRONG_ITEM / SPOILED_FRUIT / OTHER on completed orders) by refunded_at in range.
              */
             deliveredRefunds?: number;
             /**
@@ -6227,27 +6663,11 @@ export interface components {
             required?: boolean;
             photoRequired?: boolean;
         };
-        /** @description Issue #82: send a PENDING_REVIEW work order back to the assignee. */
-        RejectWorkOrderRequest: {
-            /**
-             * Format: int64
-             * @description The version the reviewer looked at (stale: 409 STALE_VERSION).
-             */
-            version: number;
-            /** @example Ảnh tại máy không thấy mã máy, chụp lại */
-            reason: string;
-        };
         /** @description Issue #82: tick or untick a checklist item. */
         CheckChecklistItemRequest: {
             checked: boolean;
             /** @example Đã lau sạch */
             note?: string | null;
-        };
-        ApiResponseListWorkOrderAttachmentResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["WorkOrderAttachmentResponse"][];
         };
         /** @description Issue #82: a photo of a work order. url and thumbnailUrl are signed read-only links that expire after a few minutes: list again for fresh ones. */
         WorkOrderAttachmentResponse: {
@@ -6256,7 +6676,7 @@ export interface components {
             /** Format: uuid */
             workOrderId?: string;
             /** @enum {string} */
-            phase?: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST";
+            phase?: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST" | "CHECK_IN" | "CHECK_OUT";
             /**
              * Format: uuid
              * @description Set for phase CHECKLIST.
@@ -6277,7 +6697,7 @@ export interface components {
             width?: number;
             /** Format: int32 */
             height?: number;
-            /** @description Signals for the reviewer; never block a submission. */
+            /** @description Signals about the photo; they never block anything. */
             flags?: ("CAPTURE_TIME_MISSING" | "CAPTURE_TIME_MISMATCH" | "DUPLICATE_PHOTO")[];
             /** @description The attachment of another work order with the same image (flag DUPLICATE_PHOTO). */
             duplicateOf?: components["schemas"]["DuplicateOf"];
@@ -6299,87 +6719,6 @@ export interface components {
             message?: string;
             data?: components["schemas"]["WorkOrderAttachmentResponse"];
         };
-        /** @description Issue #82: approve a PENDING_REVIEW work order. */
-        ApproveWorkOrderRequest: {
-            /**
-             * Format: int64
-             * @description The version the reviewer looked at (stale: 409 STALE_VERSION).
-             */
-            version: number;
-            /** @example Ảnh rõ, đúng máy */
-            note?: string | null;
-        };
-        ApiResponseWorkOrderReviewResponse: {
-            /** Format: date-time */
-            timestamp?: string;
-            message?: string;
-            data?: components["schemas"]["WorkOrderReviewResponse"];
-        };
-        /** @description Issue #82: everything a reviewer needs to approve or reject a work order. */
-        WorkOrderReviewResponse: {
-            /** @description The work order: result note, linked alerts (current state), restock summary, checklist, review fields. */
-            workOrder?: components["schemas"]["WorkOrderResponse"];
-            /** @description Checklist items with their CHECKLIST photos. */
-            checklist?: components["schemas"]["ReviewChecklistItem"][];
-            attachments?: components["schemas"]["AttachmentGroups"];
-            /** @description Evidence rules not met now (code -> what is missing); empty when a submit would pass them. */
-            missingEvidence?: {
-                [key: string]: string;
-            };
-            machineActivity?: components["schemas"]["MachineActivity"];
-            /** @description Earlier rejections, oldest first. */
-            previousRejections?: components["schemas"]["Rejection"][];
-            /** @description Issue #93: the tasks with their progress, skip reasons and commands (summary in workOrder.taskSummary). */
-            tasks?: components["schemas"]["WorkOrderTaskResponse"][];
-        };
-        ReviewChecklistItem: {
-            item?: components["schemas"]["WorkOrderChecklistItemResponse"];
-            photos?: components["schemas"]["WorkOrderAttachmentResponse"][];
-        };
-        AttachmentGroups: {
-            atMachine?: components["schemas"]["WorkOrderAttachmentResponse"][];
-            before?: components["schemas"]["WorkOrderAttachmentResponse"][];
-            after?: components["schemas"]["WorkOrderAttachmentResponse"][];
-            checklist?: components["schemas"]["WorkOrderAttachmentResponse"][];
-        };
-        /** @description What the machine reported while the work order was worked on: from the first start to the last submission (to = null: still being worked on, everything so far). At most 200 rows of each list. */
-        MachineActivity: {
-            /**
-             * Format: date-time
-             * @description First start; null when never started.
-             */
-            from?: string | null;
-            /** Format: date-time */
-            to?: string | null;
-            maintenanceCommands?: components["schemas"]["MaintenanceCommandActivity"][];
-            machineEvents?: components["schemas"]["MachineEventActivity"][];
-        };
-        MaintenanceCommandActivity: {
-            /** Format: uuid */
-            id?: string;
-            commandCode?: string;
-            operation?: string;
-            status?: string;
-            slotCode?: string | null;
-            reason?: string | null;
-            /** Format: int32 */
-            removedCount?: number | null;
-            /** Format: date-time */
-            createdAt?: string;
-            /** Format: date-time */
-            finishedAt?: string | null;
-        };
-        MachineEventActivity: {
-            eventType?: string;
-            /** Format: date-time */
-            createdAt?: string;
-        };
-        Rejection: {
-            reviewer?: components["schemas"]["WorkOrderUser"];
-            reason?: string;
-            /** Format: date-time */
-            rejectedAt?: string;
-        };
         ApiResponseListWorkOrderTaskResponse: {
             /** Format: date-time */
             timestamp?: string;
@@ -6397,7 +6736,12 @@ export interface components {
             /** @example A */
             slotCode?: string;
             /** @enum {string} */
-            type?: "REMOVE_EXPIRED" | "REMOVE_JAMMED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "GATE_SERVICE";
+            type?: "REFILL" | "REMOVE_EXPIRED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "REMOVE_JAMMED" | "GATE_SERVICE" | "REMOVE" | "CLEAR_JAM";
+            /**
+             * @description Issue #125: BATCH_BLOCKED on a REMOVE_DAMAGED task of a batch taken off sale (no inspection); else null.
+             * @enum {string|null}
+             */
+            reasonHint?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "BATCH_BLOCKED" | "OTHER" | null;
             /** @enum {string} */
             status?: "OPEN" | "DONE" | "SKIPPED";
             instructions?: string | null;
@@ -6408,7 +6752,7 @@ export interface components {
             removedCount?: number;
             /**
              * Format: int64
-             * @description Bowls still in scope (expired / DISPENSE_FAILED / physical); null for REMOVE_DAMAGED and GATE_SERVICE.
+             * @description Bowls still in scope (expired / off sale / DISPENSE_FAILED / every bowl); null when only the Staff can tell (REFILL, damaged bowls).
              */
             remaining?: number | null;
             /**
@@ -6416,11 +6760,36 @@ export interface components {
              * @enum {string|null}
              */
             headStatus?: "AVAILABLE" | "RESERVED" | "SOLD" | "EXPIRED" | "REMOVED" | "DISPENSE_FAILED" | null;
-            /** @description REMOVE_EXPIRED / REMOVE_JAMMED: an in-scope bowl sits behind a bowl out of scope, so REMOVE_ITEM cannot reach it; add an EMPTY_COLUMN task. */
-            requiresEmptyColumn?: boolean;
-            /** @description Maintenance command operations the command endpoint would accept for this task right now (empty when none). */
-            allowedOperations?: ("REMOVE_ITEM" | "EMPTY_COLUMN" | "CLOSE_COLUMN" | "OPEN_REFILL" | "CLOSE_REFILL" | "RESET")[];
-            /** @description Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, COLUMN_OPEN, REFILL_GATE_OPEN, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, HEAD_NOT_IN_SCOPE. */
+            /** @description Issue #118: the lower gate of the column is open. */
+            lowerOpen?: boolean;
+            /** @description Issue #118: the upper gate of the column is open. */
+            upperOpen?: boolean;
+            /** @description Issue #118: false when the column holds bowls but none lies in the selling position: FEED_ONE is needed. */
+            headReady?: boolean;
+            /** @description Issue #125: finished through POST .../result (REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN). */
+            needsResult?: boolean;
+            /**
+             * Format: int32
+             * @description Issue #125: OPEN, the count the result is compared with, computed now (expired bowls, the inspected count, bowls of the blocked batch, every removable bowl); DONE through a result: the value it was compared with. null for the other types, and before the inspection.
+             */
+            expectedCount?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #125: the count of the result.
+             */
+            reportedCount?: number | null;
+            resultNote?: string | null;
+            /**
+             * Format: int32
+             * @description Issue #125, REMOVE_DAMAGED: the damaged bowls recorded by the inspection.
+             */
+            inspectedCount?: number | null;
+            inspectionNote?: string | null;
+            /** @description Issue #125: the sensor counted another number than the result (information only). */
+            countMismatch?: boolean;
+            /** @description Column controls the command endpoint would accept on this column right now (empty when none). */
+            allowedOperations?: ("OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM")[];
+            /** @description Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM; INSPECTION_REQUIRED (issue #125) also while closing is still possible. */
             blockedReason?: string | null;
             /** @description Maintenance commands done for this task, oldest first. */
             commands?: components["schemas"]["TaskCommand"][];
@@ -6441,7 +6810,7 @@ export interface components {
             id?: string;
             commandCode?: string;
             /** @enum {string} */
-            operation?: "REMOVE_ITEM" | "EMPTY_COLUMN" | "CLOSE_COLUMN" | "OPEN_REFILL" | "CLOSE_REFILL" | "RESET";
+            operation?: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM";
             /** @enum {string} */
             status?: "PENDING" | "SENT" | "ACCEPTED" | "COMPLETED" | "FAILED" | "NEEDS_RECONCILIATION" | "RECONCILED";
             /** Format: int32 */
@@ -6457,10 +6826,16 @@ export interface components {
              */
             slotId: string;
             /**
+             * @description Issue #125. REMOVE and CLEAR_JAM (issue #118) are 400 TASK_TYPE_RETIRED.
              * @example REMOVE_EXPIRED
              * @enum {string}
              */
-            type: "REMOVE_EXPIRED" | "REMOVE_JAMMED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "GATE_SERVICE";
+            type: "REFILL" | "REMOVE_EXPIRED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "REMOVE_JAMMED" | "GATE_SERVICE";
+            /**
+             * @description Issue #125, REMOVE_DAMAGED only: the bowls of a batch taken off sale; no inspection needed.
+             * @enum {string|null}
+             */
+            reasonHint?: "BATCH_BLOCKED" | null;
             /**
              * @description Optional instructions for the Staff. Blank means none.
              * @example Lấy 2 tô hết hạn ở đáy cột
@@ -6473,11 +6848,9 @@ export interface components {
             message?: string;
             data?: components["schemas"]["WorkOrderTaskAddedResponse"];
         };
-        /** @description Issue #93: the added task, with a warning when REMOVE_ITEM cannot reach every in-scope bowl. */
+        /** @description Issue #93: the added task. */
         WorkOrderTaskAddedResponse: {
             task?: components["schemas"]["WorkOrderTaskResponse"];
-            /** @description Same as task.requiresEmptyColumn: the Admin should add an EMPTY_COLUMN task on this slot. */
-            requiresEmptyColumn?: boolean;
         };
         /** @description Issue #93: new instructions of a task (blank or null clears them), with the task's current version. */
         UpdateWorkOrderTaskRequest: {
@@ -6494,7 +6867,7 @@ export interface components {
             message?: string;
             data?: components["schemas"]["WorkOrderTaskResponse"];
         };
-        /** @description Issue #93: why the task is not done (the variance explanation the reviewer sees). */
+        /** @description Issue #93: why the task is not done (kept in the history). */
         SkipWorkOrderTaskRequest: {
             /** @example Cột kẹt, cần thợ */
             reason: string;
@@ -6511,7 +6884,12 @@ export interface components {
             slotId?: string;
             slotCode?: string;
             /** @enum {string} */
-            type?: "REMOVE_EXPIRED" | "REMOVE_JAMMED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "GATE_SERVICE";
+            type?: "REFILL" | "REMOVE_EXPIRED" | "REMOVE_DAMAGED" | "EMPTY_COLUMN" | "REMOVE_JAMMED" | "GATE_SERVICE" | "REMOVE" | "CLEAR_JAM";
+            /**
+             * @description Issue #118, REMOVE: which bowls; null: the whole column.
+             * @enum {string|null}
+             */
+            reasonHint?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "BATCH_BLOCKED" | "OTHER" | null;
             instructions?: string | null;
         };
         /** @description Issue #93: task counts of a work order. */
@@ -6522,6 +6900,791 @@ export interface components {
             done?: number;
             /** Format: int64 */
             skipped?: number;
+        };
+        ApiResponseCurrentUserResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["CurrentUserResponse"];
+        };
+        /** @description The signed-in user with the roles and permissions currently stored in the database. */
+        CurrentUserResponse: {
+            /**
+             * Format: uuid
+             * @description User id.
+             */
+            id: string;
+            /** @example staff@example.com */
+            email: string;
+            /** @example Example Staff */
+            fullName: string;
+            /** @description Role names, sorted. */
+            roles: string[];
+            /** @description Permission codes of those roles, sorted and distinct. Use them to show menus, routes and buttons; every endpoint still checks its own permission. */
+            permissions: string[];
+        };
+        ApiResponseWorkOrderEventPageResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkOrderEventPageResponse"];
+        };
+        WorkOrderEventPageResponse: {
+            content?: components["schemas"]["WorkOrderEventResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ApiResponseWorkOrderAttachmentPageResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkOrderAttachmentPageResponse"];
+        };
+        WorkOrderAttachmentPageResponse: {
+            content?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ApiResponseListUserOptionResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["UserOptionResponse"][];
+        };
+        /** @description Issue #107: one choice of a select box. */
+        UserOptionResponse: {
+            /** Format: uuid */
+            id?: string;
+            fullName?: string;
+            email?: string;
+            /** @description Role names, sorted. */
+            roles?: string[];
+        };
+        ApiResponseListProductOptionResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["ProductOptionResponse"][];
+        };
+        /** @description Issue #107: one choice of a select box. */
+        ProductOptionResponse: {
+            /** Format: uuid */
+            id?: string;
+            sku?: string;
+            name?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE";
+        };
+        ApiResponseListProductBatchOptionResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["ProductBatchOptionResponse"][];
+        };
+        /** @description Issue #107: one choice of a select box. */
+        ProductBatchOptionResponse: {
+            /** Format: uuid */
+            id?: string;
+            batchCode?: string;
+            /** Format: uuid */
+            productId?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /**
+             * Format: int64
+             * @description Bowls of the batch that can still be loaded: declared quantity minus bowls already loaded.
+             */
+            remaining?: number;
+            /** @description Issue #114: off sale; loading it is 409 BATCH_SALE_BLOCKED. */
+            saleBlocked?: boolean;
+        };
+        ApiResponsePlanWorkOrderPageResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["PlanWorkOrderPageResponse"];
+        };
+        PlanWorkOrderPageResponse: {
+            content?: components["schemas"]["PlanWorkOrderResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ApiResponseStockMapResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["StockMapResponse"];
+        };
+        /** @description Bowls present in the column by their status, as GET /inventory counts them. An AVAILABLE bowl past its expiry is still available here until the expiry job marks it, but not sellable. */
+        StockMapCounts: {
+            /** Format: int64 */
+            available?: number;
+            /** Format: int64 */
+            reserved?: number;
+            /** Format: int64 */
+            expired?: number;
+            /** Format: int64 */
+            dispenseFailed?: number;
+            /**
+             * Format: int64
+             * @description AVAILABLE, unexpired bowls of an ACTIVE product while machine and column are ACTIVE (as sellableCount of the slot summary).
+             */
+            sellable?: number;
+        };
+        StockMapHead: {
+            /** Format: uuid */
+            itemId?: string;
+            /** @enum {string} */
+            status?: "AVAILABLE" | "RESERVED" | "SOLD" | "EXPIRED" | "REMOVED" | "DISPENSE_FAILED";
+            /** Format: uuid */
+            productId?: string;
+            productName?: string;
+            batchCode?: string;
+            /**
+             * Format: date-time
+             * @description Expiry of its batch, UTC.
+             */
+            expiresAt?: string;
+        };
+        StockMapProduct: {
+            /** Format: uuid */
+            productId?: string;
+            name?: string;
+            /** Format: int64 */
+            count?: number;
+        };
+        /** @description Issue #107: the stock of every column of a machine, from one database statement. */
+        StockMapResponse: {
+            /** Format: uuid */
+            machineId?: string;
+            machineCode?: string;
+            /**
+             * Format: date-time
+             * @description Instant the sellable counts refer to, UTC.
+             */
+            generatedAt?: string;
+            /** @description Every column of the machine, by slot code. */
+            slots?: components["schemas"]["StockMapSlot"][];
+        };
+        StockMapSlot: {
+            /** Format: uuid */
+            slotId?: string;
+            slotCode?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE" | "ERROR";
+            /** Format: int32 */
+            capacity?: number;
+            /**
+             * Format: int32
+             * @description Issue #110: threshold set for the slot; null = inherited.
+             */
+            lowStockThreshold?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #110: slot threshold, else the machine's, else the system default.
+             */
+            effectiveLowStockThreshold?: number;
+            /**
+             * Format: int32
+             * @description Issue #110: refill target set for the slot; null = capacity.
+             */
+            refillTarget?: number | null;
+            /** Format: int32 */
+            effectiveRefillTarget?: number;
+            /** @description Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. Unlike counts.sellable it does not depend on the machine being ACTIVE. */
+            belowThreshold?: boolean;
+            lowerOpen?: boolean;
+            upperOpen?: boolean;
+            /** @description Issue #118: false when the column holds bowls but none lies in the selling position: not sellable until FEED_ONE. */
+            headReady?: boolean;
+            counts?: components["schemas"]["StockMapCounts"];
+            /** @description The bowl above the lower gate, the next one out (earliest loaded); null for an empty column. */
+            head?: components["schemas"]["StockMapHead"];
+            /** @description Bowls present per product, by name; more than one only while a column is being changed over. */
+            products?: components["schemas"]["StockMapProduct"][];
+        };
+        ApiResponseListMachineOptionResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["MachineOptionResponse"][];
+        };
+        /** @description Issue #107: one choice of a select box. */
+        MachineOptionResponse: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            name?: string;
+            /** @enum {string} */
+            status?: "ACTIVE" | "INACTIVE" | "MAINTENANCE";
+        };
+        /** @description Issue #109: the assignee gives the work back. */
+        DeclineWorkOrderRequest: {
+            /** @example Hôm nay tôi nghỉ phép */
+            reason: string;
+            /**
+             * Format: int64
+             * @description Optional: the version last read (stale: 409 STALE_VERSION).
+             */
+            version?: number | null;
+        };
+        ApiResponseWorkLogResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["WorkLogResponse"];
+        };
+        WorkLogAlert: {
+            /** Format: uuid */
+            id?: string;
+            type?: string;
+        };
+        WorkLogCommand: {
+            columnCode?: string | null;
+            operation?: string;
+            status?: string;
+            /**
+             * Format: date-time
+             * @description When it was sent.
+             */
+            at?: string;
+            /** Format: date-time */
+            finishedAt?: string | null;
+            failureReason?: string | null;
+            /**
+             * Format: int32
+             * @description Bowls the person entered when the gate was closed (issue #118).
+             */
+            removedCount?: number | null;
+            /**
+             * Format: int32
+             * @description Bowls the sensor counted while the gate was open.
+             */
+            bowlCount?: number | null;
+            /** @description Issue #118: the sensor or the stock differs from what was entered; to be checked. */
+            countMismatch?: boolean;
+        };
+        WorkLogNote: {
+            /** Format: date-time */
+            at?: string;
+            /** @description null = the system. */
+            author?: components["schemas"]["WorkOrderUser"];
+            note?: string;
+        };
+        /** @description Issue #109: what was done under a finished work order. Photo links are signed and expire after a few minutes: read again for fresh ones. */
+        WorkLogResponse: {
+            workOrder?: components["schemas"]["WorkLogWorkOrder"];
+            /** @description Who did the work (the last assignee); null when it was cancelled unassigned. */
+            assignee?: components["schemas"]["WorkOrderUser"];
+            /** Format: date-time */
+            assignedAt?: string | null;
+            /** Format: date-time */
+            acceptedAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Check-in (the start, for work orders from before check-in existed).
+             */
+            checkedInAt?: string | null;
+            /**
+             * Format: date-time
+             * @description Check-out (the submission or completion, for work orders from before check-out existed).
+             */
+            checkedOutAt?: string | null;
+            /**
+             * Format: int64
+             * @description Whole minutes between check-in and check-out.
+             */
+            durationMinutes?: number | null;
+            checkInPhoto?: components["schemas"]["WorkOrderAttachmentResponse"];
+            /** @description Issue #124: every check-out photo, oldest first. */
+            checkOutPhotos?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            /** @description Every other photo not removed, oldest first. */
+            otherPhotos?: components["schemas"]["WorkOrderAttachmentResponse"][];
+            /** @description Maintenance commands sent under the work order, oldest first. */
+            commands?: components["schemas"]["WorkLogCommand"][];
+            /** @description Bowls moved per column; columns without any movement or sensor count are left out. */
+            slots?: components["schemas"]["WorkLogStock"][];
+            /** @description Notes in time order: check-in note, notes, result or cancel reason. */
+            notes?: components["schemas"]["WorkLogNote"][];
+            /** @description Linked alerts this work order resolved. */
+            resolvedAlerts?: components["schemas"]["WorkLogAlert"][];
+        };
+        WorkLogStock: {
+            columnCode?: string;
+            /** Format: int64 */
+            loaded?: number;
+            /** Format: int64 */
+            removed?: number;
+            /**
+             * Format: int64
+             * @description Jammed bowls handed to their customers (issue #116).
+             */
+            handedToCustomer?: number;
+            /**
+             * Format: int64
+             * @description Bowls the machine counted while emptying the column; null when it reported none.
+             */
+            sensorCount?: number | null;
+        };
+        WorkLogWorkOrder: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            /** @enum {string} */
+            type?: "RESTOCK" | "MAINTENANCE" | "INCIDENT";
+            /** @enum {string} */
+            status?: "OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED";
+            machineCode?: string;
+        };
+        /** @description Whole replacement of the settings. version is the value last read; unknown fields are rejected. */
+        UpdateInventorySettingsRequest: {
+            /**
+             * Format: int32
+             * @description Integer 0 to 100.
+             * @example 3
+             */
+            defaultLowStockThreshold: number;
+            /**
+             * Format: int64
+             * @description version from the last GET.
+             * @example 3
+             */
+            version: number;
+        };
+        ApiResponseInventorySettingsResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["InventorySettingsResponse"];
+        };
+        /** @description Issue #110: system-wide stock settings. */
+        InventorySettingsResponse: {
+            /**
+             * Format: int32
+             * @description Low-stock threshold of every slot whose slot and machine set none.
+             * @example 2
+             */
+            defaultLowStockThreshold: number;
+            /**
+             * Format: int64
+             * @description Send it back on PUT; a stale value is 409.
+             * @example 3
+             */
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description Last Admin who changed it; null for the seeded value. */
+            updatedBy?: components["schemas"]["PricingActorResponse"];
+        };
+        /** @description Issue #110: what to load into the slot of a LOW_STOCK alert, as of the last health check (refreshed while the alert is not resolved). */
+        LowStockDetails: {
+            /**
+             * Format: int64
+             * @description Bowls a customer can buy now.
+             */
+            sellable?: number;
+            /**
+             * Format: int32
+             * @description Effective low-stock threshold of the slot.
+             */
+            threshold?: number;
+            /**
+             * Format: int32
+             * @description Effective refill target of the slot.
+             */
+            refillTarget?: number;
+            /**
+             * Format: int32
+             * @description Bowls to load; 0 when the column holds its target already (e.g. every bowl is reserved).
+             */
+            suggestedQty?: number;
+            /**
+             * @description LOAD, or EMPTY_THEN_LOAD when the bowls in the column have to come out first; NONE when there is nothing to load.
+             * @enum {string}
+             */
+            action?: "NONE" | "LOAD" | "EMPTY_THEN_LOAD";
+            /**
+             * Format: uuid
+             * @description Product of the column, or the last one loaded into an empty column; null when none was.
+             */
+            productId?: string | null;
+            productName?: string | null;
+            /**
+             * Format: uuid
+             * @description Batch to load (first expiry first out); null without one.
+             */
+            batchId?: string | null;
+            batchCode?: string | null;
+            /** Format: date-time */
+            batchExpiresAt?: string | null;
+            /** @description No batch has enough bowls left for suggestedQty. */
+            batchShort?: boolean;
+        };
+        /** @description Issue #110: batch to load, first expiry first out. */
+        SuggestedBatch: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /**
+             * Format: int64
+             * @description Declared quantity minus the bowls already loaded.
+             */
+            remaining?: number;
+        };
+        OrderReportRequest: {
+            /**
+             * @description WRONG_ITEM and SPOILED_FRUIT need at least one photo.
+             * @enum {string}
+             */
+            type: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT";
+            /** @description Control characters are removed. */
+            description: string;
+            contactName: string;
+            /**
+             * @description ^(0|\+84)[0-9]{9,10}$
+             * @example 0901234567
+             */
+            contactPhone: string;
+            contactEmail?: string | null;
+            /** @example Vietcombank */
+            bankName: string;
+            /**
+             * @description 6 to 20 digits; spaces are removed. Stored encrypted.
+             * @example 0123456789
+             */
+            bankAccountNumber: string;
+            /**
+             * @description Stored encrypted, in upper case.
+             * @example NGUYEN VAN A
+             */
+            bankAccountHolder: string;
+            /** @description Must be true: the customer accepted consentText of the form. */
+            consent: boolean;
+            /** @description Honeypot: leave empty. A filled value is accepted silently and nothing is stored. */
+            website?: string | null;
+        };
+        /** @description Issue #113: a later submission for the same order while its report was open. Reviewed and closed together with that report. */
+        ReportFollowUpResponse: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            /** @enum {string} */
+            type?: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
+            /** @enum {string} */
+            verdict?: "NOT_APPLICABLE" | "ORDER_NOT_FOUND" | "REFUND_ELIGIBLE" | "DISPENSE_PENDING" | "DELIVERED_PER_MACHINE" | "ALREADY_REFUNDED" | "NOT_PAID";
+            description?: string;
+            contact?: components["schemas"]["ReportContactResponse"];
+            /** @description Read the files with the follow-up's own id: GET /customer-reports/{followUpId}/photos/{photoId}. */
+            photos?: components["schemas"]["ReportPhotoResponse"][];
+            /** Format: date-time */
+            createdAt?: string;
+            /** @description Issue #114: the account given with this submission. */
+            bank?: components["schemas"]["ReportBankResponse"];
+        };
+        ApiResponseOrderReportFormResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["OrderReportFormResponse"];
+        };
+        /** @description Issue #113: what the report page of an order shows, read-only. Nothing about the payment or the payer. */
+        OrderReportFormResponse: {
+            /**
+             * @description Always ORDER: the form of one order.
+             * @enum {string}
+             */
+            kind?: "ORDER";
+            machineName?: string;
+            machineCode?: string;
+            /** @example ORD-20261212-K7QF2M9A */
+            orderCode?: string;
+            productName?: string;
+            /**
+             * Format: int64
+             * @description Amount of the order, VND.
+             * @example 17500
+             */
+            amount?: number;
+            /**
+             * Format: date-time
+             * @description When the order was created, UTC.
+             */
+            purchasedAt?: string;
+            /**
+             * Format: date-time
+             * @description The link answers 410 from this instant on, UTC.
+             */
+            expiresAt?: string;
+            types?: ("PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER")[];
+            /** @description Per type the fields that must be filled in; photos = at least one photo. */
+            requiredFields?: {
+                [key: string]: string[];
+            };
+            /** @description Text the customer accepts with consent = true; it names the bank details (issue #114). */
+            consentText?: string;
+            /** Format: int32 */
+            maxPhotos?: number;
+            /** Format: int32 */
+            maxPhotoBytes?: number;
+        };
+        /** @description Issue #114: why the batch is sold again. */
+        UnblockBatchSaleRequest: {
+            /** @example Đã kiểm tra, lô bình thường */
+            note: string;
+        };
+        /** @description Issue #114: the bank account the customer declared for the refund. Masked: the last 4 digits and the initials of the holder. */
+        ReportBankResponse: {
+            bankName?: string;
+            /** @example ****6789 */
+            accountNumber?: string;
+            /** @example N.V.A */
+            accountHolder?: string;
+            /** @description false only for PAYMENT_REFUND holders in the detail of a report or of one refund candidate. */
+            masked?: boolean;
+        };
+        ReportSlotResponse: {
+            /** Format: uuid */
+            id?: string;
+            slotCode?: string;
+        };
+        SameBatchReport: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            /** @enum {string} */
+            type?: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
+            /** @enum {string} */
+            status?: "NEW" | "IN_REVIEW" | "RESOLVED" | "REJECTED";
+            orderCode?: string;
+            /** Format: date-time */
+            createdAt?: string;
+        };
+        /** @description Issue #114: reports of other orders about the same batch in the last 7 days, newest first. */
+        SameBatchReportsResponse: {
+            /**
+             * Format: int64
+             * @description All of them; the list holds at most 20.
+             */
+            count?: number;
+            reports?: components["schemas"]["SameBatchReport"][];
+        };
+        /** @description Issue #114: the transfer the administrator already made in the banking app. */
+        ConfirmRefundRequest: {
+            /** @example FT26317123456789 */
+            transferReference: string;
+            note?: string | null;
+        };
+        /** @description Issue #114: why the batch is taken off sale. */
+        CheckBatchRequest: {
+            /** @example Hai khách báo trái cây hư */
+            reason: string;
+        };
+        ApiResponseBatchCheckResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["BatchCheckResponse"];
+        };
+        /** @description Issue #114: the batch, off sale, and one work order per machine that holds bowls of it. */
+        BatchCheckResponse: {
+            batch?: components["schemas"]["ProductBatchResponse"];
+            workOrders?: components["schemas"]["RecallWorkOrder"][];
+        };
+        RecallWorkOrder: {
+            /** Format: uuid */
+            id?: string;
+            code?: string;
+            /** Format: uuid */
+            machineId?: string;
+            machineCode?: string;
+            /** @description Columns to empty. */
+            slotCodes?: string[];
+        };
+        /** @description Issue #116: the jammed bowl is given to the customer who paid for it instead of being discarded. */
+        HandedToCustomer: {
+            /**
+             * Format: uuid
+             * @description The DISPENSE_FAILED order this bowl was reserved for.
+             */
+            orderId: string;
+        };
+        OrderActorResponse: {
+            /** Format: uuid */
+            id?: string;
+            fullName?: string;
+        };
+        MaintenanceLoad: {
+            /** Format: uuid */
+            lineId?: string;
+            /** Format: uuid */
+            batchId?: string;
+            batchCode?: string;
+            /** Format: int32 */
+            quantity?: number;
+        };
+        /** @description Issue #118, CLOSE_UPPER: bowls put into the column for one restock line, from one batch, in loading order. */
+        MaintenanceLoadInput: {
+            /**
+             * Format: uuid
+             * @description A restock line of the work order on this slot.
+             */
+            lineId: string;
+            /**
+             * Format: uuid
+             * @description The batch that was loaded. Left out: the sellable batch of the line's product that expires first and has bowls left; 409 BATCH_REQUIRED when it has fewer than quantity.
+             */
+            batchId?: string | null;
+            /**
+             * Format: int32
+             * @example 4
+             */
+            quantity: number;
+            /** @description Load anyway although the batch expires earlier than bowls below it. Default false: 409 EXPIRY_INVERSION. */
+            acknowledgeExpiryInversion?: boolean | null;
+        };
+        /** @description Issue #124: optional body of an accept. */
+        AcceptWorkOrderRequest: {
+            /**
+             * Format: int64
+             * @description Optional: the version last read (stale: 409 STALE_VERSION).
+             */
+            version?: number | null;
+        };
+        RemovedBowls: {
+            /** Format: int32 */
+            count: number;
+            /** @enum {string|null} */
+            reason?: "EXPIRED" | "DAMAGED" | "DISPENSE_FAILED" | "RESTOCK" | "INSPECTION" | "BATCH_BLOCKED" | "OTHER" | null;
+        };
+        /** @description Issue #125: the bowls taken out of the column for this task, entered once. */
+        TaskResultRequest: {
+            /**
+             * Format: int32
+             * @example 3
+             */
+            count: number;
+            /** @description Required when count differs from expectedCount. */
+            note?: string | null;
+        };
+        /** @description Issue #125: the damaged bowls found in the column before it is opened. */
+        TaskInspectionRequest: {
+            /**
+             * Format: int32
+             * @example 2
+             */
+            count: number;
+            /** @example 2 tô nứt nắp */
+            note: string;
+        };
+        /** @description Issue #128: stock of one batch: what was declared, loaded, is in machines, sold or removed, and what is left to load. */
+        BatchStockResponse: {
+            /** Format: uuid */
+            batchId?: string;
+            batchCode?: string;
+            /** Format: uuid */
+            productId?: string;
+            productSku?: string;
+            productName?: string;
+            /** Format: date-time */
+            manufacturedAt?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** @description expiresAt is now or earlier. */
+            expired?: boolean;
+            saleBlocked?: boolean;
+            /**
+             * Format: int64
+             * @description The batch's declared quantity.
+             */
+            declared?: number;
+            /**
+             * Format: int64
+             * @description Bowls created from the batch, whatever their status.
+             */
+            loaded?: number;
+            /**
+             * Format: int64
+             * @description AVAILABLE, RESERVED, EXPIRED and DISPENSE_FAILED bowls.
+             */
+            inMachine?: number;
+            /** Format: int64 */
+            sold?: number;
+            /** Format: int64 */
+            removed?: number;
+            /**
+             * Format: int64
+             * @description declared - loaded, never below 0.
+             */
+            remaining?: number;
+        };
+        ApiResponseBatchStockPage: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["BatchStockPage"];
+        };
+        /** @description Issue #128: one page of batch stock. */
+        BatchStockPage: {
+            content?: components["schemas"]["BatchStockResponse"][];
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+            /** Format: int64 */
+            totalElements?: number;
+            /** Format: int32 */
+            totalPages?: number;
+        };
+        ApiResponseBatchStockSummary: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["BatchStockSummary"];
+        };
+        /** @description Issue #128: what is left to load, over every batch (or one product). */
+        BatchStockSummary: {
+            /** Format: date-time */
+            asOf?: string;
+            /**
+             * Format: int64
+             * @description Batches not expired with bowls left to load.
+             */
+            batchesInStock?: number;
+            /**
+             * Format: int64
+             * @description Their bowls left to load.
+             */
+            boxesInStock?: number;
+            /**
+             * Format: int64
+             * @description Part of boxesInStock whose batch expires within 2 days.
+             */
+            boxesExpiringSoon?: number;
+            /**
+             * Format: int64
+             * @description Bowls left to load of expired batches.
+             */
+            boxesExpired?: number;
         };
     };
     responses: never;
@@ -6559,28 +7722,28 @@ export interface operations {
                     /**
                      * @example {
                      *       "data": {
-                     *         "page": 0,
                      *         "size": 20,
+                     *         "page": 0,
+                     *         "totalPages": 1,
+                     *         "totalElements": 1,
                      *         "content": [
                      *           {
-                     *             "inventoryItemId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a08",
-                     *             "batchCode": "MANGO-20261010-01",
-                     *             "type": "LOAD",
-                     *             "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
-                     *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
-                     *             "referenceId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07",
-                     *             "statusAfter": "AVAILABLE",
-                     *             "performedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *             "inventoryItemId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
+                     *             "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *             "createdAt": "2026-10-10T02:00:00Z",
-                     *             "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
+                     *             "performedBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *             "statusAfter": "AVAILABLE",
+                     *             "referenceId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07",
+                     *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *             "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *             "type": "LOAD",
+                     *             "batchCode": "MANGO-20261010-01"
                      *           }
-                     *         ],
-                     *         "totalElements": 1,
-                     *         "totalPages": 1
+                     *         ]
                      *       },
-                     *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Inventory transactions retrieved"
+                     *       "message": "Inventory transactions retrieved",
+                     *       "timestamp": "2026-10-10T02:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseInventoryTransactionPageResponse"];
@@ -6594,11 +7757,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Request body is missing or malformed",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "error": "Bad Request",
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
                      *       "path": "/api/v1/inventory/transactions",
-                     *       "status": 400
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -6613,11 +7776,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Authentication required or access token invalid",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "error": "Unauthorized",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
                      *       "path": "/api/v1/inventory/transactions",
-                     *       "status": 401
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -6631,11 +7794,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Access denied",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "error": "Forbidden",
+                     *       "message": "Access denied",
+                     *       "status": 403,
                      *       "path": "/api/v1/inventory/transactions",
-                     *       "status": 403
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -6649,11 +7812,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Inventory item not found",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "error": "Not Found",
+                     *       "message": "Inventory item not found",
+                     *       "status": 404,
                      *       "path": "/api/v1/inventory/transactions",
-                     *       "status": 404
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -6667,11 +7830,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "An unexpected error occurred",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "error": "Internal Server Error",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
                      *       "path": "/api/v1/inventory/transactions",
-                     *       "status": 500
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7419,9 +8582,9 @@ export interface operations {
             content: {
                 /**
                  * @example {
+                 *       "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
                  *       "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
-                 *       "quantity": 1,
-                 *       "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
+                 *       "quantity": 1
                  *     }
                  */
                 "application/json": components["schemas"]["LoadInventoryRequest"];
@@ -7437,11 +8600,14 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Inventory loaded",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "data": {
+                     *         "operationId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07",
                      *         "items": [
                      *           {
+                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *             "updatedAt": "2026-10-10T02:00:00Z",
+                     *             "productName": "Mango Fruit Box",
+                     *             "expiresAt": "2026-10-12T01:00:00Z",
                      *             "expired": false,
                      *             "batchCode": "MANGO-20261010-01",
                      *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
@@ -7451,16 +8617,13 @@ export interface operations {
                      *             "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *             "status": "AVAILABLE",
                      *             "createdAt": "2026-10-10T02:00:00Z",
-                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
-                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
-                     *             "updatedAt": "2026-10-10T02:00:00Z",
-                     *             "productName": "Mango Fruit Box",
-                     *             "expiresAt": "2026-10-12T01:00:00Z"
+                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06"
                      *           }
                      *         ],
-                     *         "quantity": 1,
-                     *         "operationId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a07"
-                     *       }
+                     *         "quantity": 1
+                     *       },
+                     *       "message": "Inventory loaded",
+                     *       "timestamp": "2026-10-10T02:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseInventoryLoadResponse"];
@@ -7474,11 +8637,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 400,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Bad Request",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Request body is missing or malformed"
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7493,11 +8656,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 401,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Unauthorized",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Authentication required or access token invalid"
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7511,11 +8674,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 403,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Forbidden",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Access denied"
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7529,17 +8692,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 404,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Not Found",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Inventory item not found"
+                     *       "message": "Inventory item not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Ineligible product/batch/machine/slot, capacity/batch quantity exceeded or database conflict */
+            /** @description Ineligible product/batch/machine/slot, slot holding another product (SLOT_HOLDS_ANOTHER_PRODUCT), capacity/batch quantity exceeded or database conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7547,11 +8710,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 409,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Conflict",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "Slot capacity exceeded"
+                     *       "message": "Slot capacity exceeded",
+                     *       "status": 409,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7565,11 +8728,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 500,
-                     *       "path": "/api/v1/inventory/load",
                      *       "error": "Internal Server Error",
                      *       "timestamp": "2026-10-10T02:00:00Z",
-                     *       "message": "An unexpected error occurred"
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/inventory/load"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7598,7 +8761,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Item retained as REMOVED */
+            /** @description Item retained as REMOVED, or SOLD when handed over */
             200: {
                 headers: {
                     "Cache-Control"?: "no-store";
@@ -7607,25 +8770,25 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Inventory removed",
                      *       "data": {
                      *         "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
                      *         "batchCode": "MANGO-20261010-01",
                      *         "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
-                     *         "productName": "Mango Fruit Box",
                      *         "expiresAt": "2026-10-12T01:00:00Z",
+                     *         "productName": "Mango Fruit Box",
                      *         "loadedAt": "2026-10-10T02:00:00Z",
                      *         "createdAt": "2026-10-10T02:00:00Z",
-                     *         "expired": false,
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "expired": false,
                      *         "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
                      *         "removedAt": "2026-10-10T02:00:00Z",
-                     *         "updatedAt": "2026-10-10T02:00:00Z",
                      *         "slotCode": "A",
+                     *         "updatedAt": "2026-10-10T02:00:00Z",
                      *         "status": "REMOVED"
                      *       },
-                     *       "message": "Inventory removed"
+                     *       "timestamp": "2026-10-10T02:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseInventoryItemResponse"];
@@ -7639,11 +8802,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "Request body is missing or malformed",
-                     *       "status": 400,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Bad Request",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 400
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7658,11 +8821,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "Authentication required or access token invalid",
-                     *       "status": 401,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Unauthorized",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 401
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7676,11 +8839,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "Access denied",
-                     *       "status": 403,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Forbidden",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 403
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7694,17 +8857,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "Inventory item not found",
-                     *       "status": 404,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Not Found",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 404
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict */
+            /** @description WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, HAND_OVER_NOT_ALLOWED, invalid transition or database conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7712,11 +8875,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Conflict",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "Only AVAILABLE or EXPIRED items may be removed; other states require reconciliation",
-                     *       "status": 409,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Conflict",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 409
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7730,11 +8893,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T02:00:00Z",
                      *       "message": "An unexpected error occurred",
-                     *       "status": 500,
-                     *       "path": "/api/v1/inventory/{id}/remove"
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "error": "Internal Server Error",
+                     *       "path": "/api/v1/inventory/{id}/remove",
+                     *       "status": 500
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -7765,16 +8928,19 @@ export interface operations {
                      * @example {
                      *       "message": "Product batch retrieved",
                      *       "data": {
-                     *         "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
-                     *         "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
-                     *         "manufacturedAt": "2026-10-10T01:00:00Z",
-                     *         "createdAt": "2026-10-10T02:00:00Z",
-                     *         "batchCode": "MANGO-20261010-01",
+                     *         "saleBlockedAt": null,
                      *         "quantity": 20,
-                     *         "productSku": "MANGO-BOX-001",
-                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *         "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *         "saleBlockReason": null,
+                     *         "batchCode": "MANGO-20261010-01",
                      *         "productName": "Mango Fruit Box",
-                     *         "expiresAt": "2026-10-12T01:00:00Z"
+                     *         "expiresAt": "2026-10-12T01:00:00Z",
+                     *         "createdAt": "2026-10-10T02:00:00Z",
+                     *         "manufacturedAt": "2026-10-10T01:00:00Z",
+                     *         "productSku": "MANGO-BOX-001",
+                     *         "saleBlocked": false,
+                     *         "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                      *       },
                      *       "timestamp": "2026-10-10T02:00:00Z"
                      *     }
@@ -7910,16 +9076,19 @@ export interface operations {
                      *         "size": 20,
                      *         "content": [
                      *           {
-                     *             "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
-                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
-                     *             "manufacturedAt": "2026-10-10T01:00:00Z",
-                     *             "createdAt": "2026-10-10T02:00:00Z",
-                     *             "batchCode": "MANGO-20261010-01",
+                     *             "saleBlockedAt": null,
                      *             "quantity": 20,
-                     *             "productSku": "MANGO-BOX-001",
-                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *             "saleBlockReason": null,
+                     *             "batchCode": "MANGO-20261010-01",
                      *             "productName": "Mango Fruit Box",
-                     *             "expiresAt": "2026-10-12T01:00:00Z"
+                     *             "expiresAt": "2026-10-12T01:00:00Z",
+                     *             "createdAt": "2026-10-10T02:00:00Z",
+                     *             "manufacturedAt": "2026-10-10T01:00:00Z",
+                     *             "productSku": "MANGO-BOX-001",
+                     *             "saleBlocked": false,
+                     *             "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                      *           }
                      *         ]
                      *       },
@@ -8039,16 +9208,19 @@ export interface operations {
                      * @example {
                      *       "message": "Product batch created",
                      *       "data": {
-                     *         "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
-                     *         "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
-                     *         "manufacturedAt": "2026-10-10T01:00:00Z",
-                     *         "createdAt": "2026-10-10T02:00:00Z",
-                     *         "batchCode": "MANGO-20261010-01",
+                     *         "saleBlockedAt": null,
                      *         "quantity": 20,
-                     *         "productSku": "MANGO-BOX-001",
-                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *         "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *         "saleBlockReason": null,
+                     *         "batchCode": "MANGO-20261010-01",
                      *         "productName": "Mango Fruit Box",
-                     *         "expiresAt": "2026-10-12T01:00:00Z"
+                     *         "expiresAt": "2026-10-12T01:00:00Z",
+                     *         "createdAt": "2026-10-10T02:00:00Z",
+                     *         "manufacturedAt": "2026-10-10T01:00:00Z",
+                     *         "productSku": "MANGO-BOX-001",
+                     *         "saleBlocked": false,
+                     *         "createdBy": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05"
                      *       },
                      *       "timestamp": "2026-10-10T02:00:00Z"
                      *     }
@@ -8190,17 +9362,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Machine slot retrieved",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
-                     *         "updatedAt": "2026-10-10T00:00:00Z",
                      *         "capacity": 6,
-                     *         "slotCode": "A",
-                     *         "status": "ACTIVE"
+                     *         "updatedAt": "2026-10-10T00:00:00Z",
+                     *         "status": "ACTIVE",
+                     *         "slotCode": "A"
                      *       },
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       "message": "Machine slot retrieved"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineSlotResponse"];
@@ -8215,10 +9387,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Bad Request",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8234,10 +9406,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Unauthorized",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8252,10 +9424,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 403,
-                     *       "message": "Access denied",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Forbidden",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8270,10 +9442,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 404,
-                     *       "message": "Slot not found in specified machine",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Not Found",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Slot not found in specified machine"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8288,10 +9460,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Internal Server Error",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8315,14 +9487,16 @@ export interface operations {
             content: {
                 /**
                  * @example {
-                 *       "capacity": 8
+                 *       "lowStockThreshold": 3,
+                 *       "capacity": 8,
+                 *       "refillTarget": 8
                  *     }
                  */
                 "application/json": components["schemas"]["UpdateMachineSlotRequest"];
             };
         };
         responses: {
-            /** @description Updated slot capacity */
+            /** @description Updated slot configuration */
             200: {
                 headers: {
                     "Cache-Control"?: "no-store";
@@ -8331,17 +9505,21 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "message": "Machine slot updated",
+                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "lowStockThreshold": 3,
+                     *         "refillTarget": 8,
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
-                     *         "updatedAt": "2026-10-10T00:00:00Z",
+                     *         "effectiveRefillTarget": 8,
+                     *         "effectiveLowStockThreshold": 3,
                      *         "capacity": 8,
-                     *         "slotCode": "A",
-                     *         "status": "ACTIVE"
+                     *         "updatedAt": "2026-10-10T00:00:00Z",
+                     *         "status": "ACTIVE",
+                     *         "slotCode": "A"
                      *       },
-                     *       "timestamp": "2026-10-10T00:00:00Z"
+                     *       "message": "Machine slot updated"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineSlotResponse"];
@@ -8356,10 +9534,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Bad Request",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8375,10 +9553,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Unauthorized",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8393,10 +9571,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 403,
-                     *       "message": "Access denied",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Forbidden",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8411,10 +9589,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 404,
-                     *       "message": "Slot not found in specified machine",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Not Found",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "Slot not found in specified machine"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8429,10 +9607,10 @@ export interface operations {
                     /**
                      * @example {
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}",
                      *       "error": "Internal Server Error",
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8779,16 +9957,16 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "message": "Machine slot status updated",
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
-                     *         "slotCode": "A",
                      *         "capacity": 6,
-                     *         "updatedAt": "2026-10-10T00:00:00Z",
-                     *         "status": "INACTIVE"
+                     *         "slotCode": "A",
+                     *         "status": "INACTIVE",
+                     *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
-                     *       "message": "Machine slot status updated",
                      *       "timestamp": "2026-10-10T00:00:00Z"
                      *     }
                      */
@@ -8803,11 +9981,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Request body is missing or malformed",
-                     *       "status": 400,
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status",
+                     *       "status": 400
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8822,11 +10000,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Authentication required or access token invalid",
-                     *       "status": 401,
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status",
+                     *       "status": 401
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8840,11 +10018,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Access denied",
-                     *       "status": 403,
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status",
+                     *       "status": 403
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8858,11 +10036,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Slot not found in specified machine",
-                     *       "status": 404,
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Not Found",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status",
+                     *       "status": 404
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8876,11 +10054,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "An unexpected error occurred",
-                     *       "status": 500,
-                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error",
+                     *       "path": "/api/v1/machines/{machineId}/slots/{slotId}/status",
+                     *       "status": 500
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8910,12 +10088,12 @@ export interface operations {
                     /**
                      * @example {
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine retrieved",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
                      *         "createdAt": "2026-10-10T00:00:00Z",
@@ -8927,10 +10105,12 @@ export interface operations {
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
+                     *         "effectiveLowStockThreshold": 3,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       }
+                     *       },
+                     *       "message": "Machine retrieved"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -8944,11 +10124,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Bad Request",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Bad Request"
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8963,11 +10143,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Unauthorized",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Unauthorized"
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8981,11 +10161,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 403,
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Forbidden",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Forbidden"
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -8999,11 +10179,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 404,
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Not Found",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Not Found"
+                     *       "message": "Machine not found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9017,11 +10197,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Internal Server Error",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Internal Server Error"
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9045,6 +10225,7 @@ export interface operations {
                  * @example {
                  *       "maxTemperature": 8,
                  *       "minTemperature": 2,
+                 *       "lowStockThreshold": 3,
                  *       "name": "Updated Campus Machine",
                  *       "location": "Building A - Ground Floor"
                  *     }
@@ -9063,12 +10244,12 @@ export interface operations {
                     /**
                      * @example {
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine updated",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
                      *         "createdAt": "2026-10-10T00:00:00Z",
@@ -9080,10 +10261,12 @@ export interface operations {
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
+                     *         "effectiveLowStockThreshold": 3,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       }
+                     *       },
+                     *       "message": "Machine updated"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -9097,11 +10280,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Bad Request",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Bad Request"
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9116,11 +10299,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Unauthorized",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Unauthorized"
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9134,11 +10317,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 403,
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Forbidden",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Forbidden"
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9152,11 +10335,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 404,
-                     *       "message": "Machine not found",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Not Found",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Not Found"
+                     *       "message": "Machine not found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9170,11 +10353,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines/{id}",
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines/{id}",
+                     *       "error": "Internal Server Error",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Internal Server Error"
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9214,14 +10397,15 @@ export interface operations {
                     /**
                      * @example {
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machines retrieved",
                      *       "data": {
+                     *         "totalElements": 1,
                      *         "content": [
                      *           {
                      *             "maxTemperature": 8,
                      *             "lastSeenAt": null,
                      *             "code": "FV-HCM-001",
                      *             "freeHeapBytes": null,
+                     *             "lowStockThreshold": 3,
                      *             "lastHeartbeatAt": null,
                      *             "uptimeSeconds": null,
                      *             "createdAt": "2026-10-10T00:00:00Z",
@@ -9233,16 +10417,17 @@ export interface operations {
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *             "wifiRssi": null,
                      *             "firmwareVersion": null,
+                     *             "effectiveLowStockThreshold": 3,
                      *             "status": "INACTIVE",
                      *             "thumbnailUrl": null,
                      *             "updatedAt": "2026-10-10T00:00:00Z"
                      *           }
                      *         ],
-                     *         "totalElements": 1,
-                     *         "totalPages": 1,
+                     *         "size": 20,
                      *         "page": 0,
-                     *         "size": 20
-                     *       }
+                     *         "totalPages": 1
+                     *       },
+                     *       "message": "Machines retrieved"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachinePageResponse"];
@@ -9256,11 +10441,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Bad Request",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Bad Request"
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9275,11 +10460,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Unauthorized",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Unauthorized"
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9293,11 +10478,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 403,
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Forbidden",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Forbidden"
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9311,11 +10496,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Internal Server Error",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Internal Server Error"
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9357,12 +10542,12 @@ export interface operations {
                     /**
                      * @example {
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "message": "Machine created",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
                      *         "createdAt": "2026-10-10T00:00:00Z",
@@ -9374,10 +10559,12 @@ export interface operations {
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
+                     *         "effectiveLowStockThreshold": 3,
                      *         "status": "INACTIVE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
-                     *       }
+                     *       },
+                     *       "message": "Machine created"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseMachineResponse"];
@@ -9391,11 +10578,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 400,
-                     *       "message": "Request body is missing or malformed",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Bad Request",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Bad Request"
+                     *       "message": "Request body is missing or malformed"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9410,11 +10597,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 401,
-                     *       "message": "Authentication required or access token invalid",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Unauthorized",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Unauthorized"
+                     *       "message": "Authentication required or access token invalid"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9428,11 +10615,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 403,
-                     *       "message": "Access denied",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Forbidden",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Forbidden"
+                     *       "message": "Access denied"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9446,11 +10633,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 409,
-                     *       "message": "Machine code is already in use",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Conflict",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Conflict"
+                     *       "message": "Machine code is already in use"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9464,11 +10651,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "path": "/api/v1/machines",
                      *       "status": 500,
-                     *       "message": "An unexpected error occurred",
+                     *       "path": "/api/v1/machines",
+                     *       "error": "Internal Server Error",
                      *       "timestamp": "2026-10-10T00:00:00Z",
-                     *       "error": "Internal Server Error"
+                     *       "message": "An unexpected error occurred"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9506,11 +10693,13 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "message": "Machine status updated",
                      *       "data": {
                      *         "maxTemperature": 8,
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
                      *         "createdAt": "2026-10-10T00:00:00Z",
@@ -9522,11 +10711,11 @@ export interface operations {
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
                      *         "wifiRssi": null,
                      *         "firmwareVersion": null,
+                     *         "effectiveLowStockThreshold": 3,
                      *         "status": "MAINTENANCE",
                      *         "thumbnailUrl": null,
                      *         "updatedAt": "2026-10-10T00:00:00Z"
                      *       },
-                     *       "message": "Machine status updated",
                      *       "timestamp": "2026-10-10T00:00:00Z"
                      *     }
                      */
@@ -9541,11 +10730,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Bad Request",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Request body is missing or malformed",
-                     *       "status": 400,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Bad Request",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 400
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9560,11 +10749,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Authentication required or access token invalid",
-                     *       "status": 401,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Unauthorized",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 401
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9578,11 +10767,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Forbidden",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Access denied",
-                     *       "status": 403,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Forbidden",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 403
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9596,17 +10785,17 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Not Found",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Machine not found",
-                     *       "status": 404,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Not Found",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 404
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description WORK_ORDER_IN_PROGRESS or COLUMN_OPEN (code at the start of the message) */
+            /** @description WORK_ORDER_IN_PROGRESS or GATES_OPEN (code at the start of the message) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9614,11 +10803,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Conflict",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "Machine code is already in use",
-                     *       "status": 409,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Conflict",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 409
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9632,11 +10821,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-10T00:00:00Z",
                      *       "message": "An unexpected error occurred",
-                     *       "status": 500,
-                     *       "path": "/api/v1/machines/{id}/status"
+                     *       "timestamp": "2026-10-10T00:00:00Z",
+                     *       "error": "Internal Server Error",
+                     *       "path": "/api/v1/machines/{id}/status",
+                     *       "status": 500
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9673,13 +10862,13 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-03T00:00:00Z",
                      *       "message": "Login successful",
                      *       "data": {
+                     *         "expiresIn": 3600,
                      *         "accessToken": "<access-token>",
-                     *         "tokenType": "Bearer",
-                     *         "expiresIn": 3600
-                     *       }
+                     *         "tokenType": "Bearer"
+                     *       },
+                     *       "timestamp": "2026-10-03T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseLoginResponse"];
@@ -9693,14 +10882,14 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-03T00:00:00Z",
-                     *       "status": 400,
-                     *       "error": "Validation Failed",
-                     *       "message": "Request validation failed",
-                     *       "path": "/api/v1/auth/login",
                      *       "fieldErrors": {
                      *         "email": "must be a well-formed email address"
-                     *       }
+                     *       },
+                     *       "status": 400,
+                     *       "message": "Request validation failed",
+                     *       "error": "Validation Failed",
+                     *       "path": "/api/v1/auth/login",
+                     *       "timestamp": "2026-10-03T00:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -9715,11 +10904,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-03T00:00:00Z",
+                     *       "path": "/api/v1/auth/login",
                      *       "status": 401,
-                     *       "error": "Unauthorized",
                      *       "message": "Invalid email or password",
-                     *       "path": "/api/v1/auth/login"
+                     *       "timestamp": "2026-10-03T00:00:00Z",
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -13327,249 +14516,6 @@ export interface operations {
             };
         };
     };
-    listPermissions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Permission catalog */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseListPermissionResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks PERMISSION_MANAGE */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server/configuration error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    listRoles: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Roles */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseListRoleResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks PERMISSION_MANAGE */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server/configuration error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    getRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Role UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Role */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseRoleResponse"];
-                };
-            };
-            /** @description Malformed role UUID */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks PERMISSION_MANAGE */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Role not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server/configuration error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    replaceRolePermissions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Role UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReplaceRolePermissionsRequest"];
-            };
-        };
-        responses: {
-            /** @description Role with its new permission set */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseRoleResponse"];
-                };
-            };
-            /** @description Validation failure, unknown or duplicate codes, unknown JSON fields */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks PERMISSION_MANAGE */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Role not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Would remove PERMISSION_MANAGE or USER_WRITE from ADMIN */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server/configuration error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
     listTelemetry: {
         parameters: {
             query?: {
@@ -14614,6 +15560,8 @@ export interface operations {
             query?: {
                 /** @description Only unread notifications. */
                 unreadOnly?: boolean;
+                /** @description Issue #106: only these types (repeatable). */
+                type?: ("ALERT" | "CUSTOMER_REPORT" | "BATCH_SPOILAGE_SUSPECTED" | "REFUND_CANDIDATE" | "LATE_SUCCESS_AFTER_REFUND" | "WORK_ORDER_ASSIGNED" | "WORK_ORDER_UNASSIGNED" | "WORK_ORDER_UPDATED" | "WORK_ORDER_CANCELLED" | "WORK_ORDER_DUE_SOON" | "WORK_ORDER_OVERDUE" | "WORK_ORDER_SYSTEM_CREATED" | "WORK_ORDER_TASK_ADDED" | "WORK_ORDER_ACCEPTED" | "WORK_ORDER_DECLINED" | "WORK_ORDER_DONE" | "WORK_ORDER_SUBMITTED" | "WORK_ORDER_REVIEW_REMINDER" | "WORK_ORDER_APPROVED" | "WORK_ORDER_REJECTED" | "COLUMN_OPEN_TOO_LONG" | "COMMAND_ATTENTION" | "PLAN_SKIPPED" | "SYSTEM")[];
                 /** @description Zero-based page index. */
                 page?: number;
                 /** @description Page size, 1 to 100. */
@@ -14998,7 +15946,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Machine, slot or work order not found (or not assigned to the caller) */
+            /** @description Machine, slot or work order not found (or the caller is neither its assignee nor a manager) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15128,7 +16076,7 @@ export interface operations {
                 /** @description Optional slot UUID. */
                 slotId?: string;
                 /** @description Optional operation. */
-                operation?: "REMOVE_ITEM" | "EMPTY_COLUMN" | "CLOSE_COLUMN" | "OPEN_REFILL" | "CLOSE_REFILL" | "RESET";
+                operation?: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM";
                 /** @description Optional status. */
                 status?: "PENDING" | "SENT" | "ACCEPTED" | "COMPLETED" | "FAILED" | "NEEDS_RECONCILIATION" | "RECONCILED";
                 /** @description Optional start of createdAt, inclusive, ISO-8601. */
@@ -15313,7 +16261,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Command not found, or made under a work order assigned to someone else */
+            /** @description Command not found, or made under a work order of someone else (caller without WORK_ORDER_MANAGE) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15346,7 +16294,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Optional statuses (repeat the parameter); default all. */
-                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
+                status?: ("OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
                 /** @description Optional type. */
                 type?: "RESTOCK" | "MAINTENANCE" | "INCIDENT";
                 /** @description Optional source. */
@@ -15505,7 +16453,7 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Optional statuses (repeat the parameter); default all. */
-                status?: ("OPEN" | "ASSIGNED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
+                status?: ("OPEN" | "ASSIGNED" | "ACCEPTED" | "IN_PROGRESS" | "PENDING_REVIEW" | "DONE" | "CANCELLED")[];
                 /** @description true: only unfinished work orders past their due time. */
                 overdue?: boolean;
                 /** @description Zero-based page index. */
@@ -15717,7 +16665,14 @@ export interface operations {
     };
     listWorkOrderEvents: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page index. */
+                page?: number;
+                /** @description Page size, 1 to 100. */
+                size?: number;
+                /** @description One approved field: createdAt, type; optional asc/desc, asc when omitted. */
+                sort?: string;
+            };
             header?: never;
             path: {
                 /** @description Work order UUID. */
@@ -15727,13 +16682,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description History */
+            /** @description History page */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseListWorkOrderEventResponse"];
+                    "application/json": components["schemas"]["ApiResponseWorkOrderEventPageResponse"];
                 };
             };
             /** @description Malformed UUID, invalid filter, paging or body */
@@ -15945,87 +16900,6 @@ export interface operations {
             };
         };
     };
-    startWorkOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Work order UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["StartWorkOrderRequest"];
-            };
-        };
-        responses: {
-            /** @description Work order after the action */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
-                };
-            };
-            /** @description Malformed UUID, invalid filter, paging or body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Work order (or linked alert) not found, or assigned to someone else */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Invalid transition, stale version or machine precondition (code at the start of the message) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
     addWorkOrderNote: {
         parameters: {
             query?: never;
@@ -16039,87 +16913,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["WorkOrderNoteRequest"];
-            };
-        };
-        responses: {
-            /** @description Work order after the action */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
-                };
-            };
-            /** @description Malformed UUID, invalid filter, paging or body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Work order (or linked alert) not found, or assigned to someone else */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Invalid transition, stale version or machine precondition (code at the start of the message) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    completeWorkOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Work order UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CompleteWorkOrderRequest"];
             };
         };
         responses: {
@@ -17408,7 +18201,14 @@ export interface operations {
     };
     listMaintenancePlanWorkOrders: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page index. */
+                page?: number;
+                /** @description Page size, 1 to 100. */
+                size?: number;
+                /** @description One approved field: scheduledFor, dueAt, createdAt, status; optional asc/desc, asc when omitted. */
+                sort?: string;
+            };
             header?: never;
             path: {
                 /** @description Plan UUID. */
@@ -17424,7 +18224,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseListPlanWorkOrderResponse"];
+                    "application/json": components["schemas"]["ApiResponsePlanWorkOrderPageResponse"];
                 };
             };
             /** @description Malformed UUID, invalid body, interval/lead, dates or paging */
@@ -17881,7 +18681,7 @@ export interface operations {
                 /** @description Last business-zone day (inclusive). */
                 to?: string;
                 /** @description Refund reason filter. */
-                reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "OTHER";
+                reason?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "PRODUCT_QUALITY" | "WRONG_ITEM" | "SPOILED_FRUIT" | "OTHER";
                 /** @description Machine UUID filter. */
                 machineId?: string;
                 /** @description UUID of the administrator who recorded the refund. */
@@ -17908,6 +18708,10 @@ export interface operations {
                      * @example {
                      *       "message": "Success",
                      *       "data": {
+                     *         "totalElements": 1,
+                     *         "totalPages": 1,
+                     *         "page": 0,
+                     *         "size": 20,
                      *         "content": [
                      *           {
                      *             "paymentId": "5d6e0000-0000-4000-8000-000000000001",
@@ -17928,11 +18732,7 @@ export interface operations {
                      *               "machineCode": "FV-HCM-001"
                      *             }
                      *           }
-                     *         ],
-                     *         "totalElements": 1,
-                     *         "totalPages": 1,
-                     *         "page": 0,
-                     *         "size": 20
+                     *         ]
                      *       },
                      *       "timestamp": "2026-10-15T07:00:00Z"
                      *     }
@@ -18020,6 +18820,8 @@ export interface operations {
             query?: {
                 /** @description Candidate type filter. */
                 type?: "DISPENSE_FAILED" | "LATE_PAYMENT" | "DUPLICATE_PAYMENT" | "CUSTOMER_REPORT";
+                /** @description Issue #114: only this payment, with the full bank account for PAYMENT_REFUND holders. */
+                paymentId?: string;
                 /** @description Machine UUID filter. */
                 machineId?: string;
                 /** @description First business-zone day (inclusive). */
@@ -18046,9 +18848,12 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-15T07:00:00Z",
+                     *       "message": "Success",
                      *       "data": {
                      *         "totalElements": 1,
+                     *         "totalPages": 1,
+                     *         "page": 0,
+                     *         "size": 20,
                      *         "content": [
                      *           {
                      *             "paymentId": "5d6e0000-0000-4000-8000-000000000001",
@@ -18071,12 +18876,9 @@ export interface operations {
                      *             "relatedWorkOrder": null,
                      *             "customerReport": null
                      *           }
-                     *         ],
-                     *         "size": 20,
-                     *         "page": 0,
-                     *         "totalPages": 1
+                     *         ]
                      *       },
-                     *       "message": "Success"
+                     *       "timestamp": "2026-10-15T07:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseRefundCandidatePageResponse"];
@@ -18090,11 +18892,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 400,
                      *       "path": "/api/v1/refunds/candidates",
-                     *       "error": "Bad Request",
+                     *       "status": 400,
+                     *       "message": "Request validation failed",
                      *       "timestamp": "2026-10-15T07:00:00Z",
-                     *       "message": "Request validation failed"
+                     *       "error": "Bad Request"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18109,11 +18911,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 401,
                      *       "path": "/api/v1/refunds/candidates",
-                     *       "error": "Unauthorized",
+                     *       "status": 401,
+                     *       "message": "Authentication required or access token invalid",
                      *       "timestamp": "2026-10-15T07:00:00Z",
-                     *       "message": "Authentication required or access token invalid"
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18127,11 +18929,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 403,
                      *       "path": "/api/v1/refunds/candidates",
-                     *       "error": "Forbidden",
+                     *       "status": 403,
+                     *       "message": "Access denied",
                      *       "timestamp": "2026-10-15T07:00:00Z",
-                     *       "message": "Access denied"
+                     *       "error": "Forbidden"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18145,11 +18947,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "status": 500,
                      *       "path": "/api/v1/refunds/candidates",
-                     *       "error": "Internal Server Error",
+                     *       "status": 500,
+                     *       "message": "An unexpected error occurred",
                      *       "timestamp": "2026-10-15T07:00:00Z",
-                     *       "message": "An unexpected error occurred"
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18208,6 +19010,16 @@ export interface operations {
                      *           {
                      *             "count": 0,
                      *             "reason": "PRODUCT_QUALITY",
+                     *             "totalAmount": 0
+                     *           },
+                     *           {
+                     *             "count": 0,
+                     *             "reason": "WRONG_ITEM",
+                     *             "totalAmount": 0
+                     *           },
+                     *           {
+                     *             "count": 0,
+                     *             "reason": "SPOILED_FRUIT",
                      *             "totalAmount": 0
                      *           },
                      *           {
@@ -18319,7 +19131,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseReportFormResponse"];
                 };
             };
-            /** @description Unknown or rotated report token, or INACTIVE machine (same body) */
+            /** @description Unknown or rotated token; for a machine link also an INACTIVE machine (same body) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18386,7 +19198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Unknown or rotated report token, or INACTIVE machine (same body) */
+            /** @description Unknown or rotated token; for a machine link also an INACTIVE machine (same body) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -18427,8 +19239,8 @@ export interface operations {
     getKioskIncidentReportLink: {
         parameters: {
             query?: {
-                /** @description Optional order code to prefill (ignored unless it is an order of this machine). */
-                orderCode?: string;
+                /** @description Order of this machine; omit for the machine link. */
+                orderId?: string;
             };
             header?: never;
             path?: never;
@@ -18445,7 +19257,6 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "timestamp": "2026-10-15T04:00:00Z",
                      *       "data": {
                      *         "id": "e0f1a2b3-0000-4000-8000-000000000001",
                      *         "orderCode": "ORD-20261015-7K3QF9XA",
@@ -18462,12 +19273,12 @@ export interface operations {
                      *         "refundedAt": null,
                      *         "items": [
                      *           {
+                     *             "unitPrice": 35000,
                      *             "quantity": 1,
                      *             "sku": "BOWL-MIX",
                      *             "totalPrice": 35000,
                      *             "productName": "Mixed Fruit Bowl",
                      *             "productId": "1c2d3e4f-0000-4000-8000-000000000001",
-                     *             "unitPrice": 35000,
                      *             "id": "01100000-0000-4000-8000-000000000001",
                      *             "allocations": [
                      *               {
@@ -18495,10 +19306,29 @@ export interface operations {
                      *         ],
                      *         "refunds": []
                      *       },
-                     *       "message": "Success"
+                     *       "message": "Success",
+                     *       "timestamp": "2026-10-15T04:00:00Z"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiResponseReportLinkResponse"];
+                };
+            };
+            /** @description orderId is not a UUID */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Request validation failed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/kiosk/incident-report-link",
+                     *       "error": "Bad Request"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
             /** @description Missing, malformed, unknown, revoked or wrong X-Kiosk-Key */
@@ -18510,11 +19340,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
                      *       "status": 401,
                      *       "path": "/api/v1/kiosk/incident-report-link",
-                     *       "error": "Unauthorized",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Authentication required or access token invalid"
+                     *       "error": "Unauthorized"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18528,11 +19358,29 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Access denied",
                      *       "status": 403,
                      *       "path": "/api/v1/kiosk/incident-report-link",
-                     *       "error": "Forbidden",
+                     *       "error": "Forbidden"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description No such order on this machine */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
                      *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Access denied"
+                     *       "message": "Order not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/kiosk/incident-report-link",
+                     *       "error": "Not Found"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18546,11 +19394,29 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "Requested product is not available on this machine",
                      *       "status": 409,
                      *       "path": "/api/v1/kiosk/incident-report-link",
-                     *       "error": "Conflict",
+                     *       "error": "Conflict"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The order is older than 7 days */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
                      *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "Requested product is not available on this machine"
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 410,
+                     *       "path": "/api/v1/kiosk/incident-report-link",
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18564,11 +19430,11 @@ export interface operations {
                 content: {
                     /**
                      * @example {
+                     *       "timestamp": "2026-10-15T04:00:00Z",
+                     *       "message": "An unexpected error occurred",
                      *       "status": 500,
                      *       "path": "/api/v1/kiosk/incident-report-link",
-                     *       "error": "Internal Server Error",
-                     *       "timestamp": "2026-10-15T04:00:00Z",
-                     *       "message": "An unexpected error occurred"
+                     *       "error": "Internal Server Error"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiErrorResponse"];
@@ -18582,7 +19448,7 @@ export interface operations {
                 /** @description Status filter. */
                 status?: "NEW" | "IN_REVIEW" | "RESOLVED" | "REJECTED";
                 /** @description Type filter. */
-                type?: "PAID_NOT_RECEIVED" | "PRODUCT_QUALITY" | "MACHINE_FAULT" | "OTHER";
+                type?: "PAID_NOT_RECEIVED" | "WRONG_ITEM" | "SPOILED_FRUIT" | "MACHINE_FAULT" | "SCREEN_FAULT" | "OTHER";
                 /** @description Verdict filter. */
                 verdict?: "NOT_APPLICABLE" | "ORDER_NOT_FOUND" | "REFUND_ELIGIBLE" | "DISPENSE_PENDING" | "DELIVERED_PER_MACHINE" | "ALREADY_REFUNDED" | "NOT_PAID";
                 /** @description Machine UUID filter. */
@@ -18875,7 +19741,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description REPORT_NOT_NEW or REPORT_ALREADY_CLOSED */
+            /** @description REPORT_NOT_NEW, REPORT_ALREADY_CLOSED or REPORT_IS_FOLLOW_UP */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18956,7 +19822,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description REPORT_ALREADY_CLOSED */
+            /** @description REPORT_ALREADY_CLOSED, or REPORT_IS_FOLLOW_UP: decide the report it was added to */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -19037,7 +19903,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description REPORT_ALREADY_CLOSED */
+            /** @description REPORT_ALREADY_CLOSED, or REPORT_IS_FOLLOW_UP: decide the report it was added to */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20643,7 +21509,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Not OPEN / ASSIGNED, or stale version */
+            /** @description Already checked in, or stale version */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20717,87 +21583,6 @@ export interface operations {
             };
             /** @description Plan not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    rejectWorkOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Work order UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RejectWorkOrderRequest"];
-            };
-        };
-        responses: {
-            /** @description Work order after the action */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
-                };
-            };
-            /** @description Malformed UUID, invalid filter, paging or body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Work order not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Not PENDING_REVIEW, or stale version */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20901,7 +21686,14 @@ export interface operations {
     };
     listWorkOrderAttachments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Zero-based page index. */
+                page?: number;
+                /** @description Page size, 1 to 100. */
+                size?: number;
+                /** @description One approved field: uploadedAt, phase; optional asc/desc, asc when omitted. */
+                sort?: string;
+            };
             header?: never;
             path: {
                 /** @description Work order UUID. */
@@ -20911,13 +21703,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Attachments */
+            /** @description Attachment page */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseListWorkOrderAttachmentResponse"];
+                    "application/json": components["schemas"]["ApiResponseWorkOrderAttachmentPageResponse"];
                 };
             };
             /** @description Malformed UUID, invalid body, image or form field */
@@ -20971,7 +21763,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description AT_MACHINE, BEFORE, AFTER or CHECKLIST. */
-                phase: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST";
+                phase: "AT_MACHINE" | "BEFORE" | "AFTER" | "CHECKLIST" | "CHECK_IN" | "CHECK_OUT";
                 /** @description Checklist item of this work order; phase CHECKLIST only. */
                 checklistItemId?: string;
                 /** @description At most 300 characters. */
@@ -21079,155 +21871,6 @@ export interface operations {
             };
             /** @description MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    approveWorkOrder: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Work order UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproveWorkOrderRequest"];
-            };
-        };
-        responses: {
-            /** @description Work order after the action */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
-                };
-            };
-            /** @description Malformed UUID, invalid filter, paging or body */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Work order not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Not PENDING_REVIEW, or stale version */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server error; no internal details */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-        };
-    };
-    getWorkOrderReview: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Work order UUID. */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Review view */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseWorkOrderReviewResponse"];
-                };
-            };
-            /** @description Malformed UUID, invalid body, image or form field */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Work order, attachment or checklist item not found, or the work order is assigned to someone else */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Unexpected server error; no internal details */
-            500: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21931,6 +22574,1867 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getCurrentUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in user; response is not cacheable */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCurrentUserResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listUserOptions: {
+        parameters: {
+            query?: {
+                /** @description Only users with this role. */
+                role?: "ADMIN" | "STAFF";
+                /** @description Case-insensitive literal substring; empty: the first 20. Maximum 200 characters. */
+                q?: string;
+                /** @description true: also INACTIVE and LOCKED accounts (edit forms). */
+                includeInactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 20 choices */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "fullName": "Nguyen Van A",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01",
+                     *         "email": "staff@example.com",
+                     *         "roles": [
+                     *           "STAFF"
+                     *         ],
+                     *         "phone": "0901234567",
+                     *         "createdAt": "2026-10-06T00:00:00Z",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
+                     *         "status": "ACTIVE"
+                     *       },
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "User retrieved"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseListUserOptionResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Bad Request",
+                     *       "path": "/api/v1/users/options",
+                     *       "status": 400
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Unauthorized",
+                     *       "path": "/api/v1/users/options",
+                     *       "status": 401
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN access */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Forbidden",
+                     *       "path": "/api/v1/users/options",
+                     *       "status": 403
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server/configuration error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Internal Server Error",
+                     *       "path": "/api/v1/users/options",
+                     *       "status": 500
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listProductOptions: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive literal substring; empty: the first 20. Maximum 200 characters. */
+                q?: string;
+                /** @description true: also INACTIVE ones (edit forms). */
+                includeInactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 20 choices */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "data": {
+                     *         "createdAt": "2026-10-06T00:00:00Z",
+                     *         "price": 35000,
+                     *         "imageUrl": "https://example.com/products/mango.jpg",
+                     *         "name": "Mango Fruit Box",
+                     *         "description": "Fresh prepared mango",
+                     *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *         "sku": "MANGO-BOX-001",
+                     *         "status": "ACTIVE",
+                     *         "updatedAt": "2026-10-06T00:00:00Z",
+                     *         "thumbnailUrl": null
+                     *       },
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "message": "Product retrieved"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseListProductOptionResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Request body is missing or malformed",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Bad Request",
+                     *       "path": "/api/v1/products/options",
+                     *       "status": 400
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Authentication required or access token invalid",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Unauthorized",
+                     *       "path": "/api/v1/products/options",
+                     *       "status": 401
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "Access denied",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Forbidden",
+                     *       "path": "/api/v1/products/options",
+                     *       "status": 403
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "message": "An unexpected error occurred",
+                     *       "timestamp": "2026-10-06T00:00:00Z",
+                     *       "error": "Internal Server Error",
+                     *       "path": "/api/v1/products/options",
+                     *       "status": 500
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listProductBatchOptions: {
+        parameters: {
+            query?: {
+                /** @description Only batches of this product. */
+                productId?: string;
+                /** @description Case-insensitive literal substring; empty: the first 20. Maximum 200 characters. */
+                q?: string;
+                /** @description true: also expired batches. */
+                includeExpired?: boolean;
+                /** @description true: also batches of INACTIVE products (edit forms). */
+                includeInactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 20 choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListProductBatchOptionResponse"];
+                };
+            };
+            /** @description Invalid parameters, request validation or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN/STAFF role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMachineStockMap: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Stock map of the machine */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseStockMapResponse"];
+                };
+            };
+            /** @description Invalid parameters, malformed/unknown JSON or validation failure */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN/STAFF role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Requested item, batch, machine or scoped slot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listMachineOptions: {
+        parameters: {
+            query?: {
+                /** @description Case-insensitive literal substring; empty: the first 20. Maximum 200 characters. */
+                q?: string;
+                /** @description true: also INACTIVE ones (edit forms). */
+                includeInactive?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 20 choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListMachineOptionResponse"];
+                };
+            };
+            /** @description Invalid parameters, validation failure or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the required role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    declineWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeclineWorkOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found, or the caller is not its assignee */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Invalid transition or precondition (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    checkOutWorkOrder: {
+        parameters: {
+            query?: {
+                /** @description What was done (required), at most 2000 characters. */
+                note?: string;
+                /** @description Optional: the version last read. */
+                version?: number;
+                /** @description Default true: the linked alerts are resolved. */
+                resolveLinkedAlerts?: boolean;
+                /** @description RESTOCK: JSON array [{"lineId": "…", "reason": "…"}]. */
+                lineVariances?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Photos taken after the work, 1 to 5. */
+                    photos?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found, or the caller is not its assignee */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Invalid transition or precondition (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    checkInWorkOrder: {
+        parameters: {
+            query?: {
+                /** @description Optional note, at most 500 characters. */
+                note?: string;
+                /** @description Optional: the version last read. */
+                version?: number;
+                /** @description Issue #124, INCIDENT only: false keeps an ACTIVE machine selling. Default true. */
+                stopMachine?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description The photo taken at the machine (required).
+                     */
+                    photo?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found, or the caller is not its assignee */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Invalid transition or precondition (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    acceptWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcceptWorkOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description Work order after the action */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkOrderResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found, or the caller is not its assignee */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Invalid transition or precondition (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getWorkOrderWorkLog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Work log */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseWorkLogResponse"];
+                };
+            };
+            /** @description Malformed UUID, invalid filter, paging or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description WORK_ORDER_NOT_FINISHED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getInventorySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseInventorySettingsResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks INVENTORY_READ / MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    updateInventorySettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInventorySettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Settings after the change */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseInventorySettingsResponse"];
+                };
+            };
+            /** @description Missing field, threshold outside 0..100 or not an integer, unknown field, malformed JSON */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks INVENTORY_READ / MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Stale version: changed by someone else */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    submitOrderReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Order token from the link. */
+                orderToken: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": {
+                    report: components["schemas"]["OrderReportRequest"];
+                    /** @description 0..3 photos. */
+                    photos?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Report accepted */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseReportSubmittedResponse"];
+                };
+            };
+            /** @description Validation failed */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unknown or rotated token; for a machine link also an INACTIVE machine (same body) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The link has expired */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Request larger than 7 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this source or for this machine; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getOrderReportForm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Order token from the link. */
+                orderToken: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Form information */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseOrderReportFormResponse"];
+                };
+            };
+            /** @description Unknown or rotated token; for a machine link also an INACTIVE machine (same body) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The link has expired; message tells the customer whom to contact */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Too many requests from this source or for this machine; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    unblockProductBatchSale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Product batch UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnblockBatchSaleRequest"];
+            };
+        };
+        responses: {
+            /** @description The batch, on sale */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseProductBatchResponse"];
+                };
+            };
+            /** @description Invalid parameters, request validation or malformed/unknown JSON fields */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN/STAFF role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Product batch not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description BATCH_NOT_BLOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmCustomerReportRefund: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description Report detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCustomerReportDetailResponse"];
+                };
+            };
+            /** @description Invalid parameters or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing the permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Report not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description REPORT_ALREADY_CLOSED, REPORT_IS_FOLLOW_UP, REPORT_HAS_NO_ORDER, or a 409 of POST /payments/{id}/refund */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    checkCustomerReportBatch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Report UUID. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckBatchRequest"];
+            };
+        };
+        responses: {
+            /** @description The batch and the work orders created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseBatchCheckResponse"];
+                };
+            };
+            /** @description Invalid parameters or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing the permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Report not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description REPORT_HAS_NO_BATCH or BATCH_ALREADY_BLOCKED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    resultWorkOrderTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+                /** @description Task UUID. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskResultRequest"];
+            };
+        };
+        responses: {
+            /** @description Task DONE */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWorkOrderTaskResponse"];
+                };
+            };
+            /** @description Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order or task not found, or not visible / not assigned to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description TASK_NOT_OPEN, RESULT_NOT_NEEDED, INSPECTION_REQUIRED, COLUMN_OPEN, MACHINE_COMMAND_IN_PROGRESS or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    inspectWorkOrderTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Work order UUID. */
+                id: string;
+                /** @description Task UUID. */
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskInspectionRequest"];
+            };
+        };
+        responses: {
+            /** @description Task with the inspection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWorkOrderTaskResponse"];
+                };
+            };
+            /** @description Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks the WORK_ORDER_* permission of the operation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Work order or task not found, or not visible / not assigned to the caller */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description TASK_NOT_OPEN, INSPECTION_NOT_NEEDED or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    listBatchStock: {
+        parameters: {
+            query?: {
+                /** @description Zero-based page index. */
+                page?: number;
+                /** @description Page size, 1 to 100. */
+                size?: number;
+                /** @description Optional product UUID. */
+                productId?: string;
+                /** @description IN_STOCK, EXPIRED_IN_STOCK or EMPTY. */
+                stock?: string;
+                /** @description expiresAt (default), remaining, batchCode or createdAt; optional ,asc or ,desc. */
+                sort?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch stock page */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "data": {
+                     *         "content": [
+                     *           {
+                     *             "createdAt": "2026-10-10T02:00:00Z",
+                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
+                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *             "updatedAt": "2026-10-10T02:00:00Z",
+                     *             "productName": "Mango Fruit Box",
+                     *             "expiresAt": "2026-10-12T01:00:00Z",
+                     *             "expired": false,
+                     *             "batchCode": "MANGO-20261010-01",
+                     *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *             "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *             "loadedAt": "2026-10-10T02:00:00Z",
+                     *             "slotCode": "A",
+                     *             "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
+                     *             "status": "AVAILABLE"
+                     *           }
+                     *         ],
+                     *         "size": 20,
+                     *         "page": 0,
+                     *         "totalPages": 1,
+                     *         "totalElements": 1
+                     *       },
+                     *       "message": "Inventory retrieved"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseBatchStockPage"];
+                };
+            };
+            /** @description Invalid parameters, malformed/unknown JSON or validation failure */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Bad Request",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/inventory/batch-stock"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/inventory/batch-stock"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN/STAFF role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/inventory/batch-stock"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Requested item, batch, machine or scoped slot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Inventory item not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/inventory/batch-stock"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/inventory/batch-stock"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getBatchStockSummary: {
+        parameters: {
+            query?: {
+                /** @description Optional product UUID. */
+                productId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Batch stock summary */
+            200: {
+                headers: {
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "data": {
+                     *         "content": [
+                     *           {
+                     *             "createdAt": "2026-10-10T02:00:00Z",
+                     *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a06",
+                     *             "productId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a02",
+                     *             "updatedAt": "2026-10-10T02:00:00Z",
+                     *             "productName": "Mango Fruit Box",
+                     *             "expiresAt": "2026-10-12T01:00:00Z",
+                     *             "expired": false,
+                     *             "batchCode": "MANGO-20261010-01",
+                     *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *             "batchId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a05",
+                     *             "loadedAt": "2026-10-10T02:00:00Z",
+                     *             "slotCode": "A",
+                     *             "slotId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
+                     *             "status": "AVAILABLE"
+                     *           }
+                     *         ],
+                     *         "size": 20,
+                     *         "page": 0,
+                     *         "totalPages": 1,
+                     *         "totalElements": 1
+                     *       },
+                     *       "message": "Inventory retrieved"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiResponseBatchStockSummary"];
+                };
+            };
+            /** @description Invalid parameters, malformed/unknown JSON or validation failure */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Bad Request",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Request body is missing or malformed",
+                     *       "status": 400,
+                     *       "path": "/api/v1/inventory/batch-stock/summary"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token or unavailable account */
+            401: {
+                headers: {
+                    "WWW-Authenticate"?: "Bearer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Unauthorized",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Authentication required or access token invalid",
+                     *       "status": 401,
+                     *       "path": "/api/v1/inventory/batch-stock/summary"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Authenticated account lacks ADMIN/STAFF role */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Forbidden",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Access denied",
+                     *       "status": 403,
+                     *       "path": "/api/v1/inventory/batch-stock/summary"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Requested item, batch, machine or scoped slot not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Not Found",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "Inventory item not found",
+                     *       "status": 404,
+                     *       "path": "/api/v1/inventory/batch-stock/summary"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": "Internal Server Error",
+                     *       "timestamp": "2026-10-10T02:00:00Z",
+                     *       "message": "An unexpected error occurred",
+                     *       "status": 500,
+                     *       "path": "/api/v1/inventory/batch-stock/summary"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };

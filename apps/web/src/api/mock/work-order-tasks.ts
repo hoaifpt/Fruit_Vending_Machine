@@ -12,7 +12,7 @@ import type { MockPlan, MockWorkOrder } from './work-orders.ts'
 type S = components['schemas']
 type TaskType = NonNullable<S['WorkOrderTaskResponse']['type']>
 type TaskStatus = NonNullable<S['WorkOrderTaskResponse']['status']>
-type Operation = NonNullable<S['MaintenanceCommandResponse']['operation']>
+type Operation = NonNullable<S['MaintenanceCommandResponse']['operation']> | 'EMPTY_COLUMN' | 'CLOSE_COLUMN' | 'OPEN_REFILL' | 'CLOSE_REFILL'
 type Reason = NonNullable<S['MaintenanceCommandResponse']['reason']>
 type Slot = MockStore['slots'][number]
 

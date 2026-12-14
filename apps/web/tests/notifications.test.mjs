@@ -55,7 +55,7 @@ test('badge, bell label, type label, time and announcement', () => {
   assert.equal(notificationBellLabel(undefined), 'Thông báo')
   assert.equal(notificationBellLabel(0), 'Thông báo: không có thông báo chưa đọc')
   assert.equal(notificationBellLabel(3), 'Thông báo: 3 chưa đọc')
-  assert.equal(notificationTypeLabel({ type: 'LOW_STOCK' }), 'Ngăn sắp hết hàng')
+  assert.equal(notificationTypeLabel({ type: 'COLUMN_OPEN_TOO_LONG' }), 'Cổng mở quá lâu')
   assert.equal(notificationTime(new Date(NOW - 20_000).toISOString(), NOW), 'vừa xong')
   assert.equal(notificationTime(new Date(NOW - 5 * 60_000).toISOString(), NOW), '5 phút trước')
   assert.equal(notificationTime(new Date(NOW - 3 * 3_600_000).toISOString(), NOW), '3 giờ trước')
@@ -100,7 +100,7 @@ test('the bell polls the unread count, announces a rise and turns off on 403', a
 
 test('mock actionPath of each type', () => {
   const base = { id: 'n', userId: 'u', targetId: 't', machineId: 'm', alertId: 'a', workOrderId: null }
-  assert.equal(actionPathOf({ ...base, type: 'LOW_STOCK', targetType: 'ALERT' }), '/admin/tickets?new=restock&machineId=m&alertId=t')
+  assert.equal(actionPathOf({ ...base, type: 'ALERT', lowStock: true, targetType: 'ALERT' }), '/admin/tickets?new=restock&machineId=m&alertId=t')
   assert.equal(actionPathOf({ ...base, type: 'ALERT', targetType: 'ALERT' }), '/admin/alerts/t')
   assert.equal(actionPathOf({ ...base, type: 'CUSTOMER_REPORT', targetType: 'CUSTOMER_REPORT' }), '/admin/customer-reports/t')
   assert.equal(actionPathOf({ ...base, type: 'REFUND_CANDIDATE', targetType: 'PAYMENT' }), '/admin/refunds?paymentId=t')
@@ -110,14 +110,14 @@ test('mock actionPath of each type', () => {
 test('seed: admins get the open alerts and a refund; staff get their assigned work orders', async () => {
   const state = setup()
   const admin = await all(state, 'admin')
-  assert.ok(admin.some(row => row.type === 'LOW_STOCK' && row.actionPath.startsWith('/admin/tickets?new=restock&machineId=')))
+  assert.ok(admin.some(row => row.type === 'ALERT' && row.actionPath.startsWith('/admin/tickets?new=restock&machineId=')))
   assert.ok(admin.some(row => row.type === 'REFUND_CANDIDATE' && row.actionPath.startsWith('/admin/refunds?paymentId=')))
   assert.ok(admin.every(row => isAdminPath(row.actionPath)), 'every target is an admin page')
   assert.ok(!admin.some(row => row.type === 'WORK_ORDER_ASSIGNED'), 'the admin did not get the staff jobs')
   for (let index = 1; index < admin.length; index += 1) assert.ok(admin[index - 1].createdAt >= admin[index].createdAt, 'newest first')
   const staff = await all(state, 'staff')
   assert.ok(staff.some(row => row.type === 'WORK_ORDER_ASSIGNED' && row.targetType === 'WORK_ORDER'))
-  assert.ok(!staff.some(row => row.type === 'LOW_STOCK' || row.type === 'REFUND_CANDIDATE'))
+  assert.ok(!staff.some(row => row.type === 'ALERT' || row.type === 'REFUND_CANDIDATE'))
 })
 
 test('assign → staff notified; decline → admins notified; cancel → staff notified; never the actor', async () => {

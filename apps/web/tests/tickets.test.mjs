@@ -138,7 +138,7 @@ test('forms: create body has only filled fields; edit sends the version and what
   assert.deepEqual(checkOutErrors(' xong ', 1), {})
   const missing = checkOutErrors('  ', 0)
   assert.match(missing.note, /bắt buộc/); assert.match(missing.photos, /ít nhất 1 ảnh/)
-  assert.match(checkOutErrors('xong', 11).photos, /10 ảnh/)
+  assert.match(checkOutErrors('xong', 11).photos, /5 ảnh/)
   assert.match(declineError(' '), /lý do/)
   assert.equal(declineError('Đang nghỉ phép'), undefined)
   assert.deepEqual(cancelBody('Máy hỏng', 4), { body: { reason: 'Máy hỏng', version: 4 } })

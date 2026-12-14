@@ -35,18 +35,17 @@ export interface ReportTypeOption {
   descriptionRequired: boolean
   /** A phone number or an e-mail is required (the team calls back about the money or the fruit). */
   contactRequired: boolean
-  /** At least one photo is required (PRODUCT_QUALITY: the bowl of spoiled fruit, ko 2026-12-12). */
+  /** At least one photo is required (SPOILED_FRUIT: the bowl of spoiled fruit, ko 2026-12-12). */
   photoRequired: boolean
 }
 
 /**
  * Every type the pages know. Form 1 (by order): PAID_NOT_RECEIVED, WRONG_ITEM, SPOILED_FRUIT. Form 2 (by machine):
- * MACHINE_FAULT, SCREEN_FAULT, OTHER. PRODUCT_QUALITY is the current backend's type, replaced by SPOILED_FRUIT in V33.
- * On the machine form of the current backend PAID_NOT_RECEIVED needs the order code, the others a description.
+ * MACHINE_FAULT, SCREEN_FAULT, OTHER (PRODUCT_QUALITY was replaced by SPOILED_FRUIT). The backend requires a
+ * description on every report; PAID_NOT_RECEIVED also needs the order code.
  */
 export const REPORT_TYPES: readonly ReportTypeOption[] = [
-  { value: 'PAID_NOT_RECEIVED', label: 'Đã trả tiền nhưng không nhận hàng', help: 'Cần mã đơn hiện trên màn hình máy sau khi thanh toán và số điện thoại hoặc email.', orderRequired: true, descriptionRequired: false, contactRequired: true, photoRequired: false },
-  { value: 'PRODUCT_QUALITY', label: 'Trái cây không đạt chất lượng', help: 'Mô tả vấn đề, nên kèm mã đơn; bắt buộc chụp ảnh tô trái cây bị hư và để lại số điện thoại hoặc email.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
+  { value: 'PAID_NOT_RECEIVED', label: 'Đã trả tiền nhưng không nhận hàng', help: 'Cần mã đơn hiện trên màn hình máy sau khi thanh toán và số điện thoại hoặc email.', orderRequired: true, descriptionRequired: true, contactRequired: true, photoRequired: false },
   { value: 'WRONG_ITEM', label: 'Nhận sai món', help: 'Hộp rơi xuống khác với món bạn đã chọn. Chụp ảnh hộp đã nhận.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
   { value: 'SPOILED_FRUIT', label: 'Trái cây hư', help: 'Trái cây bị dập, úng, có mùi lạ hoặc mốc. Chụp ảnh tô trái cây bị hư.', orderRequired: false, descriptionRequired: true, contactRequired: true, photoRequired: true },
   { value: 'MACHINE_FAULT', label: 'Máy lỗi', help: 'Ví dụ: cửa lấy hàng bị kẹt, máy kêu lạ, không nhận thanh toán.', orderRequired: false, descriptionRequired: true, contactRequired: false, photoRequired: false },
@@ -83,7 +82,7 @@ export function offeredOrderTypes(types: readonly string[] | undefined): ReportT
 /** Label of the photo field for the chosen type. */
 export function photoLabel(type: string | undefined | null): string {
   if (type === 'WRONG_ITEM') return 'Ảnh hộp đã nhận'
-  if (type === 'SPOILED_FRUIT' || type === 'PRODUCT_QUALITY') return 'Ảnh tô trái cây bị hư'
+  if (type === 'SPOILED_FRUIT') return 'Ảnh tô trái cây bị hư'
   return 'Ảnh'
 }
 
@@ -303,7 +302,7 @@ export function reportBody(draft: IncidentDraft): PublicReportBody {
   return {
     type: draft.type as ReportType,
     ...(order ? { orderCode: order } : {}),
-    ...(description ? { description } : {}),
+    description,
     ...(name ? { contactName: name } : {}),
     ...(phone ? { contactPhone: phone } : {}),
     ...(email ? { contactEmail: email } : {}),
