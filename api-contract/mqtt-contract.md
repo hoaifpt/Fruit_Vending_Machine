@@ -43,6 +43,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.9.0 | 2026-12-07 | Issue #91, two-step column emptying: `MAINTENANCE_EMPTY_COLUMN` opens the lower then the upper gate and leaves both open; new command `MAINTENANCE_CLOSE_COLUMN` (upper then lower closes, `COMPLETED` carries `details.bowlCount`); while a column is open the firmware rejects everything but `MAINTENANCE_CLOSE_COLUMN` and `RESET` with reason `COLUMN_OPEN` (§6.1); `BOOT` carries `details.openColumns`. Backend IMPLEMENTED, firmware FIRMWARE_PENDING ("[FW] Two-step Empty Column"). |
 | 1.10.0 | 2026-12-13 | Issue #118, six column controls: new commands `MAINTENANCE_OPEN_LOWER`, `MAINTENANCE_CLOSE_LOWER` and `MAINTENANCE_FEED_ONE`; `MAINTENANCE_CLOSE_LOWER_COMPLETED` carries `bowlCount`; `BOOT` carries `details.openGates` (replaces `openColumns`); `MAINTENANCE_REMOVE_ITEM` is no longer sent. The backend sends the new commands and the two-step open / close only to firmware 0.5.0 or newer. Backend IMPLEMENTED, firmware FIRMWARE_PENDING (0.5.0). |
 | 1.10.1 | 2026-12-13 | Issue #120: `MAINTENANCE_FEED_ONE` is rejected with the new reason `GATE_OPEN` (§6.1), `DISPENSE` with `COLUMN_OPEN` as before; the firmware does not lock the other column (§3.2). |
+| 1.11.0 | 2026-12-14 | Firmware (Rev-S3 contacts): `BOWL_SENSOR_TRIGGERED` and `LIMIT_SWITCH_TRIGGERED` carry optional `seq`, `uptimeMs` and (bowl) `suppressed` (§4.2); new event `EVENTS_DROPPED` reports events lost while the machine queue was full; `IR_SENSOR_STUCK` and `UNEXPECTED_BOWL_DETECTED` are sent by firmware; telemetry is the median of recent readings, sent early on a 1.0 °C change (§5.3). Optional fields and a new event type only: schemaVersion unchanged. |
 
 ## Versioning rules
 
@@ -256,9 +257,10 @@ values `RESULT_TIMEOUT`, `NOT_DELIVERED` and `LEGACY_UNKNOWN` (rows from before 
 
 | Event type | Meaning | `details` | Status |
 | --- | --- | --- | --- |
-| `BOWL_SENSOR_TRIGGERED` | the IR sensor saw a bowl pass (information, not an error) | `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
-| `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit` (`A_TOP`, `A_BOTTOM`, `B_TOP`, `B_BOTTOM`), `dispenseState` | IMPLEMENTED — stored in the machine history (#56); no other backend action |
+| `BOWL_SENSOR_TRIGGERED` | the IR sensor saw a bowl pass (information, not an error) | `dispenseState`; optional `columnCode`, `seq` (presses of this contact since boot), `uptimeMs` (device uptime when the contact closed, not when it was sent), `suppressed` (presses of the same column skipped since the last event, only while no dispense runs: at most one event per 5 s) | IMPLEMENTED — stored in the machine history (#56); no other backend action |
+| `LIMIT_SWITCH_TRIGGERED` | a gate limit switch changed to the active state | `limit` (`A_TOP`, `A_BOTTOM`, `B_TOP`, `B_BOTTOM`), `dispenseState`; optional `seq`, `uptimeMs` as above | IMPLEMENTED — stored in the machine history (#56); no other backend action |
 | `FAULT` | hardware fault | `code` (§6.2), optional `state`, `columnCode` | IMPLEMENTED (firmware 0.4.0 sends CONTROLLER_FAULT, SERVO_INIT_FAILED, TEMP_SENSOR_ERROR) — backend: one open HARDWARE_FAULT alert per machine and code (#58); a missing or malformed `code` is `UNKNOWN_FAULT`, an unknown well-formed code a WARNING alert |
+| `EVENTS_DROPPED` | events were lost while the machine queue was full (broker unreachable for long): contact events are evicted oldest-first, other events are never evicted | `contactEvents`, `otherEvents` (counts since the last report) | PROPOSED — stored in the machine history as an unknown event type; no backend action |
 | `FAULT_CLEARED` | the fault was cleared by RESET | `code` | IMPLEMENTED (firmware 0.4.0) — backend resolves the open CONTROLLER_FAULT alert (#58); the machine stays MAINTENANCE until staff activate it |
 | `BOOT` | the device started | `resetReason` (§6.3), `firmwareVersion`; #118: `openGates` (`[{"column":"A","gate":"LOWER"}]` / `[]`, every gate open in NVS, `gate` `LOWER` or `UPPER`); #91, before 0.5.0: `openColumns` (`["A"]`) | IMPLEMENTED (firmware 0.4.0, queued at boot and sent after the first connection) — backend raises `REBOOT_{resetReason}` alerts per §6.3 (#58). `openGates`: backend IMPLEMENTED (#118), FIRMWARE_PENDING (0.5.0): the backend takes over the gates in both directions (WARN, history event `BACKEND_GATES_CHANGED_AT_BOOT`); with an unreadable entry nothing is closed. `openColumns`: a listed column gets both gates open, nothing is closed. Neither field: no change |
 
@@ -298,7 +300,7 @@ Backend validation and storage (#53): `state` must be `ONLINE`; `uptimeSeconds` 
 `last_heartbeat_at`, `firmware_version`, `uptime_seconds`, `wifi_rssi`, `free_heap_bytes` in one forward-only update (an older
 message never moves them back). An uptime lower than the stored one is a reboot (`MachineRebootDetectedEvent`).
 
-### 5.3 `telemetry` (IMPLEMENTED; backend #53, firmware 0.4.0: read every 5 s, sent every 60 s)
+### 5.3 `telemetry` (IMPLEMENTED; backend #53, firmware: read every 5 s, sent as the median of the last 5 readings every 60 s, earlier on a 1.0 °C change)
 
 ```json
 { "temperature": 4.7 }
@@ -306,6 +308,8 @@ message never moves them back). An uptime lower than the stored one is a reboot 
 
 ```text
 °C, one decimal; recommended interval 60 s
+firmware: median of the last 5 valid readings (a spike or a bad conversion never becomes the value); sent at once on the first value, then every 60 s,
+or earlier when the median moved 1.0 °C or more since the last one sent (never closer than 15 s: the backend drops readings under 10 s apart)
 sensor unreadable → FAULT event TEMP_SENSOR_ERROR, no telemetry message (never 0, NaN or a fake value)
 ```
 
