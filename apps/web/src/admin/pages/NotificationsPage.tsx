@@ -1,7 +1,7 @@
 // Thông báo: every notification of the signed-in admin on one page, newest first, paged, with filters kept in the URL
-// ("Chưa đọc" / "Tất cả", type, machine). The bell of the top bar stays as it is and links here ("Xem tất cả").
+// ("Chưa đọc" / "Tất cả", type). The bell of the top bar stays as it is and links here ("Xem tất cả").
 // Opening a row marks it read and goes to the page that handles it (same rules as the bell, ../notifications.ts).
-// API: GET /notifications/me (unreadOnly, page, size; type and machineId: draft, BE spec 9f), POST /notifications/{id}/read,
+// API: GET /notifications/me (unreadOnly, page, size; type: draft, BE spec 9f), POST /notifications/{id}/read,
 // POST /notifications/me/read-all.
 import { CheckCheck } from 'lucide-react'
 import { useState } from 'react'
@@ -21,7 +21,6 @@ import {
   NOTIFICATION_ACTION_TEXT, NOTIFICATION_FILTER_KEYS, NOTIFICATION_SORT_RULE, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, notificationListQuery, notificationTarget,
   notificationTypeLabel, readNotificationFilters,
 } from '../notifications.ts'
-import { useMachineOptions } from '../options.ts'
 import { errorMessage, useApi } from '../useApi.ts'
 
 const TYPE_OPTIONS = NOTIFICATION_TYPES.map(type => ({ value: type, label: NOTIFICATION_TYPE_LABELS[type] }))
@@ -29,12 +28,11 @@ const TYPE_OPTIONS = NOTIFICATION_TYPES.map(type => ({ value: type, label: NOTIF
 function NotificationsPage() {
   const { params, update } = useQueryParams()
   const filters = readNotificationFilters(params)
-  const machines = useMachineOptions()
   const state = useApi(signal => notificationsApi.mine(notificationListQuery(filters, PAGE_SIZE), signal), params.toString())
   const [readIds, setReadIds] = useState<ReadonlySet<string>>(new Set())
   const [problem, setProblem] = useState('')
   const rows = state.data?.content.map(row => (readIds.has(row.id ?? '') ? { ...row, read: true } : row))
-  const filterCount = activeFilterCount([filters.type, filters.machineId])
+  const filterCount = activeFilterCount([filters.type])
   const clear = () => update(clearFiltersPatch(NOTIFICATION_FILTER_KEYS.filter(key => key !== 'unread')))
 
   function open(notification: Notification) {
@@ -90,7 +88,6 @@ function NotificationsPage() {
     </div>
     <FilterBar activeCount={filterCount} onClear={clear}>
       <SelectFilter label="Loại" value={filters.type} onChange={value => update({ type: value, page: undefined })} options={TYPE_OPTIONS} />
-      <SelectFilter label="Máy" value={filters.machineId} onChange={value => update({ machineId: value, page: undefined })} options={machines} />
     </FilterBar>
     <DataTable state={state} rows={rows} rowKey={row => row.id ?? ''} caption="Danh sách thông báo"
       empty={filters.unread ? 'Không có thông báo chưa đọc khớp bộ lọc.' : filterCount ? 'Không có thông báo nào khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.' : 'Chưa có thông báo nào.'}

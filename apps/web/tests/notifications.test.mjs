@@ -181,11 +181,10 @@ test('read one (own only, idempotent), read all, unread filter and paging', asyn
 test('Thông báo page: filters from the URL, query only of what is in effect, Admin-only route in the menu', async () => {
   const { NOTIFICATIONS_PATH, readNotificationFilters, notificationListQuery } = await import('../src/admin/notifications.ts')
   const { matchRoute, canOpen } = await import('../src/admin/routes.ts')
-  const machine = '20000000-0000-0000-0000-000000000001'
-  const filters = readNotificationFilters(new URLSearchParams(`unread=true&type=ALERT&machineId=${machine}&page=2`))
-  assert.deepEqual(filters, { unread: true, type: 'ALERT', machineId: machine, sort: { field: 'createdAt', direction: 'desc' }, page: 2 })
-  assert.deepEqual(notificationListQuery(filters, 20), { page: 2, size: 20, unreadOnly: true, type: 'ALERT', machineId: machine })
-  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1&sort=title,asc')), { unread: false, type: '', machineId: '', sort: { field: 'createdAt', direction: 'desc' }, page: 0 })
+  const filters = readNotificationFilters(new URLSearchParams('unread=true&type=ALERT&page=2'))
+  assert.deepEqual(filters, { unread: true, type: 'ALERT', sort: { field: 'createdAt', direction: 'desc' }, page: 2 })
+  assert.deepEqual(notificationListQuery(filters, 20), { page: 2, size: 20, unreadOnly: true, type: 'ALERT' })
+  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1&sort=title,asc')), { unread: false, type: '', sort: { field: 'createdAt', direction: 'desc' }, page: 0 })
   assert.equal(notificationListQuery(readNotificationFilters(new URLSearchParams('sort=severity,desc')), 20).sort, 'severity,desc', 'by severity only when asked')
   assert.deepEqual(notificationListQuery(readNotificationFilters(new URLSearchParams()), 20), { page: 0, size: 20 })
   const route = matchRoute(NOTIFICATIONS_PATH)
