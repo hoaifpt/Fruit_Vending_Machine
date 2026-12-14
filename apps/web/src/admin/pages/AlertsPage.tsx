@@ -45,7 +45,7 @@ function AlertsPage() {
 
   const columns: Column<Alert>[] = [
     { head: 'Mức độ', cell: alert => <Badge domain="alertSeverity" value={alert.severity} /> },
-    { head: 'Cảnh báo', cell: alert => <span className="grid max-w-[46ch] gap-0.5">
+    { head: 'Cảnh báo', cell: alert => <span className="grid max-w-[46ch] min-w-40 gap-0.5">
       <Link to={alertPath(alert.id)} className={LINK}>{alertTypeLabel(alert.type)}: {alert.title}</Link>
       {alert.message && <span className="line-clamp-2 text-xs text-muted-foreground">{alert.message}</span>}
     </span> },
@@ -60,7 +60,7 @@ function AlertsPage() {
     </span> },
     { head: 'Trạng thái', cell: alert => <span className="grid gap-1"><Badge domain="alert" value={alert.status} /><HandledBy alert={alert} />
       {alert.workOrderId && <span className="text-xs"><AlertWorkOrderLink alert={alert} /></span>}</span> },
-    { head: 'Phát sinh lúc', nowrap: true, cell: alert => formatDateTime(alert.triggeredAt) },
+    { head: 'Phát sinh lúc', nowrap: true, secondary: true, cell: alert => formatDateTime(alert.triggeredAt) },
     ...(canWrite ? [{ head: 'Thao tác', cell: (alert: Alert) => {
       if (!canResolve(alert)) return <span className="text-xs text-muted-foreground">Đã đóng</span>
       const what = `${alertTypeLabel(alert.type)} máy ${alert.machineCode}`

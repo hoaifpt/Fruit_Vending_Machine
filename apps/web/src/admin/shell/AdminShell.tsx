@@ -27,8 +27,12 @@ const THEMES: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Sáng', icon: Sun }, { value: 'dark', label: 'Tối', icon: Moon }, { value: 'system', label: 'Theo hệ thống', icon: Monitor },
 ]
 
+/** Saved choice first; without one, laptops narrower than 1280px start with the icon rail so lists get the width. */
 function readCollapsed() {
-  try { return localStorage.getItem(COLLAPSE_KEY) === '1' } catch { return false }
+  let saved: string | null = null
+  try { saved = localStorage.getItem(COLLAPSE_KEY) } catch { /* storage blocked */ }
+  if (saved === '1' || saved === '0') return saved === '1'
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1279px)').matches
 }
 
 interface ShellProps {

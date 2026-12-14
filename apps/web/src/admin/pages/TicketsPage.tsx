@@ -56,14 +56,14 @@ function TicketsPage() {
   const set = (key: string) => (value: string) => update({ [key]: value || undefined, page: undefined })
 
   const columns: Column<WorkOrder>[] = [
-    { head: 'Phiếu', cell: ticket => <span className="grid max-w-[46ch] gap-0.5">
+    { head: 'Phiếu', cell: ticket => <span className="grid max-w-[46ch] min-w-40 gap-0.5">
       <Link to={ticketPath(ticket.id)} className={LINK}>{ticket.title}</Link>
       <span className="text-xs text-muted-foreground"><span className="font-mono">{ticket.code}</span> · {ticketTypeLabel(ticket.type)}{ticketOrigin(ticket) ? ` · ${ticketOrigin(ticket)}` : ''}</span>
     </span> },
-    { head: 'Máy', nowrap: true, cell: ticket => canMachines && machinePath(ticket.machineId)
+    { head: 'Máy', nowrap: true, secondary: true, cell: ticket => canMachines && machinePath(ticket.machineId)
       ? <Link to={machinePath(ticket.machineId)} className={`${LINK} font-mono text-[13px]`} label={`Máy ${ticket.machineCode}, mở chi tiết máy`}>{ticket.machineCode}</Link>
       : <span className="font-mono text-[13px]">{ticket.machineCode}</span> },
-    { head: 'Ưu tiên', cell: ticket => <PriorityText priority={ticket.priority} /> },
+    { head: 'Ưu tiên', secondary: true, cell: ticket => <PriorityText priority={ticket.priority} /> },
     ...(readAll ? [{ head: 'Người phụ trách', cell: (ticket: WorkOrder) => <span className={ticket.assignee?.id ? '' : 'text-muted-foreground'}>{assigneeText(ticket, viewer)}</span> }] : []),
     { head: 'Trạng thái', cell: ticket => <Badge domain="ticket" value={ticket.status} /> },
     { head: 'Hạn', cell: ticket => <DueText ticket={ticket} overdue={isOverdue(ticket)} /> },

@@ -97,8 +97,8 @@ function MaintenanceSchedulesPage() {
     { head: 'Hoàn tất gần nhất', secondary: true, cell: plan => plan.lastCompletedAt
       ? <span className="whitespace-nowrap">{formatDateTime(plan.lastCompletedAt)}</span>
       : <span className="text-muted-foreground">Chưa có</span> },
-    { head: 'Người nhận mặc định', cell: plan => <span className={plan.defaultAssignee?.id ? '' : 'text-muted-foreground'}>{plan.defaultAssignee?.id ? plan.defaultAssignee.fullName || 'Nhân viên' : 'Chưa chọn'}</span> },
-    { head: 'Phiếu hiện tại', cell: plan => plan.currentWorkOrder?.id
+    { head: 'Người nhận mặc định', secondary: true, cell: plan => <span className={plan.defaultAssignee?.id ? '' : 'text-muted-foreground'}>{plan.defaultAssignee?.id ? plan.defaultAssignee.fullName || 'Nhân viên' : 'Chưa chọn'}</span> },
+    { head: 'Phiếu hiện tại', secondary: true, cell: plan => plan.currentWorkOrder?.id
       ? <span className="grid gap-1">
         {plan.currentWorkOrder.status && <Badge domain="ticket" value={plan.currentWorkOrder.status} />}
         {canTickets && <Link to={ticketPath(plan.currentWorkOrder.id)} className={`${LINK} text-[13px]`} label={`Xem phiếu ${plan.currentWorkOrder.code ?? ''} của lịch ${plan.title}`}>{plan.currentWorkOrder.code ?? 'Xem phiếu'}</Link>}
