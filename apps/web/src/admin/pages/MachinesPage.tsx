@@ -65,7 +65,6 @@ function MachinesPage() {
 
   return <>
     <PageHead title="Máy bán hàng"
-      subtitle={`Cột Bán hàng là trạng thái quản trị: chỉ máy Hoạt động mới nhận đơn trên kiosk. Cột Kết nối báo Mất kết nối (OFFLINE) khi máy không gửi tín hiệu quá 180 giây; trạng thái quản trị không tự đổi, nhưng lệnh nhả hàng có thể không tới được máy.${canManage ? '' : ' Bạn chỉ xem; đăng ký và đổi trạng thái do Quản trị viên thực hiện.'}`}
       actions={canManage && !forbidden ? <Button type="button" data-focus-key="machines-create" onClick={() => dialog.open()}><Plus aria-hidden="true" />Đăng ký máy</Button> : undefined} />
     {!forbidden && <FilterBar activeCount={filterCount} onClear={clearFilters}>
       <SearchFilter label="Tìm theo mã, tên hoặc vị trí" value={filters.search} onCommit={value => update({ search: value || undefined, page: undefined })} />

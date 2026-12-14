@@ -54,7 +54,7 @@ function InventoryBatchesPage() {
     : <>Chưa có lô hàng nào. Tạo lô ở trang <Link to="/admin/batches">Lô hàng</Link>.</>
 
   return <>
-    <PageHead title="Tồn kho" subtitle="Kho lô hàng: số hộp của mỗi lô chưa nạp vào máy (còn trong kho) = số khai báo khi tạo lô trừ số hộp đã nạp. Lô hết hạn còn hộp trong kho thì không nạp được nữa và cần hủy." />
+    <PageHead title="Tồn kho" />
     <InventoryTabs current="batches" />
     <Summary state={summary} />
     <FilterBar activeCount={filterCount} onClear={clear}>

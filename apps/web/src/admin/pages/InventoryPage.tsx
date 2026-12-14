@@ -69,8 +69,7 @@ function InventoryPage() {
   const canMaintain = useSession().can('MAINTENANCE_COMMAND_EXECUTE')
 
   return <>
-    <PageHead title="Tồn kho"
-      subtitle={`Mỗi ngăn là một cột hộp xếp chồng: hộp dưới cùng (hộp đáy) được bán và đẩy ra tiếp theo. Hộp đáy hết hạn hoặc nhả hàng thất bại chặn cả ngăn cho tới khi được lấy ra. ${canMaintain ? 'Nạp và lấy tô ra bằng các nút cổng trong phiếu bạn đang làm của máy.' : 'Bạn chỉ xem; nạp và lấy tô do nhân viên làm theo phiếu công việc.'}`} />
+    <PageHead title="Tồn kho" />
     <InventoryTabs current="items" />
     <DiscountSetting />
     <LowStockSetting />

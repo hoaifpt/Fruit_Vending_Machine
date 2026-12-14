@@ -72,8 +72,7 @@ function PaymentDetailPage({ paymentId }: { paymentId: string }) {
   const findings = paymentFindings(data, order.data, hookRows.filter(row => isMismatch(checkOf(row, data.amount))).length)
   const orderUnknown = canOrders && !!order.error && !order.data
   return <>
-    <PageHead title={`Thanh toán ${data.provider ?? ''}`} back={BACK}
-      subtitle="Chỉ xem. Không có thao tác đánh dấu đã thanh toán; hoàn tiền được ghi nhận ở màn Hoàn tiền." />
+    <PageHead title={`Thanh toán ${data.provider ?? ''}`} back={BACK} />
     {findings.length > 0 && <section aria-labelledby="pay-attention" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/8 p-4">
       <h2 id="pay-attention" className="mb-2! flex items-center gap-2 text-base font-semibold text-destructive"><TriangleAlert aria-hidden="true" className="size-4" />Cần xử lý</h2>
       <ul className="grid gap-1.5 pl-0">

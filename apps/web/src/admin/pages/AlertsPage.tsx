@@ -73,15 +73,14 @@ function AlertsPage() {
     } }] : []),
   ]
 
-  const subtitle = 'Cảnh báo của máy: nhiệt độ, mất kết nối, hộp hết hạn, nhả hàng lỗi, sắp hết hàng, lỗi phần cứng. Nghiêm trọng xếp trước, rồi mới nhất trước. Xác nhận khi bắt đầu xử lý, đóng khi đã xử lý xong; hệ thống ghi người và thời điểm. Cảnh báo không xóa được.'
   const rangeInvalid = alertRangeInvalid(filters)
   if (missing) return <>
-    <PageHead title="Cảnh báo" subtitle={subtitle} />
+    <PageHead title="Cảnh báo" />
     <p role="status" className="rounded-lg border bg-muted/40 px-4 py-6 text-center text-muted-foreground">{ALERTS_MISSING}</p>
   </>
 
   return <>
-    <PageHead title="Cảnh báo" subtitle={subtitle} />
+    <PageHead title="Cảnh báo" />
     {!forbidden && <>
       <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
         <span id="alerts-quick" className="text-muted-foreground">Lọc nhanh</span>

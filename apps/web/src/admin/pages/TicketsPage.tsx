@@ -73,10 +73,7 @@ function TicketsPage() {
       : <span className="text-xs text-muted-foreground">{isClosed(ticket) ? 'Không còn bước nào' : ticket.status === 'ASSIGNED' ? 'Chờ người phụ trách nhận việc' : 'Chờ người phụ trách'}</span> },
   ]
 
-  const subtitle = viewer.canWrite
-    ? 'Việc nạp hàng, bảo trì và xử lý sự cố tại máy, khẩn cấp và sắp đến hạn trước. Tạo phiếu, giao cho nhân viên, theo dõi đến khi hoàn tất; mỗi bước ghi người và thời điểm. Phiếu cũng được tạo tự động từ cảnh báo, lịch bảo trì và phản ánh của khách. Phiếu không xóa được, chỉ hủy kèm lý do.'
-    : 'Phiếu được giao cho bạn: việc nạp hàng, bảo trì và xử lý sự cố tại máy, khẩn cấp trước. Bấm “Nhận việc”, tới máy thì “Check-in” kèm ảnh, xong thì “Check-out” kèm ảnh và ghi chú; mỗi bước ghi tên bạn và thời điểm.'
-  const head = <PageHead title="Phiếu công việc" subtitle={subtitle}
+  const head = <PageHead title="Phiếu công việc"
     actions={viewer.canWrite && !forbidden && !missing ? <Button type="button" data-focus-key="tickets-create" onClick={() => create.open()}><ClipboardPlus aria-hidden="true" />Tạo phiếu</Button> : undefined} />
 
   if (missing) return <>

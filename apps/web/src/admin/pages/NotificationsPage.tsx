@@ -79,7 +79,7 @@ function NotificationsPage() {
   ]
 
   return <>
-    <PageHead title="Thông báo" subtitle="Toàn bộ thông báo gửi cho bạn, mới nhất trước (bấm tiêu đề cột Mức độ để xếp theo mức độ). Bấm vào một thông báo để mở trang xử lý; thông báo đó được đánh dấu đã đọc."
+    <PageHead title="Thông báo"
       actions={<Button type="button" variant="outline" onClick={() => void readAll()}><CheckCheck aria-hidden="true" />Đánh dấu đã đọc hết</Button>} />
     {problem && <p role="alert" className="mb-3 text-[14px] text-destructive">{problem}</p>}
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">

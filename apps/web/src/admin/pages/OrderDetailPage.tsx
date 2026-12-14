@@ -71,8 +71,7 @@ function OrderDetailPage({ orderId }: { orderId: string }) {
   const discount = orderDiscount(current)
   const discountTag = current.items?.length === 1 ? lineView(current.items[0]).unit.tag : undefined
   return <>
-    <PageHead title={`Đơn ${current.orderCode ?? ''}`} back={BACK}
-      subtitle="Chỉ xem. Trạng thái đơn do kiosk, cổng thanh toán và máy cập nhật; web không sửa hoặc hủy đơn." />
+    <PageHead title={`Đơn ${current.orderCode ?? ''}`} back={BACK} />
     {attention.length > 0 && <section aria-labelledby="attention-title" className="mb-5 rounded-xl border border-destructive/40 bg-destructive/8 p-4">
       <h2 id="attention-title" className="mb-2! flex items-center gap-2 text-base font-semibold text-destructive"><TriangleAlert aria-hidden="true" className="size-4" />Cần xử lý</h2>
       <ul className="grid gap-1.5 pl-0">

@@ -45,9 +45,6 @@ function OverviewPage() {
   const dashboard = data?.dashboard
 
   const head = <PageHead title="Tổng quan"
-    subtitle={canRevenue
-      ? 'Doanh thu và hoạt động của các máy, rồi những việc cần xử lý (mất kết nối, bảo trì, tồn kho, cảnh báo, phiếu công việc). Bấm vào từng dòng để tới đúng chỗ. Tự làm mới mỗi 30 giây.'
-      : 'Máy cần xử lý ngay: mất kết nối, đang bảo trì, tồn kho, cảnh báo và phiếu công việc. Bấm vào từng dòng để tới đúng chỗ xử lý. Tự làm mới mỗi 30 giây.'}
     actions={<Button type="button" variant="outline" onClick={reloadAll} disabled={busy} className="max-sm:h-11">
       <RefreshCw aria-hidden="true" className={cn(busy && 'motion-safe:animate-spin')} />Làm mới
     </Button>} />

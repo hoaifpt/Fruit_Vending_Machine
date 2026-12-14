@@ -139,8 +139,7 @@ function InventoryHistoryPage() {
   const machineKnown = !!machineNames[filters.machineId]
   const slotKnown = slotOptions.some(option => option.value === filters.slotId)
   return <>
-    <PageHead title="Lịch sử kho"
-      subtitle="Mỗi dòng là một sự kiện của một hộp: nạp vào ngăn, bán, hết hạn, rút hộp hoặc nhả hàng lỗi. Nhật ký chỉ ghi thêm, không sửa hay xóa được; mới nhất ở trên. Bấm vào máy, ngăn, mã hộp hoặc mã phiếu trong bảng để lọc nhanh." />
+    <PageHead title="Lịch sử kho" />
     <InventoryTabs current="history" />
     {ignored.length > 0 && <div role="note" className="mb-4 flex flex-wrap items-start gap-x-3 gap-y-2 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
       <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />

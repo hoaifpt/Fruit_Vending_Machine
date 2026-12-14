@@ -73,7 +73,7 @@ function RefundsPage() {
   const filterKeys = refundedView ? REFUNDED_FILTER_KEYS : PENDING_FILTER_KEYS
 
   return <>
-    <PageHead title="Hoàn tiền" subtitle="Chuyển khoản trả toàn bộ số tiền cho khách trước, rồi ghi nhận mã giao dịch tại đây. Mỗi khoản thanh toán chỉ ghi nhận hoàn tiền một lần; không sửa hay xóa được." />
+    <PageHead title="Hoàn tiền" />
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
       <span id="refunds-quick" className="text-muted-foreground">Lọc nhanh</span>
       <div role="group" aria-labelledby="refunds-quick" className="flex flex-wrap gap-2">

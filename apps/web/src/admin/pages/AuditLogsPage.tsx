@@ -32,7 +32,7 @@ function AuditLogsPage() {
   const state = useApi(signal => (rangeProblem ? Promise.resolve(undefined) : auditLogsApi.list(auditListQuery(filters, PAGE_SIZE), signal)), `${params.toString()}|${rangeProblem}`)
   const [open, setOpen] = useState<AuditLog | null>(null)
   return <>
-    <PageHead title="Nhật ký thao tác" subtitle="Ai đã thay đổi gì và khi nào: đổi quyền, ảnh, lịch bảo trì, hoàn tiền, ghép kiosk, đối soát lệnh và các thay đổi tự động của hệ thống. Mới nhất ở trên. Chỉ xem." />
+    <PageHead title="Nhật ký thao tác" />
     <FilterBar activeCount={activeFilterCount(AUDIT_FILTER_KEYS.map(key => filters[key]))} onClear={() => update(clearFiltersPatch(AUDIT_FILTER_KEYS))}>
       <SelectFilter label="Hành động" value={filters.action} onChange={value => update({ action: value })} options={auditOptions(AUDIT_ACTION_LABELS, filters.action)} />
       <SelectFilter label="Loại đối tượng" value={filters.entityType} onChange={value => update({ entityType: value })} options={auditOptions(AUDIT_ENTITY_LABELS, filters.entityType)} />

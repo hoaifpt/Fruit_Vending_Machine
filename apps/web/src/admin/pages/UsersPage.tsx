@@ -73,7 +73,7 @@ function UsersPage() {
       : 'Chưa có tài khoản nào.'
 
   return <>
-    <PageHead title="Tài khoản" subtitle="Tài khoản quản trị viên và nhân viên đăng nhập trang quản lý. Tài khoản tạo mới là Nhân viên; khóa tài khoản thay cho xóa."
+    <PageHead title="Tài khoản"
       actions={canWrite && !forbidden ? <Button type="button" data-focus-key="users-create" onClick={() => dialog.open({ kind: 'create' })}><UserPlus aria-hidden="true" />Tạo tài khoản nhân viên</Button> : undefined} />
     {!forbidden && <FilterBar activeCount={filterCount} onClear={() => update(clearFiltersPatch(USER_FILTER_KEYS))}>
       <SelectFilter label="Trạng thái" value={filters.status} onChange={value => update({ status: value })} options={enumOptions('user')} />

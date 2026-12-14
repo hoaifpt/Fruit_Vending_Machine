@@ -52,7 +52,7 @@ function PaymentsPage() {
   ]
 
   return <>
-    <PageHead title="Thanh toán" subtitle="Chỉ xem. Không có thao tác đánh dấu đã thanh toán; hoàn tiền được ghi nhận ở màn Hoàn tiền." />
+    <PageHead title="Thanh toán" />
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
       <span id="payments-quick" className="text-muted-foreground">Lọc nhanh</span>
       <div role="group" aria-labelledby="payments-quick">

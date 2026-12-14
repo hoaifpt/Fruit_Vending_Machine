@@ -36,7 +36,7 @@ function WebhookLogDetailPage({ logId }: { logId: string }) {
   if (!data) return <><PageHead title="Webhook" back={BACK} /><Loading label="Đang tải webhook…" rows={6} /></>
   const amount = payloadAmount(data.rawPayload)
   return <>
-    <PageHead title={`Webhook ${data.provider ?? ''}`} back={BACK} subtitle="Chỉ xem. Không có thao tác gửi lại hay xóa." />
+    <PageHead title={`Webhook ${data.provider ?? ''}`} back={BACK} />
     <section className={PANEL} aria-labelledby="hook-info">
       <h2 id="hook-info" className={HEADING}>Thông tin lần gọi</h2>
       <dl className="grid grid-cols-[minmax(0,auto)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-[14px] [&_dt]:text-muted-foreground">

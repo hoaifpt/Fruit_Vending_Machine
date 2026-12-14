@@ -94,7 +94,6 @@ function RevenueReportPage() {
   const failed = !report && state.error && !state.loading
   return <>
     <PageHead title="Báo cáo doanh thu"
-      subtitle="Doanh số theo khoảng ngày (giờ Việt Nam), theo máy và sản phẩm; tiền giảm giá cận hạn và tiền hoàn tách riêng. Số liệu do máy chủ tính; file CSV/PDF dùng cùng bộ lọc."
       actions={<div className="flex flex-wrap items-center gap-1.5">
         <Button type="button" variant="outline" onClick={state.reload} disabled={!valid || state.loading} className="max-sm:h-11">
           <RefreshCw aria-hidden="true" className={cn(state.loading && valid && 'motion-safe:animate-spin')} />Làm mới

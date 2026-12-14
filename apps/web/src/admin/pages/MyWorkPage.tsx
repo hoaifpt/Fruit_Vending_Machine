@@ -33,7 +33,6 @@ function MyWorkPage() {
   const state = useApi(signal => loadMyWork(signal), `my-work|${tick}`, { pollMs: MY_WORK_POLL_MS })
   const busy = state.loading || state.refreshing
   const head = <PageHead title="Việc của tôi"
-    subtitle="Phiếu quản trị viên giao cho bạn và việc cần làm tại các máy đó: rút hộp kẹt, dọn hộp hết hạn. Tự làm mới mỗi 30 giây."
     actions={<Button type="button" variant="outline" onClick={() => { state.reload(); setTick(value => value + 1) }} disabled={busy} className="max-sm:h-11">
       <RefreshCw aria-hidden="true" className={cn(busy && 'motion-safe:animate-spin')} />Làm mới
     </Button>} />

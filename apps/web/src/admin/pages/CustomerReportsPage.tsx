@@ -58,9 +58,7 @@ function CustomerReportsPage() {
   ]
 
   return <>
-    <PageHead title="Phản ánh của khách" subtitle={canManage
-      ? 'Báo cáo khách gửi qua mã QR trên máy, mới nhất ở trên. Mỗi phản ánh có một phiếu sự cố; mở phản ánh để nhận xử lý, giải quyết, từ chối hoặc hoàn tiền.'
-      : 'Các phản ánh thuộc phiếu sự cố được giao cho bạn. Liên hệ của khách được che; quản trị viên giải quyết phản ánh.'} />
+    <PageHead title="Phản ánh của khách" />
     {forbidden ? <Forbidden permission="CUSTOMER_REPORT_READ" /> : <>
       <FilterBar activeCount={activeFilterCount(REPORT_FILTER_KEYS.map(name => filters[name]))} onClear={() => update({ ...clearFiltersPatch(REPORT_FILTER_KEYS), page: undefined })}>
         <SelectFilter label="Trạng thái" value={filters.status} onChange={value => set({ status: value })} options={enumOptions('customerReport')} />

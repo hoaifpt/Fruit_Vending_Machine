@@ -25,7 +25,7 @@ function OrdersPage() {
     createdFrom: range.from, createdTo: range.to, sort: formatSort(sort),
   }, signal), params.toString())
   return <>
-    <PageHead title="Đơn hàng" subtitle="Chỉ xem. Trạng thái đơn do hệ thống xử lý; web không sửa hoặc hủy đơn." />
+    <PageHead title="Đơn hàng" />
     {/* Quick filter: paid orders the machine could not serve (the customer waits for a refund). Same URL key as the select. */}
     <div className="mb-3 flex flex-wrap items-center gap-2 text-[13px]">
       <span id="orders-quick" className="text-muted-foreground">Lọc nhanh</span>

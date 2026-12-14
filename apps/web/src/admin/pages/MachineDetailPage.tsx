@@ -132,7 +132,7 @@ function MachineDetailPage({ machineId }: { machineId: string }) {
   const jumpTo = (next: DetailTab, focusKey: string) => { jumpTarget.current = focusKey; setJumps(count => count + 1); openTab(next) }
   return <>
     <PageHead title={data.name} back={BACK}
-      subtitle={`Mã ${data.code} · ${data.location || 'Chưa có vị trí'}.${canWrite ? '' : ' Bạn chỉ xem; thêm ngăn, cấp khóa và đổi trạng thái do Quản trị viên thực hiện.'}`}
+      subtitle={`Mã ${data.code} · ${data.location || 'Chưa có vị trí'}`}
       actions={canWrite ? <Button type="button" variant="outline" data-focus-key="machine-edit" onClick={() => setEditing(true)}><Pencil aria-hidden="true" />Sửa cấu hình</Button> : undefined} />
     <div role="group" aria-label="Trạng thái máy"><dl className="mb-4 flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
       <div className="grid gap-1"><dt className="text-xs text-muted-foreground">Trạng thái quản trị</dt><dd><StatusBadge domain="machine" value={data.status} describe={false} /></dd></div>

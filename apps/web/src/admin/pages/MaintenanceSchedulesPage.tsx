@@ -113,10 +113,7 @@ function MaintenanceSchedulesPage() {
     </span> }] : []),
   ]
 
-  const subtitle = canWrite
-    ? 'Việc bảo trì lặp lại theo chu kỳ N ngày ở từng máy. Hệ thống tạo phiếu bảo trì trước ngày đến hạn và giao cho người nhận mặc định; hoàn tất phiếu thì hạn kế tiếp tính từ ngày hoàn tất. Lịch không xóa được, chỉ tắt hoặc bật lại.'
-    : 'Việc bảo trì lặp lại theo chu kỳ ở từng máy, sắp đến hạn trước. Hệ thống tạo phiếu bảo trì trước ngày đến hạn và giao cho người nhận.'
-  const head = <PageHead title="Lịch bảo trì" subtitle={subtitle}
+  const head = <PageHead title="Lịch bảo trì"
     actions={canWrite && !forbidden && !missing ? <Button type="button" data-focus-key="schedules-create" onClick={() => sheet.open('new')}><CalendarPlus aria-hidden="true" />Tạo lịch</Button> : undefined} />
 
   if (missing) return <>

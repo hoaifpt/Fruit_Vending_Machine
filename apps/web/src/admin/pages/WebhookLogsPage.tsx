@@ -16,7 +16,7 @@ function WebhookLogsPage() {
   const filters = readWebhookFilters(params)
   const state = useApi(signal => webhookLogsApi.list(webhookListQuery(filters, PAGE_SIZE), signal), params.toString())
   return <>
-    <PageHead title="Webhook thanh toán" subtitle="Bằng chứng mọi lần nhà cung cấp gọi về hệ thống, kể cả lần bị từ chối. Chỉ xem." />
+    <PageHead title="Webhook thanh toán" />
     <FilterBar activeCount={activeFilterCount(WEBHOOK_FILTER_KEYS.map(key => filters[key]))} onClear={() => update(clearFiltersPatch(WEBHOOK_FILTER_KEYS))}>
       <SearchFilter label="Nhà cung cấp" value={filters.provider} onCommit={value => update({ provider: value })} placeholder="Ví dụ: PAYOS" />
       <SelectFilter label="Xác thực" value={filters.verified} onChange={value => update({ verified: value })} options={[{ value: 'true', label: 'Đã xác thực' }, { value: 'false', label: 'Bị từ chối' }]} />

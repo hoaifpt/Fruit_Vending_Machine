@@ -74,9 +74,6 @@ function ProductsPage() {
 
   return <>
     <PageHead title="Sản phẩm"
-      subtitle={canWrite
-        ? 'Danh mục sản phẩm, SKU và giá bán. SKU cố định sau khi tạo; ngừng bán thay cho xóa để giữ lịch sử lô và đơn hàng.'
-        : 'Danh mục sản phẩm, SKU và giá bán (chỉ xem). Thêm, sửa hoặc ngừng bán do Quản trị viên thực hiện.'}
       actions={canWrite && !forbidden ? <Button type="button" data-focus-key="products-create" onClick={() => dialog.open({ kind: 'create' })}><PackagePlus aria-hidden="true" />Thêm sản phẩm</Button> : undefined} />
     {!forbidden && <FilterBar activeCount={filterCount} onClear={clearFilters}>
       <SearchFilter label="Tìm theo tên hoặc SKU" value={filters.search} onCommit={value => update({ search: value || undefined, page: undefined })} />
