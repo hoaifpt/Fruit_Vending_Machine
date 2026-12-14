@@ -118,13 +118,11 @@ export function RefundDialog({ target, close, changed }: { target: RefundTarget;
           </div>
           {form.errors.reason && <small id={`${reasonId}-message`} className="mt-1 block text-xs font-medium text-destructive">{form.errors.reason}</small>}
         </fieldset>
-        <FormField label="Mã giao dịch chuyển khoản" required error={form.errors.transferReference} className="mb-3"
-          hint={`Mã trên biên lai chuyển khoản trả tiền cho khách, ví dụ FT26317123456789. 4–${TRANSFER_REF_MAX} ký tự: chữ không dấu, số và . _ / -.`}>
+        <FormField label="Mã giao dịch chuyển khoản" required error={form.errors.transferReference} className="mb-3">
           <Input value={values.transferReference} maxLength={TRANSFER_REF_MAX} autoComplete="off" spellCheck={false} className="font-mono max-sm:h-11 max-sm:text-base"
             onChange={event => form.set('transferReference')(event.target.value)} />
         </FormField>
-        <FormField label={reason === 'OTHER' ? 'Ghi chú' : 'Ghi chú (không bắt buộc)'} required={reason === 'OTHER'} error={form.errors.note}
-          hint={`${reason === 'OTHER' ? 'Bắt buộc với lý do khác: ghi rõ vì sao hoàn.' : 'Ví dụ ngân hàng, tên chủ tài khoản nhận.'} ${values.note.trim().length}/${REFUND_NOTE_MAX} ký tự.`}>
+        <FormField label={reason === 'OTHER' ? 'Ghi chú' : 'Ghi chú (không bắt buộc)'} required={reason === 'OTHER'} error={form.errors.note}>
           <Textarea value={values.note} maxLength={REFUND_NOTE_MAX} className="min-h-20 max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
         </FormField>
       </>

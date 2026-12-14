@@ -9,7 +9,7 @@ import { Button } from '../components/ui/button.tsx'
 import { FormField } from '../components/ui/form-field.tsx'
 import { Textarea } from '../components/ui/input.tsx'
 import { formatDateTime } from '../lib/format.ts'
-import { NOTE_MAX, commandLabel, describeMaintenanceError, failureText, isRemoval, needsRefresh, reconcileBody } from './maintenance-commands.ts'
+import { commandLabel, describeMaintenanceError, failureText, isRemoval, needsRefresh, reconcileBody } from './maintenance-commands.ts'
 import { errorMessage } from './useApi.ts'
 import { useReturnFocus } from './return-focus.ts'
 
@@ -58,7 +58,7 @@ export function ReconcileDialog({ command, close, done }: { command: Reconcilabl
         </label>)}
         {errors.outcome && <span role="alert" className="text-[13px] text-destructive">{errors.outcome}</span>}
       </fieldset>
-      <FormField label="Ghi chú (không bắt buộc)" error={errors.note || undefined} hint={`Đã thấy gì tại máy. Tối đa ${NOTE_MAX} ký tự.`}>
+      <FormField label="Ghi chú (không bắt buộc)" error={errors.note || undefined}>
         <Textarea value={note} rows={2} disabled={pending} onChange={event => setNote(event.target.value)} />
       </FormField>
       {failure && <p className={ERROR_BOX} role="alert">{failure}</p>}

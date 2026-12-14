@@ -164,7 +164,6 @@ function BatchSheet({ close, done }: { close: () => void; done: () => void }) {
   }
 
   return <FormSheet title="Tạo lô hàng" submitLabel="Tạo lô" successMessage="Đã tạo lô hàng" successDescription={null} close={close} onFieldErrors={form.setErrors}
-    description="Ghi nhận lô trước khi nạp hộp. Lô không sửa hay xóa được sau khi tạo, nên hãy kiểm tra kỹ ngày giờ và số lượng."
     onSubmit={async () => {
       const problems = validateBatch(values, Date.now())
       if (Object.keys(problems).length) form.fail(problems)
@@ -176,14 +175,13 @@ function BatchSheet({ close, done }: { close: () => void; done: () => void }) {
         <option value="">Chọn sản phẩm…</option>
         {products.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect></FormField>
-    <p className="mb-4! rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã lô do hệ thống tự tạo khi bấm “Tạo lô”; mã hiện ở danh sách lô hàng.</p>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <DateTimeFields label="Sản xuất ngày" required error={errors.manufacturedAt} hint="Giờ Việt Nam." className="col-span-full mb-4"
+      <DateTimeFields label="Sản xuất ngày" required error={errors.manufacturedAt} className="col-span-full mb-4"
         value={values.manufacturedAt} onChange={value => changeDate('manufacturedAt', value)} />
       <DateTimeFields label="Hạn dùng ngày" required error={errors.expiresAt} hint={expiryHint(values.manufacturedAt, now)} className="col-span-full mb-4"
         value={values.expiresAt} min={expiryMin(values.manufacturedAt, now)} defaultTime="23:59" onChange={value => changeDate('expiresAt', value)} />
     </div>
-    <FormField label="Số lượng khai báo (hộp)" required error={errors.quantity} hint="Số hộp ghi nhận ban đầu của lô, ví dụ 20. Không phải tồn kho; số đã nạp không được vượt số này." className="mb-4">
+    <FormField label="Số lượng khai báo (hộp)" required error={errors.quantity} className="mb-4">
       <Input value={values.quantity} inputMode="numeric" autoComplete="off" onChange={event => form.set('quantity')(event.target.value)} onBlur={leaveQuantity} /></FormField>
     <p className="sr-only" aria-live="polite">{announced ? `Hạn dùng: ${announced}` : ''}</p>
   </FormSheet>

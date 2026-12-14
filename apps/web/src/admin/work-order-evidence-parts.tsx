@@ -197,7 +197,6 @@ export function ChecklistPanel({ ticket, viewer, attachments, changed }: {
       {items.length > 0 && <span className="text-[13px] font-normal text-muted-foreground">{done}/{items.length} mục đã đánh dấu</span>}
     </h2>
     {editable && <div className="mb-3 flex flex-wrap items-center gap-2">
-      <p className="text-[13px] text-muted-foreground">Sửa được tới khi nhân viên bắt đầu phiếu.</p>
       <Button type="button" variant="outline" size="sm" className={TOUCH} data-focus-key={`ticket-checklist-${ticket.id}`} onClick={() => setEditing(true)}>
         {items.length ? 'Sửa danh sách kiểm tra' : 'Thêm danh sách kiểm tra'}
       </Button>
@@ -289,7 +288,6 @@ function ChecklistEditorSheet({ ticket, close, changed }: { ticket: WorkOrder; c
   }
   return <FormSheet title={ticket.checklist?.length ? 'Sửa danh sách kiểm tra' : 'Thêm danh sách kiểm tra'} submitLabel="Lưu danh sách" close={close}
     successMessage="Đã lưu danh sách kiểm tra" successDescription={`${ticket.code ?? ''} · ${rows.length} mục`}
-    description={`Nhân viên đánh dấu từng mục tại máy; mục bắt buộc phải đánh dấu, mục cần ảnh phải có ảnh trước khi gửi duyệt. Tối đa ${CHECKLIST_MAX_ITEMS} mục. Lưu sẽ thay toàn bộ danh sách cũ.`}
     onSubmit={async () => {
       const { body, errors } = checklistBody(rows, ticket.version)
       if (!body) form.fail(errors ?? {})
@@ -306,7 +304,7 @@ function ChecklistEditorSheet({ ticket, close, changed }: { ticket: WorkOrder; c
     {rows.length === 0 && <p className="mb-3 text-[13px] text-muted-foreground">Chưa có mục nào. Lưu danh sách rỗng nghĩa là phiếu không có danh sách kiểm tra.</p>}
     <ol ref={listRef} className="mb-4 grid gap-3">
       {rows.map((row, index) => <li key={row.key} className="grid gap-2 rounded-lg border px-3 py-2.5">
-        <FormField label={`Mục ${index + 1}`} required error={form.errors[rowField(row.key)] || undefined} hint={`${row.label.trim().length}/${CHECKLIST_LABEL_MAX} ký tự.`}>
+        <FormField label={`Mục ${index + 1}`} required error={form.errors[rowField(row.key)] || undefined}>
           <Input data-row={row.key} value={row.label} maxLength={CHECKLIST_LABEL_MAX} className="max-sm:h-11 max-sm:text-base" onChange={event => update(row.key, { label: event.target.value })} />
         </FormField>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">

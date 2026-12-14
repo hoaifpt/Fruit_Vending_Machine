@@ -106,7 +106,6 @@ export function AssignSheet(props: ActionProps) {
   const reassign = ticket.status !== 'OPEN'
   return <FormSheet title={reassign ? 'Đổi người phụ trách' : 'Phân công phiếu'} submitLabel={reassign ? 'Đổi người' : 'Phân công'} close={close} onFieldErrors={form.setErrors}
     successMessage={reassign ? 'Đã đổi người phụ trách' : 'Đã phân công phiếu'} successDescription={summary(ticket)}
-    description={`Nhân viên được chọn nhận thông báo và thấy phiếu trong “Phiếu công việc” của mình.${ticket.status === 'IN_PROGRESS' ? ' Phiếu đang thực hiện vẫn giữ trạng thái, người mới làm tiếp.' : ''}`}
     onSubmit={async () => {
       if (!form.values.assigneeId) form.fail({ assigneeId: 'Chọn nhân viên phụ trách.' })
       // #93: a work order with column tasks only goes to someone who operates the machine (400 ASSIGNEE_CANNOT_OPERATE).
@@ -155,15 +154,13 @@ export function DeclineSheet(props: ActionProps) {
   const reason = form.values.reason
   return <FormSheet title="Từ chối phiếu này?" submitLabel="Từ chối" danger close={close} onFieldErrors={form.setErrors}
     successMessage="Đã từ chối phiếu" successDescription={summary(ticket)}
-    description="Phiếu trở về Chưa phân công và quản trị viên nhận thông báo cùng lý do để giao cho người khác."
     onSubmit={async () => {
       const error = declineError(reason)
       if (error) form.fail({ reason: error })
       await act(props, 'decline', () => workOrdersApi.decline(ticket.id!, ticket.version ?? 0, reason.trim()))
     }}>
     <TicketFacts ticket={ticket} />
-    <FormField label="Lý do từ chối" required error={form.errors.reason} className="mb-2"
-      hint={`Ví dụ “Đang ở máy khác, tối nay mới rảnh”. ${reason.trim().length}/${TICKET_LIMITS.reason} ký tự.`}>
+    <FormField label="Lý do từ chối" required error={form.errors.reason} className="mb-2">
       <Textarea value={reason} maxLength={TICKET_LIMITS.reason} className="max-sm:text-base" onChange={event => form.set('reason')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -178,7 +175,6 @@ export function CheckInSheet(props: ActionProps) {
   const [photoError, setPhotoError] = useState('')
   return <FormSheet title="Check-in tại máy" submitLabel="Check-in" close={close} submitDisabled={!photos.length}
     successMessage="Đã check-in" successDescription={summary(ticket)}
-    description="Chụp ảnh máy tại chỗ (thấy nhãn mã máy hoặc màn hình). Không có ảnh thì không check-in được. Hệ thống ghi tên bạn và thời điểm."
     onFieldErrors={errors => setPhotoError(errors.photo ?? '')}
     onSubmit={async () => {
       if (!photos.length) { setPhotoError('Chụp 1 ảnh máy tại chỗ (bắt buộc).'); throw new Error('Chưa có ảnh check-in.') }
@@ -208,7 +204,6 @@ export function CheckOutSheet(props: ActionProps) {
   const note = form.values.note
   return <FormSheet title="Check-out, hoàn tất phiếu" submitLabel="Check-out" close={close} onFieldErrors={form.setErrors} submitDisabled={!photos.length}
     successMessage="Đã check-out, phiếu hoàn tất" successDescription={summary(ticket)}
-    description="Chỉ check-out khi việc tại máy đã xong. Cần ít nhất 1 ảnh kết quả và ghi đã làm gì. Sau check-out máy tự bán lại và quản trị viên xem lại được ở “Hồ sơ làm việc”."
     onSubmit={async () => {
       const errors = checkOutErrors(note, photos.length)
       if (errors.note || errors.photos) form.fail({ ...(errors.note ? { resultNote: errors.note } : {}), ...(errors.photos ? { photos: errors.photos } : {}) })
@@ -216,8 +211,7 @@ export function CheckOutSheet(props: ActionProps) {
     }}>
     <TicketFacts ticket={ticket} />
     <PhotoPicker files={photos} onChange={next => { setPhotos(next); form.setErrors({ ...form.errors, photos: '' }) }} max={CHECK_OUT_MAX_PHOTOS} label="Ảnh kết quả" error={form.errors.photos} />
-    <FormField label="Kết quả" required error={form.errors.resultNote ?? form.errors.note} className="mb-3"
-      hint={`Đã làm gì, ví dụ “Thay servo cột A, thử nhả 2 hộp”. ${note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
+    <FormField label="Kết quả" required error={form.errors.resultNote ?? form.errors.note} className="mb-3">
       <Textarea value={note} maxLength={TICKET_LIMITS.note} className="max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
     </FormField>
     {openAlerts.length > 0 && <label className="flex items-start gap-2 text-[14px]">
@@ -246,8 +240,7 @@ export function CancelSheet(props: ActionProps) {
       })
     }}>
     <TicketFacts ticket={ticket} />
-    <FormField label="Lý do hủy" required error={form.errors.reason} className="mb-2"
-      hint={`Ví dụ “Máy đã được thay, không cần bảo trì nữa”. ${reason.trim().length}/${TICKET_LIMITS.reason} ký tự.`}>
+    <FormField label="Lý do hủy" required error={form.errors.reason} className="mb-2">
       <Textarea value={reason} maxLength={TICKET_LIMITS.reason} className="max-sm:text-base" onChange={event => form.set('reason')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -261,7 +254,6 @@ export function EditSheet(props: ActionProps) {
   const [now] = useState(() => Date.now())
   return <FormSheet title="Sửa phiếu công việc" submitLabel="Lưu thay đổi" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã lưu phiếu" successDescription={summary(ticket)}
-    description="Đổi thời hạn thì nhắc quá hạn được bật lại. Máy và loại phiếu không đổi được."
     onSubmit={async () => {
       const problems = validateEdit(values, Date.now(), ticket.dueAt)
       if (Object.keys(problems).length) form.fail(problems)
@@ -273,7 +265,7 @@ export function EditSheet(props: ActionProps) {
     <FormField label="Tiêu đề" required error={errors.title} className="mb-4">
       <Input value={values.title} maxLength={TICKET_LIMITS.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
-    <FormField label="Mô tả" error={errors.description} className="mb-4" hint={`Để trống để xóa mô tả. ${values.description.trim().length}/${TICKET_LIMITS.description} ký tự.`}>
+    <FormField label="Mô tả" error={errors.description} className="mb-4">
       <Textarea value={values.description} maxLength={TICKET_LIMITS.description} className="max-sm:text-base" onChange={event => form.set('description')(event.target.value)} />
     </FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
@@ -282,7 +274,7 @@ export function EditSheet(props: ActionProps) {
           {PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <DateTimeFields label="Thời hạn" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; hạn mới phải ở tương lai." defaultTime="17:00"
+      <DateTimeFields label="Thời hạn" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} defaultTime="17:00"
         className="col-span-full mb-4" onChange={form.set('dueAt')} />
     </div>
   </FormSheet>
@@ -294,14 +286,13 @@ export function NoteSheet(props: ActionProps) {
   const form = useForm({ note: '' })
   return <FormSheet title="Thêm ghi chú" submitLabel="Lưu ghi chú" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã thêm ghi chú" successDescription={summary(ticket)}
-    description="Ghi chú vào lịch sử phiếu, ví dụ đã kiểm tra gì, còn thiếu gì. Không sửa hay xóa được sau khi lưu."
     onSubmit={async () => {
       const { note, error } = noteText(form.values.note)
       if (!note) form.fail({ note: error ?? '' })
       await act(props, 'note', () => workOrdersApi.note(ticket.id!, note!))
     }}>
     <TicketFacts ticket={ticket} />
-    <FormField label="Ghi chú" required error={form.errors.note} className="mb-2" hint={`${form.values.note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
+    <FormField label="Ghi chú" required error={form.errors.note} className="mb-2">
       <Textarea value={form.values.note} maxLength={TICKET_LIMITS.note} className="max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -350,7 +341,6 @@ function SuggestionPreview({ machineId }: { machineId: string }) {
     {planned.length
       ? <ul className="grid gap-1">{planned.map(slot => <li key={slot.slotId}>{suggestionText(slot)}</li>)}</ul>
       : <p className="text-muted-foreground">Không có ngăn nào cần nạp: các ngăn còn trên {state.data.lowStockThreshold ?? 2} hộp bán được, đã đầy, hoặc chưa biết sản phẩm (ngăn trống chưa từng nạp). Tạo phiếu sẽ bị từ chối; chọn “Tự chọn ngăn và sản phẩm” ở trên để tự lập kế hoạch.</p>}
-    <p className="text-muted-foreground">Phiếu được tạo với một dòng cho mỗi ngăn trên, số hộp theo gợi ý; cảnh báo hết hàng / hết hạn của các ngăn đó được gắn vào phiếu.</p>
   </div>
 }
 
@@ -382,7 +372,6 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
   const [tasks, setTasks] = useState<WorkOrderTaskInput[]>([])
   return <FormSheet title="Tạo phiếu công việc" submitLabel="Tạo phiếu" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã tạo phiếu công việc" successDescription={values.title.trim() || null}
-    description="Phiếu giao một việc tại máy cho nhân viên. Chọn người phụ trách ngay hoặc phân công sau; phiếu không xóa được, chỉ hủy kèm lý do."
     onSubmit={async () => {
       const problems = validateTicket(values, Date.now(), fromSuggestions)
       if (Object.keys(problems).length) form.fail(problems)
@@ -397,7 +386,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
       created(ticket)
     }}>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Loại phiếu" required error={errors.type} className="mb-4" hint="Nạp hàng: mang hộp tới ngăn. Bảo trì: sửa, vệ sinh, kiểm tra máy. Sự cố: xử lý phản ánh, lỗi.">
+      <FormField label="Loại phiếu" required error={errors.type} className="mb-4">
         <NativeSelect value={values.type} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('type')(event.target.value)}>
           <option value="">Chọn loại…</option>
           {CREATABLE_TICKET_TYPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
@@ -424,11 +413,10 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
       ? <RestockRows machineId={values.machineId} lines={lines} setLines={setLines} onSlots={setMachineSlots} />
       : <p className="mb-4 text-[13px] text-muted-foreground">Chọn máy để lập các dòng nạp.</p>)}
     {values.type === 'RESTOCK' && !canPlan && <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">Tài khoản này không lập được kế hoạch nạp (thiếu quyền Lập kế hoạch nạp hàng): phiếu được tạo chưa có dòng nạp và chưa bắt đầu được cho tới khi quản trị viên thêm dòng.</p>}
-    <FormField label={fromSuggestions ? 'Tiêu đề (không bắt buộc)' : 'Tiêu đề'} required={!fromSuggestions} error={errors.title} className="mb-4"
-      hint={fromSuggestions ? 'Để trống: “Nạp hàng máy <mã máy>”.' : `Việc cần làm, ngắn gọn. Tối đa ${TICKET_LIMITS.title} ký tự.`}>
+    <FormField label={fromSuggestions ? 'Tiêu đề (không bắt buộc)' : 'Tiêu đề'} required={!fromSuggestions} error={errors.title} className="mb-4">
       <Input value={values.title} maxLength={TICKET_LIMITS.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
-    {!fromSuggestions && <FormField label="Mô tả (không bắt buộc)" error={errors.description} className="mb-4" hint={`Hướng dẫn cho người làm. ${values.description.trim().length}/${TICKET_LIMITS.description} ký tự.`}>
+    {!fromSuggestions && <FormField label="Mô tả (không bắt buộc)" error={errors.description} className="mb-4">
       <Textarea value={values.description} maxLength={TICKET_LIMITS.description} className="max-sm:text-base" onChange={event => form.set('description')(event.target.value)} />
     </FormField>}
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
@@ -437,7 +425,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
           {PRIORITY_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; phải ở tương lai." defaultTime="17:00"
+      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} defaultTime="17:00"
         className="col-span-full mb-4" onChange={form.set('dueAt')} />
     </div>
     {!fromSuggestions && values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} />}
@@ -459,7 +447,6 @@ function RestockRows({ machineId, lines, setLines, onSlots }: { machineId: strin
   const set = (index: number, patch: Partial<LineValues>) => setLines(lines.map((line, at) => at === index ? { ...line, ...patch } as LineValues : line))
   return <fieldset className="mb-4 grid gap-2 rounded-lg border px-3.5 py-3">
     <legend className="px-1 text-[13px] font-medium">Dòng nạp</legend>
-    <p className="text-[13px] text-muted-foreground">Mỗi dòng: ngăn, sản phẩm sẽ nạp và số hộp dự kiến (không vượt sức chứa). Nhân viên nạp theo các dòng này; sửa thêm ở trang Thực hiện nạp hàng trước khi bắt đầu.</p>
     {slots.error && <p role="alert" className="text-[13px] text-destructive">Không tải được danh sách ngăn: {errorMessage(slots.error)}</p>}
     {!lines.length && <p className="text-[13px] text-muted-foreground">Chưa có dòng nào. Bấm “Thêm dòng nạp” để chọn ngăn và sản phẩm.</p>}
     {lines.map((line, index) => {

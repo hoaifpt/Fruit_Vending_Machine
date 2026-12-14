@@ -76,7 +76,6 @@ export default function MachineSensorsTab({ machine, connection }: { machine: Ma
   return <section aria-labelledby="sensors-title" className="grid gap-5">
     <div>
       <h2 id="sensors-title" className="text-base font-semibold">Cảm biến & Sự kiện</h2>
-      <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Những gì máy tự gửi về: tín hiệu kết nối, nhiệt độ và sự kiện của bộ nhả hàng. Chỉ xem; tự làm mới mỗi 30 giây khi thẻ đang mở.</p>
     </div>
     {forbidden ? <ErrorState error={forbidden} />
       : missing ? <div role="status" className="rounded-xl border border-dashed px-4 py-5 text-muted-foreground">
@@ -206,7 +205,6 @@ function ReadingsPanel({ machine, state, range, onRange, onPage }: {
   ]
   return <section aria-labelledby={titleId} className={PANEL}>
     <h3 id={titleId} className="mb-1 text-sm font-semibold">Lịch sử nhiệt độ</h3>
-    <p className="mb-3! text-[13px] text-muted-foreground">Mới nhất trước. Ngưỡng cho phép theo cấu hình của máy.</p>
     {missingIn(state) ? panelState(state, '') : <>
       <FilterBar activeCount={range === '24h' ? 0 : 1} onClear={() => onRange('')} clearContext="số đo">
         <SelectFilter label="Khoảng thời gian" value={range === '24h' ? '' : range} empty={READING_RANGE_LABELS['24h']} onChange={onRange} options={RANGE_OPTIONS} />
@@ -259,7 +257,6 @@ function EventsPanel({ state, eventType, eventSource, onType, onSource, onPage }
   ]
   return <section aria-labelledby={titleId} className={PANEL}>
     <h3 id={titleId} className="mb-1 text-sm font-semibold">Sự kiện của máy</h3>
-    <p className="mb-3! text-[13px] text-muted-foreground">Mới nhất trước, gồm tin máy gửi và quyết định của hệ thống về máy. Lỗi FAULT được đánh dấu đỏ kèm mã lỗi và việc cần làm.</p>
     {missingIn(state) ? panelState(state, '') : <>
       <FilterBar activeCount={(eventType ? 1 : 0) + (eventSource ? 1 : 0)} onClear={() => { onType(''); onSource('') }} clearContext="sự kiện">
         <SelectFilter label="Loại sự kiện" value={eventType} empty="Tất cả sự kiện" onChange={onType} options={EVENT_OPTIONS} />

@@ -128,7 +128,6 @@ function CreateUserSheet({ close, done }: { close: () => void; done: () => void 
   const form = useForm({ email: '', password: '', fullName: '', phone: '' })
   const { values, errors } = form
   return <FormSheet title="Tạo tài khoản nhân viên" submitLabel="Tạo tài khoản" successMessage="Đã tạo tài khoản nhân viên" close={close} onFieldErrors={form.setErrors}
-    description="Tài khoản mới có vai trò Nhân viên, trạng thái Hoạt động và đăng nhập được ngay. Hãy gửi mật khẩu cho người dùng qua kênh riêng."
     onSubmit={async () => {
       const problems = validateCreateUser(values)
       if (Object.keys(problems).length) form.fail(problems)
@@ -136,7 +135,7 @@ function CreateUserSheet({ close, done }: { close: () => void; done: () => void 
       done()
     }}>
     <FormField label="Họ tên" required error={errors.fullName} className="mb-4"><Input value={values.fullName} maxLength={LIMITS.fullName} autoComplete="off" onChange={event => form.set('fullName')(event.target.value)} /></FormField>
-    <FormField label="Email" required error={errors.email} hint="Dùng để đăng nhập; không đổi được sau khi tạo." className="mb-4"><Input type="email" value={values.email} maxLength={LIMITS.email} autoComplete="off" spellCheck={false} onChange={event => form.set('email')(event.target.value)} /></FormField>
+    <FormField label="Email" required error={errors.email} className="mb-4"><Input type="email" value={values.email} maxLength={LIMITS.email} autoComplete="off" spellCheck={false} onChange={event => form.set('email')(event.target.value)} /></FormField>
     <FormField label="Mật khẩu" required error={errors.password} hint={`Tối thiểu ${LIMITS.passwordMinDefault} ký tự (theo cấu hình hệ thống), tối đa ${LIMITS.passwordBytes} byte.`} className="mb-4"><PasswordInput value={values.password} autoComplete="new-password" onChange={event => form.set('password')(event.target.value)} /></FormField>
     <FormField label="Điện thoại (không bắt buộc)" error={errors.phone} className="mb-4"><Input type="tel" value={values.phone} maxLength={LIMITS.phone} autoComplete="off" onChange={event => form.set('phone')(event.target.value)} /></FormField>
   </FormSheet>
@@ -153,9 +152,9 @@ function EditUserSheet({ user, self, close, done }: { user: User; self: boolean;
       await usersApi.update(user.id, updateUserBody(values))
       done()
     }}>
-    <FormField label="Email" hint="Email đăng nhập không đổi được." className="mb-4"><Input value={user.email} readOnly /></FormField>
+    <FormField label="Email" className="mb-4"><Input value={user.email} readOnly /></FormField>
     <FormField label="Họ tên" required error={errors.fullName} className="mb-4"><Input value={values.fullName} maxLength={LIMITS.fullName} autoComplete="off" onChange={event => form.set('fullName')(event.target.value)} /></FormField>
-    <FormField label="Điện thoại" error={errors.phone} hint="Để trống để xóa số điện thoại." className="mb-4"><Input type="tel" value={values.phone} maxLength={LIMITS.phone} autoComplete="off" onChange={event => form.set('phone')(event.target.value)} /></FormField>
+    <FormField label="Điện thoại" error={errors.phone} className="mb-4"><Input type="tel" value={values.phone} maxLength={LIMITS.phone} autoComplete="off" onChange={event => form.set('phone')(event.target.value)} /></FormField>
     <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 rounded-lg border bg-muted/40 px-3.5 py-3 text-[13px]">
       <dt className="text-muted-foreground">Vai trò</dt>
       <dd className="flex flex-wrap gap-1">{user.roles.map(role => <Badge key={role} value={role.replace(/^ROLE_/, '')} />)}</dd>

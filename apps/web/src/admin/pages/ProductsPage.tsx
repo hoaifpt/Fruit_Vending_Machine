@@ -157,15 +157,13 @@ function ProductSheet({ product, close, done }: { product?: Product; close: () =
       }
       done()
     }}>
-    {editing
-      ? <FormField label="SKU" hint="SKU cố định sau khi tạo để lô, tồn kho và đơn hàng luôn trỏ đúng sản phẩm. Cần SKU khác thì thêm sản phẩm mới và ngừng bán sản phẩm này." className="mb-4">
-        <Input value={product.sku} readOnly className="font-mono" /></FormField>
-      : <p className="mb-4! rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px] text-muted-foreground">Mã SKU do hệ thống tự tạo khi bấm “Thêm sản phẩm” và không đổi được sau đó; mã hiện ở danh sách sản phẩm.</p>}
+    {editing && <FormField label="SKU" className="mb-4">
+      <Input value={product.sku} readOnly className="font-mono" /></FormField>}
     <FormField label="Tên sản phẩm" required error={errors.name} className="mb-4">
       <Input value={values.name} maxLength={LIMITS.name} autoComplete="off" onChange={event => form.set('name')(event.target.value)} /></FormField>
     <FormField label="Giá bán (VND)" required error={errors.price} hint={priceHint} className="mb-4">
       <Input value={values.price} inputMode="decimal" autoComplete="off" onChange={event => changePrice(event.target.value)} onBlur={leavePrice} /></FormField>
-    <FormField label="Mô tả (không bắt buộc)" error={errors.description} hint={editing ? 'Để trống để xóa mô tả.' : undefined} className="mb-4">
+    <FormField label="Mô tả (không bắt buộc)" error={errors.description} className="mb-4">
       <Textarea value={values.description} onChange={event => form.set('description')(event.target.value)} /></FormField>
     {product
       ? <ImagePanel owner="product" name={product.name} image={image} canWrite focusKey={`product-image-${product.id}`}

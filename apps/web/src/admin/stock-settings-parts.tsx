@@ -42,7 +42,6 @@ function ThresholdSheet({ setting, close, saved }: { setting: InventorySettings;
   const { values, errors } = form
   return <FormSheet title="Ngưỡng “Ngăn sắp hết” mặc định" submitLabel="Lưu ngưỡng" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã lưu ngưỡng" successDescription={`Ngưỡng mặc định ${values.threshold.trim()} hộp`}
-    description="Áp dụng cho mọi ngăn chưa có ngưỡng riêng, từ lần kiểm tra tồn kho tiếp theo."
     onSubmit={async () => {
       const parsed = parseThreshold(values.threshold)
       if (!parsed.ok) form.fail({ threshold: parsed.message })
@@ -52,7 +51,7 @@ function ThresholdSheet({ setting, close, saved }: { setting: InventorySettings;
         saved()
       }
     }}>
-    <FormField label="Số hộp bán được còn lại" required error={errors.threshold} hint={`Số nguyên từ ${STOCK_THRESHOLD_LIMITS.min} đến ${STOCK_THRESHOLD_LIMITS.max}. Ví dụ 2: còn 2 hộp trở xuống thì báo.`}>
+    <FormField label="Số hộp bán được còn lại" required error={errors.threshold}>
       <Input type="number" inputMode="numeric" min={STOCK_THRESHOLD_LIMITS.min} max={STOCK_THRESHOLD_LIMITS.max} step={1} value={values.threshold} className="max-sm:h-11 max-sm:text-base"
         onChange={event => form.set('threshold')(event.target.value)} />
     </FormField>

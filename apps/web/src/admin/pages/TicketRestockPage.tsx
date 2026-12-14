@@ -100,7 +100,6 @@ function TicketRestockPage({ ticketId }: { ticketId: string }) {
     <PageHead title={ticket.title ?? 'Phiếu công việc'} back={back} subtitle={`Máy ${ticket.machineCode}`} />
     <div role="status" className={cn(PANEL, 'grid gap-3 text-[14px]')}>
       <p>Đây không phải phiếu nạp hàng nên không làm theo từng bước ở đây.</p>
-      <p className="text-muted-foreground">Làm việc tại máy theo trang chi tiết phiếu: check-in (chụp ảnh máy), làm việc, rồi check-out kèm ảnh kết quả và ghi lại đã làm gì.</p>
       <p><Button asChild variant="outline" className={BIG}><Link to={back.to}>Về chi tiết phiếu</Link></Button></p>
     </div>
   </>
@@ -339,7 +338,7 @@ function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: W
     {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở <Link to={ticketPath(ticket.id)} className={LINK}>trang chi tiết phiếu</Link> trước khi tới máy.</p>}
     {ticket.status === 'ACCEPTED' && (executes
       ? <>
-        <PhotoPicker files={photos} onChange={setPhotos} max={1} label="Ảnh tại máy" hint="Thấy nhãn mã máy hoặc màn hình. JPEG hoặc PNG, tối đa 10 MB." />
+        <PhotoPicker files={photos} onChange={setPhotos} max={1} label="Ảnh tại máy" />
         <Button type="button" className={BIG} disabled={!!busy || !lines.length || !photos.length} onClick={() => photos[0] && start(photos[0])}>{busy === 'start' ? 'Đang check-in…' : 'Check-in'}</Button>
       </>
       : <p className="text-[13px] text-muted-foreground">Chờ {assigneeText(ticket, viewer)} check-in tại máy.</p>)}
@@ -355,7 +354,6 @@ function OperateStep({ lines, slots, summaries, readOnly, block, control, next }
   const open = block.columnsOpen
   const waiting = !!block.running
   return <div className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Mỗi ngăn có đủ 6 nút: mở/đóng ngăn trên, mở/đóng ngăn dưới, mở/đóng tất cả. Bấm bao nhiêu lần cũng được để xếp tô vào. Nạp xong và đóng hết cổng thì bấm “Sang bước tiếp theo” để nhập số tô đã nạp.</p>
     <CommandState block={block} readOnly={readOnly} />
     {(summaries.error && !summaries.data) ? <ErrorState error={summaries.error} retry={summaries.reload} />
       : columns.map(slotId => {
@@ -413,7 +411,6 @@ function CountStep({ ticketId, lines, readOnly, back, saved }: { ticketId: strin
     } finally { setPending(false) }
   }
   return <div className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Nhập số tô đã xếp vào từng ngăn. Lô do quản trị viên đặt sẵn trên phiếu.</p>
     {lines.map(line => <FormField key={line.id} label={`Ngăn ${line.slotCode} · ${line.productName}`} required error={errors[line.id ?? ''] || undefined}
       hint={`${lineBatchText(line)} · kế hoạch ${bowls(line.plannedQuantity ?? 0)}${(line.loadedQuantity ?? 0) > 0 ? `, đã ghi ${bowls(line.loadedQuantity ?? 0)} (nhập phần nạp thêm)` : ''}.`}>
       <Input value={values[line.id ?? ''] ?? ''} inputMode="numeric" placeholder="0" disabled={readOnly} className="h-11 text-base sm:w-32 sm:text-sm"
@@ -506,7 +503,6 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
   }
   const differing = result.rows.filter(row => row.difference !== 0)
   return <div ref={formRef} className="grid gap-4 text-[14px]">
-    <p className="text-muted-foreground">Mọi cổng đã đóng. So số tô đã nạp với kế hoạch; dòng nào lệch phải có lý do để quản trị viên đối chiếu.</p>
     <ReconcileTable lines={lines} reasons />
     {!readOnly && <>
       {differing.map(row => <FormField key={row.lineId} label={`Lý do lệch ngăn ${row.slotCode} (${row.text.toLowerCase()})`} required={!row.savedReason}
@@ -514,12 +510,11 @@ function ReconcileStep({ ticket, lines, readOnly, back, completed, stale }: {
         <Input value={reasons[row.lineId] ?? ''} maxLength={500} className="h-11 text-base sm:text-sm"
           onChange={event => { const value = event.target.value; setReasons(previous => ({ ...previous, [row.lineId]: value })); setErrors(previous => ({ ...previous, [varianceField(row.lineId)]: '' })) }} />
       </FormField>)}
-      <FormField label="Kết quả nạp hàng" required error={errors.resultNote || undefined} hint={`Đã làm gì tại máy. ${note.trim().length}/${TICKET_LIMITS.note} ký tự.`}>
+      <FormField label="Kết quả nạp hàng" required error={errors.resultNote || undefined}>
         <Textarea value={note} maxLength={TICKET_LIMITS.note} rows={3} className="text-base sm:text-sm" onChange={event => { setNote(event.target.value); setErrors(previous => ({ ...previous, resultNote: '' })) }} />
       </FormField>
       <PhotoPicker files={photos} onChange={next => { setPhotos(next); setErrors(previous => ({ ...previous, photos: '' })) }} max={CHECK_OUT_MAX_PHOTOS} label="Ảnh sau khi nạp" error={errors.photos || undefined} />
       {failure && <p role="alert" className={ERROR_BOX}>{failure}</p>}
-      <p className="text-[13px] text-muted-foreground">Check-out xong, phiếu hoàn tất, máy tự bán lại, cảnh báo liên kết được đóng và hệ thống kiểm tra lại tồn kho của máy. Quản trị viên xem lại ở “Hồ sơ làm việc”. Phiếu đã hoàn tất không mở lại được.</p>
       <div className="grid gap-2 sm:flex sm:flex-wrap">
         <Button type="button" className={BIG} disabled={pending || !photos.length} onClick={complete}>{pending ? 'Đang gửi…' : 'Check-out'}</Button>
         <Button type="button" variant="outline" className={BIG} disabled={pending} onClick={back}>Quay lại: Thao tác ngăn</Button>
@@ -574,7 +569,6 @@ function PlanPanel({ ticket, machineId, lines, slots, changed }: { ticket: WorkO
       <Button type="button" variant="ghost" className="max-sm:h-11" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(value => !value)}>{open ? 'Thu gọn' : 'Sửa kế hoạch'}</Button>
     </div>
     {open && <div id={panelId} className="grid gap-3">
-      <p className="text-[13px] text-muted-foreground">Mỗi dòng là một ngăn, một sản phẩm, lô hàng và số hộp dự kiến. Nhân viên nạp từ lô đặt ở đây (chưa chọn thì dùng lô hết hạn sớm nhất). Dòng đã có hộp nạp vào thì không đổi được nữa (ghi chênh lệch ở bước Đối chiếu).</p>
       {lines.map(line => <PlanLine key={line.id} ticketId={ticket.id!} line={line} capacity={slots?.find(slot => slot.id === line.slotId)?.capacity} changed={changed} remove={() => setRemoving(line)} />)}
       {adding
         ? <AddLine ticketId={ticket.id!} machineId={machineId} slots={slots} close={() => setAdding(false)} changed={changed} />
@@ -703,7 +697,7 @@ function AddLine({ ticketId, machineId, slots, close, changed }: { ticketId: str
           {products.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <FormField label="Lô hàng" hint="Để trống: dùng lô hết hạn sớm nhất của sản phẩm.">
+      <FormField label="Lô hàng">
         <NativeSelect value={values.batchId} disabled={!values.productId} className="h-11 text-base sm:text-sm" onChange={event => form.set('batchId')(event.target.value)}>
           <option value="">{values.productId ? 'Lô hết hạn sớm nhất' : 'Chọn sản phẩm trước'}</option>
           {batches.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}

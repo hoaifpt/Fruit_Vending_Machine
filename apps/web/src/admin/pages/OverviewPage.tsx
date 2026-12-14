@@ -80,7 +80,6 @@ function OverviewPage() {
       {canRevenue && <MachinesTable machines={details} />}
       {canRevenue && <h2 className="mt-2 text-lg font-semibold md:col-span-2">Cần xử lý</h2>}
       <Block id="offline" title="Mất kết nối" unit="máy" icon={WifiOff} tone="danger" count={offline.length} empty={EMPTY_TEXT.offline}
-        hint="Máy đang bán hoặc đang bảo trì không gửi tín hiệu quá 180 giây. Mở tab Cảm biến & Sự kiện để xem tín hiệu cuối, Wi-Fi và lỗi."
         notes={[summary.connectivity]}
         rows={offline.map(({ machine, connection }) => ({
           key: machine.machineId ?? machine.code ?? '',
@@ -89,7 +88,6 @@ function OverviewPage() {
         }))} />
 
       <Block id="maintenance" title="Đang bảo trì" unit="máy" icon={Wrench} tone="warning" count={maintenance.length} empty={EMPTY_TEXT.maintenance}
-        hint="Máy ở trạng thái Bảo trì không nhận đơn. Mở chi tiết máy để xem lý do và mở bán lại khi xong."
         notes={[summary.status]}
         more={maintenance.length > OVERVIEW_ROWS ? { to: MAINTENANCE_LIST_PATH, label: `Xem tất cả ${maintenance.length} máy đang bảo trì` } : undefined}
         rows={maintenance.map(machine => ({
@@ -99,11 +97,9 @@ function OverviewPage() {
         }))} />
 
       <Block id="stock" title="Tồn kho cần xử lý" unit="ngăn sắp hết" icon={PackageMinus} tone="warning" count={dashboard.stock?.lowStockSlots ?? 0} attention={stockAttention} empty={EMPTY_TEXT.stock}
-        hint="Máy không ở trạng thái Ngừng hoạt động. Mở sơ đồ tồn kho để nạp hộp, gỡ hộp lỗi hoặc hộp sắp hết hạn."
         body={stockAttention ? <Counts rows={stock} label="Tồn kho cần xử lý" /> : undefined} />
 
       <Block id="critical" title="Cảnh báo nghiêm trọng" unit="cảnh báo" icon={Siren} tone="danger" count={criticalCount} attention={criticalCount > 0} empty={EMPTY_TEXT.critical}
-        hint="Cảnh báo chưa xử lý xong, theo mức độ. Danh sách dưới là cảnh báo Nghiêm trọng chưa có ai xác nhận; mở cảnh báo để xác nhận và xử lý."
         notes={[`${dashboard.alerts?.open ?? 0} cảnh báo chưa xử lý xong ở mọi mức.`]}
         body={<>
           <Counts rows={alertRows(dashboard.alerts)} label="Cảnh báo theo mức độ" />
@@ -112,7 +108,6 @@ function OverviewPage() {
 
       {canTickets && <Block id="work-orders" title="Phiếu công việc" unit="phiếu chưa xong" icon={ClipboardList} tone="warning" count={pendingTickets}
         attention={pendingTickets > 0 || (dashboard.workOrders?.overdue ?? 0) > 0} empty={EMPTY_TEXT.workOrders}
-        hint="Phiếu mới, đã giao hoặc đang làm. Quá hạn: chưa xong mà đã qua hạn. Mở danh sách phiếu để nhận việc hoặc cập nhật."
         body={<Counts rows={workOrderRows(dashboard.workOrders)} label="Phiếu công việc" />} />}
 
       {!canRevenue && <MachinesTable machines={details} />}
@@ -132,7 +127,7 @@ interface Row { key: string; link: ReactNode; detail: ReactNode }
  * in place), a custom body, or the positive empty state.
  */
 function Block({ id, title, unit, icon: Icon, tone, hint, count, attention = count > 0, rows, body, empty, notes = [], more }: {
-  id: string; title: string; unit: string; icon: LucideIcon; tone: 'danger' | 'warning'; hint: string
+  id: string; title: string; unit: string; icon: LucideIcon; tone: 'danger' | 'warning'; hint?: string
   count: number; attention?: boolean; rows?: Row[]; body?: ReactNode; empty: string
   notes?: string[]; more?: { to: string; label: string }
 }) {
@@ -157,7 +152,7 @@ function Block({ id, title, unit, icon: Icon, tone, hint, count, attention = cou
       <span aria-hidden="true" className={cn('grid size-9 shrink-0 place-items-center rounded-lg', attention ? TONE[tone].icon : 'bg-muted text-muted-foreground')}><Icon className="size-4.5" /></span>
       <div className="min-w-0 flex-1">
         <h2 id={headingId} className="text-base font-semibold">{title}</h2>
-        <p className="mt-0.5! text-xs text-muted-foreground">{hint}</p>
+        {hint && <p className="mt-0.5! text-xs text-muted-foreground">{hint}</p>}
       </div>
       <p className="shrink-0 text-right" data-count={count}>
         <span className={cn('block text-2xl leading-none font-semibold tabular-nums', count > 0 ? TONE[tone].count : 'text-muted-foreground')}>{count}</span>
@@ -228,7 +223,6 @@ function MachinesTable({ machines }: { machines: DashboardMachine[] }) {
   ]
   return <section aria-labelledby="overview-machines" data-block="machines" className="min-w-0 rounded-xl border bg-card p-4 md:col-span-2">
     <h2 id="overview-machines" className="mb-1! text-base font-semibold">Tất cả máy</h2>
-    <p className="mb-3! text-xs text-muted-foreground">Hộp sẵn bán: số hộp kiosk bán được ngay (máy đang bán, ngăn hoạt động, hộp còn hạn). Bấm tên máy để mở chi tiết.</p>
     <DataTable columns={columns} rows={machines} rowKey={row => row.machineId ?? row.code ?? ''} caption="Tất cả máy" empty="Chưa có máy nào được đăng ký." />
   </section>
 }

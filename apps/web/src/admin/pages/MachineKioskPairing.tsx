@@ -77,7 +77,6 @@ export function PairingPanel({ machine, activeKey, onPaired }: { machine: Machin
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id="pairing-title" className="text-base font-semibold">Ghép kiosk bằng mã</h2>
-        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Cách nên dùng để cài hoặc đổi tablet: tạo mã ghép rồi nhập mã ở màn hình cài đặt của kiosk trong 10 phút. Mã dùng một lần; khi ghép xong, khóa đang dùng của máy bị thu hồi và tablet tự nhận khóa mới, không cần chép khóa.</p>
         {machine.status === 'INACTIVE' && <p className="mt-1.5! text-[13px] font-medium">Máy đang Ngừng hoạt động: chuyển máy sang Hoạt động hoặc Bảo trì trước khi tạo mã ghép.</p>}
       </div>
       {!forbidden && state.data && <Button type="button" data-focus-key="pairing-create" onClick={() => dialog.open({ kind: 'create' })}>

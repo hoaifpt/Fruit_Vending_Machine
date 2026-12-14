@@ -152,7 +152,7 @@ function DecisionDialog({ kind, report, close, done }: { kind: 'resolve' | 'reje
       {form.errors.resolution && <small className="mt-1 block text-xs font-medium text-destructive">{form.errors.resolution}</small>}
       {kind === 'resolve' && <p className={`${HINT} mt-2!`}>Chọn “Đã hoàn tiền” chỉ khi tiền đã được ghi nhận hoàn ở màn Hoàn tiền; ghi nhận hoàn tiền ở đó tự giải quyết phản ánh.</p>}
     </fieldset>
-    <FormField label={form.values.resolution === 'NOT_VALID' ? 'Lý do từ chối' : 'Ghi chú (không bắt buộc)'} required={form.values.resolution === 'NOT_VALID'} error={form.errors.note} hint={`${form.values.note.trim().length}/${DECISION_NOTE_MAX} ký tự. Không ghi số tài khoản của khách.`}>
+    <FormField label={form.values.resolution === 'NOT_VALID' ? 'Lý do từ chối' : 'Ghi chú (không bắt buộc)'} required={form.values.resolution === 'NOT_VALID'} error={form.errors.note}>
       <Textarea value={form.values.note} maxLength={DECISION_NOTE_MAX} onChange={event => form.set('note')(event.target.value)} />
     </FormField>
     <p className={`${HINT} mt-3!`}>Không hoàn tác được: phản ánh đã giải quyết hoặc từ chối không mở lại.</p>
@@ -177,7 +177,7 @@ function ConfirmRefundDialog({ report, close, done }: { report: CustomerReportDe
       {report.refundedAmount != null && <><dt>Số tiền</dt><dd className="font-semibold">{formatMoney(report.refundedAmount)}</dd></>}
       <dt>Chuyển tới</dt><dd className="break-words">{bankAccountText(report.bankAccount)}</dd>
     </dl>
-    <FormField label="Mã giao dịch chuyển khoản" required error={form.errors.transferReference} hint="Trên sao kê hoặc ứng dụng ngân hàng sau khi chuyển." className="mb-3">
+    <FormField label="Mã giao dịch chuyển khoản" required error={form.errors.transferReference} className="mb-3">
       <Input value={form.values.transferReference} maxLength={TRANSFER_REF_MAX} autoComplete="off" className="font-mono" onChange={event => form.set('transferReference')(event.target.value)} />
     </FormField>
     <FormField label="Ghi chú (không bắt buộc)" error={form.errors.note}>

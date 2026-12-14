@@ -33,7 +33,6 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Banknote className="size-4.5" /></span>
       <div className="min-w-0 flex-1">
         <h2 id="overview-revenue" className="text-base font-semibold">Doanh thu</h2>
-        <p className="mt-0.5! text-xs text-muted-foreground">Doanh số tính theo lúc đơn giao xong (giờ Việt Nam); tiền giảm giá và tiền hoàn tách riêng. Cùng số liệu với màn Báo cáo bán hàng.</p>
       </div>
     </header>
     <div className="grid gap-4 sm:grid-cols-3">
@@ -93,7 +92,6 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
   const periodLabel = OVERVIEW_PERIODS.find(item => item.key === period)?.span ?? ''
   const unit = range.granularity === 'MONTH' ? 'tháng' : range.granularity === 'WEEK' ? 'tuần' : 'ngày'
   const report = revenueHref({ from: range.from, to: range.to, granularity: range.granularity, machineId })
-  const whose = scoped ? ' của máy này' : ''
   return <div className="grid min-w-0 gap-4 md:col-span-2 md:grid-cols-2">
     <div role="group" aria-label="Khoảng thời gian của đồ thị" data-control="chart-period" className="flex flex-wrap items-center gap-2 md:col-span-2">
       <span className="text-[13px] text-muted-foreground">Xem theo:</span>
@@ -102,7 +100,7 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
       <span className="text-xs text-muted-foreground">{periodLabel} ({span})</span>
     </div>
     {scoped && <PeriodFigures state={state} charts={charts} />}
-    <ChartBlock id="revenue-chart" icon={TrendingUp} title="Đồ thị doanh thu" hint={`Doanh thu thuần${whose} từng ${unit}, ${periodLabel} (${span})${unit === 'tuần' ? '; tuần bắt đầu thứ Hai' : ''}.`}
+    <ChartBlock id="revenue-chart" icon={TrendingUp} title="Đồ thị doanh thu"
       state={state} charts={charts} link={{ to: report, label: scoped ? 'Mở báo cáo doanh thu của máy' : 'Mở báo cáo doanh thu' }}
       render={data => {
         const buckets = data.series.buckets ?? []
@@ -112,7 +110,7 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
           format={formatMoney} axis={compactMoney} />
       }} />
     {scoped
-      ? <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn máy này giao xong từng ${unit}, ${periodLabel} (${span}).`}
+      ? <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động"
         state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm của máy trong báo cáo' }}
         render={data => {
           const buckets = data.series.buckets ?? []
@@ -123,7 +121,7 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
             bars={buckets.map(bucket => ({ key: bucketKey(bucket), label: bucketLabel(bucket, data.granularity), short: bucketShortLabel(bucket, data.granularity), value: bucket.ordersSold ?? 0 }))}
             format={value => `${count(value)} đơn`} axis={count} />
         }} />
-      : <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động" hint={`Số đơn giao xong theo giờ trong ngày, cộng dồn ${periodLabel} (${span}).`}
+      : <ChartBlock id="activity-chart" icon={Activity} title="Đồ thị hoạt động"
         state={state} charts={charts} link={{ to: report, label: 'Xem giờ cao điểm trong báo cáo' }}
         render={data => {
           const busiest = busiestHours(data.peak)
@@ -134,7 +132,6 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
             format={value => `${count(value)} đơn`} axis={count} />
         }} />}
     {byMachine && !scoped && <ChartBlock id="machine-activity" icon={Store} title="Hoạt động theo máy" wide
-      hint={`Doanh thu thuần và số đơn của từng máy, ${periodLabel} (${span}). Bấm tên máy để xem đồ thị doanh thu và hoạt động của máy đó.`}
       state={state} charts={charts} link={{ to: report, label: 'So sánh các máy trong báo cáo' }}
       render={data => {
         const { rows, idle, total } = machineActivity(data.machines)
@@ -170,7 +167,7 @@ function PeriodFigures({ state, charts }: { state: ApiState<ChartsData>; charts:
 }
 
 function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render, wide = false }: {
-  id: string; icon: typeof Activity; title: string; hint: string; state: ApiState<ChartsData>; charts: ChartsData | undefined
+  id: string; icon: typeof Activity; title: string; hint?: string; state: ApiState<ChartsData>; charts: ChartsData | undefined
   link: { to: string; label: string }; render: (charts: ChartsData) => ReactNode; wide?: boolean
 }) {
   const status = state.error instanceof ApiError ? state.error.status : undefined
@@ -187,7 +184,7 @@ function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render, 
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4.5" /></span>
       <div className="min-w-0 flex-1">
         <h2 id={`overview-${id}`} className="text-base font-semibold">{title}</h2>
-        <p className="mt-0.5! text-xs text-muted-foreground">{hint}</p>
+        {hint && <p className="mt-0.5! text-xs text-muted-foreground">{hint}</p>}
       </div>
     </header>
     {body}

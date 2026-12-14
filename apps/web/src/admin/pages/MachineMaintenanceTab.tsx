@@ -126,7 +126,6 @@ export default function MachineMaintenanceTab({ machine, connection, reloadMachi
   return <section aria-labelledby="maintenance-title" className="grid gap-5">
     <div>
       <h2 id="maintenance-title" className="text-base font-semibold">Bảo trì máy</h2>
-      <p className="mt-1! max-w-[75ch] text-[13px] text-muted-foreground">Gửi lệnh điều khiển xuống máy. Lệnh chỉ gửi được khi máy ở trạng thái Bảo trì và đang kết nối; mỗi máy chạy một lệnh một lúc. Tồn kho chỉ đổi khi máy báo đã làm xong; không lệnh nào xóa dữ liệu.</p>
     </div>
 
     {lock && <LockNotice ref={lockRef} id={lockId} lock={lock} openStatusChange={lock.code === 'status' ? openStatusChange : undefined} />}
@@ -260,8 +259,7 @@ function CommandDialog({ machine, operation, slotCode, plan, scope, close, send 
           {REASON_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>}
-      {!closing && <FormField label={(removal && reason === 'OTHER') || noteRequired ? 'Ghi chú' : 'Ghi chú (không bắt buộc)'} required={(removal && reason === 'OTHER') || noteRequired} error={errors.note || undefined}
-        hint={`Tối đa ${NOTE_MAX} ký tự. Được ghi vào lịch sử lệnh${isRemoval(operation) ? ' và lịch sử kho' : ''}.`}>
+      {!closing && <FormField label={(removal && reason === 'OTHER') || noteRequired ? 'Ghi chú' : 'Ghi chú (không bắt buộc)'} required={(removal && reason === 'OTHER') || noteRequired} error={errors.note || undefined}>
         <Textarea ref={noteRef} value={note} rows={2} disabled={pending} onChange={event => { setNote(event.target.value); setErrors(previous => ({ ...previous, note: '' })) }} />
       </FormField>}
       {failure && <p className={ERROR_BOX} role="alert">{failure}</p>}

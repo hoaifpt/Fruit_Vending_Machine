@@ -44,7 +44,6 @@ function DiscountSheet({ setting, close, saved }: { setting: NearExpiryDiscount;
   const { values, errors } = form
   return <FormSheet title="Giảm giá hộp hết hạn trong ngày" submitLabel="Lưu cài đặt" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã lưu cài đặt giảm giá" successDescription={values.enabled === 'true' ? `Giảm ${values.percent} %` : 'Đã tắt giảm giá'}
-    description="Áp dụng ngay cho kiosk và đơn mới; đơn đã tạo giữ nguyên giá. Ngày tính theo giờ Việt Nam."
     onSubmit={async () => {
       const problems = validatePricing(values)
       if (Object.keys(problems).length) form.fail(problems)
@@ -60,7 +59,7 @@ function DiscountSheet({ setting, close, saved }: { setting: NearExpiryDiscount;
       <input type="checkbox" className="size-4 accent-primary" checked={values.enabled === 'true'} onChange={event => form.set('enabled')(event.target.checked ? 'true' : 'false')} />
       Bật giảm giá cho hộp có lô hết hạn trong ngày
     </label>
-    <FormField label="Mức giảm (%)" required error={errors.percent} hint={`Số nguyên từ ${PRICING_LIMITS.min} đến ${PRICING_LIMITS.max}. Giá sau giảm làm tròn xuống đồng.`}>
+    <FormField label="Mức giảm (%)" required error={errors.percent}>
       <Input type="number" inputMode="numeric" min={PRICING_LIMITS.min} max={PRICING_LIMITS.max} step={1} value={values.percent} className="max-sm:h-11 max-sm:text-base"
         onChange={event => form.set('percent')(event.target.value)} />
     </FormField>

@@ -122,7 +122,6 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
     <h2 id={titleId}>Chọn máy để xem sơ đồ ngăn</h2>
     {machines.length
       ? <>
-        <p className="mt-1! text-[13px] text-muted-foreground">Sơ đồ hiện từng ngăn của máy, hộp nào sẽ bán tiếp theo và hộp nào đang chặn ngăn.</p>
         <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
           {machines.map(machine => <li key={machine.id}>
             <Button type="button" variant="outline" className="h-auto w-full justify-between gap-3 px-3 py-2.5 text-left whitespace-normal" onClick={() => choose(machine.id)}>

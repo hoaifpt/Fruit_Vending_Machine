@@ -75,7 +75,7 @@ export function ResolveSheet(props: ActionProps) {
       <dt className="text-muted-foreground">Máy</dt><dd className="font-mono">{alert.machineCode}</dd>
       {alert.acknowledgedAt && <><dt className="text-muted-foreground">Đã xác nhận</dt><dd className="break-all">{handlingSteps(alert).find(step => step.key === 'acknowledged')?.by}</dd></>}
     </dl>
-    <FormField label="Ghi chú xử lý (không bắt buộc)" error={form.errors.note} hint={`Đã làm gì để xử lý, ví dụ “Đã rút hộp hết hạn ở ngăn B”. ${note.trim().length}/${RESOLUTION_NOTE_MAX} ký tự.`} className="mb-2">
+    <FormField label="Ghi chú xử lý (không bắt buộc)" error={form.errors.note} className="mb-2">
       <Textarea value={note} maxLength={RESOLUTION_NOTE_MAX} className="max-sm:text-base" onChange={event => form.set('note')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -117,7 +117,6 @@ function AlertWorkOrderSheet({ alert, close, created, changed }: { alert: Alert;
   const defaults = workOrderDefaults(alert)
   return <FormSheet title="Mở phiếu công việc từ cảnh báo" submitLabel="Mở phiếu" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã mở phiếu công việc" successDescription={summary(alert)}
-    description="Phiếu giao việc tại máy của cảnh báo cho nhân viên. Mọi ô đều không bắt buộc: để trống thì hệ thống lấy theo cảnh báo. Cảnh báo đang mở sẽ chuyển sang Đã tiếp nhận."
     onSubmit={async () => {
       const problems = validateAlertWorkOrder(values, Date.now())
       if (Object.keys(problems).length) form.fail(problems)
@@ -136,7 +135,7 @@ function AlertWorkOrderSheet({ alert, close, created, changed }: { alert: Alert;
       <span className="text-muted-foreground">Cảnh báo: </span>{summary(alert)}{alert.slotCode ? `, ngăn ${alert.slotCode}` : ''}: {alert.title}
     </p>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Loại phiếu" error={errors.type} className="mb-4" hint="Nạp hàng: mang hộp tới ngăn. Bảo trì: sửa, vệ sinh, kiểm tra máy.">
+      <FormField label="Loại phiếu" error={errors.type} className="mb-4">
         <NativeSelect value={values.type} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('type')(event.target.value)}>
           <option value="">Theo cảnh báo ({WORK_ORDER_TYPE_LABELS[defaults.type]})</option>
           {WORK_ORDER_TYPES.map(type => <option key={type} value={type}>{WORK_ORDER_TYPE_LABELS[type]}</option>)}
@@ -149,14 +148,14 @@ function AlertWorkOrderSheet({ alert, close, created, changed }: { alert: Alert;
         </NativeSelect>
       </FormField>
     </div>
-    <FormField label="Tiêu đề (không bắt buộc)" error={errors.title} className="mb-4" hint={`Để trống thì dùng tiêu đề cảnh báo. Tối đa ${WORK_ORDER_LIMITS.title} ký tự.`}>
+    <FormField label="Tiêu đề (không bắt buộc)" error={errors.title} className="mb-4">
       <Input value={values.title} maxLength={WORK_ORDER_LIMITS.title} placeholder={alert.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
-    <FormField label="Mô tả (không bắt buộc)" error={errors.description} className="mb-4" hint={`Hướng dẫn cho người làm. ${values.description.trim().length}/${WORK_ORDER_LIMITS.description} ký tự.`}>
+    <FormField label="Mô tả (không bắt buộc)" error={errors.description} className="mb-4">
       <Textarea value={values.description} maxLength={WORK_ORDER_LIMITS.description} className="max-sm:text-base" onChange={event => form.set('description')(event.target.value)} />
     </FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} hint="Giờ Việt Nam; phải ở tương lai." defaultTime="17:00"
+      <DateTimeFields label="Thời hạn (không bắt buộc)" value={values.dueAt} min={localMinute(now)} error={errors.dueAt} defaultTime="17:00"
         className="col-span-full mb-4" onChange={form.set('dueAt')} />
       <FormField label="Người phụ trách (không bắt buộc)" error={errors.assigneeId} className="mb-4"
         hint={!canUsers ? 'Tài khoản này không xem được danh sách nhân viên; phân công sau.' : staff.error ? 'Không tải được danh sách nhân viên; có thể phân công sau.' : staff.loading ? 'Đang tải danh sách nhân viên…' : 'Để trống thì phiếu chờ phân công.'}>

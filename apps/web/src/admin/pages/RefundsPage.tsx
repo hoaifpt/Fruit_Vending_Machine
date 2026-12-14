@@ -184,7 +184,6 @@ function SummaryBlock({ state, filters }: { state: ApiState<RefundSummary | unde
             <span className="text-muted-foreground">{row.label}</span><span className="whitespace-nowrap">{row.count} · {formatMoney(row.totalAmount)}</span>
           </li>)}
         </ul>
-        <p className="mt-2! text-xs text-muted-foreground">Tính theo ngày hoàn (giờ Việt Nam) và máy đang lọc; không theo lý do hay người ghi nhận.</p>
       </>}
   </section>
 }

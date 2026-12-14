@@ -17,7 +17,6 @@ function MachineSalesTab({ machine }: { machine: Machine }) {
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 flex-1">
         <h2 id="machine-sales-title" className="text-base font-semibold">Doanh thu &amp; hoạt động của máy {machine.code}</h2>
-        <p className="mt-0.5! text-xs text-muted-foreground">Chỉ tính đơn của máy này; cùng số liệu với Báo cáo bán hàng khi lọc theo máy. Tự làm mới mỗi 30 giây.</p>
       </div>
       <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={() => setTick(value => value + 1)}><RefreshCw aria-hidden="true" />Làm mới</Button>
     </header>

@@ -191,7 +191,6 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
   return <FormSheet title={editing ? 'Sửa lịch bảo trì' : 'Tạo lịch bảo trì'} submitLabel={pendingChecklist ? 'Lưu checklist' : pendingTasks ? 'Lưu việc theo cột' : base ? 'Lưu thay đổi' : 'Tạo lịch'} close={close}
     onFieldErrors={form.setErrors}
     successMessage={editing ? 'Đã lưu lịch bảo trì' : 'Đã tạo lịch bảo trì'} successDescription={values.title.trim() || null}
-    description="Hệ thống tạo phiếu bảo trì trước ngày đến hạn theo số ngày bạn chọn và giao cho người nhận mặc định. Ngày giờ theo giờ Việt Nam. Lịch không xóa được, chỉ tắt."
     onSubmit={async () => {
       const problems = { ...validateSchedule(values, Date.now(), base), ...validateChecklist(checklist) }
       if (Object.keys(problems).length) form.fail(problems)
@@ -236,27 +235,25 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
         {machines.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect>
     </FormField>
-    <FormField label="Tên công việc" required error={errors.title} className="mb-4" hint={`Việc lặp lại, ví dụ “Vệ sinh khay nhả hàng”. Tối đa ${PLAN_LIMITS.title} ký tự.`}>
+    <FormField label="Tên công việc" required error={errors.title} className="mb-4">
       <Input value={values.title} maxLength={PLAN_LIMITS.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
     <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Chu kỳ" required error={errors.repeatUnit ?? errors.intervalDays} className="mb-4"
-        hint={values.repeatUnit === 'MONTHLY' ? 'Mỗi tháng một lần, cùng ngày trong tháng (tháng ngắn hơn thì lấy ngày cuối tháng).' : values.repeatUnit === 'YEARLY' ? 'Mỗi năm một lần, cùng ngày trong năm.' : values.repeatUnit === 'DAILY' ? 'Mỗi ngày một lần.' : values.repeatUnit === 'WEEKLY' ? 'Mỗi tuần một lần, cùng thứ trong tuần.' : 'Lịch cũ tính theo số ngày; chọn một chu kỳ để đổi.'}>
+      <FormField label="Chu kỳ" required error={errors.repeatUnit ?? errors.intervalDays} className="mb-4">
         <NativeSelect value={values.repeatUnit} className="max-sm:h-11 max-sm:text-base"
           onChange={event => { form.set('repeatUnit')(event.target.value); if (event.target.value === 'DAILY') form.set('leadDays')('0') }}>
           {!values.repeatUnit && <option value="">{values.intervalDays ? intervalText({ intervalDays: Number(values.intervalDays) }) : 'Chọn chu kỳ…'}</option>}
           {REPEAT_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>
-      <FormField label="Tạo phiếu trước (ngày)" required error={errors.leadDays} className="mb-4" hint={values.repeatUnit === 'DAILY' ? 'Lịch hàng ngày tạo phiếu đúng ngày (0).' : `0 đến ${PLAN_LIMITS.maxLead}, nhỏ hơn chu kỳ. 0 là tạo đúng ngày.`}>
+      <FormField label="Tạo phiếu trước (ngày)" required error={errors.leadDays} className="mb-4">
         <Input type="number" inputMode="numeric" min={0} max={PLAN_LIMITS.maxLead} step={1} value={values.leadDays}
           className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('leadDays')(event.target.value)} />
       </FormField>
-      <FormField label={editing ? 'Lần bảo trì kế tiếp' : 'Lần bảo trì đầu tiên (không bắt buộc)'} required={editing} error={errors.dueDate} className="mb-4"
-        hint={editing ? 'Dời ngày bảo trì kế tiếp nếu cần. Đổi chu kỳ không dời ngày này.' : 'Ngày phải bảo trì lần đầu. Để trống thì tính từ hôm nay cộng một chu kỳ.'}>
+      <FormField label={editing ? 'Lần bảo trì kế tiếp' : 'Lần bảo trì đầu tiên (không bắt buộc)'} required={editing} error={errors.dueDate} className="mb-4">
         <DateInput min={today} value={values.dueDate} onChange={form.set('dueDate')} />
       </FormField>
-      <FormField label="Giờ hạn" required error={errors.dueTime} className="mb-4" hint="Hạn của phiếu trong ngày đến hạn.">
+      <FormField label="Giờ hạn" required error={errors.dueTime} className="mb-4">
         <TimeInput value={values.dueTime} onChange={form.set('dueTime')} />
       </FormField>
     </div>
@@ -278,13 +275,12 @@ function ScheduleSheet({ plan, close, saved, reload }: { plan?: MaintenancePlan;
         {staff.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </NativeSelect>
     </FormField>
-    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions} className="mb-4" hint={`Cho người làm. ${values.instructions.trim().length}/${PLAN_LIMITS.instructions} ký tự.`}>
+    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions} className="mb-4">
       <Textarea value={values.instructions} maxLength={PLAN_LIMITS.instructions} className="max-sm:text-base" onChange={event => form.set('instructions')(event.target.value)} />
     </FormField>
     <ChecklistEditor items={checklist} errors={errors}
       onChange={(next, row) => { setChecklist(next); form.setErrors(previous => clearChecklistErrors(previous, row)) }} />
-    {values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks}
-      hint="Mỗi phiếu tạo từ lịch nhận một bản các việc này. Lịch có việc theo cột chỉ giao phiếu tự động cho người nhận mặc định là nhân viên thao tác máy; nếu không, phiếu được tạo chưa giao." />}
+    {values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} />}
   </FormSheet>
 }
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Lịch đã thay đổi.')

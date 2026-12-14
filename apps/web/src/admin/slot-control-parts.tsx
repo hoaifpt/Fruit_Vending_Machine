@@ -14,7 +14,7 @@ import { cn } from '../lib/cn.ts'
 import { formatDateTime, formatMoney } from '../lib/format.ts'
 import { FormDialog } from './kit.tsx'
 import type { Attempts, Lock } from './maintenance-commands.ts'
-import { NOTE_MAX, REASON_OPTIONS, reasonLabel } from './maintenance-commands.ts'
+import { REASON_OPTIONS, reasonLabel } from './maintenance-commands.ts'
 import { useBatchOptions } from './options.ts'
 import {
   GATE_LABELS, GATE_PURPOSE, buttonState, bowlsText, closeKindOf, gateCommandBody, gateStateText, gatesOf, isOpening, sendGateCommand, validateJam, validateLoads,
@@ -150,8 +150,7 @@ function RemoveDialog({ title, present, reason, close, send }: { title: string; 
     if (Object.keys(problems).length) throw new ApiError(400, 'Kiểm tra lại các ô được đánh dấu.', problems)
     await send({ kind: 'remove', values })
   }}>
-    <p className="text-[13px] text-muted-foreground">Máy đóng cổng trên rồi cổng dưới. Số tô bạn nhập được ghi Đã rút từ đầu cột (tô sẽ bán tiếp theo trước){present !== undefined ? `; ngăn đang có ${bowlsText(present)}` : ''}. Máy đếm tô rơi qua cảm biến để đối chiếu.</p>
-    <FormField label="Số tô đã lấy ra" required error={errors.count} hint="Nhập 0 nếu không lấy tô nào.">
+    <FormField label="Số tô đã lấy ra" required error={errors.count}>
       <Input value={values.count} inputMode="numeric" autoComplete="off" className="h-11 text-base sm:text-sm" onChange={event => setValues({ ...values, count: event.target.value })} />
     </FormField>
     {reason
@@ -162,7 +161,7 @@ function RemoveDialog({ title, present, reason, close, send }: { title: string; 
           {REASON_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
         </NativeSelect>
       </FormField>}
-    <FormField label="Ghi chú (không bắt buộc)" error={errors.note} hint={`Tối đa ${NOTE_MAX} ký tự.`}>
+    <FormField label="Ghi chú (không bắt buộc)" error={errors.note}>
       <Textarea value={values.note} rows={2} onChange={event => setValues({ ...values, note: event.target.value })} />
     </FormField>
   </FormDialog>
@@ -219,7 +218,6 @@ function JamDialog({ title, machineId, close, send }: { title: string; machineId
     if (Object.keys(problems).length) throw new ApiError(400, 'Kiểm tra lại các ô được đánh dấu.', problems)
     await send({ kind: 'jam', values })
   }}>
-    <p className="text-[13px] text-muted-foreground">Máy đóng cổng dưới. Chọn đã làm gì với tô bị kẹt.</p>
     <fieldset className="grid gap-2 text-[14px]" aria-invalid={!!errors.outcome || undefined}>
       <legend className="mb-1 font-medium">Tô bị kẹt <span aria-hidden="true">*</span></legend>
       {JAM_CHOICES.map(choice => <label key={choice.value} className="flex items-start gap-2">
@@ -236,7 +234,7 @@ function JamDialog({ title, machineId, close, send }: { title: string; machineId
         {orders.map(order => <option key={order.id} value={order.id}>{order.orderCode} · {formatMoney(order.totalAmount ?? 0)} · {formatDateTime(order.createdAt)}</option>)}
       </NativeSelect>
     </FormField>}
-    <FormField label="Ghi chú (không bắt buộc)" error={errors.note} hint={`Tối đa ${NOTE_MAX} ký tự.`}>
+    <FormField label="Ghi chú (không bắt buộc)" error={errors.note}>
       <Textarea value={values.note} rows={2} onChange={event => setValues({ ...values, note: event.target.value })} />
     </FormField>
   </FormDialog>

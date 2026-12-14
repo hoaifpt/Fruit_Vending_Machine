@@ -25,7 +25,7 @@ import { HEADING, HINT, PANEL } from './payment-parts.tsx'
 import type { TicketViewer } from './tickets.ts'
 import { errorMessage, useApi } from './useApi.ts'
 import {
-  TASK_LIMIT, TASK_TEXT_MAX, TASK_TYPES, TASK_TYPE_HELP, TASK_TYPE_LABELS, blockedText, describeTaskError, duplicateTask, inspectionBody, isLegacy,
+  TASK_LIMIT, TASK_TEXT_MAX, TASK_TYPES, TASK_TYPE_LABELS, blockedText, describeTaskError, duplicateTask, inspectionBody, isLegacy,
   needsInspection, needsResult, operateWarning, resultBody, resultCompareText, taskInputBody, taskProgressText, taskStatusLabel, taskSummaryText, taskTypeLabel,
 } from './work-order-tasks.ts'
 
@@ -187,10 +187,10 @@ function InspectForm({ ticket, task, changed }: { ticket: WorkOrder; task: WorkO
   }
   return <div className="grid gap-3 rounded-lg border border-dashed px-3 py-3">
     <p className="text-[13px] font-medium">Bước 1: kiểm tra toàn bộ tô trong ngăn {task.slotCode}</p>
-    <FormField label="Số tô hỏng cần bỏ" required error={errors.count || undefined} hint="Nhập 0 nếu không có tô nào hỏng.">
+    <FormField label="Số tô hỏng cần bỏ" required error={errors.count || undefined}>
       <Input value={values.count} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { const count = event.target.value; setValues(previous => ({ ...previous, count })); setErrors(previous => ({ ...previous, count: '' })) }} />
     </FormField>
-    <FormField label="Tô hỏng thế nào" required error={errors.note || undefined} hint={`Ví dụ “móp nắp, rỉ nước”. ${values.note.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+    <FormField label="Tô hỏng thế nào" required error={errors.note || undefined}>
       <Textarea value={values.note} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => { const note = event.target.value; setValues(previous => ({ ...previous, note })); setErrors(previous => ({ ...previous, note: '' })) }} />
     </FormField>
     {failure && <p role="alert" className="text-[13px] text-destructive">{failure}</p>}
@@ -229,7 +229,7 @@ function ResultForm({ ticket, task, present, back, changed }: { ticket: WorkOrde
     <FormField label="Số tô đã lấy ra" required error={errors.count || undefined} hint={compare || 'Nhập 0 nếu không lấy tô nào.'}>
       <Input value={values.count} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { const count = event.target.value; setValues(previous => ({ ...previous, count })); setErrors(previous => ({ ...previous, count: '' })) }} />
     </FormField>
-    {differs && <FormField label="Lý do lệch" required error={errors.note || undefined} hint={`${values.note.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+    {differs && <FormField label="Lý do lệch" required error={errors.note || undefined}>
       <Textarea value={values.note} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => { const note = event.target.value; setValues(previous => ({ ...previous, note })); setErrors(previous => ({ ...previous, note: '' })) }} />
     </FormField>}
     {failure && <p role="alert" className="text-[13px] text-destructive">{failure}</p>}
@@ -247,7 +247,6 @@ function AddTaskSheet({ ticket, tasks, close, changed }: { ticket: WorkOrder; ta
   const slots = useApi(signal => slotsApi.list(ticket.machineId!, { page: 0, size: 100 }, signal), `${ticket.machineId}|task-slots`)
   return <FormSheet title="Thêm việc theo cột" submitLabel="Thêm việc" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã thêm việc" successDescription={`Phiếu ${ticket.code ?? ''}`}
-    description={ticket.status === 'IN_PROGRESS' ? 'Phiếu đang được thực hiện: người phụ trách nhận thông báo về việc mới.' : 'Nhân viên chỉ thao tác được trên ngăn và theo loại việc có trong phiếu.'}
     onSubmit={async () => {
       const { body, errors: problems } = taskInputBody(values)
       if (!body) form.fail(problems ?? {})
@@ -264,13 +263,13 @@ function AddTaskSheet({ ticket, tasks, close, changed }: { ticket: WorkOrder; ta
       </NativeSelect>
     </FormField>
     {slots.error && <p role="alert" className="mb-3 text-[13px] text-destructive">Không tải được danh sách ngăn: {errorMessage(slots.error)}</p>}
-    <FormField label="Loại việc" required error={errors.type} hint={values.type ? TASK_TYPE_HELP[values.type as keyof typeof TASK_TYPE_HELP] : undefined} className="mb-3">
+    <FormField label="Loại việc" required error={errors.type} className="mb-3">
       <NativeSelect value={values.type} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('type')(event.target.value)}>
         <option value="">Chọn loại việc</option>
         {TASK_TYPES.map(type => <option key={type} value={type} disabled={duplicateTask(tasks, values.slotId, type)}>{TASK_TYPE_LABELS[type]}</option>)}
       </NativeSelect>
     </FormField>
-    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions} hint={`${values.instructions.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+    <FormField label="Hướng dẫn (không bắt buộc)" error={errors.instructions}>
       <Textarea value={values.instructions} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => form.set('instructions')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -281,13 +280,12 @@ function EditTaskSheet({ ticket, task, close, changed }: { ticket: WorkOrder; ta
   const text = form.values.instructions
   return <FormSheet title={`Sửa hướng dẫn · ngăn ${task.slotCode}`} submitLabel="Lưu" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã lưu hướng dẫn" successDescription={`${taskTypeLabel(task.type)} · ngăn ${task.slotCode}`}
-    description="Chỉ đổi được hướng dẫn; muốn đổi ngăn hay loại việc thì bỏ việc này và thêm việc mới."
     onSubmit={async () => {
       if (text.trim().length > TASK_TEXT_MAX) form.fail({ instructions: `Tối đa ${TASK_TEXT_MAX} ký tự.` })
       try { await workOrderTasksApi.update(ticket.id!, task.id!, { instructions: text.trim() || undefined, version: task.version ?? 0 }) } catch (error) { changed(); throw describeTaskError(error) }
       changed()
     }}>
-    <FormField label="Hướng dẫn" error={form.errors.instructions} hint={`${text.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+    <FormField label="Hướng dẫn" error={form.errors.instructions}>
       <Textarea value={text} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => form.set('instructions')(event.target.value)} />
     </FormField>
   </FormSheet>
@@ -298,7 +296,6 @@ function SkipTaskSheet({ ticket, task, close, changed }: { ticket: WorkOrder; ta
   const reason = form.values.reason
   return <FormSheet title={`Bỏ qua việc ngăn ${task.slotCode}?`} submitLabel="Bỏ qua việc" close={close} onFieldErrors={form.setErrors}
     successMessage="Đã bỏ qua việc" successDescription={`${taskTypeLabel(task.type)} · ngăn ${task.slotCode}`}
-    description="Người duyệt sẽ thấy lý do. Có thể mở lại việc trước khi gửi duyệt."
     onSubmit={async () => {
       const text = reason.trim()
       if (!text) form.fail({ reason: 'Nhập lý do bỏ qua.' })
@@ -306,7 +303,7 @@ function SkipTaskSheet({ ticket, task, close, changed }: { ticket: WorkOrder; ta
       try { await workOrderTasksApi.skip(ticket.id!, task.id!, text) } catch (error) { changed(); throw describeTaskError(error) }
       changed()
     }}>
-    <FormField label="Lý do bỏ qua" required error={form.errors.reason} hint={`Ví dụ “Ngăn đã được xả ở phiếu khác”. ${reason.trim().length}/${TASK_TEXT_MAX} ký tự.`}>
+    <FormField label="Lý do bỏ qua" required error={form.errors.reason}>
       <Textarea value={reason} maxLength={TASK_TEXT_MAX} className="max-sm:text-base" onChange={event => form.set('reason')(event.target.value)} />
     </FormField>
   </FormSheet>

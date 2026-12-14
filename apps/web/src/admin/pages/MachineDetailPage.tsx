@@ -336,7 +336,6 @@ function SlotsTab({ machine, canWrite, canKeys, canInventory, canInventoryScreen
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id="slots-title" className="text-base font-semibold">Ngăn của máy</h2>
-        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Mỗi ngăn là một vị trí chứa hộp; sức chứa là số hộp tối đa, không phải tồn kho. Mã ngăn cố định sau khi tạo; không xóa ngăn, chuyển Ngừng hoạt động khi không dùng.</p>
       </div>
       {canWrite && !forbidden && <Button type="button" data-focus-key="slot-create" onClick={() => dialog.open({ kind: 'create' })}><Plus aria-hidden="true" />Thêm ngăn</Button>}
     </div>
@@ -381,9 +380,6 @@ function SlotSheet({ machineId, slot, close, done }: { machineId: string; slot?:
   return <FormSheet title={editing ? `Sức chứa và ngưỡng ngăn ${slot.slotCode}` : 'Thêm ngăn'} submitLabel={editing ? 'Lưu' : 'Thêm ngăn'}
     successMessage={editing ? 'Đã lưu ngăn' : 'Đã thêm ngăn'} close={close} onFieldErrors={form.setErrors}
     successDescription={`Ngăn ${editing ? slot.slotCode : values.slotCode.trim().toUpperCase()}: sức chứa ${values.capacity.trim()} hộp.`}
-    description={editing
-      ? 'Sức chứa là số hộp tối đa ngăn chứa được. Hộp đang có trong ngăn không bị thay đổi.'
-      : 'Ngăn mới ở trạng thái Hoạt động. Mã ngăn không đổi được sau khi tạo.'}
     onSubmit={async () => {
       const mode = editing ? 'edit' : 'create'
       const problems = validateSlot(values, mode)
@@ -398,17 +394,15 @@ function SlotSheet({ machineId, slot, close, done }: { machineId: string; slot?:
       done()
     }}>
     {editing
-      ? <FormField label="Mã ngăn" hint="Mã ngăn cố định để tồn kho và đơn hàng luôn trỏ đúng vị trí." className="mb-4"><Input value={slot.slotCode} readOnly className="font-mono" /></FormField>
-      : <FormField label="Mã ngăn" required error={errors.slotCode} hint="Máy có hai cột: A hoặc B, mỗi cột một ngăn." className="mb-4">
+      ? <FormField label="Mã ngăn" className="mb-4"><Input value={slot.slotCode} readOnly className="font-mono" /></FormField>
+      : <FormField label="Mã ngăn" required error={errors.slotCode} className="mb-4">
         <Input value={values.slotCode} maxLength={SLOT_LIMITS.slotCode} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono" onChange={event => form.set('slotCode')(event.target.value)} /></FormField>}
-    <FormField label="Sức chứa (số hộp)" required error={errors.capacity} hint="Số nguyên lớn hơn 0, ví dụ 6." className="mb-4">
+    <FormField label="Sức chứa (số hộp)" required error={errors.capacity} className="mb-4">
       <Input value={values.capacity} inputMode="numeric" autoComplete="off" onChange={event => form.set('capacity')(event.target.value)} /></FormField>
     {editing && <div className="grid grid-cols-2 gap-x-3 max-[480px]:grid-cols-1">
-      <FormField label="Ngưỡng cảnh báo (hộp)" error={errors.lowStockThreshold} className="mb-4"
-        hint="Còn bằng hoặc ít hơn số hộp bán được này thì báo “Ngăn sắp hết”. Để trống: dùng ngưỡng mặc định của hệ thống.">
+      <FormField label="Ngưỡng cảnh báo (hộp)" error={errors.lowStockThreshold} className="mb-4">
         <Input value={values.lowStockThreshold ?? ''} inputMode="numeric" autoComplete="off" placeholder="Mặc định" onChange={event => form.set('lowStockThreshold')(event.target.value)} /></FormField>
-      <FormField label="Mức nạp mục tiêu (hộp)" error={errors.refillTarget} className="mb-4"
-        hint="Số hộp muốn có sau khi nạp; gợi ý nạp = mục tiêu − số hộp đang có. Để trống: nạp đầy sức chứa.">
+      <FormField label="Mức nạp mục tiêu (hộp)" error={errors.refillTarget} className="mb-4">
         <Input value={values.refillTarget ?? ''} inputMode="numeric" autoComplete="off" placeholder="Đầy ngăn" onChange={event => form.set('refillTarget')(event.target.value)} /></FormField>
     </div>}
   </FormSheet>
@@ -479,7 +473,6 @@ function KioskTab({ machine, canKeys, canPairing }: { machine: Machine; canKeys:
     <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id="keys-title" className="text-base font-semibold">Khóa kiosk</h2>
-        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Kiosk của máy dùng khóa này để gọi hệ thống; mỗi máy có tối đa một khóa đang dùng. Khóa chỉ hiện một lần lúc cấp, hệ thống chỉ lưu phần đầu (tiền tố). Ghép bằng mã là cách nên dùng; cấp khóa trực tiếp là phương án dự phòng (phải chép khóa vào kiosk).</p>
       </div>
       {!forbidden && state.data && <Button type="button" data-focus-key="key-issue" onClick={() => dialog.open({ kind: 'issue' })}>
         <KeyRound aria-hidden="true" />{active ? 'Cấp khóa mới' : 'Cấp khóa'}</Button>}
@@ -512,7 +505,6 @@ function ReportLinkPanel({ machine }: { machine: Machine }) {
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 id="report-link-title" className="text-base font-semibold">Mã QR báo sự cố</h2>
-        <p className="mt-1! max-w-[70ch] text-[13px] text-muted-foreground">Khách quét mã QR (dán trên máy hoặc hiện ở nút “Báo sự cố” của kiosk) để gửi phản ánh cho đúng máy này. Đổi mã khi mã cũ bị lộ hoặc bị lạm dụng: mã cũ ngừng hoạt động ngay, kiosk tự hiện mã mới, còn mã đã in phải in và dán lại.</p>
       </div>
       <Button type="button" variant="destructive-outline" data-focus-key="report-link-rotate" onClick={() => setConfirming(true)}><QrCode aria-hidden="true" />Đổi mã QR báo sự cố</Button>
     </div>

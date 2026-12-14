@@ -58,7 +58,6 @@ function MyWorkPage() {
       {machines.length > 0 && <section aria-labelledby="my-work-machines" className="grid gap-3">
         <div>
           <h2 id="my-work-machines" className="text-base font-semibold">Việc tại máy</h2>
-          <p className="mt-0.5! text-xs text-muted-foreground">Ngăn có hộp kẹt (nhả hàng thất bại) hoặc hộp hết hạn trên các máy của phiếu bạn đang giữ.</p>
         </div>
         <ul className="grid gap-3" aria-label="Máy của các phiếu">{machines.map(machine => <li key={machine.machineId} className="flex min-w-0"><MachineChores machine={machine} refresh={tick} /></li>)}</ul>
       </section>}

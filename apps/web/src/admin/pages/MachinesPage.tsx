@@ -101,9 +101,6 @@ export function MachineSheet({ machine, close, done }: { machine?: Machine; clos
   const { values, errors } = form
   return <FormSheet title={editing ? 'Sửa cấu hình máy' : 'Đăng ký máy'} submitLabel={editing ? 'Lưu thay đổi' : 'Đăng ký máy'}
     successMessage={editing ? 'Đã lưu cấu hình máy' : 'Đã đăng ký máy'} close={close} onFieldErrors={form.setErrors}
-    description={editing
-      ? <>{machine.name}. Sửa tên, vị trí và ngưỡng môi trường; mã máy không đổi được. Trạng thái đổi ở thẻ Tổng quan.</>
-      : 'Máy mới ở trạng thái Ngừng hoạt động và chưa bán cho tới khi quản trị viên thêm ngăn, cấp khóa kiosk và bật Hoạt động trong chi tiết máy.'}
     onSubmit={async () => {
       const mode = editing ? 'edit' : 'create'
       const problems = validateMachine(values, mode)
@@ -119,17 +116,16 @@ export function MachineSheet({ machine, close, done }: { machine?: Machine; clos
       done()
     }}>
     {editing
-      ? <FormField label="Mã máy" hint="Mã máy cố định sau khi đăng ký để đơn hàng, ngăn và khóa kiosk luôn trỏ đúng máy." className="mb-4">
+      ? <FormField label="Mã máy" className="mb-4">
         <Input value={machine.code} readOnly className="font-mono" /></FormField>
-      : <FormField label="Mã máy" required error={errors.code} hint={`Mã duy nhất, tự chuyển thành chữ in hoa, ví dụ FV-HCM-001. Tối đa ${LIMITS.code} ký tự; không đổi được sau khi tạo.`} className="mb-4">
+      : <FormField label="Mã máy" required error={errors.code} className="mb-4">
         <Input value={values.code} maxLength={LIMITS.code} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono" onChange={event => form.set('code')(event.target.value)} /></FormField>}
     <FormField label="Tên máy" required error={errors.name} className="mb-4">
       <Input value={values.name} maxLength={LIMITS.name} autoComplete="off" onChange={event => form.set('name')(event.target.value)} /></FormField>
-    <FormField label="Vị trí đặt máy" required error={errors.location} hint="Ví dụ: Tòa A, tầng trệt, cạnh thang máy." className="mb-4">
+    <FormField label="Vị trí đặt máy" required error={errors.location} className="mb-4">
       <Input value={values.location} maxLength={LIMITS.location} autoComplete="off" onChange={event => form.set('location')(event.target.value)} /></FormField>
     <fieldset className="mb-2 rounded-lg border px-3.5 pt-2.5 pb-3.5">
       <legend className="px-1 text-[13px] font-medium">Ngưỡng môi trường</legend>
-      <p className="mb-3! text-xs text-muted-foreground">Số thập phân tối đa 2 chữ số, ví dụ 2 hoặc 2,5. Tối thiểu phải nhỏ hơn tối đa.{editing ? '' : ' Sửa được sau trong chi tiết máy.'}</p>
       <div className="grid grid-cols-2 gap-3 max-[420px]:grid-cols-1">
         {THRESHOLDS.map(({ key, label }) => <FormField key={key} label={label} required error={errors[key]}>
           <Input value={values[key]} inputMode="decimal" autoComplete="off" onChange={event => form.set(key)(event.target.value)} /></FormField>)}
