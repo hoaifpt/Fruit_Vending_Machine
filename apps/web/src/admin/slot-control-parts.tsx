@@ -219,7 +219,7 @@ function JamDialog({ title, machineId, close, send }: { title: string; machineId
     await send({ kind: 'jam', values })
   }}>
     <fieldset className="grid gap-2 text-[14px]" aria-invalid={!!errors.outcome || undefined}>
-      <legend className="mb-1 font-medium">Tô bị kẹt <span aria-hidden="true">*</span></legend>
+      <legend className="mb-1 font-medium">Tô bị kẹt<span aria-hidden="true" className="text-destructive"> *</span></legend>
       {JAM_CHOICES.map(choice => <label key={choice.value} className="flex items-start gap-2">
         <input type="radio" name="jam-outcome" value={choice.value} checked={values.outcome === choice.value} className="mt-1 size-4 accent-primary"
           onChange={() => setValues({ ...values, outcome: choice.value })} />

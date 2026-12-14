@@ -50,7 +50,7 @@ export function ReconcileDialog({ command, close, done }: { command: Reconcilabl
         {removal && <p>Chọn “Máy đã làm” thì hộp {command.operation === 'REMOVE_ITEM' ? 'ở đáy ngăn lúc gửi lệnh' : 'của ngăn'} chuyển Đã rút; “Máy chưa làm” thì tồn kho không đổi.</p>}
       </div></AlertDialogDescription>
       <fieldset className="grid gap-2 text-[14px]" aria-invalid={!!errors.outcome || undefined}>
-        <legend className="mb-1 font-medium">Kết quả tại máy <span aria-hidden="true">*</span></legend>
+        <legend className="mb-1 font-medium">Kết quả tại máy<span aria-hidden="true" className="text-destructive"> *</span></legend>
         {(['DONE', 'NOT_DONE'] as const).map(value => <label key={value} className="flex min-h-11 items-center gap-2">
           <input type="radio" name="reconcile-outcome" value={value} checked={outcome === value} disabled={pending} className="size-4 accent-primary"
             onChange={() => { setOutcome(value); setErrors({}) }} />

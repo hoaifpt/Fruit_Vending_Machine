@@ -153,13 +153,13 @@ function LoginPage() {
           </div>}
 
           <form onSubmit={handleSubmit} noValidate aria-busy={pending} className="flex flex-col gap-5">
-            <FormField label="Email" error={errors.email} className={FIELD}>
+            <FormField label="Email" required error={errors.email} className={FIELD}>
               <Input ref={emailRef} id="login-email" name="username" type="email" inputMode="email" autoComplete="username"
                 autoCapitalize="none" spellCheck={false} readOnly={pending} placeholder="Nhập email" value={email} className={CONTROL}
                 onChange={event => { setEmail(event.target.value); setErrors(previous => ({ ...previous, email: undefined })); setFormError('') }}
                 onBlur={() => recheck('email')} />
             </FormField>
-            <FormField label="Mật khẩu" error={errors.password} className={FIELD}>
+            <FormField label="Mật khẩu" required error={errors.password} className={FIELD}>
               <PasswordInput ref={passwordRef} id="login-password" name="password" autoComplete="current-password"
                 readOnly={pending} placeholder="Nhập mật khẩu" value={password} className={CONTROL}
                 aria-describedby={formError ? 'login-form-error' : undefined} aria-invalid={rejected || undefined}

@@ -727,7 +727,7 @@ function PairingScreen({ heading, reason, onPaired, onCancel }: {
       {reason !== 'repair' && <p className="buy-state-next">Khách hàng: máy chưa bán được lúc này, vui lòng liên hệ nhân viên vận hành.</p>}
     </div>
     <form className="buy-setup-form" onSubmit={submit} noValidate>
-      <label>Mã ghép
+      <label><span>Mã ghép<span aria-hidden="true" className="buy-required"> *</span></span>
         <input ref={codeInput} name="code" value={code} onChange={event => setCode(formatPairingInput(event.target.value))} placeholder="XXXX-XXXX" maxLength={9}
           autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} inputMode="text" required
           aria-invalid={problem && left === 0 ? true : undefined} aria-describedby={problem ? 'buy-setup-problem' : 'buy-setup-code-hint'} />

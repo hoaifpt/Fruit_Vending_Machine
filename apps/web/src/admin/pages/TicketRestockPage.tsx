@@ -617,7 +617,7 @@ function PlanLine({ ticketId, line, capacity, changed, remove }: { ticketId: str
       {loaded
         ? <span className="text-[13px] text-muted-foreground">Kế hoạch {bowls(line.plannedQuantity ?? 0)}, đã nạp {bowls(line.loadedQuantity ?? 0)}: không đổi được nữa.</span>
         : <>
-          <FormField label="Số hộp dự kiến" error={error || undefined} hint={capacity ? `Tối đa ${bowls(capacity)} (sức chứa ngăn).` : undefined}>
+          <FormField label="Số hộp dự kiến" required error={error || undefined} hint={capacity ? `Tối đa ${bowls(capacity)} (sức chứa ngăn).` : undefined}>
             <Input id={inputId} value={value} inputMode="numeric" className="h-11 text-base sm:w-32 sm:text-sm" onChange={event => { setValue(event.target.value); setError('') }} />
           </FormField>
           <LineBatch ticketId={ticketId} line={line} changed={changed} />
@@ -649,7 +649,7 @@ function LineBatch({ ticketId, line, changed }: { ticketId: string; line: Restoc
     } finally { setPending(false) }
   }
   const current = line.batchId && !batches.some(option => option.value === line.batchId) ? [{ value: line.batchId, label: line.batchCode ?? line.batchId }] : []
-  return <FormField label="Lô hàng" error={error || undefined} hint={lineBatchText(line)}>
+  return <FormField label="Lô hàng" required error={error || undefined} hint={lineBatchText(line)}>
     <NativeSelect value={line.batchId ?? ''} disabled={pending} className="h-11 text-base sm:text-sm" onChange={event => void choose(event.target.value)}>
       {!line.batchId && <option value="">Chọn lô…</option>}
       {[...current, ...batches].map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
