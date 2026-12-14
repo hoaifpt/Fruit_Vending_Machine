@@ -10,5 +10,7 @@ public enum WorkOrderEventType {
     /** Issue #93. */
     TASK_ADDED, TASK_REMOVED, TASK_DONE, TASK_SKIPPED, TASK_REOPENED,
     /** Issue #109. AUTO_APPROVED: was waiting for a review when the review step was removed. */
-    ACCEPTED, DECLINED, CHECKED_IN, CHECKED_OUT, AUTO_APPROVED
+    ACCEPTED, DECLINED, CHECKED_IN, CHECKED_OUT, AUTO_APPROVED,
+    /** Issue #125. */
+    TASK_INSPECTED, TASK_RESULT
 }

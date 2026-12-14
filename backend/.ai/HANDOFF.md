@@ -1,3 +1,15 @@
+# Chat handoff - Issue #125, 2026-12-14
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend-125 (git worktree of the backend repository), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/125, Staff flow aligned with the frontend, part 2.
+Branch feature/125-staff-flow-part2 from origin/dev 1f2b84a (#124 merged). Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-14: 1039 tests, 0 failures.
+Checkboxes of #125 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #124, 2026-12-14
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend-124 (git worktree of the backend repository), Spring module backend/.

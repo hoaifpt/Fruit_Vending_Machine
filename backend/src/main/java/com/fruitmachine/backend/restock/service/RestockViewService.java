@@ -41,12 +41,20 @@ public class RestockViewService implements WorkOrderSummaryProvider {
                 commands, removedByReason(workOrderId));
     }
 
-    /** Bowls removed by completed (or reconciled DONE) maintenance commands linked to the work order, by reason. */
+    /** Bowls removed by completed (or reconciled DONE) maintenance commands linked to the work order and (issue #125) by task results, by reason. */
     public Map<String, Integer> removedByReason(UUID workOrderId) {
         Map<String, Integer> removed = new TreeMap<>();
         for (var c : queries.linkedCommands(workOrderId)) {
             boolean applied = "COMPLETED".equals(c.getStatus()) || ("RECONCILED".equals(c.getStatus()) && "DONE".equals(c.getReconciliationOutcome()));
             if (applied && c.getRemovedCount() != null && c.getRemovedCount() > 0 && c.getReason() != null) removed.merge(c.getReason(), c.getRemovedCount(), Integer::sum);
+        }
+        for (var r : queries.taskResults(workOrderId)) {
+            String reason = switch (r.getType()) {
+                case "REMOVE_EXPIRED" -> "EXPIRED";
+                case "REMOVE_DAMAGED" -> r.getReasonHint() != null ? r.getReasonHint() : "DAMAGED";
+                default -> "RESTOCK";
+            };
+            removed.merge(reason, r.getReportedCount(), Integer::sum);
         }
         return removed;
     }

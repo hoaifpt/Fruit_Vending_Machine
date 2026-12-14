@@ -204,8 +204,6 @@ public class MaintenanceCommandService {
             if (!loads.isEmpty() && operation != MaintenanceOperation.CLOSE_UPPER) throw new BadRequestException("loads is only used with CLOSE_UPPER");
             if (removedCount != null && !closesLower) throw new BadRequestException("removedCount is only used with CLOSE_LOWER and CLOSE_ALL");
             if (removedCount != null && handedToOrderId != null) throw new BadRequestException("send removedCount or handedToCustomer, not both");
-            if (closesLower && removedCount == null && handedToOrderId == null)
-                throw new BadRequestException("removedCount is required: how many bowls were taken out (0 for none)");
             if (operation == MaintenanceOperation.CLOSE_LOWER && removedCount != null && removedCount > 1)
                 throw new BadRequestException("removedCount must be 0 or 1 with CLOSE_LOWER; use OPEN_ALL and CLOSE_ALL for more bowls");
             if (reason != null && (removedCount == null || removedCount == 0)) throw new BadRequestException("reason is only used when bowls are removed");
@@ -282,6 +280,12 @@ public class MaintenanceCommandService {
             if (legacy && wanted.taskId() != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
             WorkOrderTask used = legacy ? null : taskScope.forCommand(workOrder, slot, operation, parent == null ? null : parent.getTaskId(), wanted.taskId());
             task = used == null ? null : used.getId();
+            // Issue #125: the bowls of a column with a result task are counted once, through the result; a jammed bowl still leaves with the close.
+            boolean jamDiscard = wanted.removedCount() != null && wanted.removedCount() == 1 && wanted.reason() == MaintenanceReason.DISPENSE_FAILED
+                    && items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.DISPENSE_FAILED)) > 0;
+            if (!legacy && (wanted.removedCount() != null || !wanted.loads().isEmpty()) && !jamDiscard && taskScope.awaitsResult(workOrder, slot))
+                throw conflict(TaskScope.USE_TASK_RESULT, "column " + slot.getSlotCode() + " has a task finished through its result: close the gate without counts "
+                        + "and enter the bowls with POST /work-orders/" + workOrder.getId() + "/tasks/{taskId}/result");
             if (wanted.handedToOrderId() != null) {
                 requireHandOver(wanted.handedToOrderId(), slot.getId());
                 reason = MaintenanceReason.DISPENSE_FAILED;

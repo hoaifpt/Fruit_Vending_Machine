@@ -13257,7 +13257,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Add a task to a work order"
-      "description": "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; the older types are 400 TASK_TYPE_RETIRED."
+      "description": "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED."
       "operationId": "addWorkOrderTask"
       "parameters":
         -
@@ -13469,7 +13469,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Mark a task done"
-      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). Issue #118: the gates of the column must be closed; REFILL and REMOVE may then be marked done by hand, CLEAR_JAM only without a jammed bowl and with a bowl in the selling position, else 409 TASK_CONDITION_NOT_MET. Tasks also complete by themselves: REFILL when its restock lines are loaded as planned, REMOVE when no bowl of its hint is left (no hint: the column is empty), CLEAR_JAM as above."
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS). OPEN tasks only (409 TASK_NOT_OPEN). Issue #125: REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN finish through their result (409 RESULT_REQUIRED). The others need every gate of the column closed (409 TASK_CONDITION_NOT_MET); REMOVE_JAMMED also no jammed bowl and a bowl in the selling position. REFILL (restock lines loaded as planned) and REMOVE_JAMMED also complete by themselves."
       "operationId": "completeWorkOrderTask"
       "parameters":
         -
@@ -13617,7 +13617,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Reopen a task"
-      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; a task met automatically cannot be reopened (409 TASK_NOT_REOPENABLE)."
+      "description": "WORK_ORDER_EXECUTE, the assignee, work order IN_PROGRESS. A SKIPPED task, or one marked DONE by hand, becomes OPEN again; a task met automatically, or finished through its result (issue #125), cannot be reopened (409 TASK_NOT_REOPENABLE)."
       "operationId": "reopenWorkOrderTask"
       "parameters":
         -
@@ -14940,7 +14940,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Take the batch of a report off sale"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with a REMOVE task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). Issue #114: the batch of the reported bowl is not sold, suggested or loaded any more; every machine holding bowls of it gets a MAINTENANCE work order (HIGH) with a REMOVE_DAMAGED task (BATCH_BLOCKED) per column. Audited. POST /product-batches/{id}/unblock-sale ends it."
       "operationId": "checkCustomerReportBatch"
       "parameters":
         -
@@ -15004,6 +15004,161 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "CUSTOMER_REPORT_MANAGE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}/result":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Enter the bowls taken out for a task (once)"
+      "description": "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 RESULT_NOT_NEEDED); REMOVE_DAMAGED of damaged bowls needs its inspection (409 INSPECTION_REQUIRED). Every gate of the column closed (409 COLUMN_OPEN), no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column (400 fieldErrors.count); a count other than expectedCount needs a note (400 fieldErrors.note). Effect: count bowls REMOVED (the task's own first, then from the head), the task DONE with expectedCount, reportedCount and countMismatch (sensor count of the lower-gate closes, information only); bowls left after the lower gate was the last to close: headReady false (drop one bowl)."
+      "operationId": "resultWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/TaskResultRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Task DONE"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "TASK_NOT_OPEN, RESULT_NOT_NEEDED, INSPECTION_REQUIRED, COLUMN_OPEN, MACHINE_COMMAND_IN_PROGRESS or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+  "/api/v1/work-orders/{id}/tasks/{taskId}/inspection":
+    "post":
+      "tags":
+        - "Work Orders"
+      "summary": "Record the damaged bowls found before opening the column"
+      "description": "Issue #125. WORK_ORDER_EXECUTE, the assignee or a manager; work order IN_PROGRESS (409 WORK_ORDER_NOT_IN_PROGRESS); task OPEN (409 TASK_NOT_OPEN); REMOVE_DAMAGED without BATCH_BLOCKED only (409 INSPECTION_NOT_NEEDED). count 0..999, at most the bowls in the column (400 fieldErrors.count), note required. May be sent again while the task is OPEN (overwrites). Until then no gate of the column may be opened (409 INSPECTION_REQUIRED)."
+      "operationId": "inspectWorkOrderTask"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Work order UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+        -
+          "name": "taskId"
+          "in": "path"
+          "description": "Task UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/TaskInspectionRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Task with the inspection"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseWorkOrderTaskResponse"
+        "409":
+          "description": "TASK_NOT_OPEN, INSPECTION_NOT_NEEDED or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Malformed UUID or invalid body (codes: ASSIGNEE_CANNOT_OPERATE)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account; kiosk keys are not accepted"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Authenticated account lacks the WORK_ORDER_* permission of the operation"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Work order or task not found, or not visible / not assigned to the caller"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "WORK_ORDER_EXECUTE"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -15306,7 +15461,7 @@ components:
     "RemoveInventoryRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (issue #118: REMOVE, with the hint EXPIRED or BATCH_BLOCKED only such bowls; CLEAR_JAM: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled."
+      "description": "Issue #89: a bowl taken out by hand by the Staff executing an assigned IN_PROGRESS work order of the bowl's machine. Issue #93: the removal belongs to an OPEN task of that work order on the bowl's slot (issue #125: REMOVE_EXPIRED: an expired bowl; REMOVE_DAMAGED: any, with BATCH_BLOCKED a bowl of that batch; EMPTY_COLUMN: any but a jammed one; REMOVE_JAMMED: a DISPENSE_FAILED bowl), else 409 OPERATION_NOT_IN_TASKS; the task gives the default reason and is the history reference. Under a work order started before tasks existed the reason is free and the work order is the reference. Actor is server-controlled."
       "properties":
         "workOrderId":
           "type": "string"
@@ -15336,7 +15491,7 @@ components:
         "handedToCustomer":
           "type": "null"
           "$ref": "#/components/schemas/HandedToCustomer"
-          "description": "Issue #116, DISPENSE_FAILED bowl of a CLEAR_JAM task only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
+          "description": "Issue #116, DISPENSE_FAILED bowl of a REMOVE_JAMMED task only: it is given to the customer of this order: the bowl becomes SOLD and the order COMPLETED. Left out: the bowl is REMOVED and the order waits for a refund. 409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order."
       "required":
         - "workOrderId"
     "ApiResponseProductBatchPageResponse":
@@ -18691,6 +18846,8 @@ components:
             - "CHECKED_IN"
             - "CHECKED_OUT"
             - "AUTO_APPROVED"
+            - "TASK_INSPECTED"
+            - "TASK_RESULT"
         "statusBefore":
           "type":
             - "string"
@@ -21297,18 +21454,18 @@ components:
           "type": "string"
           "enum":
             - "REFILL"
-            - "REMOVE"
-            - "CLEAR_JAM"
             - "REMOVE_EXPIRED"
-            - "REMOVE_JAMMED"
             - "REMOVE_DAMAGED"
             - "EMPTY_COLUMN"
+            - "REMOVE_JAMMED"
             - "GATE_SERVICE"
+            - "REMOVE"
+            - "CLEAR_JAM"
         "reasonHint":
           "type":
             - "string"
             - "null"
-          "description": "Issue #118, REMOVE: EXPIRED, DAMAGED or BATCH_BLOCKED; null: the whole column."
+          "description": "Issue #125: BATCH_BLOCKED on a REMOVE_DAMAGED task of a batch taken off sale (no inspection); else null."
           "enum":
             - "EXPIRED"
             - "DAMAGED"
@@ -21358,9 +21515,41 @@ components:
         "headReady":
           "type": "boolean"
           "description": "Issue #118: false when the column holds bowls but none lies in the selling position: FEED_ONE is needed."
+        "needsResult":
+          "type": "boolean"
+          "description": "Issue #125: finished through POST .../result (REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN)."
+        "expectedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #125: OPEN, the count the result is compared with, computed now (expired bowls, the inspected count, bowls of the blocked batch, every removable bowl); DONE through a result: the value it was compared with. null for the other types, and before the inspection."
+        "reportedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #125: the count of the result."
+        "resultNote":
+          "type":
+            - "string"
+            - "null"
+        "inspectedCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #125, REMOVE_DAMAGED: the damaged bowls recorded by the inspection."
+        "inspectionNote":
+          "type":
+            - "string"
+            - "null"
+        "countMismatch":
+          "type": "boolean"
+          "description": "Issue #125: the sensor counted another number than the result (information only)."
         "allowedOperations":
           "type": "array"
-          "description": "Maintenance command operations the command endpoint would accept for this task right now (empty when none)."
+          "description": "Column controls the command endpoint would accept on this column right now (empty when none)."
           "items":
             "type": "string"
             "enum":
@@ -21377,7 +21566,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM."
+          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM; INSPECTION_REQUIRED (issue #125) also while closing is still possible."
         "commands":
           "type": "array"
           "description": "Maintenance commands done for this task, oldest first."
@@ -21457,20 +21646,21 @@ components:
           "description": "A slot of the work order's machine."
         "type":
           "type": "string"
-          "description": "Issue #118. The older types are 400 TASK_TYPE_RETIRED."
+          "description": "Issue #125. REMOVE and CLEAR_JAM (issue #118) are 400 TASK_TYPE_RETIRED."
           "enum":
             - "REFILL"
-            - "REMOVE"
-            - "CLEAR_JAM"
-          "example": "REMOVE"
+            - "REMOVE_EXPIRED"
+            - "REMOVE_DAMAGED"
+            - "EMPTY_COLUMN"
+            - "REMOVE_JAMMED"
+            - "GATE_SERVICE"
+          "example": "REMOVE_EXPIRED"
         "reasonHint":
           "type":
             - "string"
             - "null"
-          "description": "Issue #118, REMOVE only: which bowls to take out; the default reason when they are removed, and when the task is met (no such bowl left; DAMAGED: marked by hand). Left out: the whole column."
+          "description": "Issue #125, REMOVE_DAMAGED only: the bowls of a batch taken off sale; no inspection needed."
           "enum":
-            - "EXPIRED"
-            - "DAMAGED"
             - "BATCH_BLOCKED"
         "instructions":
           "type":
@@ -21567,13 +21757,13 @@ components:
           "type": "string"
           "enum":
             - "REFILL"
-            - "REMOVE"
-            - "CLEAR_JAM"
             - "REMOVE_EXPIRED"
-            - "REMOVE_JAMMED"
             - "REMOVE_DAMAGED"
             - "EMPTY_COLUMN"
+            - "REMOVE_JAMMED"
             - "GATE_SERVICE"
+            - "REMOVE"
+            - "CLEAR_JAM"
         "reasonHint":
           "type":
             - "string"
@@ -22736,3 +22926,42 @@ components:
             - "OTHER"
       "required":
         - "count"
+    "TaskResultRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #125: the bowls taken out of the column for this task, entered once."
+      "properties":
+        "count":
+          "type": "integer"
+          "format": "int32"
+          "example": 3
+          "maximum": 999
+          "minimum": 0
+        "note":
+          "type":
+            - "string"
+            - "null"
+          "description": "Required when count differs from expectedCount."
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "count"
+    "TaskInspectionRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Issue #125: the damaged bowls found in the column before it is opened."
+      "properties":
+        "count":
+          "type": "integer"
+          "format": "int32"
+          "example": 2
+          "maximum": 999
+          "minimum": 0
+        "note":
+          "type": "string"
+          "example": "2 tô nứt nắp"
+          "maxLength": 500
+          "minLength": 0
+      "required":
+        - "count"
+        - "note"
