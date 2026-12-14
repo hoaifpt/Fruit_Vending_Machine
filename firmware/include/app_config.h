@@ -36,6 +36,10 @@
 #define APP_MQTT_PASSWORD ""
 #endif
 
+#ifndef APP_PORTAL_PASSWORD
+#define APP_PORTAL_PASSWORD ""
+#endif
+
 namespace AppConfig
 {
     constexpr char FIRMWARE_VERSION[] = "0.4.0";
@@ -86,10 +90,28 @@ namespace AppConfig
     constexpr unsigned long MAINTENANCE_REMOVE_ITEM_HOLD_MS = 1200;
     constexpr unsigned long MAINTENANCE_EMPTY_COLUMN_HOLD_MS = 5000;
 
-    constexpr unsigned long SENSOR_DEBOUNCE_MS = 30;
-    constexpr uint8_t SENSOR_ACTIVE_LEVEL = LOW;
+    // Contacts (SensorDriver). FV-CTRL Rev-S3: J11/J12 pin 3 passes the 1k/2k divider R16/R17 (idle 0 V), so a bowl contact wired
+    // +5 V (pin 1) -> NO -> SENSE (pin 3) is active HIGH; J10 has no pull-up, a NO contact to GND is active LOW (internal pull-up).
+    // Wire a bowl contact the other way (NC, or a push-pull module that drives LOW) and change DROP_ACTIVE_LEVEL.
+    constexpr uint8_t DROP_ACTIVE_LEVEL = HIGH;
+    constexpr uint8_t LIMIT_ACTIVE_LEVEL = LOW;
+    constexpr uint32_t SENSOR_DEBOUNCE_US = 5000;   // edges within 5 ms of an accepted change are contact bounce
+    constexpr uint32_t SENSOR_MIN_PRESS_US = 2000;  // a shorter closure is electrical noise, never reported
+    // A bowl switch closed this long is stuck, or a bowl rests on the lever (the customer has not taken it): FAULT IR_SENSOR_STUCK.
+    constexpr uint32_t DROP_STUCK_MS = 120000;
+    // A bowl contact closing while the controller is idle (and not just after a cycle) is reported once per this time.
+    constexpr unsigned long UNEXPECTED_BOWL_REPORT_GAP_MS = 60000;
+    // With no dispense running, at most one BOWL_SENSOR_TRIGGERED per column in this time; the skipped presses are counted in `suppressed`.
+    constexpr unsigned long BOWL_IDLE_MIN_GAP_MS = 5000;
+    constexpr unsigned long BOWL_AFTER_CYCLE_GRACE_MS = 3000;
+    // Cabinet air changes over minutes, not seconds: read every 5 s, send the median of the last 5 readings once a minute
+    // (contract §5.3), earlier when it moved TEMPERATURE_REPORT_DELTA_C since the last one sent (never closer than 15 s: the backend
+    // drops readings less than 10 s apart).
     constexpr unsigned long TEMPERATURE_READ_INTERVAL_MS = 5000;
-    constexpr unsigned long TELEMETRY_INTERVAL_MS = 60000;        // contract §5.3: about one reading a minute
+    constexpr unsigned long TELEMETRY_INTERVAL_MS = 60000;
+    constexpr uint8_t TEMPERATURE_MEDIAN_WINDOW = 5;
+    constexpr float TEMPERATURE_REPORT_DELTA_C = 1.0F;
+    constexpr unsigned long TEMPERATURE_MIN_REPORT_GAP_MS = 15000;
     constexpr uint8_t TEMPERATURE_FAULT_AFTER_FAILURES = 3;       // unreadable reads in a row before FAULT TEMP_SENSOR_ERROR
     constexpr unsigned long DS18B20_CONVERSION_TIME_MS = 750;
 
@@ -116,4 +138,13 @@ namespace AppConfig
     constexpr uint16_t MQTT_SOCKET_TIMEOUT_S = 6;
     constexpr char MACHINE_CODE[] = APP_MACHINE_CODE;
     constexpr char MQTT_PASSWORD[] = APP_MQTT_PASSWORD;
+
+    // Staff Wi-Fi portal (services/WifiPortal): an access point plus a web page where staff pick the Wi-Fi of the place. The portal
+    // is built in only when FV_PORTAL_PASSWORD (8..63 characters, the AP password) is set in firmware/.env.
+    constexpr char PORTAL_PASSWORD[] = APP_PORTAL_PASSWORD;
+    constexpr bool PORTAL_ENABLED = sizeof(APP_PORTAL_PASSWORD) > 8; // 8 characters + the terminating NUL at least
+    constexpr unsigned long PORTAL_AUTO_OPEN_AFTER_MS = 180000UL;    // Wi-Fi not reached for 3 minutes: open the portal
+    constexpr unsigned long PORTAL_IDLE_CLOSE_MS = 600000UL;         // no page opened for 10 minutes: close it
+    constexpr unsigned long PORTAL_BUTTON_HOLD_MS = 3000UL;          // hold BOOT (GPIO0, SW2) this long to open it
+    constexpr unsigned long PORTAL_CONNECT_TEST_MS = 20000UL;        // time to join the typed Wi-Fi before it is saved
 }
