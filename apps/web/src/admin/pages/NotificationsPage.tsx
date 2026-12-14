@@ -20,7 +20,6 @@ import type { Column } from '../kit.tsx'
 import {
   NOTIFICATION_ACTION_TEXT, NOTIFICATION_FILTER_KEYS, NOTIFICATION_SORT_RULE, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, notificationListQuery, notificationTarget,
   notificationTypeLabel, readNotificationFilters,
-  notificationMachineCode,
 } from '../notifications.ts'
 import { useMachineOptions } from '../options.ts'
 import { errorMessage, useApi } from '../useApi.ts'
@@ -74,7 +73,6 @@ function NotificationsPage() {
     } },
     { head: 'Loại', nowrap: true, cell: row => notificationTypeLabel(row) },
     { head: 'Mức độ', sortKey: 'severity', firstDirection: 'desc', cell: row => row.severity && row.severity !== 'INFO' ? <StatusBadge domain="alertSeverity" value={row.severity} /> : <span className="text-muted-foreground">Thông tin</span> },
-    { head: 'Máy', nowrap: true, secondary: true, cell: row => notificationMachineCode(row) ?? '—' },
     { head: 'Thời gian', sortKey: 'createdAt', firstDirection: 'desc', nowrap: true, cell: row => formatDateTime(row.createdAt) },
     { head: 'Đã đọc', nowrap: true, secondary: true, cell: row => row.read ? (row.readAt ? formatDateTime(row.readAt) : 'Đã đọc') : <span className="font-medium text-primary">Chưa đọc</span> },
   ]

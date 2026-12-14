@@ -9,7 +9,7 @@ import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS, createStore } from '../src/api/mock/seed.ts'
 import { actionPathOf, notifyCustomerReport } from '../src/api/mock/notifications.ts'
 import {
-  NOTIFICATION_PAGE_SIZE, isAdminPath, notificationBadge, notificationBellLabel, notificationQuery, notificationTarget, notificationTime, notificationTypeLabel, notificationMachineCode, unreadAnnouncement,
+  NOTIFICATION_PAGE_SIZE, isAdminPath, notificationBadge, notificationBellLabel, notificationQuery, notificationTarget, notificationTime, notificationTypeLabel, unreadAnnouncement,
 } from '../src/admin/notifications.ts'
 import { createNotificationBell } from '../src/admin/notification-bell.ts'
 
@@ -215,11 +215,4 @@ test('mock (draft, BE spec 9f): GET /notifications/me narrows by type and machin
   }
   assert.equal(bySeverity[0].severity, 'CRITICAL')
   await assert.rejects(notificationsApi.mine({ sort: 'title,asc' }), error => error instanceof ApiError && error.status === 400)
-})
-
-test('notification machine code: backend field first, else the code named in the title or message', () => {
-  assert.equal(notificationMachineCode({ machineCode: 'FV-HCM-001', title: 'Máy FV-DEV-001', message: '' }), 'FV-HCM-001')
-  assert.equal(notificationMachineCode({ title: 'Hàng đã hết hạn', message: 'Máy FV-DEV-001, ngăn B: 4 hộp đã hết hạn.' }), 'FV-DEV-001')
-  assert.equal(notificationMachineCode({ title: 'Ngăn A máy DEV-MACHINE-02 sắp hết hàng', message: '' }), 'DEV-MACHINE-02')
-  assert.equal(notificationMachineCode({ title: 'Được giao việc', message: 'Bạn được giao phiếu mới.' }), undefined)
 })
