@@ -35,8 +35,17 @@ void DeviceConfig::begin()
         char savedPassword[64] = {};
         prefs.getString("ssid", savedSsid, sizeof(savedSsid));
         prefs.getString("pass", savedPassword, sizeof(savedPassword));
+        const uint32_t savedFingerprint = prefs.getUInt("envfp", 0);
         prefs.end();
-        if (WifiCredentialRules::check(savedSsid, savedPassword) == WifiCredentialRules::Result::OK)
+        const uint32_t envFingerprint = WifiCredentialRules::fingerprint(AppConfig::WIFI_SSID, AppConfig::WIFI_PASSWORD);
+        if (savedSsid[0] != '\0' && savedFingerprint != envFingerprint)
+        {
+            // firmware/.env Wi-Fi changed since staff saved theirs (or it was saved by an older build): the new build wins.
+            clearSavedWifi();
+            supersededByEnv = true;
+            Logger::info("firmware/.env Wi-Fi changed since the staff portal saved one; using the .env Wi-Fi again");
+        }
+        else if (WifiCredentialRules::check(savedSsid, savedPassword) == WifiCredentialRules::Result::OK)
         {
             strncpy(ssid, savedSsid, sizeof(ssid) - 1);
             strncpy(password, savedPassword, sizeof(password) - 1);
@@ -57,7 +66,9 @@ bool DeviceConfig::saveWifi(const char *newSsid, const char *newPassword)
     {
         return false;
     }
-    const bool ok = prefs.putString("ssid", newSsid) > 0 && (newPassword[0] == '\0' ? (prefs.putString("pass", ""), true) : prefs.putString("pass", newPassword) > 0);
+    const bool ok = prefs.putString("ssid", newSsid) > 0 &&
+                    (newPassword[0] == '\0' ? (prefs.putString("pass", ""), true) : prefs.putString("pass", newPassword) > 0) &&
+                    prefs.putUInt("envfp", WifiCredentialRules::fingerprint(AppConfig::WIFI_SSID, AppConfig::WIFI_PASSWORD)) > 0;
     prefs.end();
     return ok;
 }
