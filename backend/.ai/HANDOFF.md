@@ -1,3 +1,16 @@
+# Chat handoff - Issue #143, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/143, forgot password by email.
+Branch feature/143-forgot-password from origin/dev 0e0591e. Git delivery: see git log; no PR opened.
+Before merging: set MAIL_HOST (+ MAIL_*) and PASSWORD_RESET_URL on the staging VM, or the prod profile refuses to start.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1071 tests, 0 failures (new PasswordResetIntegrationTest, 7 tests). Adapted: migration counts to 50, entity / table counts, auth path lists, matrix public operations, ProductionDocumentationTest (mail host + reset URL for the prod profile). api.yaml synced.
+Checkboxes of #143 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #141, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

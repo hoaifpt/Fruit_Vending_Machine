@@ -37,4 +37,19 @@ deletes tokens whose session ended more than 30 days ago.
 - On success: a new pair for this device; every other session is signed out at once (their refresh tokens are revoked and access tokens issued
   before the change get 401). Audited as `PASSWORD_CHANGED`.
 
+## Forgot password (issue #143)
+
+1. `POST /api/v1/auth/forgot-password` `{ email }` → always **202** with the same message. An ACTIVE account gets an email with a one-time link
+   `PASSWORD_RESET_URL?token=...` valid 15 minutes; an earlier link stops working. At most 3 links per email an hour; 10 requests per client
+   address within 15 minutes, then 429 `TOO_MANY_REQUESTS`.
+2. The web page reads the token from its URL (and removes it from the address bar), then calls `POST /api/v1/auth/reset-password/verify`
+   `{ token }` → 200 `{ expiresAt }` or 400 `INVALID_RESET_TOKEN` (show "link expired" before the form).
+3. `POST /api/v1/auth/reset-password` `{ token, newPassword, confirmNewPassword }` → 204. Every session of the user ends; nobody is signed in
+   (send the user to the login page); the user gets a "password changed" email (also sent after change-password).
+
+Tokens travel in request bodies only, are stored as SHA-256, and are never logged. Mail settings: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`,
+`MAIL_PASSWORD` (secret), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`. Without `MAIL_HOST` (dev, tests) nothing is sent;
+the prod profile (staging included) refuses to start without `MAIL_HOST` and `PASSWORD_RESET_URL`. Emails are sent after the commit, in the
+background; a mail failure is logged with the user id only and never changes the answer. Local testing: `docker compose --profile mail up mailpit`.
+
 Kiosks authenticate with `X-Kiosk-Key` (docs/kiosk-setup.md), not with these tokens.

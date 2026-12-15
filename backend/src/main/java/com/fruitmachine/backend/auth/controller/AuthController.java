@@ -31,9 +31,11 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Auth", description = "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every "
         + "permission, STAFF a fixed field set; both are set by migrations (issue #104). Issue #141: login returns a 15-minute access token and a refresh "
         + "token (session of 7 days from the login); POST /refresh rotates it, POST /logout ends the session, POST /change-password changes the caller's "
-        + "own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS.")
+        + "own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS. "
+        + "Issue #143: POST /forgot-password, /reset-password/verify and /reset-password reset a forgotten password through an emailed one-time link.")
 public class AuthController {
     private final AuthService auth;
+    private final com.fruitmachine.backend.auth.service.PasswordResetService resets;
 
     @PostMapping(value = "/login", consumes = "application/json", produces = "application/json")
     @Operation(operationId = "login", summary = "Login using email and password",
@@ -115,6 +117,67 @@ public class AuthController {
     public ResponseEntity<ApiResponse<LoginResponse>> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
         return ResponseEntity.ok().header("Cache-Control", "no-store").header("Pragma", "no-cache")
                 .body(ApiResponse.success("Password changed", auth.changePassword(request)));
+    }
+
+    @PostMapping(value = "/forgot-password", consumes = "application/json", produces = "application/json")
+    @Operation(operationId = "forgotPassword", summary = "Ask for a password reset link by email",
+            description = "Issue #143. Public. Always 202 with the same message, whether the email is registered or not. An ACTIVE account gets an email "
+                    + "with a one-time link (PASSWORD_RESET_URL?token=..., valid 15 minutes); an earlier link of the account stops working. At most 3 links per "
+                    + "email an hour (further requests: the same 202, nothing sent). 400: the email is malformed. 429 TOO_MANY_REQUESTS: 10 requests from one "
+                    + "client address within 15 minutes.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "202", description = "Accepted (same answer for every email)"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Malformed email or unknown field",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS (Retry-After header)",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<Void>> forgotPassword(@Valid @RequestBody com.fruitmachine.backend.auth.dto.ForgotPasswordRequest request) {
+        resets.request(request);
+        return ResponseEntity.status(org.springframework.http.HttpStatus.ACCEPTED).header("Cache-Control", "no-store")
+                .body(ApiResponse.success(com.fruitmachine.backend.auth.service.PasswordResetService.ACCEPTED_MESSAGE, null));
+    }
+
+    @PostMapping(value = "/reset-password/verify", consumes = "application/json", produces = "application/json")
+    @Operation(operationId = "verifyPasswordResetToken", summary = "Check a reset link before showing the form",
+            description = "Issue #143. Public; the token travels in the body. 200 with expiresAt when the link can be used; 400 INVALID_RESET_TOKEN when it "
+                    + "is unknown, expired, used, replaced by a newer link, or the account is no longer ACTIVE (one answer for every reason). 429 "
+                    + "TOO_MANY_REQUESTS: 10 attempts (verify and reset together) from one client address within 15 minutes.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The link can be used"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "INVALID_RESET_TOKEN, missing token or unknown field",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS (Retry-After header)",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.auth.dto.ResetTokenResponse>> verifyResetToken(
+            @Valid @RequestBody com.fruitmachine.backend.auth.dto.ResetTokenRequest request) {
+        return ResponseEntity.ok().header("Cache-Control", "no-store").body(ApiResponse.success("Reset link is valid", resets.verify(request)));
+    }
+
+    @PostMapping(value = "/reset-password", consumes = "application/json")
+    @Operation(operationId = "resetPassword", summary = "Set a new password through a reset link",
+            description = "Issue #143. Public; the token travels in the body. 204: the password is changed, the link is used, every session of the user "
+                    + "ends (refresh tokens revoked, older access tokens refused) and the user is told by email; nobody is signed in (go to the login page). "
+                    + "400 INVALID_RESET_TOKEN (the link cannot be used), fieldErrors.confirmNewPassword (mismatch) or fieldErrors.newPassword (policy: "
+                    + "PASSWORD_MIN_LENGTH, default 12, to 72 UTF-8 bytes); after a 400 for the password the link still works. 429 TOO_MANY_REQUESTS as verify. "
+                    + "Audited as PASSWORD_RESET.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "Password changed"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "INVALID_RESET_TOKEN or fieldErrors",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "TOO_MANY_REQUESTS (Retry-After header)",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details",
+                content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<Void> resetPassword(@Valid @RequestBody com.fruitmachine.backend.auth.dto.ResetPasswordRequest request) {
+        resets.reset(request);
+        return ResponseEntity.noContent().header("Cache-Control", "no-store").build();
     }
 
     @PreAuthorize(Permissions.IS_USER)

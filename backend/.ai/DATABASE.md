@@ -726,3 +726,10 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   CASCADE. Partial index on live tokens per user, index per family. Rows whose session ended more than 30 days ago are deleted daily.
 - `users.password_changed_at`: whole seconds; JwtAuthenticationFilter refuses access tokens whose iat is before it.
 - (V48 is the work order event order fix, so this migration is V49, not the V48 the issue expected.)
+
+## 53. Issue #143 — V50 password reset tokens
+
+- `password_reset_tokens`: one row per reset link (SHA-256 hex `token_hash`, unique; the token is never stored), `expires_at` = created + 15 min,
+  `used_at` (the reset) or `invalidated_at` (a newer link, or the reset itself for the other open links), never both; requested IP and user agent.
+  FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
+- `ck_refresh_tokens_reason` adds PASSWORD_RESET.

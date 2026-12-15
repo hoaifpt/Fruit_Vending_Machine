@@ -44,6 +44,9 @@ class ProductionDocumentationTest {
         registry.add("app.payment.provider", () -> "TESTPAY");
         registry.add("app.bootstrap.admin.email", () -> "bootstrap-prod@example.invalid");
         registry.add("app.bootstrap.admin.password", () -> "Test-only-bootstrap-passphrase!");
+        // Issue #143: the prod profile requires the mail server and the reset page (no mail is sent here).
+        registry.add("spring.mail.host", () -> "mail.example.invalid");
+        registry.add("app.password-reset.url", () -> "https://example.invalid/reset-password");
     }
     @Autowired MockMvc mvc;
     @Autowired Environment environment;
