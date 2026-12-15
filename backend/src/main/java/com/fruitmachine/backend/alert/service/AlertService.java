@@ -73,6 +73,7 @@ public class AlertService {
     private final UserRepository users;
     private final ApplicationEventPublisher events;
     private final Clock clock;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final WorkOrderAlertRepository workOrderLinks;
     private final com.fasterxml.jackson.databind.ObjectMapper json;
 
@@ -194,6 +195,9 @@ public class AlertService {
             alert.setAcknowledgedAt(notBefore(now(), alert.getTriggeredAt()));
             alert.setAcknowledgedBy(users.getReferenceById(actor()));
             alerts.flush();
+            // Issue #137: a change only (acknowledging again changes nothing).
+            auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_ACKNOWLEDGED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", AlertStatus.OPEN.name()),
+                    snapshot(alert));
         }
         return response(alerts.findDetailsById(id).orElseThrow(AlertService::missing));
     }
@@ -204,12 +208,21 @@ public class AlertService {
     public AlertResponse resolve(UUID id, String note) {
         Alert alert = alerts.findForUpdateById(id).orElseThrow(AlertService::missing);
         if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException("Alert is already resolved");
+        AlertStatus before = alert.getStatus();
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setResolvedAt(notBefore(now(), alert.getTriggeredAt()));
         alert.setResolvedBy(users.getReferenceById(actor()));
         alert.setResolutionNote(note == null || note.isBlank() ? null : note.strip());
         alerts.flush();
+        // Issue #137: a manual resolution (the system's own resolutions are kept on the alert, not audited).
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_RESOLVED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
+                snapshot(alert).put("resolutionNote", com.fruitmachine.backend.audit.service.AuditWriter.text(alert.getResolutionNote())));
         return response(alerts.findDetailsById(id).orElseThrow(AlertService::missing));
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode snapshot(Alert alert) {
+        return com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", alert.getStatus().name()).put("type", alert.getType().name())
+                .put("machineId", alert.getMachine().getId().toString()).put("slotId", alert.getSlotId() == null ? null : alert.getSlotId().toString());
     }
 
     // ---- helpers ----

@@ -34,6 +34,7 @@ public class ProductBatchService {
     private final Clock clock;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final com.fruitmachine.backend.media.service.MediaAudit audit;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     public static final String AUDIT_BLOCKED = "BATCH_SALE_BLOCKED", AUDIT_UNBLOCKED = "BATCH_SALE_UNBLOCKED";
     public static final String ALREADY_BLOCKED = "BATCH_ALREADY_BLOCKED", NOT_BLOCKED = "BATCH_NOT_BLOCKED";
 
@@ -53,7 +54,12 @@ public class ProductBatchService {
         batch.setBatchCode(code); batch.setProduct(product);
         batch.setManufacturedAt(request.manufacturedAt()); batch.setExpiresAt(request.expiresAt());
         batch.setQuantity(request.quantity()); batch.setCreatedBy(creator);
-        return mapper.toResponse(batches.saveAndFlush(batch));
+        var saved = batches.saveAndFlush(batch);
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.BATCH_CREATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_BATCH, saved.getId(), null, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("batchCode", saved.getBatchCode()).put("productId", product.getId().toString()).put("manufacturedAt", saved.getManufacturedAt().toString())
+                .put("expiresAt", saved.getExpiresAt().toString()).put("quantity", saved.getQuantity()));
+        return mapper.toResponse(saved);
     }
 
     @Transactional(readOnly = true) @PreAuthorize(Permissions.HAS_BATCH_READ)

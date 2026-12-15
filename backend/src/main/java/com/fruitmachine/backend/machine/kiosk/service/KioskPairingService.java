@@ -66,7 +66,7 @@ public class KioskPairingService {
     private final MachineRepository machines;
     private final UserRepository users;
     private final KioskCredentialService credentials;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final SlidingWindowRateLimiter limiter;
     private final EntityManager entityManager;
     private final KioskProperties properties;
@@ -76,12 +76,12 @@ public class KioskPairingService {
     private volatile Instant lastFailureLog = Instant.EPOCH;
 
     public KioskPairingService(KioskPairingCodeRepository codes, MachineRepository machines, UserRepository users, KioskCredentialService credentials,
-            AuditLogRepository audits, SlidingWindowRateLimiter limiter, EntityManager entityManager, KioskProperties properties, Clock clock) {
+            com.fruitmachine.backend.audit.service.AuditWriter auditWriter, SlidingWindowRateLimiter limiter, EntityManager entityManager, KioskProperties properties, Clock clock) {
         this.codes = codes;
         this.machines = machines;
         this.users = users;
         this.credentials = credentials;
-        this.audits = audits;
+        this.auditWriter = auditWriter;
         this.limiter = limiter;
         this.entityManager = entityManager;
         this.properties = properties;
@@ -238,14 +238,7 @@ public class KioskPairingService {
     }
 
     private void audit(User actor, String action, UUID machineId, ObjectNode details, boolean withAddress) {
-        var row = new AuditLog();
-        row.setUser(actor);
-        row.setAction(action);
-        row.setEntityType("Machine");
-        row.setEntityId(machineId);
-        row.setNewValue(details);
-        row.setIpAddress(withAddress ? clientIp() : null);
-        audits.save(row);
+        auditWriter.writeAs(actor, action, "Machine", machineId, null, details, withAddress);
     }
 
     private User actor() {

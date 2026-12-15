@@ -33,7 +33,7 @@ public class ReportExportService {
     private final SalesReportService reports;
     private final CsvSalesReportWriter csv;
     private final PdfSalesReportWriter pdf;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final UserRepository users;
     private final ObjectMapper json;
 
@@ -46,14 +46,7 @@ public class ReportExportService {
         SalesReport report = reports.report(filters, actor.getFullName());
         ObjectNode details = json.createObjectNode().put("format", format.name());
         details.set("filters", json.valueToTree(filters.echo()));
-        var row = new AuditLog();
-        row.setUser(actor);
-        row.setAction(AUDIT_ACTION);
-        row.setEntityType("SalesReport");
-        row.setEntityId(actor.getId());
-        row.setNewValue(details);
-        row.setIpAddress(clientIp());
-        audits.save(row);
+        auditWriter.writeAs(actor, AUDIT_ACTION, "SalesReport", actor.getId(), null, details, true);
         return report;
     }
 

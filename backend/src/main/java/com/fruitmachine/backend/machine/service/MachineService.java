@@ -48,7 +48,7 @@ public class MachineService {
     public static final String AUDIT_IMAGE_REMOVED = "MACHINE_IMAGE_REMOVED";
     private final MachineRepository machines;
     private final MachineMapper mapper;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final ApplicationEventPublisher events;
     private final ConnectivityEvaluator connectivity;
     private final java.time.Clock clock;
@@ -188,14 +188,8 @@ public class MachineService {
         if (machine.getStatus() != MachineStatus.ACTIVE) return false;
         machine.setStatus(MachineStatus.MAINTENANCE);
         machines.flush();
-        var row = new AuditLog();
         // user stays NULL: the system made this change.
-        row.setAction(AUDIT_MAINTENANCE_AUTO);
-        row.setEntityType("Machine");
-        row.setEntityId(machineId);
-        row.setOldValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()));
-        row.setNewValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()).put("reason", reason));
-        audits.save(row);
+        auditWriter.writeAs(null, AUDIT_MAINTENANCE_AUTO, "Machine", machineId, JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()), JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()).put("reason", reason), false);
         events.publishEvent(new MachineMaintenanceEnteredEvent(machineId, machine.getCode(), reason));
         return true;
     }
@@ -212,14 +206,8 @@ public class MachineService {
         if (machine.getStatus() != MachineStatus.MAINTENANCE) return false;
         machine.setStatus(MachineStatus.ACTIVE);
         machines.flush();
-        var row = new AuditLog();
         // user stays NULL: the system made this change.
-        row.setAction(AUDIT_ACTIVATED_AUTO);
-        row.setEntityType("Machine");
-        row.setEntityId(machineId);
-        row.setOldValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()));
-        row.setNewValue(JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()).put("reason", reason));
-        audits.save(row);
+        auditWriter.writeAs(null, AUDIT_ACTIVATED_AUTO, "Machine", machineId, JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()), JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()).put("reason", reason), false);
         events.publishEvent(new MachineActivatedEvent(machineId, machine.getCode(), reason));
         return true;
     }

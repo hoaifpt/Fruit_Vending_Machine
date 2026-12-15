@@ -145,7 +145,7 @@ public class MaintenanceCommandService {
     private final MachineCommandLockRepository machineLock;
     private final ConnectivityEvaluator connectivity;
     private final UserRepository users;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final MachineCommandGateway gateway;
     private final ApplicationEventPublisher events;
     private final MaintenanceCommandProperties properties;
@@ -614,16 +614,9 @@ public class MaintenanceCommandService {
         command.setReconciledAt(notBefore(now, command.getCreatedAt()));
         commands.flush();
 
-        var audit = new AuditLog();
-        audit.setUser(actor);
-        audit.setAction(AUDIT_RECONCILED);
-        audit.setEntityType("MaintenanceCommand");
-        audit.setEntityId(command.getId());
-        audit.setOldValue(JsonNodeFactory.instance.objectNode().put("status", before).put("failureReason", command.getFailureReason()));
-        audit.setNewValue(JsonNodeFactory.instance.objectNode().put("status", MaintenanceCommandStatus.RECONCILED.name())
+        auditWriter.writeAs(actor, AUDIT_RECONCILED, "MaintenanceCommand", command.getId(), JsonNodeFactory.instance.objectNode().put("status", before).put("failureReason", command.getFailureReason()), JsonNodeFactory.instance.objectNode().put("status", MaintenanceCommandStatus.RECONCILED.name())
                 .put("outcome", request.outcome().name()).put("note", request.note())
-                .put("removedCount", command.getRemovedCount() == null ? null : command.getRemovedCount()));
-        audits.save(audit);
+                .put("removedCount", command.getRemovedCount() == null ? null : command.getRemovedCount()), false);
         return response(commands.findDetailsById(id).orElseThrow());
     }
 

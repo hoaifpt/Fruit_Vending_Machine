@@ -63,7 +63,7 @@ public class MaintenancePlanService {
     private final WorkOrderService workOrderService;
     private final MachineRepository machines;
     private final UserRepository users;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanChecklistItemRepository checklistTemplates;
     private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanTaskTemplateRepository taskTemplates;
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository slots;
@@ -364,14 +364,7 @@ public class MaintenancePlanService {
     }
 
     private void audit(User actor, MaintenancePlan plan, String action, ObjectNode before, ObjectNode after) {
-        var row = new AuditLog();
-        row.setUser(actor);
-        row.setAction(action);
-        row.setEntityType(ENTITY);
-        row.setEntityId(plan.getId());
-        row.setOldValue(before);
-        row.setNewValue(after);
-        audits.save(row);
+        auditWriter.writeAs(actor, action, ENTITY, plan.getId(), before, after, false);
     }
 
     private User actor() {

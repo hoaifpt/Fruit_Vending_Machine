@@ -41,6 +41,7 @@ public class ProductService {
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final MediaService media;
     private final MediaAudit audit;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_PRODUCT_READ)
@@ -100,18 +101,35 @@ public class ProductService {
         product.setPrice(request.price());
         product.setImageUrl(request.imageUrl());
         product.setStatus(ProductStatus.ACTIVE);
-        return mapper.toResponse(products.saveAndFlush(product));
+        Product saved = products.saveAndFlush(product);
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_CREATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, saved.getId(), null, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
+                .put("sku", saved.getSku()).put("name", saved.getName()).put("price", saved.getPrice().toPlainString()).put("status", saved.getStatus().name()));
+        return mapper.toResponse(saved);
     }
 
     @Transactional
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse updateProduct(UUID id, @Valid UpdateProductRequest request) {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        // Issue #137: the changed fields only (the image address is not audited).
+        var before = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        var after = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        if (!java.util.Objects.equals(product.getName(), request.name())) { before.put("name", product.getName()); after.put("name", request.name()); }
+        if (product.getPrice() == null || request.price() == null || product.getPrice().compareTo(request.price()) != 0) {
+            before.put("price", product.getPrice() == null ? null : product.getPrice().toPlainString());
+            after.put("price", request.price() == null ? null : request.price().toPlainString());
+        }
+        if (!java.util.Objects.equals(product.getDescription(), request.description())) {
+            before.put("description", com.fruitmachine.backend.audit.service.AuditWriter.text(product.getDescription()));
+            after.put("description", com.fruitmachine.backend.audit.service.AuditWriter.text(request.description()));
+        }
         product.setName(request.name());
         product.setDescription(request.description());
         product.setPrice(request.price());
         product.setImageUrl(request.imageUrl());
         products.flush();
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), before, after);
         return mapper.toResponse(product);
     }
 
@@ -119,8 +137,12 @@ public class ProductService {
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse updateStatus(UUID id, @Valid UpdateProductStatusRequest request) {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        ProductStatus before = product.getStatus();
         product.setStatus(request.status());
         products.flush();
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", product.getStatus().name()));
         return mapper.toResponse(product);
     }
 

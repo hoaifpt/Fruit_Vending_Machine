@@ -17,7 +17,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Component
 @RequiredArgsConstructor
 public class ReportAudit {
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter writer;
     private final UserRepository users;
 
     public User actor() {
@@ -32,32 +32,13 @@ public class ReportAudit {
         write(actor(), action, entityType, entityId, before, after);
     }
 
+    /** Issue #137: through AuditWriter. */
     public void write(User actor, String action, String entityType, UUID entityId, JsonNode before, JsonNode after) {
-        var row = new AuditLog();
-        row.setUser(actor);
-        row.setAction(action);
-        row.setEntityType(entityType);
-        row.setEntityId(entityId);
-        row.setOldValue(before);
-        row.setNewValue(after);
-        row.setIpAddress(clientIp());
-        audits.save(row);
+        writer.writeAs(actor, action, entityType, entityId, before, after, true);
     }
 
     /** A change made by an anonymous submission: no user and no address (only its hash is ever stored, in the report). */
     public void writePublic(String action, String entityType, UUID entityId, JsonNode after) {
-        var row = new AuditLog();
-        row.setAction(action);
-        row.setEntityType(entityType);
-        row.setEntityId(entityId);
-        row.setNewValue(after);
-        audits.save(row);
-    }
-
-    private static String clientIp() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
-        String address = attributes.getRequest().getRemoteAddr();
-        if (address == null || address.isBlank()) return null;
-        return address.length() > 45 ? address.substring(0, 45) : address;
+        writer.writeAs(null, action, entityType, entityId, null, after, false);
     }
 }

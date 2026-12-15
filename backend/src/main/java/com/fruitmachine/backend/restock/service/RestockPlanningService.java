@@ -67,6 +67,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private final jakarta.persistence.EntityManager entityManager;
     private final RestockRemovalPlanner removals;
     private final com.fruitmachine.backend.inventory.repository.InventoryItemRepository items;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
 
     // ---- work order hooks ----
 
@@ -139,6 +140,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         RestockLine line = lockLine(order, lineId);
         if (line.getLoadedQuantity() > 0) throw conflict(LINE_ALREADY_LOADED, "bowls were loaded against this line; plan the difference as a variance");
         MachineSlot slot = slots.findById(line.getSlotId()).orElseThrow();
+        var before = snapshot(line, slot.getSlotCode());
         if (request.productId() != null && !request.productId().equals(line.getProductId())) {
             activeProduct(request.productId());
             if (lines.existsByWorkOrderIdAndSlotIdAndProductId(order.getId(), line.getSlotId(), request.productId()))
@@ -154,6 +156,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         }
         lines.flush();
         entityManager.refresh(line);
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE, line.getId(), before, snapshot(line, slot.getSlotCode()));
         return views.line(line.getId());
     }
 
@@ -164,6 +168,9 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         requireRestock(order);
         RestockLine line = lockLine(order, lineId);
         if (line.getLoadedQuantity() > 0) throw conflict(LINE_ALREADY_LOADED, "bowls were loaded against this line");
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE_DELETED, com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE, line.getId(),
+                snapshot(line, slots.findById(line.getSlotId()).map(MachineSlot::getSlotCode).orElse(null)), null);
         lines.delete(line);
         lines.flush();
     }
@@ -194,7 +201,16 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         lines.saveAndFlush(line);
         // Read-only slot/product associations of a new or re-pointed line are only populated by a reload.
         entityManager.refresh(line);
+        // Issue #137.
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE_ADDED, com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE, line.getId(), null, snapshot(line, slot.getSlotCode()));
         return line;
+    }
+
+    /** Issue #137: the line in an audit snapshot. */
+    private static com.fasterxml.jackson.databind.node.ObjectNode snapshot(RestockLine line, String slotCode) {
+        return com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("workOrderId", line.getWorkOrderId().toString())
+                .put("slotCode", slotCode).put("productId", line.getProductId().toString()).put("plannedQuantity", line.getPlannedQuantity())
+                .put("batchId", line.getBatchId() == null ? null : line.getBatchId().toString());
     }
 
     /** Issue #128: a batch the line can be loaded from (the rules of a load). */

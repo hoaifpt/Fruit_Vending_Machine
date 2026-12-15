@@ -81,7 +81,7 @@ class ProductBatchManagementIntegrationTest {
     Product product, other;
     @BeforeEach void setup() throws Exception {
         doReturn(NOW).when(clock).instant();
-        for (String table : List.of("inventory_items", "product_batches", "products", "machine_slots", "machines", "user_roles", "users")) jdbc.update("DELETE FROM " + table);
+        for (String table : List.of("inventory_items", "product_batches", "products", "machine_slots", "machines", "audit_logs", "user_roles", "users")) jdbc.update("DELETE FROM " + table);
         adminToken = login("ADMIN"); staffToken = login("STAFF"); rolelessToken = login("");
         product = product("MANGO"); other = product("ORANGE");
         SqlCapture.QUERIES.clear();

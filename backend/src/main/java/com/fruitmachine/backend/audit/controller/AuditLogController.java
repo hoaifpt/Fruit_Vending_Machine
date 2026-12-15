@@ -38,7 +38,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuditLogController {
     public static final String TAG = "Audit Log";
     public static final String TAG_DESCRIPTION = "Read-only audit log (who changed what, and when) for AUDIT_LOG_READ, held by ADMIN. Entries are written by the "
-            + "services that make the changes; there is no create, update or delete endpoint.";
+            + "services that make the changes, in the same transaction; there is no create, update or delete endpoint. Issue #137: audited areas: products "
+            + "(create, edit, status, image), product batches (create, sale block / unblock), machines (automatic maintenance / activation, image, kiosk "
+            + "pairing, report token), settings (stock threshold, near-expiry pricing), maintenance plans and commands, work orders (create, edit, assign, "
+            + "unassign, accept, decline, check-in, check-out, cancel, alert link / unlink), column tasks (add, edit, delete, done, skip, reopen, inspection, "
+            + "result), restock lines, alerts (acknowledge, manual resolve), dispense and payment anomalies, refunds, customer reports and report exports. "
+            + "The codes are listed in the AuditAction and AuditEntityType schemas.";
 
     private final AuditLogQueryService audits;
 
@@ -50,7 +55,7 @@ public class AuditLogController {
                     + "and to must be after from. page >= 0, size 1 to 200 (default 50). System changes have userId null and actor \"system\".")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Page of audit entries")
     public ResponseEntity<ApiResponse<AuditLogPageResponse>> list(
-            @RequestParam(required = false) @Parameter(description = "Optional exact action, for example ROLE_PERMISSIONS_CHANGED.") String action,
+            @RequestParam(required = false) @Parameter(description = "Optional exact action (any value is accepted; the codes are listed in AuditAction), for example WORK_ORDER_CHECKED_OUT.") String action,
             @RequestParam(required = false) @Parameter(description = "Optional exact entity type, for example Machine.") String entityType,
             @RequestParam(required = false) @Parameter(description = "Optional UUID of the changed record.") UUID entityId,
             @RequestParam(required = false) @Parameter(description = "Optional UUID of the acting user.") UUID userId,
