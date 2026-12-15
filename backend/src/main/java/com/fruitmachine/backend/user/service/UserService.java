@@ -77,12 +77,17 @@ public class UserService {
         String email;
         try {
             email = credentials.normalizeEmail(request.email());
+        } catch (IllegalArgumentException ex) {
+            throw BadRequestException.field("email", com.fruitmachine.backend.common.error.ErrorCode.EMAIL, java.util.Map.of(), ex.getMessage());
+        }
+        try {
             credentials.validateNewPassword(request.password());
         } catch (IllegalArgumentException ex) {
-            throw new BadRequestException(ex.getMessage());
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.VALIDATION_FAILED, java.util.Map.of(), ex.getMessage(),
+                    java.util.List.of(credentials.passwordError("password", ex.getMessage())));
         }
         if (users.existsByEmail(email)) {
-            throw new ConflictException("Email is already in use");
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "email"), "Email is already in use");
         }
         var staff = roles.findByName(RoleName.STAFF).orElseThrow(() -> new IllegalStateException("Required STAFF role is missing"));
         User user = new User();
@@ -123,12 +128,12 @@ public class UserService {
         User user = users.findForUpdateById(id).orElseThrow(() -> notFound());
         if (request.status() != UserStatus.ACTIVE) {
             if (id.equals(principal.getId())) {
-                throw new ConflictException("You cannot disable or lock your own account");
+                throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.SELF_STATUS_CHANGE, java.util.Map.of(), "You cannot disable or lock your own account");
             }
             if (user.getStatus() == UserStatus.ACTIVE
                     && user.getRoles().stream().anyMatch(role -> role.getName().equals(RoleName.ADMIN.name()))
                     && users.countByStatusAndRoleMemberships_Role_Name(UserStatus.ACTIVE, RoleName.ADMIN.name()) <= 1) {
-                throw new ConflictException("The last active administrator cannot be disabled or locked");
+                throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.LAST_ADMIN, java.util.Map.of(), "The last active administrator cannot be disabled or locked");
             }
         }
         user.setStatus(request.status());

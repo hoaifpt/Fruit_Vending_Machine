@@ -186,7 +186,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(((InMemoryMediaStorage) mediaStorage).contains("private", (String) media.get("blob_name"))).isTrue();
 
         // Bad input: not an image, no phase, CHECKLIST without its item, an item with another phase, an unknown item.
-        assertThat(upload(order, "BEFORE", null, "not an image".getBytes(StandardCharsets.UTF_8), worker.token(), 400).path("fieldErrors").has("file")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(upload(order, "BEFORE", null, "not an image".getBytes(StandardCharsets.UTF_8), worker.token(), 400)).has("file")).isTrue();
         upload(order, null, null, photo(), worker.token(), 400);
         upload(order, "SELFIE", null, photo(), worker.token(), 400);
         upload(order, "CHECKLIST", null, photo(), worker.token(), 400);
@@ -354,10 +354,10 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.checkIn(order.path("id").asText(), staff.token(), 200);
         var missing = checkOut(order, staff.token(), 409);
         assertThat(code(missing)).isEqualTo("EVIDENCE_INCOMPLETE");
-        assertThat(keys(missing.path("fieldErrors"))).containsExactlyInAnyOrder("CHECKLIST_INCOMPLETE", "CHECKLIST_PHOTO_REQUIRED");
-        assertThat(missing.at("/fieldErrors/CHECKLIST_INCOMPLETE").asText()).contains("Lau kính").doesNotContain("Kiểm tra cảm biến");
+        assertThat(keys(missing.path("params"))).containsExactlyInAnyOrder("CHECKLIST_INCOMPLETE", "CHECKLIST_PHOTO_REQUIRED");
+        assertThat(missing.at("/params/CHECKLIST_INCOMPLETE").asText()).contains("Lau kính").doesNotContain("Kiểm tra cảm biến");
         fixtures.api("POST", path(order, "checklist/" + order.at("/checklist/0/id").asText() + "/check"), Map.of("checked", true), staff.token(), 200);
-        assertThat(keys(checkOut(order, staff.token(), 409).path("fieldErrors"))).containsExactly("CHECKLIST_PHOTO_REQUIRED");
+        assertThat(keys(checkOut(order, staff.token(), 409).path("params"))).containsExactly("CHECKLIST_PHOTO_REQUIRED");
         upload(order, "CHECKLIST", order.at("/checklist/0/id").asText(), photo(), staff.token(), 201);
         assertThat(checkOut(order, staff.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
         assertThat(jdbc.queryForObject("SELECT next_due_date > current_date + 5 AND last_completed_at IS NOT NULL FROM maintenance_plans WHERE id = ?", Boolean.class,

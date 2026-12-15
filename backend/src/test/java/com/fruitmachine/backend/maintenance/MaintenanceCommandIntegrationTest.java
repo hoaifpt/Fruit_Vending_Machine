@@ -632,8 +632,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         run(rig, rig.a(), closing("CLOSE_LOWER", 1, "DAMAGED"));
         run(rig, rig.b(), body("OPEN_UPPER", null));
         var both = fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409);
-        assertThat(both.path("fieldErrors").path("COLUMN_OPEN").asText()).isEqualTo("B (upper)");
-        assertThat(both.path("fieldErrors").path("HEAD_NOT_READY").asText()).isEqualTo("A");
+        assertThat(both.path("params").path("COLUMN_OPEN").asText()).isEqualTo("B (upper)");
+        assertThat(both.path("params").path("HEAD_NOT_READY").asText()).isEqualTo("A");
         assertThat(conflictCode(both)).isEqualTo("COLUMN_OPEN");
         run(rig, rig.b(), body("CLOSE_UPPER", null));
         assertThat(conflictCode(fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409))).isEqualTo("HEAD_NOT_READY");
@@ -1089,7 +1089,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(fixtures.api("GET", slotPath, null, staff.token(), 200).path("gateOpenedAt").asText()).startsWith("20");
         var both = closing("CLOSE_LOWER", 1, "DAMAGED");
         both.put("removed", Map.of("count", 1, "reason", "DAMAGED"));
-        assertThat(create(rig, rig.a(), both, "removed-both", 400).path("fieldErrors").has("removed")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(create(rig, rig.a(), both, "removed-both", 400)).has("removed")).isTrue();
         var allAtOnce = body("CLOSE_ALL", null);
         allAtOnce.put("removed", Map.of("count", 1));
         create(rig, rig.a(), allAtOnce, "removed-all01", 400);

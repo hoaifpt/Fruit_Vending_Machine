@@ -69,7 +69,7 @@ public class AuthService {
     @Transactional
     public LoginResponse login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new BadRequestException("Password must not exceed 72 UTF-8 bytes");
+            throw BadRequestException.field("password", com.fruitmachine.backend.common.error.ErrorCode.TOO_LONG, Map.of("maxBytes", 72), "Password must not exceed 72 UTF-8 bytes");
         }
         var authentication = authenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
@@ -129,16 +129,16 @@ public class AuthService {
         var user = users.findById(principal.getId()).orElseThrow(() -> new BadCredentialsException("Account is unavailable"));
         if (!passwords.matches(request.currentPassword(), user.getPasswordHash())) {
             limiter.record(key);
-            throw new BadRequestException("Request validation failed", Map.of("currentPassword", "Mật khẩu hiện tại không đúng"));
+            throw BadRequestException.field("currentPassword", com.fruitmachine.backend.common.error.ErrorCode.CURRENT_PASSWORD_WRONG, Map.of(), "Mật khẩu hiện tại không đúng");
         }
         if (!request.newPassword().equals(request.confirmNewPassword()))
-            throw new BadRequestException("Request validation failed", Map.of("confirmNewPassword", "Mật khẩu nhập lại không khớp"));
+            throw BadRequestException.field("confirmNewPassword", com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_MISMATCH, Map.of(), "Mật khẩu nhập lại không khớp");
         if (request.newPassword().equals(request.currentPassword()))
-            throw new BadRequestException("Request validation failed", Map.of("newPassword", "Mật khẩu mới phải khác mật khẩu hiện tại"));
+            throw BadRequestException.field("newPassword", com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_UNCHANGED, Map.of(), "Mật khẩu mới phải khác mật khẩu hiện tại");
         try {
             policy.validateNewPassword(request.newPassword());
         } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("Request validation failed", Map.of("newPassword", ex.getMessage()));
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.VALIDATION_FAILED, Map.of(), "Request validation failed", java.util.List.of(policy.passwordError("newPassword", ex.getMessage())));
         }
         Instant now = refreshTokens.now();
         Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);

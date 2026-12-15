@@ -160,6 +160,8 @@
                         <APP_DOTENV_IMPORT>optional:file:./target/no-dotenv/.env[.properties]</APP_DOTENV_IMPORT>
                         <!-- Issue #80: suites without the test profile (documentation, auth) get the in-memory media storage, never Azure. -->
                         <app.media.in-memory-for-tests>true</app.media.in-memory-for-tests>
+                        <!-- Issue #147: a message prefix that is not in ErrorCode turns the response into a 500, so the test that reaches it fails. -->
+                        <app.errors.strict-codes>true</app.errors.strict-codes>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

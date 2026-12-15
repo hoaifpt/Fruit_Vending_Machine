@@ -6,6 +6,7 @@ import com.fruitmachine.backend.customerreport.ratelimit.SlidingWindowRateLimite
 import com.fruitmachine.backend.support.AbstractWebhookIntegrationTest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -137,10 +138,10 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         var here = login(account, PASSWORD, 200).path("data");
         String access = here.path("accessToken").asText();
 
-        assertThat(change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400).path("fieldErrors").has("currentPassword")).isTrue();
-        assertThat(change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD + "x", 400).path("fieldErrors").has("confirmNewPassword")).isTrue();
-        assertThat(change(access, PASSWORD, PASSWORD, PASSWORD, 400).path("fieldErrors").has("newPassword")).isTrue();
-        assertThat(change(access, PASSWORD, "short", "short", 400).path("fieldErrors").has("newPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400)).has("currentPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD + "x", 400)).has("confirmNewPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(change(access, PASSWORD, PASSWORD, PASSWORD, 400)).has("newPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(change(access, PASSWORD, "short", "short", 400)).has("newPassword")).isTrue();
         fixtures.response("POST", "/api/v1/auth/change-password", Map.of("currentPassword", PASSWORD), null, 401);
 
         // The second the change lands in must not be the one the old tokens were issued in.
@@ -171,5 +172,51 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         // Another user is not blocked.
         var someoneElse = account();
         change(login(someoneElse, PASSWORD, 200).path("data").path("accessToken").asText(), "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400);
+    }
+
+    // ---- issue #147: codes on the auth errors, and no secret in their params ----
+
+    @Test
+    void authErrorsCarryCodesAndNoSecret(CapturedOutput output) throws Exception {
+        var account = account();
+        var session = login(account, PASSWORD, 200).path("data");
+        String access = session.path("accessToken").asText(), refreshToken = session.path("refreshToken").asText();
+        String fakeToken = "not-a-real-refresh-token-" + UUID.randomUUID();
+        List<JsonNode> errors = new java.util.ArrayList<>();
+
+        JsonNode wrongLogin = login(account, "Wrong-passphrase-123!", 401);
+        assertThat(wrongLogin.path("code").asText()).isEqualTo("INVALID_CREDENTIALS");
+        errors.add(wrongLogin);
+        JsonNode badRefresh = refresh(fakeToken, 401);
+        assertThat(badRefresh.path("code").asText()).isEqualTo("INVALID_REFRESH_TOKEN");
+        errors.add(badRefresh);
+        Map<String, String> fieldCodes = Map.of("currentPassword", "CURRENT_PASSWORD_WRONG", "confirmNewPassword", "PASSWORD_MISMATCH");
+        JsonNode wrongCurrent = change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400);
+        JsonNode mismatch = change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD + "x", 400);
+        JsonNode unchanged = change(access, PASSWORD, PASSWORD, PASSWORD, 400);
+        JsonNode weak = change(access, PASSWORD, "short", "short", 400);
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(wrongCurrent, "currentPassword").path("code").asText()).isEqualTo(fieldCodes.get("currentPassword"));
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(mismatch, "confirmNewPassword").path("code").asText()).isEqualTo(fieldCodes.get("confirmNewPassword"));
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(unchanged, "newPassword").path("code").asText()).isEqualTo("PASSWORD_UNCHANGED");
+        JsonNode policy = com.fruitmachine.backend.support.ErrorBodies.field(weak, "newPassword");
+        assertThat(policy.path("code").asText()).isEqualTo("PASSWORD_POLICY");
+        assertThat(policy.path("params").path("maxBytes").asInt()).isEqualTo(72);
+        assertThat(policy.path("params").path("minLength").asInt()).isPositive();
+        errors.addAll(List.of(wrongCurrent, mismatch, unchanged, weak));
+        JsonNode badReset = fixtures.response("POST", "/api/v1/auth/reset-password", Map.of("token", fakeToken, "newPassword", NEW_PASSWORD,
+                "confirmNewPassword", NEW_PASSWORD), null, 400);
+        assertThat(badReset.path("code").asText()).isEqualTo("INVALID_RESET_TOKEN");
+        errors.add(badReset);
+        // An unknown field on a public endpoint (login keeps ignoring unknown fields, as before).
+        JsonNode unknown = fixtures.response("POST", "/api/v1/auth/refresh", Map.of("refreshToken", fakeToken, "extra", PASSWORD), null, 400);
+        assertThat(unknown.path("code").asText()).isEqualTo("UNKNOWN_FIELD");
+        errors.add(unknown);
+
+        for (JsonNode error : errors) {
+            String exposed = error.path("params").toString() + error.path("fieldErrors").toString();
+            assertThat(exposed).as(error.toString()).doesNotContain(PASSWORD, NEW_PASSWORD, "Wrong-passphrase-123!", account.email(), fakeToken,
+                    access, refreshToken);
+        }
+        assertThat(output.getAll()).doesNotContain(PASSWORD, NEW_PASSWORD, fakeToken, access, refreshToken);
     }
 }

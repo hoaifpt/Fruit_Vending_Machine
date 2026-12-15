@@ -173,7 +173,7 @@ class AuthorizationIntegrationTest {
                 .andReturn();
         assertThat(operations.invocationCount()).isEqualTo(before);
         assertThat(mapper.readTree(denied.getResponse().getContentAsString()).fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("timestamp", "status", "error", "message", "path");
+                .containsExactlyInAnyOrder("timestamp", "status", "error", "code", "message", "path");
         assertThat(output.getAll()).doesNotContain(PASSWORD, staff.getPasswordHash(), token, KEY);
     }
 

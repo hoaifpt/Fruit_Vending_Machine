@@ -111,11 +111,11 @@ public class PasswordResetService {
         Instant now = now();
         User user = requireUsable(row, now);
         if (!request.newPassword().equals(request.confirmNewPassword()))
-            throw new BadRequestException("Request validation failed", Map.of("confirmNewPassword", "Mật khẩu nhập lại không khớp"));
+            throw BadRequestException.field("confirmNewPassword", com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_MISMATCH, Map.of(), "Mật khẩu nhập lại không khớp");
         try {
             policy.validateNewPassword(request.newPassword());
         } catch (IllegalArgumentException ex) {
-            throw new BadRequestException("Request validation failed", Map.of("newPassword", ex.getMessage()));
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.VALIDATION_FAILED, Map.of(), "Request validation failed", java.util.List.of(policy.passwordError("newPassword", ex.getMessage())));
         }
         Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
         user.setPasswordHash(passwords.encode(request.newPassword()));

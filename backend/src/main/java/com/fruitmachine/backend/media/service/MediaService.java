@@ -40,16 +40,20 @@ public class MediaService {
 
     /** Validates and processes an upload (no storage, no database): call it before taking row locks. */
     public ImageProcessor.ProcessedImage prepare(MultipartFile file, String field) {
-        if (file == null || file.isEmpty()) throw new BadRequestException("Request validation failed", Map.of(field, field + " is required"));
+        // Issue #147: each image rule has a code (see ImageProcessor.code).
+        if (file == null || file.isEmpty()) throw BadRequestException.field(field, com.fruitmachine.backend.common.error.ErrorCode.REQUIRED, Map.of(), field + " is required");
         if (file.getSize() > ImageProcessor.MAX_INPUT_BYTES) {
-            throw new BadRequestException("Request validation failed", Map.of(field, "the image is larger than 10 MB"));
+            throw BadRequestException.field(field, com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_LARGE, Map.of("maxBytes", ImageProcessor.MAX_INPUT_BYTES),
+                    "the image is larger than 10 MB");
         }
         try {
             return processor.process(file.getBytes());
         } catch (IOException ex) {
-            throw new BadRequestException("Request validation failed", Map.of(field, "the image could not be read"));
+            throw BadRequestException.field(field, com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TYPE_UNSUPPORTED, ImageProcessor.ALLOWED,
+                    "the image could not be read");
         } catch (BadRequestException ex) {
-            throw new BadRequestException("Request validation failed", Map.of(field, ex.getMessage()));
+            throw BadRequestException.field(field, ex.explicitCode() == null ? com.fruitmachine.backend.common.error.ErrorCode.INVALID_VALUE : ex.explicitCode(),
+                    ex.params(), ex.getMessage());
         }
     }
 

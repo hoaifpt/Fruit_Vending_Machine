@@ -93,7 +93,7 @@ public class ProductService {
     public ProductResponse createProduct(@Valid CreateProductRequest request) {
         String sku = request.sku() != null ? request.sku()
                 : com.fruitmachine.backend.common.code.GeneratedCode.free("SP", calendar.today(), products::existsBySku);
-        if (request.sku() != null && products.existsBySku(sku)) throw new ConflictException("SKU is already in use");
+        if (request.sku() != null && products.existsBySku(sku)) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "sku"), "SKU is already in use");
         Product product = new Product();
         product.setSku(sku);
         product.setName(request.name());

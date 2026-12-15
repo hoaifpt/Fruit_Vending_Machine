@@ -188,7 +188,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         fixtures.accept(id(order), staff.token());
         assertThat(code(fixtures.check(id(order), "check-in", null, null, staff.token(), 400))).isEqualTo("CHECK_IN_PHOTO_REQUIRED");
         assertThat(code(fixtures.check(id(order), "check-in", new byte[0], null, staff.token(), 400))).isEqualTo("CHECK_IN_PHOTO_REQUIRED");
-        assertThat(fixtures.check(id(order), "check-in", "not an image".getBytes(StandardCharsets.UTF_8), null, staff.token(), 400).path("fieldErrors").has("photo")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(fixtures.check(id(order), "check-in", "not an image".getBytes(StandardCharsets.UTF_8), null, staff.token(), 400)).has("photo")).isTrue();
         // Nobody checks in for the assignee (issue #132: the Admin who sees it gets 403 NOT_ASSIGNEE).
         assertThat(code(fixtures.checkIn(id(order), admin.token(), 403))).isEqualTo("NOT_ASSIGNEE");
         fixtures.checkIn(id(order), fixtures.staff(admin.token(), PASSWORD).token(), 404);
@@ -481,9 +481,9 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         link(order, alert);
         fixtures.startWork(id(order), staff.token());
         assertThat(code(checkOutForm(order, 0, Map.of("note", "Xong"), staff.token(), 400))).isEqualTo("CHECK_OUT_PHOTO_REQUIRED");
-        assertThat(checkOutForm(order, 6, Map.of("note", "Xong"), staff.token(), 400).path("fieldErrors").path("photos").asText()).contains("5");
-        assertThat(checkOutForm(order, 1, Map.of(), staff.token(), 400).path("fieldErrors").has("note")).isTrue();
-        assertThat(checkOutForm(order, 1, Map.of("note", "Xong", "lineVariances", "[{"), staff.token(), 400).path("fieldErrors").has("lineVariances")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(checkOutForm(order, 6, Map.of("note", "Xong"), staff.token(), 400)).path("photos").asText()).contains("5");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(checkOutForm(order, 1, Map.of(), staff.token(), 400)).has("note")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(checkOutForm(order, 1, Map.of("note", "Xong", "lineVariances", "[{"), staff.token(), 400)).has("lineVariances")).isTrue();
         assertThat(code(checkOutForm(order, 1, Map.of("note", "Xong", "version", "999"), staff.token(), 409))).isEqualTo("STALE_VERSION");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_attachments WHERE work_order_id = ? AND phase = 'CHECK_OUT'", Long.class, uuid(order))).isZero();
 

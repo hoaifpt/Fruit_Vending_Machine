@@ -60,7 +60,8 @@ public class TaskScope {
                 throw new ConflictException(OPERATION_NOT_IN_TASKS + ": column " + slot.getSlotCode() + " has no open task or restock line in this work order ("
                         + describe(ofSlot) + ")");
             if (operation.opens() && operation.upper() && jamOnly(open, line))
-                throw new ConflictException(JAM_LOWER_GATE_ONLY + ": ngăn " + slot.getSlotCode() + " chỉ có việc rút hộp kẹt: dùng Mở / Đóng ngăn dưới");
+                throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.JAM_LOWER_GATE_ONLY, java.util.Map.of("slotCode", slot.getSlotCode()),
+                        JAM_LOWER_GATE_ONLY + ": ngăn " + slot.getSlotCode() + " chỉ có việc rút hộp kẹt: dùng Mở / Đóng ngăn dưới");
             if (operation.opens()) {
                 var waiting = open.stream().filter(WorkOrderTask::awaitsInspection).findFirst();
                 if (waiting.isPresent())

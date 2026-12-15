@@ -933,7 +933,8 @@ public class WorkOrderService {
     }
 
     private User assignee(UUID userId) {
-        if (!workOrders.canExecute(userId)) throw new BadRequestException("assigneeId must be an ACTIVE user holding WORK_ORDER_EXECUTE");
+        if (!workOrders.canExecute(userId))
+            throw BadRequestException.field("assigneeId", com.fruitmachine.backend.common.error.ErrorCode.ASSIGNEE_INVALID, java.util.Map.of(), "assigneeId must be an ACTIVE user holding WORK_ORDER_EXECUTE");
         return users.getReferenceById(userId);
     }
 

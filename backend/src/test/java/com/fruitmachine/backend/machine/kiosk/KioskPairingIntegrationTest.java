@@ -281,8 +281,8 @@ class KioskPairingIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(second.getResponse().getStatus()).isEqualTo(409);
         JsonNode body = json.readTree(second.getResponse().getContentAsString());
         assertThat(body.path("message").asText()).startsWith("KIOSK_ORDER_IN_PROGRESS");
-        assertThat(body.path("fieldErrors").path("orderId").asText()).isEqualTo(first.orderId().toString());
-        assertThat(body.path("fieldErrors").path("status").asText()).isEqualTo("PENDING_PAYMENT");
+        assertThat(body.path("params").path("orderId").asText()).isEqualTo(first.orderId().toString());
+        assertThat(body.path("params").path("status").asText()).isEqualTo("PENDING_PAYMENT");
         // After cancel: allowed.
         kioskJson("POST", first.order() + "/cancel", shop.key(), null, 200);
         PlacedOrder afterCancel = placeOrder(shop);

@@ -1,3 +1,16 @@
+# Chat handoff - Issue #147, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/147, stable error codes. Branch feature/147-stable-error-codes from origin/dev d534cb8.
+Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md and docs/error-codes.md. Verification: `mvn clean verify` 2026-12-16: 1084 tests, 1 failure in NotificationTargetsIntegrationTest.everyKindOfRefundCandidateIsToldOnceToThePaymentRefundHolders (DUPLICATE_PAYMENT target id; no error path involved), which passed 3 of 3 runs alone and in the previous full run (1083/0). api.yaml synced (ErrorCode, FieldErrorItem, ApiErrorResponse, 55 paths of examples).
+Breaking for the frontend / kiosk: fieldErrors is a list; 409 details (orderId, status, taskId, GATES_OPEN, COLUMN_OPEN, HEAD_NOT_READY,
+CHECKLIST_*) moved to params.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #146, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

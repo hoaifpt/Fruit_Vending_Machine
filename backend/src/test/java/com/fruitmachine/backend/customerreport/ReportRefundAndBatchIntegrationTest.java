@@ -142,16 +142,16 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     void theOrderFormNamesEveryMissingFieldAndRefusesMachineTypes() throws Exception {
         PlacedOrder order = completed(shop(3));
         for (String type : List.of("MACHINE_FAULT", "SCREEN_FAULT", "OTHER")) assertThat(code(send(order, body(type), true, 400))).isEqualTo("REPORT_TYPE_NOT_ALLOWED");
-        JsonNode errors = send(order, Map.of("type", "SPOILED_FRUIT"), false, 400).path("fieldErrors");
+        JsonNode errors = com.fruitmachine.backend.support.ErrorBodies.byField(send(order, Map.of("type", "SPOILED_FRUIT"), false, 400));
         assertThat(errors.fieldNames()).toIterable().containsExactlyInAnyOrder("contactName", "contactPhone", "description", "bankName", "bankAccountNumber",
                 "bankAccountHolder", "consent", "photos");
         // A photo is optional only when nothing came out.
-        assertThat(send(order, Map.of("type", "PAID_NOT_RECEIVED"), false, 400).path("fieldErrors").has("photos")).isFalse();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(send(order, Map.of("type", "PAID_NOT_RECEIVED"), false, 400)).has("photos")).isFalse();
         for (var bad : Map.of("bankAccountNumber", "12345", "bankName", "x".repeat(101), "bankAccountHolder", "x".repeat(101), "contactPhone", "123").entrySet()) {
             var body = body("PAID_NOT_RECEIVED");
             body.put(bad.getKey(), bad.getValue());
             JsonNode response = send(order, body, false, 400);
-            assertThat(response.path("fieldErrors").fieldNames()).toIterable().containsExactly(bad.getKey());
+            assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(response).fieldNames()).toIterable().containsExactly(bad.getKey());
         }
         var letters = body("PAID_NOT_RECEIVED");
         letters.put("bankAccountNumber", "12345678AB");
@@ -301,7 +301,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         // Issue #134 (X6c).
         UUID failedReport = report(failed(), "PAID_NOT_RECEIVED");
         JsonNode manual = fixtures.response("POST", REPORTS + failedReport + "/resolve", Map.of("resolution", "REFUNDED"), admin.token(), 400);
-        assertThat(manual.path("fieldErrors").path("resolution").asText()).contains("confirm-refund");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(manual).path("resolution").asText()).contains("confirm-refund");
         for (String resolution : List.of("FIXED", "NO_ACTION_NEEDED"))
             assertThat(code(fixtures.response("POST", REPORTS + failedReport + "/resolve", Map.of("resolution", resolution), admin.token(), 409)))
                     .as(resolution).isEqualTo("REFUND_REQUIRED");

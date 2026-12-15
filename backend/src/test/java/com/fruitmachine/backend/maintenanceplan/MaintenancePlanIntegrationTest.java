@@ -391,12 +391,12 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
                 "firstDueDate", today().plusDays(9).toString(), "defaultAssigneeId", staff.id()));
         assertThat(fixtures.api("POST", BASE, withInterval, admin.token(), 201).path("intervalDays").asInt()).as("whatever was sent").isEqualTo(7);
         // Unknown unit, no repetition at all, leadDays beyond the unit.
-        assertThat(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", "HOURLY", "defaultAssigneeId", staff.id()), admin.token(), 400)
-                .path("fieldErrors").has("repeatUnit")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", "HOURLY",
+                "defaultAssigneeId", staff.id()), admin.token(), 400)).has("repeatUnit")).isTrue();
         fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "defaultAssigneeId", staff.id()), admin.token(), 400);
         for (var limit : Map.of("DAILY", 1, "WEEKLY", 7, "MONTHLY", 28, "YEARLY", 31).entrySet())
-            assertThat(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", limit.getKey(), "leadDays", limit.getValue(),
-                    "firstDueDate", today().plusDays(40).toString(), "defaultAssigneeId", staff.id()), admin.token(), 400).path("fieldErrors").has("leadDays")).as(limit.getKey()).isTrue();
+            assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(fixtures.response("POST", BASE, Map.of("machineId", machine, "title", "x", "repeatUnit", limit.getKey(), "leadDays", limit.getValue(),
+                    "firstDueDate", today().plusDays(40).toString(), "defaultAssigneeId", staff.id()), admin.token(), 400)).has("leadDays")).as(limit.getKey()).isTrue();
         calendarPlan(machine, "YEARLY", 30, today().plusDays(60));
         calendarPlan(machine, "WEEKLY", 6, today().plusDays(60));
 

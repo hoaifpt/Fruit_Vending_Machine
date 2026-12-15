@@ -607,7 +607,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // A healthy column is planned up to its free space only.
         var tooMany = fixtures.response("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 5), admin.token(), 400);
-        assertThat(tooMany.path("fieldErrors").path("plannedQuantity").asText()).contains("free space 4");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(tooMany).path("plannedQuantity").asText()).contains("free space 4");
         var lineB = fixtures.api("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 4), admin.token(), 201);
         assertThat(tasks(order, rig.b(), "EMPTY_COLUMN")).isEmpty();
         assertThat(lineB.path("removalTask").isNull()).isTrue();
@@ -636,7 +636,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var refused = fixtures.response("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 409);
         assertThat(conflictCode(refused)).isEqualTo("REMOVAL_RESULT_REQUIRED");
         assertThat(refused.path("message").asText()).contains("ghi số tô đã lấy ra của ngăn A trước khi nạp");
-        assertThat(refused.path("fieldErrors").path("taskId").asText()).isEqualTo(empty.path("id").asText());
+        assertThat(refused.path("params").path("taskId").asText()).isEqualTo(empty.path("id").asText());
         fixtures.api("POST", wo(order, "tasks/" + empty.path("id").asText() + "/result"), Map.of("count", 6), staff.token(), 200);
         var loaded = fixtures.api("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 201);
         assertThat(loaded.path("loaded").asInt()).isEqualTo(6);
@@ -682,7 +682,13 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         // Without emptying: the free space only, with a code and the numbers.
         var tooMany = fixtures.response("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 5), admin.token(), 400);
         assertThat(conflictCode(tooMany)).isEqualTo("EXCEEDS_FREE_SPACE");
-        assertThat(tooMany.path("fieldErrors").path("plannedQuantity").asText()).contains("free space 4").contains("capacity 6").contains("2 bowl(s) staying");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(tooMany).path("plannedQuantity").asText()).contains("free space 4").contains("capacity 6").contains("2 bowl(s) staying");
+        // Issue #147: the code and the numbers of the sentence, top level and on the field.
+        assertThat(tooMany.path("code").asText()).isEqualTo("EXCEEDS_FREE_SPACE");
+        assertThat(tooMany.path("params").path("free").asInt()).isEqualTo(4);
+        assertThat(tooMany.path("params").path("capacity").asInt()).isEqualTo(6);
+        assertThat(tooMany.path("params").path("staying").asInt()).isEqualTo(2);
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(tooMany, "plannedQuantity").path("code").asText()).isEqualTo("EXCEEDS_FREE_SPACE");
 
         // The Administrator's own EMPTY_COLUMN task counts.
         UUID emptyA = UUID.fromString(fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201)
@@ -699,6 +705,8 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var refused = fixtures.response("DELETE", wo(order, "tasks/" + emptyA), null, admin.token(), 409);
         assertThat(conflictCode(refused)).isEqualTo("LINE_EXCEEDS_FREE_SPACE");
         assertThat(refused.path("message").asText()).contains("giảm số nạp của ngăn A xuống 0");
+        assertThat(refused.path("params").path("slotCode").asText()).isEqualTo("A");
+        assertThat(refused.path("params").path("free").asInt()).isZero();
         fixtures.api("PATCH", wo(order, "restock-lines/" + lineA.path("id").asText()), Map.of("plannedQuantity", 0), admin.token(), 200);
         fixtures.response("DELETE", wo(order, "tasks/" + emptyA), null, admin.token(), 204);
 

@@ -69,7 +69,7 @@ public class PricingSettingsService {
     public NearExpiryDiscountResponse update(@Valid UpdateNearExpiryDiscountRequest request) {
         PricingSettings row = settings.findCurrentForUpdate().orElseThrow(() -> new IllegalStateException("pricing_settings row is missing"));
         if (!row.getVersion().equals(request.version()))
-            throw new ConflictException("The discount setting was changed by someone else; reload it and try again");
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.CONCURRENT_UPDATE, java.util.Map.of(), "The discount setting was changed by someone else; reload it and try again");
         boolean enabled = request.enabled();
         int percent = request.percent();
         if (row.isNearExpiryEnabled() == enabled && row.getNearExpiryPercent() == percent) return response(row);

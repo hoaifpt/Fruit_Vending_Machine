@@ -146,7 +146,9 @@ class ProductManagementIntegrationTest {
     @Test
     void normalizedDuplicateSkuReturnsSafeConflict() throws Exception {
         mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(body(" mango-box-001 ")))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("SKU is already in use"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("SKU is already in use"))
+                // Issue #147: DUPLICATE names the field.
+                .andExpect(jsonPath("$.code").value("DUPLICATE")).andExpect(jsonPath("$.params.field").value("sku"));
         assertThat(products.count()).isEqualTo(1);
     }
 
@@ -163,7 +165,9 @@ class ProductManagementIntegrationTest {
             var responses = List.of(jobs.get(0).get(20, TimeUnit.SECONDS), jobs.get(1).get(20, TimeUnit.SECONDS));
             assertThat(responses).extracting(r -> r.getStatus()).containsExactlyInAnyOrder(201, 409);
             assertThat(responses.stream().filter(r -> r.getStatus() == 409).findFirst().orElseThrow().getContentAsString())
-                    .contains("Request conflicts with existing data").doesNotContain("duplicate key", "Hibernate", "SQL");
+                    .contains("Request conflicts with existing data").doesNotContain("duplicate key", "Hibernate", "SQL", "products_sku_key")
+                    // Issue #147: the race loser learns the field from the unique rule, never its name.
+                    .contains("\"code\":\"DUPLICATE\"").contains("\"field\":\"sku\"");
         }
         assertThat(products.count()).isEqualTo(2);
     }
@@ -175,7 +179,7 @@ class ProductManagementIntegrationTest {
         var input = (ObjectNode) mapper.readTree(body("NEW"));
         input.put(field, " ");
         mvc.perform(admin(post("/api/v1/products")).contentType("application/json").content(input.toString()))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[?(@.field=='" + field + "')]").exists());
         input.remove(field);
         // Issue #124: a missing SKU is generated (see generatedSkuWhenLeftOut).
         if (field.equals("sku")) return;

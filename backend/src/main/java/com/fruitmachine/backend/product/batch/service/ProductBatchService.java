@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.product.batch.service;
 
+import java.util.Map;
+
 import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.*;
 import com.fruitmachine.backend.product.batch.dto.*;
@@ -42,12 +44,17 @@ public class ProductBatchService {
     public ProductBatchResponse createBatch(@Valid CreateProductBatchRequest request) {
         String code = request.batchCode() != null ? request.batchCode()
                 : com.fruitmachine.backend.common.code.GeneratedCode.free("LO", calendar.today(), batches::existsByBatchCode);
-        if (request.batchCode() != null && batches.existsByBatchCode(code)) throw new ConflictException("Batch code is already in use");
+        if (request.batchCode() != null && batches.existsByBatchCode(code)) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, Map.of("field", "batchCode"), "Batch code is already in use");
         // Serialize with existing catalog writes so ACTIVE validation cannot race deactivation.
-        var product = products.findForUpdateById(request.productId()).orElseThrow(() -> new ResourceNotFoundException("Product not found"));
-        if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException("Product must be ACTIVE to create a batch");
-        if (!request.expiresAt().isAfter(request.manufacturedAt())) throw new BadRequestException("Expiration must be after preparation time");
-        if (!request.expiresAt().isAfter(clock.instant())) throw new BadRequestException("Batch must not already be expired");
+        var product = products.findForUpdateById(request.productId()).orElseThrow(() -> new ResourceNotFoundException(com.fruitmachine.backend.common.error.ErrorCode.PRODUCT_NOT_FOUND, Map.of(), "Product not found"));
+        if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.PRODUCT_INACTIVE, Map.of(), "Product must be ACTIVE to create a batch");
+        // Issue #147: codes for the frontend's sentences.
+        if (!request.expiresAt().isAfter(request.manufacturedAt()))
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.EXPIRY_BEFORE_MANUFACTURE, Map.of(), "Expiration must be after preparation time",
+                    java.util.List.of(com.fruitmachine.backend.common.error.FieldErrorItem.of("expiresAt", com.fruitmachine.backend.common.error.ErrorCode.EXPIRY_BEFORE_MANUFACTURE, "Expiration must be after preparation time")));
+        if (!request.expiresAt().isAfter(clock.instant()))
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.BATCH_EXPIRED, Map.of("expiresAt", request.expiresAt().toString()), "Batch must not already be expired",
+                    java.util.List.of(com.fruitmachine.backend.common.error.FieldErrorItem.of("expiresAt", com.fruitmachine.backend.common.error.ErrorCode.BATCH_EXPIRED, Map.of("expiresAt", request.expiresAt().toString()), "Batch must not already be expired")));
         var principal = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
         var creator = users.findById(principal.getId()).orElseThrow(() -> new ResourceNotFoundException("Creator not found"));
         var batch = new ProductBatch();

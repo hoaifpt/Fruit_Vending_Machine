@@ -156,7 +156,7 @@ class MachineSlotManagementIntegrationTest {
                     .andExpect(status().isCreated()).andExpect(jsonPath("$.data.capacity").value(Integer.MAX_VALUE));
             // Issue #52: a slot is a physical column, so a machine has no third slot.
             mvc.perform(admin(post(path(fresh.getId()))).contentType("application/json").content(createBody("C", 1).toString()))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors.slotCode").value("must be A or B"));
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[?(@.field=='slotCode')].message").value("must be A or B"));
             assertThat(slots.findByMachineId(fresh.getId(), org.springframework.data.domain.Pageable.unpaged()).getTotalElements()).isEqualTo(2);
         }
     }

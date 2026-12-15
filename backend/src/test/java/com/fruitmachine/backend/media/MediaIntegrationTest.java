@@ -99,7 +99,12 @@ class MediaIntegrationTest extends AbstractOrderIntegrationTest {
         upload("products", product, "a.png", "image/png", MediaFixtures.image("png", 20, 20), staff.token(), 403);
         assertThat(fixtures.response("DELETE", "/api/v1/products/" + product + "/image", null, staff.token(), 403)).isNotNull();
         JsonNode text = upload("products", product, "photo.jpg", "image/jpeg", "this is not an image".getBytes(StandardCharsets.UTF_8), admin.token(), 400);
-        assertThat(text.path("fieldErrors").path("file").asText()).contains("JPEG or PNG");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(text).path("file").asText()).contains("JPEG or PNG");
+        // Issue #147: the field carries the image code and the allowed types.
+        JsonNode file = com.fruitmachine.backend.support.ErrorBodies.field(text, "file");
+        assertThat(text.path("code").asText()).isEqualTo("VALIDATION_FAILED");
+        assertThat(file.path("code").asText()).isEqualTo("IMAGE_TYPE_UNSUPPORTED");
+        assertThat(file.path("params").path("allowed").toString()).contains("image/jpeg", "image/png");
         upload("products", product, "empty.png", "image/png", new byte[0], admin.token(), 400);
         upload("products", UUID.randomUUID(), "a.png", "image/png", MediaFixtures.image("png", 20, 20), admin.token(), 404);
         upload("machines", UUID.randomUUID(), "a.png", "image/png", MediaFixtures.image("png", 20, 20), admin.token(), 404);

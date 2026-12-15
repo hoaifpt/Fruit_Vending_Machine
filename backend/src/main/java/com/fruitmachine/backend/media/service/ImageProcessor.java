@@ -16,6 +16,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
 import java.util.HexFormat;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -39,6 +41,8 @@ public class ImageProcessor {
     public static final int MAX_SIDE = 1600;
     public static final int THUMBNAIL_SIDE = 400;
     public static final int MAX_STORED_BYTES = 5 * 1024 * 1024;
+    /** Issue #147: params of IMAGE_TYPE_UNSUPPORTED. */
+    public static final Map<String, Object> ALLOWED = Map.of("allowed", List.of("image/jpeg", "image/png"));
     static final float JPEG_QUALITY = 0.85f;
     private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
     private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
@@ -63,16 +67,16 @@ public class ImageProcessor {
     /** @param maxInputBytes a caller limit below {@link #MAX_INPUT_BYTES} (public report photos keep 2 MB) */
     public ProcessedImage process(byte[] input, int maxInputBytes) {
         int limit = Math.min(maxInputBytes, MAX_INPUT_BYTES);
-        if (input == null || input.length == 0) throw invalid("the image is empty");
-        if (input.length > limit) throw invalid("the image is larger than " + megabytes(limit));
+        if (input == null || input.length == 0) throw invalid("the image is empty", com.fruitmachine.backend.common.error.ErrorCode.REQUIRED, Map.of());
+        if (input.length > limit) throw invalid("the image is larger than " + megabytes(limit), com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_LARGE, Map.of("maxBytes", limit));
         boolean jpeg = startsWith(input, JPEG);
-        if (!jpeg && !startsWith(input, PNG)) throw invalid("images must be JPEG or PNG");
+        if (!jpeg && !startsWith(input, PNG)) throw invalid("images must be JPEG or PNG", com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TYPE_UNSUPPORTED, ALLOWED);
         ExifReader.Exif exif = jpeg ? ExifReader.read(input) : ExifReader.Exif.NONE;
         BufferedImage decoded = decode(input, jpeg ? "jpeg" : "png");
         BufferedImage upright = orient(decoded, exif.orientation(), jpeg);
         BufferedImage main = scale(upright, MAX_SIDE);
         byte[] data = encode(main, jpeg);
-        if (data.length > MAX_STORED_BYTES) throw invalid("the image is larger than 5 MB after processing");
+        if (data.length > MAX_STORED_BYTES) throw invalid("the image is larger than 5 MB after processing", com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_LARGE, Map.of("maxBytes", MAX_STORED_BYTES));
         byte[] thumbnail = encode(scale(upright, THUMBNAIL_SIDE), jpeg);
         return new ProcessedImage(jpeg ? "image/jpeg" : "image/png", jpeg ? "jpg" : "png", data, main.getWidth(), main.getHeight(), sha256(data),
                 thumbnail, capturedAt(exif));
@@ -96,7 +100,7 @@ public class ImageProcessor {
                 reader.setInput(stream, true, true);
                 long width = reader.getWidth(0), height = reader.getHeight(0);
                 if (width <= 0 || height <= 0) throw invalid("the image could not be read");
-                if (width * height > MAX_PIXELS) throw invalid("images must be at most 25 megapixels");
+                if (width * height > MAX_PIXELS) throw invalid("images must be at most 25 megapixels", com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_MANY_PIXELS, Map.of("maxPixels", MAX_PIXELS));
                 BufferedImage image = reader.read(0);
                 if (image == null) throw invalid("the image could not be read");
                 return image;
@@ -205,6 +209,11 @@ public class ImageProcessor {
     }
 
     private static BadRequestException invalid(String message) {
-        return new BadRequestException(message);
+        return invalid(message, com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TYPE_UNSUPPORTED, ALLOWED);
+    }
+
+    /** Issue #147: the rule's code and its limit. */
+    private static BadRequestException invalid(String message, com.fruitmachine.backend.common.error.ErrorCode code, Map<String, ?> params) {
+        return new BadRequestException(code, params, message);
     }
 }

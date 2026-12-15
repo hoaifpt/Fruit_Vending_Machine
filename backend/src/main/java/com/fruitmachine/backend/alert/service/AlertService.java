@@ -189,7 +189,7 @@ public class AlertService {
     @PreAuthorize(Permissions.HAS_ALERT_MANAGE)
     public AlertResponse acknowledge(UUID id) {
         Alert alert = alerts.findForUpdateById(id).orElseThrow(AlertService::missing);
-        if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException("Alert is already resolved");
+        if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.ALERT_RESOLVED, java.util.Map.of(), "Alert is already resolved");
         if (alert.getStatus() == AlertStatus.OPEN) {
             alert.setStatus(AlertStatus.ACKNOWLEDGED);
             alert.setAcknowledgedAt(notBefore(now(), alert.getTriggeredAt()));
@@ -207,7 +207,7 @@ public class AlertService {
     @PreAuthorize(Permissions.HAS_ALERT_MANAGE)
     public AlertResponse resolve(UUID id, String note) {
         Alert alert = alerts.findForUpdateById(id).orElseThrow(AlertService::missing);
-        if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException("Alert is already resolved");
+        if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.ALERT_RESOLVED, java.util.Map.of(), "Alert is already resolved");
         AlertStatus before = alert.getStatus();
         alert.setStatus(AlertStatus.RESOLVED);
         alert.setResolvedAt(notBefore(now(), alert.getTriggeredAt()));

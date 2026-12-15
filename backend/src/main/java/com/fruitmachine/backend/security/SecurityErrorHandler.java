@@ -36,7 +36,7 @@ public class SecurityErrorHandler {
         if (status == HttpStatus.UNAUTHORIZED) {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
-        mapper.writeValue(response.getOutputStream(), new ApiErrorResponse(Instant.now(), status.value(),
-                status.getReasonPhrase(), message, request.getRequestURI(), Map.of()));
+        mapper.writeValue(response.getOutputStream(), ApiErrorResponse.of(status.value(),
+                status.getReasonPhrase(), com.fruitmachine.backend.common.error.ErrorCodes.forStatus(status.value()), message, request.getRequestURI()));
     }
 }

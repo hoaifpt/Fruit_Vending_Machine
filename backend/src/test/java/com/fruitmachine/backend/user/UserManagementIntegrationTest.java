@@ -169,7 +169,7 @@ class UserManagementIntegrationTest {
         var body = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(createBody("staff@example.invalid"));
         body.put(field, " ");
         mvc.perform(asAdmin(post("/api/v1/users")).contentType("application/json").content(body.toString()))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors." + field).exists());
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[?(@.field=='" + field + "')]").exists());
     }
 
     @ParameterizedTest
@@ -339,7 +339,9 @@ class UserManagementIntegrationTest {
     void currentAndLastAdminCannotBeDisabledOrLocked(UserStatus state) throws Exception {
         mvc.perform(asAdmin(patch("/api/v1/users/" + admin.getId() + "/status")).contentType("application/json")
                         .content(mapper.writeValueAsString(new UpdateUserStatusRequest(state))))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("You cannot disable or lock your own account"));
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("You cannot disable or lock your own account"))
+                // Issue #147. LAST_ADMIN is reached only when the actor is not the last active admin, so SELF_STATUS_CHANGE comes first here.
+                .andExpect(jsonPath("$.code").value("SELF_STATUS_CHANGE"));
         assertThat(users.countByStatusAndRoleMemberships_Role_Name(UserStatus.ACTIVE, "ADMIN")).isEqualTo(1);
         assertThat(login(admin)).isNotBlank();
     }

@@ -37,7 +37,9 @@ class SecurityErrorHandlerTest {
         assertThat(response.getContentType()).startsWith("application/json");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
         var body = mapper.readTree(response.getContentAsString());
-        assertThat(body.fieldNames()).toIterable().containsExactlyInAnyOrder("timestamp", "status", "error", "message", "path");
+        assertThat(body.fieldNames()).toIterable().containsExactlyInAnyOrder("timestamp", "status", "error", "code", "message", "path");
+        // Issue #147: the default code of the status.
+        assertThat(body.path("code").asText()).isEqualTo(status == 401 ? "UNAUTHORIZED" : "FORBIDDEN");
         assertThat(body.path("timestamp").isMissingNode()).isFalse();
         assertThat(body.path("status").asInt()).isEqualTo(status);
         assertThat(body.path("error").asText()).isEqualTo(error);

@@ -1,17 +1,25 @@
-# Issue #146 — [BE] Admin-added Column Emptying Frees Restock Space (L7), Temperature Incident Text (X6a), API Docs
+# Issue #147 — [BE] Stable Error Codes in Every Error Response
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/146
-Branch: feature/146-restock-space-temperature-text (from origin/dev a5cef1e), in the backend folder. Backend only.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/147
+Branch: feature/147-stable-error-codes (from origin/dev d534cb8), in the backend folder. Backend only.
 
 ## Scope delivered
-- L7: a column counts as emptied in the work order when it has an OPEN or DONE EMPTY_COLUMN task by anyone (WorkOrderTaskHooks.emptiesSlot),
-  or by the system rule (RestockRemovalPlanner.ensure). RestockLineInput / UpdateRestockLineRequest.emptyColumn adds the task by the caller first
-  (addTaskByCaller, rules of POST .../tasks). Error: 400 EXCEEDS_FREE_SPACE with fieldErrors.plannedQuantity (free, capacity, staying).
-- Skip / delete of an EMPTY_COLUMN task whose slot has a restock line with plannedQuantity − loadedQuantity > capacity − physical bowls (and no
-  other OPEN / DONE EMPTY_COLUMN) → 409 LINE_EXCEEDS_FREE_SPACE.
-- X6a: AlertTemplates.temperature with comma decimals, no trailing zeros, time in the business zone; linked-alert note "Cảnh báo mới: title – message".
-- Docs: OpenAPI info (sessions, no "No refresh tokens"), maintenance command tag / create description and the task blockedReason (GATES_OPEN reason);
-  the tag no longer says managers act for the assignee (#132).
+- common/error: ErrorCode (every code with a one-line description), FieldErrorItem, ApiException (status, explicit code, params, field errors,
+  headers), ErrorCodes (prefix → code, status defaults), ValidationCodes (Bean Validation → field code + params), ErrorResponses (builder;
+  app.errors.strict-codes=true in surefire turns an undocumented prefix into a 500).
+- ApiErrorResponse: + code (never null), params; fieldErrors is a list. All exceptions extend ApiException; ConflictException details → params.
+- GlobalExceptionHandler: one ApiException handler; validation (REQUIRED, TOO_LONG, MIN, …), UNKNOWN_FIELD (any-setter and unrecognized
+  property), MALFORMED_BODY, INVALID_ID / INVALID_VALUE (+ allowed), REQUIRED for missing params / parts, CONCURRENT_UPDATE (optimistic
+  lock), DUPLICATE with field for unique violations (known constraint names only), INVALID_CREDENTIALS. SecurityErrorHandler and the webhook
+  controller use the status defaults.
+- Explicit codes / params (§4): batches, loading (SLOT_CAPACITY_EXCEEDED, BATCH_QUANTITY_EXCEEDED), machine thresholds, kiosk credential
+  prefix, images, accounts (SELF_STATUS_CHANGE, LAST_ADMIN, PASSWORD_POLICY, CURRENT_PASSWORD_WRONG, PASSWORD_MISMATCH, PASSWORD_UNCHANGED),
+  ASSIGNEE_INVALID, ALERT_RESOLVED, CONCURRENT_UPDATE, EXCEEDS_FREE_SPACE, LINE_EXCEEDS_FREE_SPACE, JAM_LOWER_GATE_ONLY, COLUMN_OPEN,
+  REMOVED_COUNT_EXCEEDS_STOCK, DUPLICATE (sku, batchCode, email, code, slotCode).
+- OpenAPI: ErrorCode schema (description + x-enum-descriptions), FieldErrorItem, every error example gets code and list fieldErrors
+  (ErrorContractOpenApi, registered last in OpenApiConfig).
+- Tests: GlobalExceptionHandlerTest (every handler), ErrorCodeContractTest (source scan, api.yaml ErrorCode, every JSON error response is
+  ApiErrorResponse, examples carry codes), ErrorBodies helper; tests reading fieldErrors moved to the list form.
 
 ## Database impact
 None.
