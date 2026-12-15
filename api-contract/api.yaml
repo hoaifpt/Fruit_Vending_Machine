@@ -9,7 +9,7 @@ tags:
   - name: "Alerts"
     description: "Machine and slot problems found by the 60 s health check, dispense failures and machine faults. One unresolved alert per problem; the system resolves state-based alerts when the condition clears. ALERT_READ lists, ALERT_MANAGE acknowledges and resolves (ADMIN and STAFF). Alerts are never created or deleted through the API."
   - name: "Audit Log"
-    description: "Read-only audit log (who changed what, and when) for AUDIT_LOG_READ, held by ADMIN. Entries are written by the services that make the changes; there is no create, update or delete endpoint."
+    description: "Read-only audit log (who changed what, and when) for AUDIT_LOG_READ, held by ADMIN. Entries are written by the services that make the changes, in the same transaction; there is no create, update or delete endpoint. Issue #137: audited areas: products (create, edit, status, image), product batches (create, sale block / unblock), machines (automatic maintenance / activation, image, kiosk pairing, report token), settings (stock threshold, near-expiry pricing), maintenance plans and commands, work orders (create, edit, assign, unassign, accept, decline, check-in, check-out, cancel, alert link / unlink), column tasks (add, edit, delete, done, skip, reopen, inspection, result), restock lines, alerts (acknowledge, manual resolve), dispense and payment anomalies, refunds, customer reports and report exports. The codes are listed in the AuditAction and AuditEntityType schemas."
   - name: "Auth"
     description: "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every permission, STAFF a fixed field set; both are set by migrations (issue #104)."
   - name: "Customer Reports"
@@ -6448,7 +6448,7 @@ paths:
         -
           "name": "action"
           "in": "query"
-          "description": "Optional exact action, for example ROLE_PERMISSIONS_CHANGED."
+          "description": "Optional exact action (any value is accepted; the codes are listed in AuditAction), for example WORK_ORDER_CHECKED_OUT."
           "required": false
           "schema":
             "type": "string"
@@ -6519,11 +6519,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 400
                 "path": "/api/v1/audit-logs"
                 "error": "Bad Request"
                 "timestamp": "2026-11-11T03:21:00Z"
                 "message": "to must be after from"
+                "status": 400
         "401":
           "description": "Missing/invalid/expired Bearer token or unavailable account"
           "headers":
@@ -6536,11 +6536,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 401
                 "path": "/api/v1/audit-logs"
                 "error": "Unauthorized"
                 "timestamp": "2026-11-11T03:21:00Z"
                 "message": "Authentication required or access token invalid"
+                "status": 401
         "403":
           "description": "Authenticated account lacks AUDIT_LOG_READ"
           "content":
@@ -6548,11 +6548,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 403
                 "path": "/api/v1/audit-logs"
                 "error": "Forbidden"
                 "timestamp": "2026-11-11T03:21:00Z"
                 "message": "Access denied"
+                "status": 403
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -6560,11 +6560,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "status": 500
                 "path": "/api/v1/audit-logs"
                 "error": "Internal Server Error"
                 "timestamp": "2026-11-11T03:21:00Z"
                 "message": "An unexpected error occurred"
+                "status": 500
         "200":
           "description": "Page of audit entries"
           "headers":
@@ -6579,7 +6579,6 @@ paths:
               "example":
                 "timestamp": "2026-11-11T03:21:00Z"
                 "data":
-                  "totalElements": 1
                   "content":
                     -
                       "id": "7b0f3c2e-55a1-4f0e-9c1d-2a6b8e4f0c11"
@@ -6592,13 +6591,14 @@ paths:
                       "oldValue":
                         "status": "ACTIVE"
                       "newValue":
-                        "reason": "NO_BOWL_DETECTED"
                         "status": "MAINTENANCE"
+                        "reason": "NO_BOWL_DETECTED"
                       "ipAddress": null
                       "createdAt": "2026-11-11T03:20:01Z"
                   "size": 50
                   "page": 0
                   "totalPages": 1
+                  "totalElements": 1
                 "message": "Audit log retrieved"
       "security":
         -
@@ -17835,13 +17835,13 @@ components:
           "format": "uuid"
           "description": "Audit entry UUID."
         "action":
-          "type": "string"
-          "description": "What happened, for example ROLE_PERMISSIONS_CHANGED, MACHINE_MAINTENANCE_AUTO, DISPENSE_SUCCESS_AFTER_REFUND, PAYMENT_LATE."
-          "example": "MACHINE_MAINTENANCE_AUTO"
+          "$ref": "#/components/schemas/AuditAction"
+          "description": "What happened (issue #137: the codes are listed in AuditAction; the column stays free text)."
+          "example": "WORK_ORDER_CHECKED_OUT"
         "entityType":
-          "type": "string"
-          "description": "Kind of record changed, for example Role, Machine, DispenseCommand, Payment."
-          "example": "Machine"
+          "$ref": "#/components/schemas/AuditEntityType"
+          "description": "Kind of record changed (listed in AuditEntityType)."
+          "example": "WorkOrder"
         "entityId":
           "type": "string"
           "format": "uuid"
@@ -23461,3 +23461,89 @@ components:
         "freeSpace":
           "type": "integer"
           "format": "int64"
+    "AuditAction":
+      "type": "string"
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "enum":
+        - "PRODUCT_CREATED"
+        - "PRODUCT_UPDATED"
+        - "PRODUCT_STATUS_CHANGED"
+        - "PRODUCT_IMAGE_UPDATED"
+        - "PRODUCT_IMAGE_REMOVED"
+        - "BATCH_CREATED"
+        - "BATCH_SALE_BLOCKED"
+        - "BATCH_SALE_UNBLOCKED"
+        - "MACHINE_MAINTENANCE_AUTO"
+        - "MACHINE_ACTIVATED_AUTO"
+        - "MACHINE_IMAGE_UPDATED"
+        - "MACHINE_IMAGE_REMOVED"
+        - "MACHINE_REPORT_TOKEN_ROTATED"
+        - "KIOSK_PAIRING_CODE_CREATED"
+        - "KIOSK_PAIRING_CODE_CANCELLED"
+        - "KIOSK_PAIRED"
+        - "INVENTORY_SETTINGS_UPDATED"
+        - "PRICING_NEAR_EXPIRY_UPDATED"
+        - "MAINTENANCE_COMMAND_RECONCILED"
+        - "MAINTENANCE_PLAN_CREATED"
+        - "MAINTENANCE_PLAN_UPDATED"
+        - "MAINTENANCE_PLAN_ACTIVATED"
+        - "MAINTENANCE_PLAN_DEACTIVATED"
+        - "MAINTENANCE_PLAN_CHECKLIST_UPDATED"
+        - "MAINTENANCE_PLAN_TASKS_UPDATED"
+        - "WORK_ORDER_CREATED"
+        - "WORK_ORDER_UPDATED"
+        - "WORK_ORDER_ASSIGNED"
+        - "WORK_ORDER_UNASSIGNED"
+        - "WORK_ORDER_ACCEPTED"
+        - "WORK_ORDER_DECLINED"
+        - "WORK_ORDER_CHECKED_IN"
+        - "WORK_ORDER_CHECKED_OUT"
+        - "WORK_ORDER_CANCELLED"
+        - "WORK_ORDER_ALERT_LINKED"
+        - "WORK_ORDER_ALERT_UNLINKED"
+        - "WORK_ORDER_TASK_ADDED"
+        - "WORK_ORDER_TASK_UPDATED"
+        - "WORK_ORDER_TASK_DELETED"
+        - "WORK_ORDER_TASK_DONE"
+        - "WORK_ORDER_TASK_SKIPPED"
+        - "WORK_ORDER_TASK_REOPENED"
+        - "WORK_ORDER_TASK_INSPECTED"
+        - "WORK_ORDER_TASK_RESULT"
+        - "RESTOCK_LINE_ADDED"
+        - "RESTOCK_LINE_UPDATED"
+        - "RESTOCK_LINE_DELETED"
+        - "ALERT_ACKNOWLEDGED"
+        - "ALERT_RESOLVED"
+        - "DISPENSE_LATE_RESULT_CONFLICT"
+        - "DISPENSE_SUCCESS_AFTER_REFUND"
+        - "PAYMENT_REFUNDED"
+        - "PAYMENT_LATE"
+        - "PAYMENT_DUPLICATE"
+        - "PAYMENT_AMOUNT_MISMATCH"
+        - "PAYMENT_TRANSACTION_CONFLICT"
+        - "CUSTOMER_REPORT_REVIEWED"
+        - "CUSTOMER_REPORT_RESOLVED"
+        - "CUSTOMER_REPORT_REJECTED"
+        - "CUSTOMER_REPORT_FOLLOW_UP"
+        - "REPORT_EXPORTED"
+        - "ROLE_PERMISSIONS_CHANGED"
+    "AuditEntityType":
+      "type": "string"
+      "description": "Issue #137: the kind of record an audit entry is about (entityType)."
+      "enum":
+        - "Product"
+        - "ProductBatch"
+        - "Machine"
+        - "WorkOrder"
+        - "WorkOrderTask"
+        - "RestockLine"
+        - "Alert"
+        - "MaintenanceCommand"
+        - "MAINTENANCE_PLAN"
+        - "DispenseCommand"
+        - "Payment"
+        - "CustomerReport"
+        - "SalesReport"
+        - "INVENTORY_SETTINGS"
+        - "PRICING_SETTINGS"
+        - "Role"

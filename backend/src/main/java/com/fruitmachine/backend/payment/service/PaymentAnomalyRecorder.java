@@ -23,7 +23,7 @@ public class PaymentAnomalyRecorder {
     public static final String AMOUNT_MISMATCH = "PAYMENT_AMOUNT_MISMATCH";
     public static final String TRANSACTION_CONFLICT = "PAYMENT_TRANSACTION_CONFLICT";
 
-    private final AuditLogRepository audit;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
 
     /** Joins the caller's transaction, so the anomaly commits or rolls back together with the state it describes. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -38,13 +38,7 @@ public class PaymentAnomalyRecorder {
     }
 
     private void save(String action, UUID paymentId, JsonNode oldValue, JsonNode newValue) {
-        var row = new AuditLog();
-        row.setAction(action);
-        row.setEntityType("Payment");
-        row.setEntityId(paymentId);
-        row.setOldValue(oldValue);
-        row.setNewValue(newValue);
-        audit.save(row);
+        auditWriter.writeAs(null, action, "Payment", paymentId, oldValue, newValue, false);
         log.warn("Payment anomaly {} recorded for payment {}", action, paymentId);
     }
 }

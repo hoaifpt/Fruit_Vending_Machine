@@ -84,7 +84,7 @@ class ProductManagementIntegrationTest {
     @BeforeEach
     void setup() throws Exception {
         // Only this container's isolated fixtures; no real database or environment import.
-        for (String table : List.of("payments", "order_items", "orders", "inventory_items", "product_batches", "products", "machines", "user_roles", "users"))
+        for (String table : List.of("payments", "order_items", "orders", "inventory_items", "product_batches", "products", "machines", "audit_logs", "user_roles", "users"))
             jdbc.update("DELETE FROM " + table);
         adminToken = accountAndLogin("ADMIN");
         staffToken = accountAndLogin("STAFF");

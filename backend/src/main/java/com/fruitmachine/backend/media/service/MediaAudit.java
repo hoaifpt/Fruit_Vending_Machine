@@ -18,7 +18,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @Component
 @RequiredArgsConstructor
 public class MediaAudit {
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter writer;
     private final UserRepository users;
 
     public static UUID actorId() {
@@ -33,22 +33,8 @@ public class MediaAudit {
                 .put("height", media.getHeight()).put("sha256", media.getSha256());
     }
 
+    /** Issue #137: through AuditWriter, with the current user (required) and address. */
     public void write(String action, String entityType, UUID entityId, JsonNode before, JsonNode after) {
-        var row = new AuditLog();
-        row.setUser(users.getReferenceById(actorId()));
-        row.setAction(action);
-        row.setEntityType(entityType);
-        row.setEntityId(entityId);
-        row.setOldValue(before);
-        row.setNewValue(after);
-        row.setIpAddress(clientIp());
-        audits.save(row);
-    }
-
-    private static String clientIp() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
-        String address = attributes.getRequest().getRemoteAddr();
-        if (address == null || address.isBlank()) return null;
-        return address.length() > 45 ? address.substring(0, 45) : address;
+        writer.writeAs(users.getReferenceById(actorId()), action, entityType, entityId, before, after, true);
     }
 }

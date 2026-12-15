@@ -10,6 +10,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fruitmachine.backend.audit.service.AuditActions;
+import com.fruitmachine.backend.audit.service.AuditWriter;
 import com.fruitmachine.backend.alert.entity.Alert;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.alert.enums.AlertStatus;
@@ -121,6 +123,7 @@ public class WorkOrderService {
     private final EntityManager entityManager;
     private final ObjectMapper json;
     private final Clock clock;
+    private final AuditWriter auditWriter;
 
     // ---- creation ----
 
@@ -947,6 +950,130 @@ public class WorkOrderService {
         event.setDetails(details);
         history.save(event);
         history.flush();
+        audit(order, type, before, after, actor, note, details);
+    }
+
+    /**
+     * Issue #137: the audit_logs row of an action on the work order or one of its tasks, in the same transaction as its history row. Small
+     * snapshots only (ids, codes, statuses, counts; text cut to 200 characters; photos by media id). Notes, photos, checklist ticks and overdue
+     * reminders are not audited (the work order history keeps them). {@code actor} null: the system.
+     */
+    private void audit(WorkOrder order, WorkOrderEventType type, WorkOrderStatus before, WorkOrderStatus after, User actor, String note, JsonNode details) {
+        JsonNode d = details == null ? JsonNodeFactory.instance.objectNode() : details;
+        ObjectNode from = JsonNodeFactory.instance.objectNode(), to = JsonNodeFactory.instance.objectNode();
+        String action;
+        String entityType = AuditActions.WORK_ORDER;
+        UUID entityId = order.getId();
+        switch (type) {
+            case CREATED -> {
+                action = AuditActions.WORK_ORDER_CREATED;
+                from = null;
+                to.put("code", order.getCode()).put("type", order.getType().name()).put("source", order.getSource().name())
+                        .put("machineId", order.getMachineId().toString()).put("priority", order.getPriority().name())
+                        .put("assigneeId", order.getAssignee() == null ? null : order.getAssignee().getId().toString())
+                        .put("dueAt", order.getDueAt() == null ? null : order.getDueAt().toString()).put("status", after.name());
+            }
+            case UPDATED -> {
+                if (d.has("taskId")) {
+                    action = AuditActions.WORK_ORDER_TASK_UPDATED;
+                    entityType = AuditActions.WORK_ORDER_TASK;
+                    entityId = UUID.fromString(d.path("taskId").asText());
+                    task(d, to);
+                    from.put("instructions", AuditWriter.text(d.path("from").isNull() ? null : d.path("from").asText(null)));
+                    to.put("instructions", AuditWriter.text(d.path("to").isNull() ? null : d.path("to").asText(null)));
+                } else if (d.has("linkedAlertId")) {
+                    action = AuditActions.WORK_ORDER_ALERT_LINKED;
+                    from = null;
+                    to.put("alertId", d.path("linkedAlertId").asText());
+                } else if (d.has("unlinkedAlertId")) {
+                    action = AuditActions.WORK_ORDER_ALERT_UNLINKED;
+                    from.put("alertId", d.path("unlinkedAlertId").asText());
+                    to = null;
+                } else {
+                    action = AuditActions.WORK_ORDER_UPDATED;
+                    var fields = d.fields();
+                    while (fields.hasNext()) {
+                        var field = fields.next();
+                        JsonNode value = field.getValue();
+                        if (value.isObject() && value.has("to")) {
+                            from.put(field.getKey(), AuditWriter.text(value.path("from").isNull() ? null : value.path("from").asText(null)));
+                            to.put(field.getKey(), AuditWriter.text(value.path("to").isNull() ? null : value.path("to").asText(null)));
+                        } else if (value.isArray()) {
+                            to.put(field.getKey(), value.size());
+                        } else {
+                            to.put(field.getKey(), AuditWriter.text(value.isNull() ? null : value.asText()));
+                        }
+                    }
+                }
+            }
+            case ASSIGNED, UNASSIGNED -> {
+                action = type == WorkOrderEventType.ASSIGNED ? AuditActions.WORK_ORDER_ASSIGNED : AuditActions.WORK_ORDER_UNASSIGNED;
+                from.put("status", before == null ? null : before.name());
+                to.put("status", after.name()).put("assigneeId", order.getAssignee() == null ? null : order.getAssignee().getId().toString());
+            }
+            case ACCEPTED, DECLINED, CANCELLED -> {
+                action = type == WorkOrderEventType.ACCEPTED ? AuditActions.WORK_ORDER_ACCEPTED
+                        : type == WorkOrderEventType.DECLINED ? AuditActions.WORK_ORDER_DECLINED : AuditActions.WORK_ORDER_CANCELLED;
+                from.put("status", before == null ? null : before.name());
+                to.put("status", after.name());
+                if (type != WorkOrderEventType.ACCEPTED) to.put("reason", AuditWriter.text(note));
+            }
+            case CHECKED_IN -> {
+                action = AuditActions.WORK_ORDER_CHECKED_IN;
+                from.put("status", before == null ? null : before.name());
+                to.put("status", after.name()).put("machineStatus", d.path("machineStatus").asText(null)).put("stopMachine", d.path("stopMachine").asBoolean())
+                        .put("photoMediaId", d.path("mediaId").asText(null));
+            }
+            case CHECKED_OUT -> {
+                action = AuditActions.WORK_ORDER_CHECKED_OUT;
+                from.put("status", before == null ? null : before.name());
+                to.put("status", after.name()).put("machineActivated", d.path("machineActivated").asBoolean());
+                var photos = to.putArray("photoMediaIds");
+                if (d.path("attachments").isArray()) d.path("attachments").forEach(a -> photos.add(a.path("mediaId").asText()));
+                else if (d.has("mediaId")) photos.add(d.path("mediaId").asText());
+                to.set("resolvedAlertIds", d.path("resolvedAlertIds").isArray() ? d.path("resolvedAlertIds").deepCopy() : JsonNodeFactory.instance.arrayNode());
+                int variances = 0;
+                for (JsonNode line : d.path("restock").path("lines")) if (line.path("variance").asInt() != 0) variances++;
+                to.put("varianceLines", variances);
+            }
+            case TASK_ADDED, TASK_REMOVED, TASK_DONE, TASK_SKIPPED, TASK_REOPENED, TASK_INSPECTED, TASK_RESULT -> {
+                if (!d.has("taskId")) return;
+                entityType = AuditActions.WORK_ORDER_TASK;
+                entityId = UUID.fromString(d.path("taskId").asText());
+                action = switch (type) {
+                    case TASK_ADDED -> AuditActions.WORK_ORDER_TASK_ADDED;
+                    case TASK_REMOVED -> AuditActions.WORK_ORDER_TASK_DELETED;
+                    case TASK_DONE -> AuditActions.WORK_ORDER_TASK_DONE;
+                    case TASK_SKIPPED -> AuditActions.WORK_ORDER_TASK_SKIPPED;
+                    case TASK_REOPENED -> AuditActions.WORK_ORDER_TASK_REOPENED;
+                    case TASK_INSPECTED -> AuditActions.WORK_ORDER_TASK_INSPECTED;
+                    default -> AuditActions.WORK_ORDER_TASK_RESULT;
+                };
+                task(d, to);
+                to.put("workOrderId", order.getId().toString());
+                switch (type) {
+                    case TASK_ADDED -> { from = null; to.put("status", "OPEN"); }
+                    case TASK_REMOVED -> { from = to; to = null; }
+                    case TASK_DONE -> to.put("status", "DONE").put("automatic", d.path("automatic").asBoolean());
+                    case TASK_SKIPPED -> to.put("status", "SKIPPED").put("reason", AuditWriter.text(note));
+                    case TASK_REOPENED -> to.put("status", "OPEN");
+                    case TASK_INSPECTED -> to.put("inspectedCount", d.path("count").asInt()).put("note", AuditWriter.text(note));
+                    default -> to.put("status", "DONE").put("expectedCount", d.path("expected").asInt()).put("reportedCount", d.path("reported").asInt())
+                            .put("note", AuditWriter.text(note)).put("countMismatch", d.path("countMismatch").asBoolean());
+                }
+                if (from != null && from.isEmpty()) from = null;
+            }
+            default -> {
+                return;
+            }
+        }
+        auditWriter.writeAs(actor, action, entityType, entityId, from, to, actor != null);
+    }
+
+    /** The task's identity in a snapshot. */
+    private static void task(JsonNode details, ObjectNode into) {
+        into.put("slotCode", details.path("slotCode").asText(null)).put("type", details.path("type").asText(null))
+                .put("reasonHint", details.path("reasonHint").isNull() ? null : details.path("reasonHint").asText(null));
     }
 
     private void notice(WorkOrder order, WorkOrderNotice.Kind kind, User actor) {

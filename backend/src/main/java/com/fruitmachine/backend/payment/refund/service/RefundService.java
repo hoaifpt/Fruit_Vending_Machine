@@ -80,7 +80,7 @@ public class RefundService {
     private final WorkOrderRepository workOrders;
     private final WorkOrderService workOrderService;
     private final UserRepository users;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final PaymentMapper mapper;
     private final EntityManager entityManager;
     private final Clock clock;
@@ -181,15 +181,7 @@ public class RefundService {
         ObjectNode after = factory.objectNode().put("paymentStatus", payment.getStatus().name()).put("orderStatus", order.getStatus().name())
                 .put("reason", payment.getRefundReason().name()).put("transferReference", payment.getRefundTransferRef())
                 .put("amount", payment.getAmount().toPlainString()).put("orderCode", order.getOrderCode());
-        var row = new AuditLog();
-        row.setUser(actor);
-        row.setAction(AUDIT_ACTION);
-        row.setEntityType("Payment");
-        row.setEntityId(payment.getId());
-        row.setOldValue(before);
-        row.setNewValue(after);
-        row.setIpAddress(clientIp());
-        audits.save(row);
+        auditWriter.writeAs(actor, AUDIT_ACTION, "Payment", payment.getId(), before, after, true);
     }
 
     private static ConflictException transferReferenceUsed() {

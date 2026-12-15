@@ -251,6 +251,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Đơn hàng: Staff chỉ liệt kê `GET /orders?machineId=…&status=DISPENSE_FAILED` của máy trong phạm vi (khác → 403 `ORDER_SCOPE_RESTRICTED`) và xem
   chi tiết đơn kẹt của máy đó hoặc đơn mình đã giao tay (khác → 404). Migration V47: STAFF bỏ quyền `INVENTORY_WRITE`.
 
+## Nhật ký thao tác đầy đủ hơn — Issue #137 (X6d)
+
+- Thêm vào `audit_logs` (màn "Nhật ký thao tác"): tạo / sửa / đổi trạng thái sản phẩm, tạo lô, vòng đời phiếu công việc (tạo, sửa, giao, bỏ giao,
+  nhận, từ chối, check-in, check-out, huỷ, gắn / gỡ cảnh báo), task theo cột, dòng nạp hàng, xác nhận / xử lý cảnh báo bằng tay.
+- Mỗi thao tác một dòng, cùng transaction với thay đổi: người làm (null = hệ thống), mã thao tác, đối tượng, ảnh chụp trước / sau ngắn (không URL,
+  không thông tin ngân hàng, chữ dài cắt 200 ký tự), IP. Danh sách mã: schema `AuditAction` / `AuditEntityType` trong `api.yaml`.
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

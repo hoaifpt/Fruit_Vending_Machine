@@ -1,3 +1,15 @@
+# Chat handoff - Issue #137, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/137, audit log entries (X6d).
+Branch feature/137-audit-log-entries from origin/dev 619abf4. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1058 tests, 0 failures (new AuditTrailIntegrationTest, 5 tests). The product tests clean audit_logs before users in their setup (product audit rows reference the admin). api.yaml synced: AuditAction and AuditEntityType schemas (enumAsRef). An earlier run had one failure in the known event-order flake (events with the same created_at), not seen in the final run.
+Checkboxes of #137 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #136, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

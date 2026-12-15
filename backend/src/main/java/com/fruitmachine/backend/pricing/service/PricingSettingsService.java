@@ -41,7 +41,7 @@ public class PricingSettingsService {
     public static final String AUDIT_ENTITY = "PRICING_SETTINGS";
 
     private final PricingSettingsRepository settings;
-    private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final UserRepository users;
     private final BusinessCalendar calendar;
     private final ObjectMapper json;
@@ -83,15 +83,7 @@ public class PricingSettingsService {
         row.setUpdatedBy(actor);
         settings.flush();
 
-        var audit = new AuditLog();
-        audit.setUser(actor);
-        audit.setAction(AUDIT_ACTION);
-        audit.setEntityType(AUDIT_ENTITY);
-        audit.setEntityId(row.getId());
-        audit.setOldValue(before);
-        audit.setNewValue(values(enabled, percent));
-        audit.setIpAddress(clientIp());
-        audits.save(audit);
+        auditWriter.writeAs(actor, AUDIT_ACTION, AUDIT_ENTITY, row.getId(), before, values(enabled, percent), true);
         return response(settings.findCurrent().orElseThrow());
     }
 

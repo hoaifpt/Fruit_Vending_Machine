@@ -107,6 +107,7 @@ public class DispenseService {
     private final MachineCommandLockRepository machineLock;
     private final MachineService machineService;
     private final AuditLogRepository audits;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final MachineCommandGateway gateway;
     private final MaintenanceCommandRepository maintenanceCommands;
     private final com.fruitmachine.backend.machine.repository.MachineSlotRepository machineSlots;
@@ -434,20 +435,15 @@ public class DispenseService {
     }
 
     private void audit(String action, DispenseCommand command, Order order, InventoryItem bowl) {
-        var row = new AuditLog();
         // user stays NULL: the machine reported this, no user acted.
-        row.setAction(action);
-        row.setEntityType("DispenseCommand");
-        row.setEntityId(command.getId());
-        row.setNewValue(JsonNodeFactory.instance.objectNode()
+        auditWriter.writeAs(null, action, "DispenseCommand", command.getId(), null, JsonNodeFactory.instance.objectNode()
                 .put("commandCode", command.getCommandCode())
                 .put("commandStatus", command.getStatus().name())
                 .put("failureReason", command.getFailureReason())
                 .put("orderId", order.getId().toString())
                 .put("orderStatus", order.getStatus().name())
                 .put("inventoryItemId", bowl.getId().toString())
-                .put("inventoryStatus", bowl.getStatus().name()));
-        audits.save(row);
+                .put("inventoryStatus", bowl.getStatus().name()), false);
     }
 
     private void append(InventoryItem bowl, Order order, InventoryTransactionType type, String reason, InventoryStatus before, InventoryStatus after) {
