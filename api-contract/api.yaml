@@ -9784,7 +9784,7 @@ paths:
       "tags":
         - "Maintenance Plans"
       "summary": "Create the plan's work order now"
-      "description": "MAINTENANCE_PLAN_MANAGE. The current occurrence regardless of lead days. 409 MAINTENANCE_PLAN_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER, OCCURRENCE_ALREADY_GENERATED or MACHINE_INACTIVE."
+      "description": "MAINTENANCE_PLAN_MANAGE. The current occurrence regardless of lead days. 409 MAINTENANCE_PLAN_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER, OCCURRENCE_ALREADY_GENERATED (a work order of the occurrence that is not CANCELLED) or MACHINE_INACTIVE. Issue #134: an occurrence whose work order was cancelled (lastGenerationNote OCCURRENCE_CANCELLED) is generated again, for the same scheduledFor."
       "operationId": "generateMaintenancePlanWorkOrder"
       "parameters":
         -
@@ -11111,7 +11111,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Resolve a report"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution FIXED, NO_ACTION_NEEDED or REFUNDED; RESOLVED is final (409 REPORT_ALREADY_CLOSED). Audited. Recording a refund for the order (POST /payments/{id}/refund) resolves its open reports as REFUNDED automatically."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution FIXED or NO_ACTION_NEEDED (issue #134: REFUNDED is 400 fieldErrors.resolution, it is set only by a recorded refund, POST /customer-reports/{id}/confirm-refund). A report whose order failed to dispense, is paid and not refunded (and the bowl was not handed over) is 409 REFUND_REQUIRED. RESOLVED is final (409 REPORT_ALREADY_CLOSED). Audited. Recording a refund for the order (POST /payments/{id}/refund) resolves its open reports as REFUNDED automatically."
       "operationId": "resolveCustomerReport"
       "parameters":
         -
@@ -19839,13 +19839,14 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED (no work order). Null until the first attempt."
+          "description": "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED (no work order). Issue #134: OCCURRENCE_CANCELLED: the occurrence's work order was cancelled; nextDueDate is kept and the scheduled run does not generate it again: generate-now re-creates it, or move nextDueDate. Null until the first attempt."
           "enum":
             - "GENERATED"
             - "MACHINE_INACTIVE"
             - "PLAN_HAS_OPEN_WORK_ORDER"
             - "OCCURRENCE_ALREADY_GENERATED"
             - "ASSIGNEE_NOT_VALID"
+            - "OCCURRENCE_CANCELLED"
         "lastGenerationAt":
           "type":
             - "string"

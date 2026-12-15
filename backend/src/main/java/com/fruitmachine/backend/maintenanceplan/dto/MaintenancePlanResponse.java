@@ -30,9 +30,10 @@ public record MaintenancePlanResponse(UUID id, UUID machineId, String machineCod
                 + "business zone, or now when the occurrence is already due and has no work order yet; null for an inactive plan or while "
                 + "the occurrence's work order is unfinished.") Instant generationAt,
         @Schema(nullable = true, allowableValues = {"GENERATED", "MACHINE_INACTIVE", "PLAN_HAS_OPEN_WORK_ORDER", "OCCURRENCE_ALREADY_GENERATED",
-                "ASSIGNEE_NOT_VALID"}, description = "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; "
+                "ASSIGNEE_NOT_VALID", "OCCURRENCE_CANCELLED"}, description = "Issue #101: outcome of the last generation attempt of a due occurrence: GENERATED; "
                 + "ASSIGNEE_NOT_VALID (generated but unassigned); MACHINE_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER or OCCURRENCE_ALREADY_GENERATED "
-                + "(no work order). Null until the first attempt.") String lastGenerationNote,
+                + "(no work order). Issue #134: OCCURRENCE_CANCELLED: the occurrence's work order was cancelled; nextDueDate is kept and the scheduled "
+                + "run does not generate it again: generate-now re-creates it, or move nextDueDate. Null until the first attempt.") String lastGenerationNote,
         @Schema(nullable = true, description = "Issue #101: when lastGenerationNote was recorded.") Instant lastGenerationAt,
         @Schema(nullable = true, description = "Issue #101: the work order this request created (create, update, activate of a due plan); "
                 + "null otherwise and in every read.") PlanWorkOrder generatedWorkOrder,

@@ -1,36 +1,30 @@
-# Issue #132 — [BE] Only the Assignee Executes a Work Order (No Acting for the Assignee)
+# Issue #134 — [BE] Rules X5, X6a, X6c, X7: Cancelled Plan Occurrence, Incident Work Orders from Alerts, Refund-only "Refunded", Jam Uses the Lower Gate
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/132
-Branch: feature/132-assignee-only-executes (from origin/dev e22e474), in the backend folder (no worktree).
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/134
+Branch: feature/134-rules-x5-x6-x7 (from origin/dev 2fa7ea9), in the backend folder (no worktree).
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- `WorkOrderAccess.requireAssignee(order, actor)`: the assignee passes; a caller with WORK_ORDER_READ_ALL gets 403 NOT_ASSIGNEE
-  ("only the assignee {name} does this work; reassign the work order to yourself first"), anyone else 404 (reconcile: "Maintenance command not found").
-- Used by `WorkOrderService.requireExecutor` (lockForExecution / lockInProgress: attachments, checklist check, task inspection / result, restock
-  loads), `lockAsAssignee` (accept, decline, check-in, check-out), `WorkOrderTaskService.requireAssignee` (done / skip / reopen),
-  `ColumnOperationGuard.require` (column commands, removal by hand) and `MaintenanceCommandService.requireReconciler`. The WORK_ORDER_MANAGE
-  branch (`ColumnOperationGuard.mayOperate`) is removed.
-- Notes: `requireNoteAuthor` — the assignee or a WORK_ORDER_MANAGE holder.
-- `ForbiddenException` + handler: 403 with its own message (code first).
-- Unchanged: assign / unassign / cancel / PATCH / checklist before check-in (WORK_ORDER_MANAGE), RESET (MACHINE_RESET), reconcile of a command
-  without work order or of a DONE / CANCELLED one (legacy rule), reads.
-- Swagger texts and api.yaml; README, docs/machine-maintenance.md, .ai PROJECT / ARCHITECTURE.
+- V46 (DATABASE.md §49): occurrence unique index excludes CANCELLED; generation note OCCURRENCE_CANCELLED.
+- X5: MaintenancePlanWorkOrderListener.onCancelled keeps nextDueDate, records OCCURRENCE_CANCELLED (for = scheduledFor) and publishes
+  MaintenancePlanSkippedEvent; MaintenancePlanNotifier sends "Phiếu {code} của lịch … (kỳ …) đã bị hủy; bấm Tạo phiếu ngay …" once.
+  MaintenancePlanGenerator: OCCURRENCE_ALREADY_GENERATED counts non-cancelled work orders only; the scheduled run meeting a cancelled occurrence
+  records OCCURRENCE_CANCELLED quietly; generate-now creates it again. MaintenancePlanResponse allowableValues + OCCURRENCE_CANCELLED.
+- X6a: WorkOrderService.openForMachineStoppingAlert creates INCIDENT (source ALERT); dedupe on unfinished ALERT work orders of type INCIDENT or MAINTENANCE.
+- X6c: ReportResolution.RESOLVE = {FIXED, NO_ACTION_NEEDED}; resolve REFUNDED → 400 fieldErrors.resolution; report whose order is DISPENSE_FAILED,
+  paid (SUCCESS payment), not delivered manually → 409 REFUND_REQUIRED; reject unchanged; REFUNDED set by confirm-refund / RefundService.
+- X7: TaskScope.jamOnly; forCommand OPEN_UPPER / OPEN_ALL on a jam-only column → 409 JAM_LOWER_GATE_ONLY; task allowedOperations leave them out.
 
 ## Decisions / deviations
-- Accept and decline follow the same rule as check-in / check-out (403 NOT_ASSIGNEE for a visible caller), as "the assignee's own statements".
-- A previous Staff after reassignment cannot see the work order any more (STAFF has WORK_ORDER_READ_ASSIGNED only): 404. With WORK_ORDER_READ_ALL
-  (test role) they read it and get 403 NOT_ASSIGNEE — both covered by the test.
-- The 403 NOT_ASSIGNEE check comes before the work order's machine and status checks (a non-assignee learns nothing more).
-- backend/AGENTS.md has no BR-29 wording to change; the rule is in .ai/PROJECT.md and ARCHITECTURE.md, updated there.
-- Tests where the Admin removed bowls by hand under a Staff work order now reassign it to the Admin first (removal by hand is Admin-only since #124).
+- No alert text says "phiếu bảo trì" for alert work orders, so no text changed (the SYSTEM_CREATED notification shows the type).
+- The cancellation note is recorded even if the Administrator moved nextDueDate meanwhile (the note's date is the cancelled occurrence).
 
 ## Database impact
-None (no migration).
+V46__cancelled_occurrence.sql (index and CHECK replaced; no data change).
 
 ## Non-goals
-Frontend (buttons already removed on fix/checklist-phieu-tu-lich); apps/web/src/admin/tickets.ts comment on BR-29 is FE-owned.
+X4 Staff read scope, X6d audit entries, X1 lower gates; frontend.
 
 ## Status and verification
 See HANDOFF.md.

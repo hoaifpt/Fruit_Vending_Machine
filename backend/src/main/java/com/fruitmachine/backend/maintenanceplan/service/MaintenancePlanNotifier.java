@@ -30,6 +30,7 @@ public class MaintenancePlanNotifier {
 
     private final MaintenancePlanRepository plans;
     private final NotificationPublisher publisher;
+    private final com.fruitmachine.backend.workorder.repository.WorkOrderRepository workOrders;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -46,6 +47,17 @@ public class MaintenancePlanNotifier {
         if (plan == null) return;
         String machine = plan.getMachine().getCode();
         String occurrence = DATE.format(event.occurrence());
+        if (MaintenancePlanGenerator.OCCURRENCE_CANCELLED.equals(event.note())) {
+            // Issue #134 (X5): told once, at the cancellation; the scheduled run that meets the cancelled occurrence is quiet.
+            String code = event.workOrderId() == null ? "" : workOrders.findById(event.workOrderId()).map(w -> w.getCode() + " ").orElse("");
+            publisher.write(NotificationRequest.of(NotificationType.PLAN_SKIPPED, "Phiếu " + code + "của lịch “" + plan.getTitle() + "” đã bị hủy",
+                            "Phiếu " + code + "của lịch " + plan.getTitle() + " (kỳ " + occurrence + ", máy " + machine + ") đã bị hủy; bấm Tạo phiếu ngay để tạo lại "
+                                    + "hoặc sửa ngày bảo trì kế tiếp.")
+                    .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(AlertSeverity.WARNING).workOrder(event.workOrderId())
+                    .target(NotificationTargetType.MAINTENANCE_PLAN, plan.getId())
+                    .dedupe("PLAN_SKIPPED:" + plan.getId() + ":" + event.occurrence() + ":" + event.note() + ":" + event.workOrderId()));
+            return;
+        }
         // Issue #106: once per plan, occurrence and reason.
         publisher.write(NotificationRequest.of(NotificationType.PLAN_SKIPPED, "Lịch bảo trì “" + plan.getTitle() + "” không tạo được phiếu",
                         "Máy " + machine + ", lần " + occurrence + ": " + reason(event.note()))

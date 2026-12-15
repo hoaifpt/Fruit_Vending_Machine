@@ -696,3 +696,10 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `maintenance_plans.repeat_unit` VARCHAR(16), CHECK DAILY / WEEKLY / MONTHLY / YEARLY or null. With a unit interval_days holds 1 / 7 / 30 / 365 for older
   readers; the next due date is computed by PlanSchedule (plusDays / Weeks / Months / Years). Existing plans stay null (every interval_days).
 - `ix_inventory_items_batch_status (batch_id, status)` for GET /api/v1/inventory/batch-stock (grouped in SQL, paged with LIMIT / OFFSET).
+
+## 49. Issue #134 — V46 cancelled plan occurrence
+
+- `uq_work_orders_plan_occurrence (maintenance_plan_id, scheduled_for)` now `WHERE maintenance_plan_id IS NOT NULL AND status <> 'CANCELLED'`: a cancelled
+  work order no longer holds its occurrence, so generate-now can create the occurrence again (same scheduled_for). `uq_work_orders_plan_open` is unchanged.
+- `ck_maintenance_plans_generation_note` adds OCCURRENCE_CANCELLED (written when a plan work order is cancelled, and by the scheduled run that meets a
+  cancelled occurrence). `ck_maintenance_plans_generation_state` (note, at, for together) is unchanged.

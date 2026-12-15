@@ -49,6 +49,11 @@ public class MaintenancePlanGenerator {
     public static final String GENERATED = "GENERATED";
     public static final String ASSIGNEE_NOT_VALID = "ASSIGNEE_NOT_VALID";
     /**
+     * Issue #134 (X5): the occurrence's work order was cancelled. The plan keeps its date; the scheduled run does not generate it again (the
+     * managers were told at the cancellation), generate-now does.
+     */
+    public static final String OCCURRENCE_CANCELLED = "OCCURRENCE_CANCELLED";
+    /**
      * Notes announced to the managers as PLAN_SKIPPED (once per occurrence). ASSIGNEE_NOT_VALID is not: its work order is announced
      * to them as SYSTEM_CREATED, with the reason (WorkOrderNotifier), so they are told once.
      */
@@ -85,6 +90,8 @@ public class MaintenancePlanGenerator {
         if (!isDue(plan.getNextDueDate(), plan.getLeadDays(), today)) return Generation.of(Result.NOT_DUE);
         if (currentOccurrenceInProgress(plan)) return Generation.of(Result.SKIPPED);
         String reason = blocked(plan);
+        if (reason == null && workOrders.existsByMaintenancePlanIdAndScheduledForAndStatus(plan.getId(), plan.getNextDueDate(), WorkOrderStatus.CANCELLED))
+            reason = OCCURRENCE_CANCELLED;
         if (reason != null) {
             record(plan, reason, null);
             return Generation.of(Result.SKIPPED);
@@ -92,7 +99,7 @@ public class MaintenancePlanGenerator {
         return new Generation(Result.CREATED, create(plan));
     }
 
-    /** generate-now: the current occurrence regardless of lead days; the caller's transaction; refusals are 409. */
+    /** generate-now: the current occurrence regardless of lead days, also a cancelled one (issue #134); the caller's transaction; refusals are 409. */
     @Transactional(propagation = Propagation.MANDATORY)
     public WorkOrder generateNow(MaintenancePlan plan) {
         if (!plan.isActive()) throw new ConflictException(PLAN_INACTIVE + ": activate the plan first");
@@ -128,7 +135,8 @@ public class MaintenancePlanGenerator {
     private String blocked(MaintenancePlan plan) {
         if (machines.findById(plan.getMachineId()).map(m -> m.getStatus() == MachineStatus.INACTIVE).orElse(true)) return MACHINE_INACTIVE;
         if (workOrders.existsByMaintenancePlanIdAndStatusIn(plan.getId(), WorkOrderStatus.UNFINISHED)) return PLAN_HAS_OPEN_WORK_ORDER;
-        if (workOrders.existsByMaintenancePlanIdAndScheduledFor(plan.getId(), plan.getNextDueDate())) return OCCURRENCE_EXISTS;
+        // Issue #134: a cancelled work order no longer holds the occurrence.
+        if (workOrders.existsByMaintenancePlanIdAndScheduledForAndStatusNot(plan.getId(), plan.getNextDueDate(), WorkOrderStatus.CANCELLED)) return OCCURRENCE_EXISTS;
         return null;
     }
 

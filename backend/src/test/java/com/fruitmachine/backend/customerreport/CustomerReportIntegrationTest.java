@@ -756,10 +756,13 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
                     .path("message").asText()).startsWith("REPORT_IS_FOLLOW_UP");
         fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/review", null, admin.token(), 200);
         assertThat(column(second, "status")).isEqualTo("IN_REVIEW");
-        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/resolve", Map.of("resolution", "FIXED", "note", "Đã đổi"), admin.token(), 200);
+        // Issue #134 (X6c): the order failed to dispense and is paid: closing it as fixed waits for the refund; rejecting decides all of them.
+        assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + parent + "/resolve", Map.of("resolution", "FIXED", "note", "Đã đổi"), admin.token(), 409)
+                .path("message").asText()).startsWith("REFUND_REQUIRED");
+        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/reject", Map.of("resolution", "DUPLICATE", "note", "Đã xử lý ở kênh khác"), admin.token(), 200);
         for (String code : List.of(first, second, third)) {
-            assertThat(column(code, "status")).isEqualTo("RESOLVED");
-            assertThat(column(code, "resolution")).isEqualTo("FIXED");
+            assertThat(column(code, "status")).isEqualTo("REJECTED");
+            assertThat(column(code, "resolution")).isEqualTo("DUPLICATE");
         }
         // Closed: the next submission is a report of its own, and a refund closes it with its follow-up.
         limiter.reset();

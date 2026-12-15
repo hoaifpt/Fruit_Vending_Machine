@@ -215,8 +215,8 @@ public class WorkOrderService {
 
     /**
      * A new alert whose problem put the machine in MAINTENANCE (e.g. a bowl stuck after NO_BOWL_DETECTED) gets a work order without
-     * waiting for an Admin. It joins the machine's open ALERT maintenance work order (OPEN, ASSIGNED, ACCEPTED,
-     * IN_PROGRESS) with a system note; otherwise a new one is created by the system
+     * waiting for an Admin. It joins the machine's open ALERT work order (INCIDENT, or MAINTENANCE created before issue #134; OPEN, ASSIGNED,
+     * ACCEPTED, IN_PROGRESS) with a system note; otherwise a new INCIDENT work order (issue #134, X6a) is created by the system
      * (created_by NULL, unassigned, priority from the severity, announced to every WORK_ORDER_MANAGE holder). The alert stays OPEN.
      * Runs after the alert committed, in its own transaction; the Machine row lock serialises alerts of one machine.
      *
@@ -228,7 +228,8 @@ public class WorkOrderService {
         if (machineId == null || machines.findForUpdateById(machineId).isEmpty()) return Optional.empty();
         Alert alert = alerts.findForUpdateById(alertId).orElseThrow();
         if (alert.getStatus() == AlertStatus.RESOLVED || !links.findActiveLinks(List.of(alertId)).isEmpty()) return Optional.empty();
-        List<WorkOrder> open = workOrders.findOpenForMachine(machineId, WorkOrderType.MAINTENANCE, WorkOrderSource.ALERT, WorkOrderStatus.DUE_TRACKED);
+        List<WorkOrder> open = workOrders.findOpenForMachine(machineId, List.of(WorkOrderType.INCIDENT, WorkOrderType.MAINTENANCE), WorkOrderSource.ALERT,
+                WorkOrderStatus.DUE_TRACKED);
         if (!open.isEmpty()) {
             WorkOrder order = workOrders.findForUpdateById(open.get(0).getId()).orElseThrow();
             link(order, alert);
@@ -245,7 +246,7 @@ public class WorkOrderService {
             log.info("Alert {} linked to open work order {} of machine {}", alertId, order.getCode(), machineId);
             return Optional.of(order);
         }
-        return Optional.of(createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.ALERT, machineId, truncate(alert.getTitle(), 200),
+        return Optional.of(createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.ALERT, machineId, truncate(alert.getTitle(), 200),
                 alert.getMessage(), WorkOrderPriority.of(alert.getSeverity()), null, List.of(alertId)));
     }
 

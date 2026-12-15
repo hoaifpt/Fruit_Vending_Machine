@@ -188,7 +188,8 @@ public class MaintenancePlanController {
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
     @Operation(operationId = "generateMaintenancePlanWorkOrder", summary = "Create the plan's work order now",
             description = "MAINTENANCE_PLAN_MANAGE. The current occurrence regardless of lead days. 409 MAINTENANCE_PLAN_INACTIVE, PLAN_HAS_OPEN_WORK_ORDER, "
-                    + "OCCURRENCE_ALREADY_GENERATED or MACHINE_INACTIVE.")
+                    + "OCCURRENCE_ALREADY_GENERATED (a work order of the occurrence that is not CANCELLED) or MACHINE_INACTIVE. Issue #134: an occurrence "
+                    + "whose work order was cancelled (lastGenerationNote OCCURRENCE_CANCELLED) is generated again, for the same scheduledFor.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Work order created"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Plan not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

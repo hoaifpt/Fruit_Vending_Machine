@@ -158,7 +158,9 @@ public class CustomerReportController {
     @PostMapping(path = "/api/v1/customer-reports/{id}/resolve", consumes = "application/json", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "resolveCustomerReport", summary = "Resolve a report",
-            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution FIXED, NO_ACTION_NEEDED or REFUNDED; RESOLVED is final (409 REPORT_ALREADY_CLOSED). Audited. "
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution FIXED or NO_ACTION_NEEDED (issue #134: REFUNDED is 400 fieldErrors.resolution, it is set "
+                    + "only by a recorded refund, POST /customer-reports/{id}/confirm-refund). A report whose order failed to dispense, is paid and not refunded "
+                    + "(and the bowl was not handed over) is 409 REFUND_REQUIRED. RESOLVED is final (409 REPORT_ALREADY_CLOSED). Audited. "
                     + "Recording a refund for the order (POST /payments/{id}/refund) resolves its open reports as REFUNDED automatically.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),

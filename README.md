@@ -236,6 +236,14 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Muốn làm tiếp: Admin tự giao lại cho mình (`POST /work-orders/{id}/assign`, IN_PROGRESS giữ nguyên). Ghi chú, giao, huỷ, sửa, checklist
   trước check-in vẫn là của Admin. Thay cho quy tắc #104 (BR-29) "quản lý được làm thay".
 
+## Quy tắc X5, X6a, X6c, X7 — Issue #134
+
+- **X5:** huỷ phiếu sinh từ lịch bảo trì không dời ngày của lịch; lịch ghi `lastGenerationNote = OCCURRENCE_CANCELLED` và báo Admin một lần.
+  Lịch chạy tự động không tạo lại; Admin bấm "Tạo phiếu ngay" (`POST /maintenance-plans/{id}/generate-now`) hoặc sửa ngày. Migration V46.
+- **X6a:** cảnh báo làm máy dừng tạo phiếu **INCIDENT** (nguồn ALERT), không còn MAINTENANCE; máy đã có phiếu ALERT chưa xong (INCIDENT hoặc MAINTENANCE cũ) thì gắn vào phiếu đó.
+- **X6c:** "Đã hoàn tiền" chỉ do ghi nhận hoàn tiền: `resolve` với `REFUNDED` → 400; đơn lỗi nhả hàng đã thanh toán chưa hoàn → `FIXED` / `NO_ACTION_NEEDED` → 409 `REFUND_REQUIRED`.
+- **X7:** ngăn chỉ có việc rút hộp kẹt không mở cửa trên (409 `JAM_LOWER_GATE_ONLY`).
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận
