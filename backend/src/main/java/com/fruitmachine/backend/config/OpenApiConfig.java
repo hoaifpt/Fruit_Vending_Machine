@@ -919,4 +919,10 @@ public class OpenApiConfig {
                         .description("Machine-bound kiosk key (fvk_<prefix>_<secret>), obtained by pairing (POST /api/v1/public/kiosk-pairings with a one-time code) "
                                 + "or issued by an ADMIN. Store it on the device; never embed it in a build. Not a user JWT.")));
     }
+
+    /** Issue #147: last bean of the class, so it runs after the example customizers above (springdoc applies them in registration order). */
+    @Bean
+    public OpenApiCustomizer errorContract() {
+        return ErrorContractOpenApi.customizer();
+    }
 }

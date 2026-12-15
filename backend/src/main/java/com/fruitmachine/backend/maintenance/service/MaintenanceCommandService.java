@@ -292,7 +292,9 @@ public class MaintenanceCommandService {
             } else if (wanted.removedCount() != null && wanted.removedCount() > 0) {
                 long stock = items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.REMOVABLE);
                 if (wanted.removedCount() > stock)
-                    throw conflict(REMOVED_COUNT_EXCEEDS_STOCK, "column " + slot.getSlotCode() + " holds " + stock + " bowl(s) that can be taken out");
+                    throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.REMOVED_COUNT_EXCEEDS_STOCK,
+                            Map.of("slotCode", slot.getSlotCode(), "stock", stock),
+                            REMOVED_COUNT_EXCEEDS_STOCK + ": column " + slot.getSlotCode() + " holds " + stock + " bowl(s) that can be taken out");
                 if (legacy && wanted.reason() == null) throw new BadRequestException("reason is required for a work order started before tasks existed");
                 reason = wanted.reason() != null ? wanted.reason() : TaskScope.defaultReason(workOrder, used);
             } else if (!wanted.loads().isEmpty()) {

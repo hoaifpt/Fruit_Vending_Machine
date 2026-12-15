@@ -137,11 +137,11 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         long before = count("SELECT count(*) FROM customer_reports");
         for (String type : List.of("PAID_NOT_RECEIVED", "WRONG_ITEM", "SPOILED_FRUIT"))
             assertThat(refused(token, "type", type).path("message").asText()).startsWith("REPORT_TYPE_NOT_ALLOWED");
-        assertThat(refused(token, "description", "   ").path("fieldErrors").has("description")).isTrue();
-        assertThat(refused(token, "description", "x".repeat(1001)).path("fieldErrors").has("description")).isTrue();
-        assertThat(refused(token, "contactPhone", "12345").path("fieldErrors").has("contactPhone")).isTrue();
-        assertThat(refused(token, "contactEmail", "not-an-email").path("fieldErrors").has("contactEmail")).isTrue();
-        assertThat(refused(token, "consent", false).path("fieldErrors").has("consent")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused(token, "description", "   ")).has("description")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused(token, "description", "x".repeat(1001))).has("description")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused(token, "contactPhone", "12345")).has("contactPhone")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused(token, "contactEmail", "not-an-email")).has("contactEmail")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused(token, "consent", false)).has("consent")).isTrue();
         refused(token, "bankName", "Vietcombank");
         refused(token, "type", "REFUND_ME");
         refused(token, "type", "PRODUCT_QUALITY");
@@ -532,7 +532,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "FIXED", "note", "x"), admin.token(), 400);
         // Issue #114: a rejection says why.
         for (Map<String, Object> silent : List.<Map<String, Object>>of(Map.of("resolution", "DUPLICATE"), Map.of("resolution", "DUPLICATE", "note", "  ")))
-            assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", silent, admin.token(), 400).path("fieldErrors").has("note")).isTrue();
+            assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", silent, admin.token(), 400)).has("note")).isTrue();
         JsonNode rejected = fixtures.api("POST", "/api/v1/customer-reports/" + reportId(second) + "/reject", Map.of("resolution", "DUPLICATE", "note", "Trùng"), admin.token(), 200);
         assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
         fixtures.response("POST", "/api/v1/customer-reports/" + UUID.randomUUID() + "/review", null, admin.token(), 404);

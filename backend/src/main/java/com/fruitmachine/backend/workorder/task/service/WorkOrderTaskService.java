@@ -335,7 +335,8 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         MachineSlot slot = slots.findById(task.getSlotId()).orElseThrow();
         long free = Math.max(0, slot.getCapacity() - items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL));
         if (needed > free)
-            throw conflict(LINE_EXCEEDS_FREE_SPACE, "giảm số nạp của ngăn " + slot.getSlotCode() + " xuống " + free + " trước khi bỏ việc xả cột"
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.LINE_EXCEEDS_FREE_SPACE, Map.of("slotCode", slot.getSlotCode(), "free", free),
+                    LINE_EXCEEDS_FREE_SPACE + ": giảm số nạp của ngăn " + slot.getSlotCode() + " xuống " + free + " trước khi bỏ việc xả cột"
                     + " (Staff: báo Admin sửa phiếu nạp hàng)");
     }
 
@@ -564,7 +565,9 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             throw conflict(RESULT_NOT_NEEDED, "only REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN take a result (task is " + task.getType() + ")");
         if (task.awaitsInspection())
             throw conflict(TaskScope.INSPECTION_REQUIRED, "record the damaged bowls first (POST .../tasks/" + task.getId() + "/inspection)");
-        if (slot.anyGateOpen()) throw conflict(COLUMN_OPEN, "close the gates of column " + slot.describeGates() + " first");
+        if (slot.anyGateOpen())
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.COLUMN_OPEN, Map.of("slotCode", slot.getSlotCode(), "gates", slot.describeGates()),
+                    COLUMN_OPEN + ": close the gates of column " + slot.describeGates() + " first");
         if (commands.existsByMachineIdAndStatusIn(machineId, MaintenanceCommandStatus.UNFINISHED))
             throw conflict(MACHINE_COMMAND_IN_PROGRESS, "a maintenance command of this machine is not finished");
         Instant now = now();

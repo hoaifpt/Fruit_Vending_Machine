@@ -66,10 +66,13 @@ public class InventoryService {
         var machine = machines.findForUpdateById(machineId).orElseThrow(() -> missing("Machine"));
         var slot = slots.findForUpdateById(request.slotId()).orElseThrow(() -> missing("Machine slot"));
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException("Product must be ACTIVE");
-        if (!batch.getExpiresAt().isAfter(now)) throw new ConflictException("Batch is expired");
-        if (machine.getStatus() == MachineStatus.INACTIVE) throw new ConflictException("Machine must be ACTIVE or MAINTENANCE for loading");
-        if (slot.getStatus() != SlotStatus.ACTIVE) throw new ConflictException("Slot must be ACTIVE for loading");
+        // Issue #147: codes for the frontend's sentences.
+        if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.PRODUCT_INACTIVE, Map.of(), "Product must be ACTIVE");
+        if (!batch.getExpiresAt().isAfter(now))
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.BATCH_EXPIRED, Map.of("expiresAt", batch.getExpiresAt().toString()), "Batch is expired");
+        if (machine.getStatus() == MachineStatus.INACTIVE)
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.MACHINE_INACTIVE, Map.of(), "Machine must be ACTIVE or MAINTENANCE for loading");
+        if (slot.getStatus() != SlotStatus.ACTIVE) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.SLOT_INACTIVE, Map.of(), "Slot must be ACTIVE for loading");
         User actor = actor(); UUID operation = UUID.randomUUID();
         var loaded = loader.load(batch, slot, machineId, request.quantity(), actor, operation, null, now, false);
         var window = discountWindow(now);

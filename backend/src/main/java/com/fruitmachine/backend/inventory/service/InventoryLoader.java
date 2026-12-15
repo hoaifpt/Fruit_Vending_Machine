@@ -61,6 +61,17 @@ public class InventoryLoader {
         return Optional.empty();
     }
 
+    /** Issue #147: the loading conflict with the numbers of its sentence. */
+    private ConflictException conflict(String problem, ProductBatch batch, MachineSlot slot, int quantity) {
+        if (problem.startsWith(SLOT_CAPACITY_EXCEEDED + ":"))
+            return new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.SLOT_CAPACITY_EXCEEDED, java.util.Map.of("capacity", slot.getCapacity(),
+                    "physical", items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL), "requested", quantity), problem);
+        if (problem.startsWith(BATCH_QUANTITY_EXCEEDED + ":"))
+            return new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.BATCH_QUANTITY_EXCEEDED,
+                    java.util.Map.of("remaining", Math.max(0, batch.getQuantity() - items.countByBatchId(batch.getId()))), problem);
+        return new ConflictException(problem);
+    }
+
     /**
      * @param strictOrder give each bowl its own loaded_at (now + i microseconds), so the column's FIFO order is the loading order and
      *                    never a UUID tie-break
@@ -68,7 +79,7 @@ public class InventoryLoader {
     @Transactional(propagation = Propagation.MANDATORY)
     public List<InventoryItem> load(ProductBatch batch, MachineSlot slot, UUID machineId, int quantity, User actor, UUID referenceId, String reason,
             Instant now, boolean strictOrder) {
-        problem(batch, slot, quantity, quantity).ifPresent(p -> { throw new ConflictException(p); });
+        problem(batch, slot, quantity, quantity).ifPresent(p -> { throw conflict(p, batch, slot, quantity); });
         var loaded = new ArrayList<InventoryItem>();
         for (int n = 0; n < quantity; n++) {
             var item = new InventoryItem();

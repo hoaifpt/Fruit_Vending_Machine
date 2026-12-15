@@ -111,7 +111,7 @@ public class MachineService {
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse createMachine(@Valid CreateMachineRequest request) {
-        if (machines.existsByCode(request.code())) throw new ConflictException("Machine code is already in use");
+        if (machines.existsByCode(request.code())) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "code"), "Machine code is already in use");
         Machine machine = new Machine();
         machine.setCode(request.code());
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
@@ -215,7 +215,9 @@ public class MachineService {
     private void applyConfiguration(Machine machine, String name, String location,
             java.math.BigDecimal minTemperature, java.math.BigDecimal maxTemperature) {
         if (minTemperature.compareTo(maxTemperature) >= 0) {
-            throw new BadRequestException("minTemperature must be strictly below maxTemperature");
+            String message = "minTemperature must be strictly below maxTemperature";
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.THRESHOLD_ORDER, java.util.Map.of("min", minTemperature, "max", maxTemperature), message,
+                    java.util.List.of(com.fruitmachine.backend.common.error.FieldErrorItem.of("minTemperature", com.fruitmachine.backend.common.error.ErrorCode.THRESHOLD_ORDER, java.util.Map.of("min", minTemperature, "max", maxTemperature), message)));
         }
         machine.setName(name);
         machine.setLocation(location);

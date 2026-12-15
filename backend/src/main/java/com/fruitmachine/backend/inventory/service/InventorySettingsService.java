@@ -45,7 +45,7 @@ public class InventorySettingsService {
     public InventorySettingsResponse update(@Valid UpdateInventorySettingsRequest request) {
         InventorySettings row = required(settings.findCurrentForUpdate());
         if (!row.getVersion().equals(request.version()))
-            throw new ConflictException("The inventory settings were changed by someone else; reload them and try again");
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.CONCURRENT_UPDATE, java.util.Map.of(), "The inventory settings were changed by someone else; reload them and try again");
         int before = row.getDefaultLowStockThreshold(), after = request.defaultLowStockThreshold();
         if (before == after) return response(row);
         row.setDefaultLowStockThreshold(after);

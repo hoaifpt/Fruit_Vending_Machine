@@ -126,8 +126,8 @@ class PasswordResetIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(fixtures.api("POST", "/api/v1/auth/reset-password/verify", Map.of("token", token), null, 200).path("expiresAt").asText()).isNotBlank();
 
         // A wrong form keeps the link usable.
-        assertThat(reset(token, NEW_PASSWORD, NEW_PASSWORD + "x", 400).path("fieldErrors").has("confirmNewPassword")).isTrue();
-        assertThat(reset(token, "short", "short", 400).path("fieldErrors").has("newPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(reset(token, NEW_PASSWORD, NEW_PASSWORD + "x", 400)).has("confirmNewPassword")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(reset(token, "short", "short", 400)).has("newPassword")).isTrue();
         fixtures.api("POST", "/api/v1/auth/reset-password/verify", Map.of("token", token), null, 200);
 
         clock.advance(Duration.ofSeconds(2));

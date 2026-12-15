@@ -151,7 +151,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         for (Object bad : new Object[]{-1, 101, 2.5, "3"}) setMachine(machine, bad, 400);
         // A smaller capacity with the old threshold is refused, not stored.
         setSlot(machine, slot, 10, 9, 9, 200);
-        assertThat(setSlot(machine, slot, 8, 9, 8, 400).path("fieldErrors").has("lowStockThreshold")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(setSlot(machine, slot, 8, 9, 8, 400)).has("lowStockThreshold")).isTrue();
         fixtures.response("PUT", slotPath, Map.of("capacity", 10, "lowStockThreshold", 1), staff.token(), 403);
     }
 

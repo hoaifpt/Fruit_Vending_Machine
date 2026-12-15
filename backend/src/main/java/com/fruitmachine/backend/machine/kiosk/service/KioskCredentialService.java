@@ -169,7 +169,7 @@ public class KioskCredentialService {
             for (int i = 0; i < PREFIX_LENGTH; i++) builder.append(PREFIX_ALPHABET.charAt(RANDOM.nextInt(PREFIX_ALPHABET.length())));
             if (!credentials.existsByKeyPrefix(builder.toString())) return builder.toString();
         }
-        throw new ConflictException("Could not allocate a unique credential prefix");
+        throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.CREDENTIAL_PREFIX_RETRY, java.util.Map.of(), "Could not allocate a unique credential prefix");
     }
 
     private static String newSecret() {

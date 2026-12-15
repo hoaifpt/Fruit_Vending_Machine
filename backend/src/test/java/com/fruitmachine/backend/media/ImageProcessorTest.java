@@ -53,10 +53,21 @@ class ImageProcessorTest {
         System.arraycopy(MediaFixtures.image("png", 10, 10), 0, big, 0, 8);
         assertThatThrownBy(() -> processor.process(big)).isInstanceOf(BadRequestException.class).hasMessageContaining("10 MB");
         assertThatThrownBy(() -> processor.process(MediaFixtures.image("png", 100, 100), 10)).hasMessageContaining("larger than");
+        // Issue #147: the code and the limit.
+        assertThatThrownBy(() -> processor.process(MediaFixtures.image("png", 100, 100), 10)).isInstanceOfSatisfying(BadRequestException.class, ex -> {
+            org.assertj.core.api.Assertions.assertThat(ex.explicitCode()).isEqualTo(com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_LARGE);
+            org.assertj.core.api.Assertions.assertThat(ex.params()).containsEntry("maxBytes", 10);
+        });
+        assertThatThrownBy(() -> processor.process("this is not an image".getBytes(StandardCharsets.UTF_8))).isInstanceOfSatisfying(BadRequestException.class,
+                ex -> org.assertj.core.api.Assertions.assertThat(ex.explicitCode()).isEqualTo(com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TYPE_UNSUPPORTED));
         // 30 megapixels compresses to a few kB but must not be decoded.
         byte[] thirtyMp = MediaFixtures.write(new BufferedImage(6000, 5000, BufferedImage.TYPE_BYTE_BINARY), "png");
         assertThat(thirtyMp.length).isLessThan(ImageProcessor.MAX_INPUT_BYTES);
         assertThatThrownBy(() -> processor.process(thirtyMp)).isInstanceOf(BadRequestException.class).hasMessageContaining("25 megapixels");
+        assertThatThrownBy(() -> processor.process(thirtyMp)).isInstanceOfSatisfying(BadRequestException.class, ex -> {
+            org.assertj.core.api.Assertions.assertThat(ex.explicitCode()).isEqualTo(com.fruitmachine.backend.common.error.ErrorCode.IMAGE_TOO_MANY_PIXELS);
+            org.assertj.core.api.Assertions.assertThat(ex.params()).containsEntry("maxPixels", 25_000_000L);
+        });
     }
 
     @Test

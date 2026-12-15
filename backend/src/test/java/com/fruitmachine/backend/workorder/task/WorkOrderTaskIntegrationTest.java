@@ -247,8 +247,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         complete(rig, feed);
         assertThat(bowls(rig.a())).hasSize(4);
         assertThat(code(fixtures.response("POST", wo(rig.workOrder(), "tasks/" + taskId + "/done"), null, staff.token(), 409))).isEqualTo("RESULT_REQUIRED");
-        assertThat(result(rig, taskId, Map.of("count", 5), 400).path("fieldErrors").has("count")).isTrue();
-        assertThat(result(rig, taskId, Map.of("count", 3), 400).path("fieldErrors").has("note")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 5), 400)).has("count")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 3), 400)).has("note")).isTrue();
 
         var done = result(rig, taskId, Map.of("count", 2), 200);
         assertThat(done.path("status").asText()).isEqualTo("DONE");
@@ -285,9 +285,9 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         for (String opening : List.of("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL"))
             assertThat(code(command(rig, rig.a(), op(opening), 409))).as(opening).isEqualTo("INSPECTION_REQUIRED");
         assertThat(code(result(rig, taskId, Map.of("count", 0), 409))).isEqualTo("INSPECTION_REQUIRED");
-        assertThat(inspect(rig, taskId, Map.of("count", 4, "note", "nứt"), 400).path("fieldErrors").has("count")).isTrue();
-        assertThat(inspect(rig, taskId, Map.of("count", 1), 400).path("fieldErrors").has("note")).isTrue();
-        assertThat(inspect(rig, taskId, Map.of("count", 1000, "note", "x"), 400).path("fieldErrors").has("count")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 4, "note", "nứt"), 400)).has("count")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 1), 400)).has("note")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 1000, "note", "x"), 400)).has("count")).isTrue();
         inspect(rig, taskId, Map.of("count", 1, "note", "1 tô nứt"), 200);
         var inspected = inspect(rig, taskId, Map.of("count", 2, "note", "2 tô nứt nắp"), 200);
         assertThat(inspected.path("inspectedCount").asInt()).isEqualTo(2);
@@ -297,7 +297,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(events(rig.workOrder(), "TASK_INSPECTED")).isEqualTo(2);
         complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
         complete(rig, command(rig, rig.a(), op("CLOSE_LOWER"), 201));
-        assertThat(result(rig, taskId, Map.of("count", 1), 400).path("fieldErrors").has("note")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 1), 400)).has("note")).isTrue();
         var done = result(rig, taskId, Map.of("count", 1, "note", "Một tô còn dùng được"), 200);
         assertThat(done.path("reportedCount").asInt()).isEqualTo(1);
         assertThat(done.path("resultNote").asText()).isEqualTo("Một tô còn dùng được");
@@ -351,7 +351,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
         assertThat(task(rig, jam).path("status").asText()).isEqualTo("DONE");
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(1));
-        assertThat(result(rig, taskId, Map.of("count", 3, "note", "x"), 400).path("fieldErrors").has("count")).isTrue();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 3, "note", "x"), 400)).has("count")).isTrue();
         var done = result(rig, taskId, Map.of("count", 2), 200);
         assertThat(done.path("expectedCount").asInt()).isEqualTo(2);
         assertThat(bowlStatus(bowls.get(1))).isEqualTo("RESERVED");

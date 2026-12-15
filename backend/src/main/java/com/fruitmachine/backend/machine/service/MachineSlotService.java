@@ -55,7 +55,7 @@ public class MachineSlotService {
     public MachineSlotResponse createSlot(UUID machineId, @Valid CreateMachineSlotRequest request) {
         var machine = machines.findById(machineId).orElseThrow(this::machineNotFound);
         if (slots.existsByMachineIdAndSlotCode(machineId, request.slotCode()))
-            throw new ConflictException("Slot code is already in use for this machine");
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "slotCode"), "Slot code is already in use for this machine");
         var slot = new MachineSlot();
         slot.setMachine(machine);
         slot.setSlotCode(request.slotCode());

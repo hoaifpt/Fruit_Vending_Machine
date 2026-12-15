@@ -28,6 +28,12 @@ public class AccountCredentialPolicy {
         return normalized;
     }
 
+    /** Issue #147: the field error of a password that breaks the policy. */
+    public com.fruitmachine.backend.common.error.FieldErrorItem passwordError(String field, String message) {
+        return com.fruitmachine.backend.common.error.FieldErrorItem.of(field, com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_POLICY,
+                java.util.Map.of("minLength", properties.minLength(), "maxBytes", 72), message);
+    }
+
     public void validateNewPassword(String password) {
         int minimum = properties.minLength();
         if (minimum < 8 || minimum > 72) {

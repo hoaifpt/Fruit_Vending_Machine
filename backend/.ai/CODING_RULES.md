@@ -448,6 +448,15 @@ Do not expose:
 
 to API clients.
 
+Issue #147: every error response carries a stable `code` (enum `common.error.ErrorCode`), optional `params` and `fieldErrors` as a list of
+`{field, code, params?, message}`. Rules for new errors:
+
+- Prefer an explicit code: `new ConflictException(ErrorCode.X, Map.of("slotCode", code), "X: english message")`; a message prefix `X: ` also
+  works, but `X` must be in ErrorCode (tests run with `app.errors.strict-codes=true`: an undocumented prefix becomes a 500).
+- A new code goes into ErrorCode with a one-line English description; renaming or removing one is a breaking change for the frontend.
+- Params carry the numbers and names of the sentence only, never secrets, tokens, other users' emails or constraint names.
+- `message` stays English; the frontend translates by code.
+
 ---
 
 ## 19. API Responses

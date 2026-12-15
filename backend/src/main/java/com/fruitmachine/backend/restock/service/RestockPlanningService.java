@@ -247,7 +247,10 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (planned > free) {
             String message = "plannedQuantity " + planned + " exceeds the free space " + free + " of slot " + slot.getSlotCode() + " (capacity "
                     + slot.getCapacity() + ", " + staying + " bowl(s) staying); empty the column in this work order (emptyColumn: true) to plan up to the capacity";
-            throw new BadRequestException(EXCEEDS_FREE_SPACE + ": " + message, Map.of("plannedQuantity", message));
+            Map<String, Object> params = Map.of("free", free, "capacity", slot.getCapacity(), "staying", staying, "slotCode", slot.getSlotCode());
+            // Issue #147: the numbers of the sentence.
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.EXCEEDS_FREE_SPACE, params, EXCEEDS_FREE_SPACE + ": " + message,
+                    java.util.List.of(com.fruitmachine.backend.common.error.FieldErrorItem.of("plannedQuantity", com.fruitmachine.backend.common.error.ErrorCode.EXCEEDS_FREE_SPACE, params, message)));
         }
     }
 

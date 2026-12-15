@@ -74,6 +74,7 @@ public class PaymentWebhookController {
 
     private static ResponseEntity<Object> error(HttpStatus status, String reason, String message, HttpServletRequest request) {
         return ResponseEntity.status(status).header("Cache-Control", "no-store")
-                .body(new ApiErrorResponse(Instant.now(), status.value(), reason, message, request.getRequestURI(), Map.of()));
+                .body(ApiErrorResponse.of(status.value(), reason, com.fruitmachine.backend.common.error.ErrorCodes.forStatus(status.value()), message,
+                        request.getRequestURI()));
     }
 }
