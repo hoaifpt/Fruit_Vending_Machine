@@ -14,7 +14,13 @@ public record UpdateRestockLineRequest(
         @Min(0) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class) @Schema(types = {"integer", "null"}, minimum = "0", maximum = "1000") Integer plannedQuantity,
         @Schema(types = {"string", "null"}, format = "uuid") UUID productId,
         @Schema(implementation = UUID.class, types = {"string", "null"}, format = "uuid", description = "Issue #128: the batch to load; null clears the choice (FEFO default), left out keeps it. "
-                + "A new productId without batchId clears it.") com.fasterxml.jackson.databind.JsonNode batchId) {
+                + "A new productId without batchId clears it.") com.fasterxml.jackson.databind.JsonNode batchId,
+        @Schema(types = {"boolean", "null"}, description = "Issue #146, optional: true adds the EMPTY_COLUMN task for the slot (as POST /work-orders/{id}/tasks) "
+                + "before the capacity check of a new plannedQuantity.") Boolean emptyColumn) {
+    public UpdateRestockLineRequest(Integer plannedQuantity, UUID productId, com.fasterxml.jackson.databind.JsonNode batchId) {
+        this(plannedQuantity, productId, batchId, null);
+    }
+
     /** Sent at all (a value or null). */
     public boolean batchSent() {
         return batchId != null;

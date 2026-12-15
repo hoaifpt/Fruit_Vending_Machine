@@ -669,4 +669,52 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.b(), "type", "EMPTY_COLUMN"), admin.token(), 201);
         assertThat(tasks(order, rig.b(), "EMPTY_COLUMN")).hasSize(1);
     }
+
+    // ---- issue #146: an emptying planned by the Administrator frees the space ----
+
+    @Test
+    void anEmptyingAddedByTheAdministratorLetsTheColumnBePlannedUpToItsCapacity() throws Exception {
+        var rig = rig(6, 6);
+        load(batch(rig.product(), 6, 3), rig.a(), 6);
+        load(batch(rig.product(), 2, 3), rig.b(), 2);
+        var order = restockOrder(rig, staff.id(), List.of());
+
+        // Without emptying: the free space only, with a code and the numbers.
+        var tooMany = fixtures.response("POST", wo(order, "restock-lines"), line(rig.b(), rig.product(), 5), admin.token(), 400);
+        assertThat(conflictCode(tooMany)).isEqualTo("EXCEEDS_FREE_SPACE");
+        assertThat(tooMany.path("fieldErrors").path("plannedQuantity").asText()).contains("free space 4").contains("capacity 6").contains("2 bowl(s) staying");
+
+        // The Administrator's own EMPTY_COLUMN task counts.
+        UUID emptyA = UUID.fromString(fixtures.api("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "EMPTY_COLUMN"), admin.token(), 201)
+                .path("task").path("id").asText());
+        var lineA = fixtures.api("POST", wo(order, "restock-lines"), line(rig.a(), rig.product(), 6), admin.token(), 201);
+        // Or in one step: emptyColumn adds the task (by the caller) before the check.
+        var lineB = fixtures.api("POST", wo(order, "restock-lines"), Map.of("slotId", rig.b(), "productId", rig.product(), "plannedQuantity", 6, "emptyColumn", true),
+                admin.token(), 201);
+        var emptyB = tasks(order, rig.b(), "EMPTY_COLUMN");
+        assertThat(emptyB).hasSize(1);
+        assertThat(emptyB.getFirst().path("createdBy").path("id").asText()).isEqualTo(admin.id().toString());
+
+        // The emptying cannot be dropped while a line needs its space; once the line fits, it can.
+        var refused = fixtures.response("DELETE", wo(order, "tasks/" + emptyA), null, admin.token(), 409);
+        assertThat(conflictCode(refused)).isEqualTo("LINE_EXCEEDS_FREE_SPACE");
+        assertThat(refused.path("message").asText()).contains("giảm số nạp của ngăn A xuống 0");
+        fixtures.api("PATCH", wo(order, "restock-lines/" + lineA.path("id").asText()), Map.of("plannedQuantity", 0), admin.token(), 200);
+        fixtures.response("DELETE", wo(order, "tasks/" + emptyA), null, admin.token(), 204);
+
+        // Skip by the assignee at the machine: refused while the line needs the space, allowed after the Administrator reduces it.
+        fixtures.startWork(order.path("id").asText(), staff.token());
+        String skipB = wo(order, "tasks/" + emptyB.getFirst().path("id").asText() + "/skip");
+        assertThat(conflictCode(fixtures.response("POST", skipB, Map.of("reason", "Không xả"), staff.token(), 409))).isEqualTo("LINE_EXCEEDS_FREE_SPACE");
+        fixtures.api("PATCH", wo(order, "restock-lines/" + lineB.path("id").asText()), Map.of("plannedQuantity", 4), admin.token(), 200);
+        fixtures.api("POST", skipB, Map.of("reason", "Không xả"), staff.token(), 200);
+
+        // emptyColumn follows the rules of POST .../tasks: an assignee who cannot operate the columns is refused alike.
+        var limited = fixtures.staff(admin.token(), PASSWORD);
+        com.fruitmachine.backend.support.WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
+        var other = restockOrder(rig(6, 6), limited.id(), List.of());
+        var otherRig = jdbc.queryForObject("SELECT id FROM machine_slots WHERE machine_id = ? AND slot_code = 'A'", UUID.class, UUID.fromString(other.path("machineId").asText()));
+        assertThat(fixtures.response("POST", wo(other, "restock-lines"), Map.of("slotId", otherRig, "productId", rig.product(), "plannedQuantity", 1, "emptyColumn", true),
+                admin.token(), 400).path("message").asText()).startsWith("ASSIGNEE_CANNOT_OPERATE");
+    }
 }

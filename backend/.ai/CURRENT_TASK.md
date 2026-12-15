@@ -1,29 +1,20 @@
-# Issue #143 — [BE] Forgot Password: Reset Link by Email
+# Issue #146 — [BE] Admin-added Column Emptying Frees Restock Space (L7), Temperature Incident Text (X6a), API Docs
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/143
-Branch: feature/143-forgot-password (from origin/dev 0e0591e), in the backend folder.
-Authorized: implementation and local verification; the user allowed downloading spring-boot-starter-mail (2026-12-15). Commit/push to the
-issue branch only on request; the user merges. Backend only.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/146
+Branch: feature/146-restock-space-temperature-text (from origin/dev a5cef1e), in the backend folder. Backend only.
 
 ## Scope delivered
-- Dependency spring-boot-starter-mail. V50 (DATABASE.md §53).
-- Mail: MailTransport (SMTP via spring.mail.*, or a stub without MAIL_HOST), MailConfig (prod profile requires MAIL_HOST and PASSWORD_RESET_URL;
-  mail executor; @EnableAsync), PasswordMailEvent + PasswordMailListener (AFTER_COMMIT, async; Vietnamese text + HTML; failures logged with the
-  user id only). management.health.mail disabled.
-- PasswordResetService + endpoints: POST /auth/forgot-password (202 always; per email 3/h silent; per client 10/15 min → 429),
-  POST /auth/reset-password/verify (200 expiresAt / 400 INVALID_RESET_TOKEN), POST /auth/reset-password (204; revokes refresh tokens
-  PASSWORD_RESET, password_changed_at, invalidates other links, audit PASSWORD_RESET, "changed" email). Change-password also sends it.
-- Client address for the limits: ClientIpResolver (trusted proxies, as the public report form), not the remote address (Caddy).
-- Daily purge of reset links older than 7 days (RefreshTokenPurgeJob). SecurityConfig permitAll for the three paths.
-- Docs: .env.example, compose.yaml (MAIL_* pass-through, optional Mailpit service under the "mail" profile), docs/jwt-authentication.md, README.
-
-## Decisions / deviations
-- "DISABLED" in the issue is the INACTIVE status here.
-- Mail in tests: a recording MailTransport (no GreenMail).
-- Audit rows still record the remote address (AuditWriter.clientIp), which is Caddy's behind the proxy: pre-existing, not changed here.
+- L7: a column counts as emptied in the work order when it has an OPEN or DONE EMPTY_COLUMN task by anyone (WorkOrderTaskHooks.emptiesSlot),
+  or by the system rule (RestockRemovalPlanner.ensure). RestockLineInput / UpdateRestockLineRequest.emptyColumn adds the task by the caller first
+  (addTaskByCaller, rules of POST .../tasks). Error: 400 EXCEEDS_FREE_SPACE with fieldErrors.plannedQuantity (free, capacity, staying).
+- Skip / delete of an EMPTY_COLUMN task whose slot has a restock line with plannedQuantity − loadedQuantity > capacity − physical bowls (and no
+  other OPEN / DONE EMPTY_COLUMN) → 409 LINE_EXCEEDS_FREE_SPACE.
+- X6a: AlertTemplates.temperature with comma decimals, no trailing zeros, time in the business zone; linked-alert note "Cảnh báo mới: title – message".
+- Docs: OpenAPI info (sessions, no "No refresh tokens"), maintenance command tag / create description and the task blockedReason (GATES_OPEN reason);
+  the tag no longer says managers act for the assignee (#132).
 
 ## Database impact
-V50__password_reset_tokens.sql (new table; refresh token reason CHECK replaced).
+None.
 
 ## Status and verification
 See HANDOFF.md.

@@ -34,8 +34,20 @@ public final class AlertTemplates {
         return "Máy " + machineCode + " không gửi tín hiệu quá ngưỡng cho phép hoặc đã báo mất kết nối.";
     }
 
-    public static String temperature(String machineCode, BigDecimal value, BigDecimal min, BigDecimal max) {
-        return "Máy " + machineCode + ": nhiệt độ " + value + " °C ngoài khoảng " + min + "–" + max + " °C. Máy đã chuyển sang bảo trì.";
+    /**
+     * Issue #146, e.g. "Máy FV-01: nhiệt độ 9,5 °C ngoài khoảng 2–8 °C lúc 13:05 15/12/2026. Máy đã chuyển sang bảo trì." Vietnamese numbers (comma
+     * decimal, no trailing zeros); {@code at} is when the alert is raised, in the business zone.
+     */
+    public static String temperature(String machineCode, BigDecimal value, BigDecimal min, BigDecimal max, java.time.Instant at, ZoneId zone) {
+        return "Máy " + machineCode + ": nhiệt độ " + number(value) + " °C ngoài khoảng " + number(min) + "–" + number(max) + " °C lúc "
+                + DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(zone).format(at) + ". Máy đã chuyển sang bảo trì.";
+    }
+
+    /** A number the Vietnamese way: comma decimal, trailing zeros removed (9.50 → 9,5; 8.0 → 8). */
+    static String number(BigDecimal value) {
+        if (value == null) return "?";
+        String plain = value.stripTrailingZeros().toPlainString();
+        return plain.replace('.', ',');
     }
 
     /** Issue #110, e.g. "Ngăn A máy FV-01 còn 2/10 tô Xoài cắt, đề xuất nạp 8 tô (lô L-1205, HSD 13/12)". */

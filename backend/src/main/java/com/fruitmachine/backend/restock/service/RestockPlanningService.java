@@ -52,6 +52,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     public static final String SLOT_INACTIVE = "SLOT_INACTIVE";
     public static final String PRODUCT_INACTIVE = "PRODUCT_INACTIVE";
     public static final String NOTHING_TO_RESTOCK = "NOTHING_TO_RESTOCK";
+    /** Issue #146: the planned bowls do not fit next to the bowls that stay in the column. */
+    public static final String EXCEEDS_FREE_SPACE = "EXCEEDS_FREE_SPACE";
 
     private final RestockLineRepository lines;
     private final RestockQueries queries;
@@ -150,8 +152,11 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
             if (!request.batchSent()) line.setBatchId(null);
         }
         if (request.batchSent()) line.setBatchId(request.batch() == null ? null : requireBatch(request.batch(), line.getProductId()));
+        // Issue #146: the Administrator may empty the column in the same step.
+        if (Boolean.TRUE.equals(request.emptyColumn())) removals.emptyByCaller(order, slot.getId());
         if (request.plannedQuantity() != null) {
-            requireCapacity(slot, request.plannedQuantity(), removals.ensure(order, slot.getId(), removals.toEmpty(order.getMachineId()), true));
+            requireCapacity(slot, request.plannedQuantity(), removals.emptiedHere(order, slot.getId())
+                    || removals.ensure(order, slot.getId(), removals.toEmpty(order.getMachineId()), true));
             line.setPlannedQuantity(request.plannedQuantity());
         }
         lines.flush();
@@ -189,7 +194,10 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (lines.existsByWorkOrderIdAndSlotIdAndProductId(order.getId(), slot.getId(), input.productId()))
             throw conflict(DUPLICATE_LINE, "this work order already plans that product for slot " + slot.getSlotCode());
         // Issue #130: the column to empty gets its removal task now, and is then planned up to its capacity.
-        boolean emptied = toEmpty.contains(slot.getId()) && sent.contains(slot.getId()) || removals.ensure(order, slot.getId(), toEmpty, true);
+        // Issue #146: an EMPTY_COLUMN task of the Administrator counts too; emptyColumn adds one first.
+        if (Boolean.TRUE.equals(input.emptyColumn())) removals.emptyByCaller(order, slot.getId());
+        boolean emptied = removals.emptiedHere(order, slot.getId()) || toEmpty.contains(slot.getId()) && sent.contains(slot.getId())
+                || removals.ensure(order, slot.getId(), toEmpty, true);
         requireCapacity(slot, input.plannedQuantity(), emptied);
         var line = new RestockLine();
         line.setWorkOrderId(order.getId());
@@ -238,8 +246,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         long free = Math.max(0, slot.getCapacity() - staying);
         if (planned > free) {
             String message = "plannedQuantity " + planned + " exceeds the free space " + free + " of slot " + slot.getSlotCode() + " (capacity "
-                    + slot.getCapacity() + ", " + staying + " bowl(s) staying)";
-            throw new BadRequestException(message, Map.of("plannedQuantity", message));
+                    + slot.getCapacity() + ", " + staying + " bowl(s) staying); empty the column in this work order (emptyColumn: true) to plan up to the capacity";
+            throw new BadRequestException(EXCEEDS_FREE_SPACE + ": " + message, Map.of("plannedQuantity", message));
         }
     }
 

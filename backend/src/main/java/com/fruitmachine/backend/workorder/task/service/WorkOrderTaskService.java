@@ -94,6 +94,8 @@ import org.springframework.validation.annotation.Validated;
 @Order(20)
 public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreationExtension, WorkOrderCompletionCheck {
     public static final String TASK_DUPLICATE = "TASK_DUPLICATE";
+    /** Issue #146: the column's restock line needs the space its EMPTY_COLUMN task frees. */
+    public static final String LINE_EXCEEDS_FREE_SPACE = "LINE_EXCEEDS_FREE_SPACE";
     public static final String TASK_IN_USE = "TASK_IN_USE";
     public static final String TASK_NOT_OPEN = "TASK_NOT_OPEN";
     public static final String TASK_NOT_REOPENABLE = "TASK_NOT_REOPENABLE";
@@ -169,6 +171,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         WorkOrderTask task = lockTask(order, taskId);
         if (task.getRemovedCount() > 0 || tasks.isReferenced(task.getId()))
             throw conflict(TASK_IN_USE, "bowls were removed or commands sent for this task; skip it instead");
+        requireNotNeededByLines(order, task);
         ObjectNode details = details(task);
         tasks.delete(task);
         tasks.flush();
@@ -213,6 +216,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         requireAssignee(order, actor);
         WorkOrderTask task = lockTask(order, taskId);
         requireOpen(task);
+        requireNotNeededByLines(order, task);
         task.setStatus(WorkOrderTaskStatus.SKIPPED);
         task.setSkipReason(request.reason());
         tasks.flush();
@@ -298,6 +302,41 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     @Transactional(propagation = Propagation.MANDATORY)
     public void recallBatch(WorkOrder order, Collection<UUID> slotIds, String instructions) {
         for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE_DAMAGED, MaintenanceReason.BATCH_BLOCKED, instructions), null);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void addTaskByCaller(WorkOrder order, UUID slotId, WorkOrderTaskType type) {
+        if (tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), slotId, type)) return;
+        User actor = actor();
+        addTask(order, new WorkOrderTaskInput(slotId, type, null, null), actor);
+        if (order.getStatus() == WorkOrderStatus.IN_PROGRESS)
+            events.publishEvent(new WorkOrderNotice(order.getId(), WorkOrderNotice.Kind.TASK_ADDED, actor.getId()));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean emptiesSlot(UUID workOrderId, UUID slotId) {
+        return tasks.existsByWorkOrderIdAndSlotIdAndTypeAndStatusIn(workOrderId, slotId, WorkOrderTaskType.EMPTY_COLUMN,
+                EnumSet.of(WorkOrderTaskStatus.OPEN, WorkOrderTaskStatus.DONE));
+    }
+
+    /**
+     * Issue #146: an EMPTY_COLUMN task that a restock line relies on (its remaining bowls do not fit next to the bowls in the column now) cannot be
+     * skipped or deleted while no other OPEN or DONE EMPTY_COLUMN task covers the column.
+     */
+    private void requireNotNeededByLines(WorkOrder order, WorkOrderTask task) {
+        if (task.getType() != WorkOrderTaskType.EMPTY_COLUMN || order.getType() != com.fruitmachine.backend.workorder.enums.WorkOrderType.RESTOCK) return;
+        boolean other = tasks.findByWorkOrder(order.getId()).stream().anyMatch(t -> !t.getId().equals(task.getId()) && t.getSlotId().equals(task.getSlotId())
+                && t.getType() == WorkOrderTaskType.EMPTY_COLUMN && (t.getStatus() == WorkOrderTaskStatus.OPEN || t.getStatus() == WorkOrderTaskStatus.DONE));
+        if (other) return;
+        Integer needed = tasks.maxRemainingPlanned(order.getId(), task.getSlotId());
+        if (needed == null) return;
+        MachineSlot slot = slots.findById(task.getSlotId()).orElseThrow();
+        long free = Math.max(0, slot.getCapacity() - items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL));
+        if (needed > free)
+            throw conflict(LINE_EXCEEDS_FREE_SPACE, "giảm số nạp của ngăn " + slot.getSlotCode() + " xuống " + free + " trước khi bỏ việc xả cột"
+                    + " (Staff: báo Admin sửa phiếu nạp hàng)");
     }
 
     @Override

@@ -41,13 +41,13 @@ import org.springframework.web.bind.annotation.*;
 public class MaintenanceCommandController {
     public static final String TAG = "Maintenance Commands";
     public static final String TAG_DESCRIPTION = "Remote column controls while a machine is in MAINTENANCE (issue #118): open and close the lower gate, the upper gate or "
-            + "both, and FEED_ONE, which drops one bowl into the selling position (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee or a "
-            + "manager, issues #89, #104), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
+            + "both, and FEED_ONE, which drops one bowl into the selling position (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee, "
+            + "issues #89, #132), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
             + "overlap. Stock changes only by what is entered when a gate is closed, once the machine reports COMPLETED or an uncertain command is reconciled as DONE. "
             + "409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM, "
             + "SLOT_EMPTY, GATES_OPEN, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, "
             + "NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 "
-            + "WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED.";
+            + "WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED. GATES_OPEN (issue #146): only one column at a time may have its lower gate open: the columns share the bowl-count sensor at the chute (hardware); upper gates of several columns may be open together; check-out stays blocked while any gate is open.";
     private static final String IDEMPOTENCY = "Idempotency-Key";
 
     private final MaintenanceCommandService service;
@@ -59,7 +59,7 @@ public class MaintenanceCommandController {
                     + "IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 "
                     + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished "
                     + "maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). "
-                    + "Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN), and an OPEN "
+                    + "Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN: the columns share the bowl-count sensor at the chute), and an OPEN "
                     + "task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 "
                     + "OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always "
                     + "allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock "
