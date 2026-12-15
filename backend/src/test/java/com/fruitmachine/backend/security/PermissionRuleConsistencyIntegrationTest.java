@@ -92,7 +92,9 @@ class PermissionRuleConsistencyIntegrationTest extends AbstractCoreIntegrationTe
 
         Map<String, String> only = new HashMap<>(), allBut = new HashMap<>();
         for (String code : new TreeSet<>(operations.stream().map(Operation::permission).toList())) {
-            only.put(code, account(Set.of(code)));
+            // Issue #136: GET /orders lists for a caller without WORK_ORDER_READ_ALL only the jammed orders of their machines (403 ORDER_SCOPE_RESTRICTED
+            // otherwise): a data scope, not the permission, so the holder of only ORDER_READ also reads every work order here.
+            only.put(code, account(code.equals(Permissions.ORDER_READ) ? Set.of(code, Permissions.WORK_ORDER_READ_ALL) : Set.of(code)));
             Set<String> others = new TreeSet<>(Permissions.ALL);
             others.remove(code);
             allBut.put(code, account(others));

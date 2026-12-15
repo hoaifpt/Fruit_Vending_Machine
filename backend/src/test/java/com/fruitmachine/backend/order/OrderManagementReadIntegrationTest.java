@@ -54,7 +54,13 @@ class OrderManagementReadIntegrationTest extends AbstractOrderIntegrationTest {
         kioskData("POST", "/api/v1/kiosk/orders", other.key(), orderBody(other.productId()), 201);
         kioskData("POST", "/api/v1/kiosk/orders/" + created.get(2).path("id").asText() + "/cancel", shop.key(), null, 200);
 
-        for (String token : new String[]{admin.token(), staff.token()}) {
+        // Issue #136: Staff lists only the jammed orders of a machine of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, shop.machineId(), staff.id());
+        assertThat(fixtures.response("GET", "/api/v1/orders?machineId=" + shop.machineId(), null, staff.token(), 403).path("message").asText())
+                .startsWith("ORDER_SCOPE_RESTRICTED");
+        assertThat(fixtures.api("GET", "/api/v1/orders?machineId=" + shop.machineId() + "&status=DISPENSE_FAILED", null, staff.token(), 200)
+                .path("totalElements").asInt()).isZero();
+        for (String token : new String[]{admin.token()}) {
             var page = fixtures.api("GET", "/api/v1/orders?machineId=" + shop.machineId() + "&size=2&page=0", null, token, 200);
             assertThat(page.path("totalElements").asInt()).isEqualTo(3);
             assertThat(page.path("totalPages").asInt()).isEqualTo(2);
@@ -63,7 +69,7 @@ class OrderManagementReadIntegrationTest extends AbstractOrderIntegrationTest {
             assertThat(page.path("content").get(0).path("id").asText()).isEqualTo(created.get(2).path("id").asText());
             assertThat(page.path("content").get(0).path("machineCode").asText()).isNotBlank();
         }
-        var second = fixtures.api("GET", "/api/v1/orders?machineId=" + shop.machineId() + "&size=2&page=1", null, staff.token(), 200);
+        var second = fixtures.api("GET", "/api/v1/orders?machineId=" + shop.machineId() + "&size=2&page=1", null, admin.token(), 200);
         assertThat(second.path("content")).hasSize(1);
         assertThat(second.path("content").get(0).path("itemCount").asLong()).isEqualTo(1);
         assertThat(second.path("content").get(0).path("totalQuantity").asLong()).isEqualTo(1);
@@ -87,10 +93,10 @@ class OrderManagementReadIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(totals.get(0)).isEqualByComparingTo("22500.50");
 
         String code = created.get(1).path("orderCode").asText();
-        var found = fixtures.api("GET", "/api/v1/orders?search=" + code.substring(6, 14).toLowerCase(), null, staff.token(), 200);
+        var found = fixtures.api("GET", "/api/v1/orders?search=" + code.substring(6, 14).toLowerCase(), null, admin.token(), 200);
         assertThat(found.path("content").findValuesAsText("orderCode")).contains(code);
-        assertThat(fixtures.api("GET", "/api/v1/orders?search=%25", null, staff.token(), 200).path("content")).isEmpty();
-        assertThat(fixtures.api("GET", "/api/v1/orders?search=_", null, staff.token(), 200).path("content")).isEmpty();
+        assertThat(fixtures.api("GET", "/api/v1/orders?search=%25", null, admin.token(), 200).path("content")).isEmpty();
+        assertThat(fixtures.api("GET", "/api/v1/orders?search=_", null, admin.token(), 200).path("content")).isEmpty();
 
         var window = fixtures.api("GET", "/api/v1/orders?machineId=" + shop.machineId() + "&createdFrom=" + start + "&createdTo=" + Instant.now().plusSeconds(60), null, admin.token(), 200);
         assertThat(window.path("totalElements").asInt()).isEqualTo(3);
@@ -114,7 +120,9 @@ class OrderManagementReadIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(singleDetail.path("subtotal").decimalValue()).isEqualByComparingTo("10000");
         // Historical multi-line order created before #35 is still readable with all of its lines and allocations.
         String id = historical(shop).toString();
-        for (String token : new String[]{admin.token(), staff.token()}) {
+        // Issue #136: a CANCELLED order is not one Staff may read.
+        fixtures.response("GET", "/api/v1/orders/" + id, null, staff.token(), 404);
+        for (String token : new String[]{admin.token()}) {
             var detail = fixtures.api("GET", "/api/v1/orders/" + id, null, token, 200);
             assertThat(detail.path("status").asText()).isEqualTo("CANCELLED");
             assertThat(detail.path("machineCode").asText()).isNotBlank();

@@ -74,7 +74,7 @@ public class InventoryController {
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory")
     @Operation(operationId = "listInventory", summary = "List/filter physical inventory",
-            description = "ADMIN or STAFF. Combined exact machine/slot/batch/status filters and optional batch-time expired filter (all statuses). Unknown filter IDs produce empty pages. "
+            description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). Combined exact machine/slot/batch/status filters and optional batch-time expired filter (all statuses). Unknown filter IDs produce empty pages. "
                     + "Database pagination page0/size20/max100 with to-one graph, no collection paging. One approved sort id/status/loadedAt/createdAt/updatedAt, default createdAt,desc plus UUID ascending tie-break. Legacy off-machine rows supported.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Database page of safe item DTOs")
     public ResponseEntity<ApiResponse<InventoryPageResponse>> list(
@@ -90,12 +90,12 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory/{id}")
-    @Operation(operationId = "getInventory", summary = "Get physical item details", description = "ADMIN or STAFF. Safe item/batch/product/location DTO, including historical SOLD/REMOVED and legacy off-machine items. UTC expiry and derived expired flag; no recursive entities or credentials.")
+    @Operation(operationId = "getInventory", summary = "Get physical item details", description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). Safe item/batch/product/location DTO, including historical SOLD/REMOVED and legacy off-machine items. UTC expiry and derived expired flag; no recursive entities or credentials.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Inventory item details")
     public ResponseEntity<ApiResponse<InventoryItemResponse>> get(@PathVariable @Parameter(description = "Inventory item UUID.") UUID id) { return ok("Inventory item retrieved", inventory.getInventoryItem(id)); }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/machines/{machineId}/inventory")
-    @Operation(operationId = "listMachineInventory", summary = "List inventory in a machine", description = "ADMIN or STAFF. Existing machine required. Database page scoped through item slot FK to machine, including retained historical locations. Default createdAt,desc with UUID tie-break.")
+    @Operation(operationId = "listMachineInventory", summary = "List inventory in a machine", description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). Existing machine required. Database page scoped through item slot FK to machine, including retained historical locations. Default createdAt,desc with UUID tie-break.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine-scoped inventory page")
     public ResponseEntity<ApiResponse<InventoryPageResponse>> machine(@PathVariable @Parameter(description = "Machine UUID.") UUID machineId,
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
@@ -104,7 +104,7 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/machines/{machineId}/slots/{slotId}/inventory")
-    @Operation(operationId = "listSlotInventory", summary = "List inventory in a scoped slot", description = "ADMIN or STAFF. Machine must exist and slot must belong to it; cross-machine slot returns404. Database page including retained historical locations. Default createdAt,desc with UUID tie-break.")
+    @Operation(operationId = "listSlotInventory", summary = "List inventory in a scoped slot", description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). Machine must exist and slot must belong to it; cross-machine slot returns404. Database page including retained historical locations. Default createdAt,desc with UUID tie-break.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Scoped slot inventory page")
     public ResponseEntity<ApiResponse<InventoryPageResponse>> slot(@PathVariable UUID machineId, @PathVariable UUID slotId,
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,
@@ -113,13 +113,13 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/machines/{machineId}/slots/{slotId}/inventory/summary")
-    @Operation(operationId = "getSlotInventorySummary", summary = "Get physical/available/sellable slot counts", description = "ADMIN or STAFF. Scoped machine/slot validation. DB aggregates at asOf, no stock counters: occupied includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED; available requires AVAILABLE+unexpired; sellable additionally ACTIVE product/machine/slot. ExpiredCount includes physically present boxes with past batch expiry or EXPIRED status. Remaining capacity=max(0,capacity-occupied). headStatus/headExpired describe the slot head (bottom bowl, dispensed next: earliest loadedAt, tie-break id); a head that is not AVAILABLE and unexpired blocks the whole column for ordering. Counts and head share one REPEATABLE READ snapshot.")
+    @Operation(operationId = "getSlotInventorySummary", summary = "Get physical/available/sellable slot counts", description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). Scoped machine/slot validation. DB aggregates at asOf, no stock counters: occupied includes AVAILABLE/RESERVED/EXPIRED/DISPENSE_FAILED; available requires AVAILABLE+unexpired; sellable additionally ACTIVE product/machine/slot. ExpiredCount includes physically present boxes with past batch expiry or EXPIRED status. Remaining capacity=max(0,capacity-occupied). headStatus/headExpired describe the slot head (bottom bowl, dispensed next: earliest loadedAt, tie-break id); a head that is not AVAILABLE and unexpired blocks the whole column for ordering. Counts and head share one REPEATABLE READ snapshot.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Derived slot stock summary")
     public ResponseEntity<ApiResponse<InventorySummaryResponse>> summary(@PathVariable UUID machineId, @PathVariable UUID slotId) { return ok("Inventory summary retrieved", inventory.getInventorySummary(machineId, slotId)); }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/machines/{machineId}/stock-map")
     @Operation(operationId = "getMachineStockMap", summary = "Get the stock of every column of a machine",
-            description = "INVENTORY_READ. Issue #107: one call for the inventory map. Every column (also INACTIVE and empty ones) by slot code, with the "
+            description = "INVENTORY_READ. Issue #136: Staff only for a machine of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders (else 404). Issue #107: one call for the inventory map. Every column (also INACTIVE and empty ones) by slot code, with the "
                     + "state of its gates, the bowls present by status, the sellable count, the head bowl and the products present.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Stock map of the machine"),
@@ -154,7 +154,7 @@ public class InventoryController {
     }
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     @GetMapping("/api/v1/inventory/transactions")
-    @Operation(operationId = "listInventoryTransactions", summary = "List append-only per-item inventory history", description = "ADMIN or STAFF. DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.")
+    @Operation(operationId = "listInventoryTransactions", summary = "List append-only per-item inventory history", description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Inventory history page")
     public ResponseEntity<ApiResponse<InventoryTransactionPageResponse>> transactions(
             @RequestParam(defaultValue = "0") @Min(0) int page, @RequestParam(defaultValue = "20") @Min(1) @Max(100) int size,

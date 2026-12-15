@@ -121,10 +121,8 @@ class RefundIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(orderDetail.path("refundedAt").isTextual()).isTrue();
         assertThat(orderDetail.path("refunds")).hasSize(1);
         assertThat(orderDetail.path("refunds").get(0).path("transferReference").asText()).isEqualTo("FT26317123456789");
-        // STAFF reads orders but not payment data: no refund details.
-        JsonNode staffDetail = fixtures.api("GET", "/api/v1/orders/" + order.orderId(), null, staff.token(), 200);
-        assertThat(staffDetail.path("status").asText()).isEqualTo("REFUNDED");
-        assertThat(staffDetail.path("refunds")).isEmpty();
+        // Issue #136: Staff reads only jammed orders of their machines; a refunded order is not one.
+        fixtures.response("GET", "/api/v1/orders/" + order.orderId(), null, staff.token(), 404);
         // A payment that is not refunded has no refund block.
         assertThat(fixtures.api("GET", "/api/v1/payments/" + paymentOf(failedOrder()), null, admin.token(), 200).path("refund").isNull()).isTrue();
     }

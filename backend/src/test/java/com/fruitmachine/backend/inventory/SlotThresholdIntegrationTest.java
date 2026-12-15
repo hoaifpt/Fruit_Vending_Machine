@@ -88,6 +88,8 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
     }
 
     JsonNode stockMap(UUID machine, UUID slot) throws Exception {
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, machine, staff.id());
         return slotOf(fixtures.api("GET", "/api/v1/machines/" + machine + "/stock-map", null, staff.token(), 200), slot);
     }
 

@@ -392,6 +392,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         // Not sold, not counted as sellable, not suggested, not loaded.
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", shop.key(), null, 200).path("products")).isEmpty();
         kioskJson("POST", "/api/v1/kiosk/orders", shop.key(), orderBody(shop.productId()), 409);
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, shop.machineId(), staff.id());
         for (JsonNode slot : fixtures.api("GET", "/api/v1/machines/" + shop.machineId() + "/stock-map", null, staff.token(), 200).path("slots")) {
             assertThat(slot.path("counts").path("sellable").asLong()).isZero();
             assertThat(slot.path("belowThreshold").asBoolean()).isTrue();

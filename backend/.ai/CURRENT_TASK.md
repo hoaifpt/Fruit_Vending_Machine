@@ -1,30 +1,30 @@
-# Issue #134 — [BE] Rules X5, X6a, X6c, X7: Cancelled Plan Occurrence, Incident Work Orders from Alerts, Refund-only "Refunded", Jam Uses the Lower Gate
+# Issue #136 — [BE] Rule X4: Staff Reads Stock and Orders Only of Machines in Their Work Orders
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/134
-Branch: feature/134-rules-x5-x6-x7 (from origin/dev 2fa7ea9), in the backend folder (no worktree).
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/136
+Branch: feature/136-staff-stock-scope (from origin/dev 65f7a53), in the backend folder (no worktree).
 Authorized: implementation and local verification. Commit/push to the issue branch only on request; the user merges. No issue comments. Ticking
 verified GitHub checkboxes allowed. Backend only.
 
 ## Scope delivered
-- V46 (DATABASE.md §49): occurrence unique index excludes CANCELLED; generation note OCCURRENCE_CANCELLED.
-- X5: MaintenancePlanWorkOrderListener.onCancelled keeps nextDueDate, records OCCURRENCE_CANCELLED (for = scheduledFor) and publishes
-  MaintenancePlanSkippedEvent; MaintenancePlanNotifier sends "Phiếu {code} của lịch … (kỳ …) đã bị hủy; bấm Tạo phiếu ngay …" once.
-  MaintenancePlanGenerator: OCCURRENCE_ALREADY_GENERATED counts non-cancelled work orders only; the scheduled run meeting a cancelled occurrence
-  records OCCURRENCE_CANCELLED quietly; generate-now creates it again. MaintenancePlanResponse allowableValues + OCCURRENCE_CANCELLED.
-- X6a: WorkOrderService.openForMachineStoppingAlert creates INCIDENT (source ALERT); dedupe on unfinished ALERT work orders of type INCIDENT or MAINTENANCE.
-- X6c: ReportResolution.RESOLVE = {FIXED, NO_ACTION_NEEDED}; resolve REFUNDED → 400 fieldErrors.resolution; report whose order is DISPENSE_FAILED,
-  paid (SUCCESS payment), not delivered manually → 409 REFUND_REQUIRED; reject unchanged; REFUNDED set by confirm-refund / RefundService.
-- X7: TaskScope.jamOnly; forCommand OPEN_UPPER / OPEN_ALL on a jam-only column → 409 JAM_LOWER_GATE_ONLY; task allowedOperations leave them out.
+- V47 (DATABASE.md §50): STAFF without INVENTORY_WRITE; SeededAuthorities updated.
+- `MachineScope` (workorder.service): empty = every machine (WORK_ORDER_READ_ALL), else the machines of the caller's ASSIGNED / ACCEPTED /
+  IN_PROGRESS work orders; `require` → 404 "Machine not found"; evaluated per call.
+- Inventory: list (machineId → require, else `machine in scope` in the query, empty scope → empty page), item by id (out of scope → 404 "Inventory
+  item not found"), machine / slot inventory, slot summary, stock map → require; transactions (machineId → require, else `machine_id in scope`).
+  Batch stock unchanged.
+- Orders: Staff list only with machineId in scope and status DISPENSE_FAILED, else 403 ORDER_SCOPE_RESTRICTED; detail only for a DISPENSE_FAILED
+  order of a machine in scope or one the caller delivered manually, else 404. Admin unchanged.
+- Swagger descriptions, api.yaml, README, .ai PROJECT.
 
 ## Decisions / deviations
-- No alert text says "phiếu bảo trì" for alert work orders, so no text changed (the SYSTEM_CREATED notification shows the type).
-- The cancellation note is recorded even if the Administrator moved nextDueDate meanwhile (the note's date is the cancelled occurrence).
+- An item without a slot (legacy off-machine row) is out of every Staff scope (404); Admin reads it.
+- The handed-over order is visible to its deliverer only while the machine is in their scope (the issue lists both conditions).
 
 ## Database impact
-V46__cancelled_occurrence.sql (index and CHECK replaced; no data change).
+V47__staff_read_only_stock.sql (data only: one role_permissions row).
 
 ## Non-goals
-X4 Staff read scope, X6d audit entries, X1 lower gates; frontend.
+Frontend menu / machine picker; audit entries (X6d).
 
 ## Status and verification
 See HANDOFF.md.

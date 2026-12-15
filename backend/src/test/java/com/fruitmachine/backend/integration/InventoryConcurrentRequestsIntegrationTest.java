@@ -19,6 +19,8 @@ class InventoryConcurrentRequestsIntegrationTest extends AbstractCoreIntegration
         assertThat(race(stock, stock.slotId(), stock.slotId())).containsExactlyInAnyOrder(201, 409);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id=?", Long.class, stock.slotId())).isEqualTo(6);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE machine_id=?", Long.class, stock.machineId())).isEqualTo(6);
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, stock.machineId(), staff.id());
         var summary = fixtures.api("GET", stock.slotInventory()+"/summary", null, staff.token(), 200);
         assertThat(summary.path("occupiedCount").asInt()).isEqualTo(6);
         assertThat(summary.path("remainingCapacity").asInt()).isZero();

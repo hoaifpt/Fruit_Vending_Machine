@@ -703,3 +703,9 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   work order no longer holds its occurrence, so generate-now can create the occurrence again (same scheduled_for). `uq_work_orders_plan_open` is unchanged.
 - `ck_maintenance_plans_generation_note` adds OCCURRENCE_CANCELLED (written when a plan work order is cancelled, and by the scheduled run that meets a
   cancelled occurrence). `ck_maintenance_plans_generation_state` (note, at, for together) is unchanged.
+
+## 50. Issue #136 — V47 Staff read-only stock
+
+- `role_permissions`: STAFF loses INVENTORY_WRITE (it only guarded non-GET /api/v1/inventory/**; load and remove have their own permissions). Stock
+  changes go through work order tasks and restock loads. ADMIN unchanged (all).
+- No schema change. Reads are scoped in code (`MachineScope`: machines of the caller's work orders ASSIGNED / ACCEPTED / IN_PROGRESS, per request).

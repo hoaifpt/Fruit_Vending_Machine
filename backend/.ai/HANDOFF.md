@@ -1,3 +1,15 @@
+# Chat handoff - Issue #136, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/136, rule X4 (Staff stock and order scope).
+Branch feature/136-staff-stock-scope from origin/dev 65f7a53. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1053 tests, 1 failure: WorkOrderEvidenceIntegrationTest event order (events with the same created_at sort by random UUID; unrelated to #136), which passed twice when rerun alone. New StaffStockScopeIntegrationTest; tests that read stock as Staff now put the machine in scope (WorkOrderFixtures.inScope); Staff order reads switched to Admin or to the scoped expectations; matrix baseline GET /orders STAFF 403; migration counts to 47. api.yaml synced.
+Checkboxes of #136 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #134, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

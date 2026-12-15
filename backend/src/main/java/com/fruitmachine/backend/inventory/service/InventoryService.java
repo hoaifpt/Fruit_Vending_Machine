@@ -50,6 +50,8 @@ public class InventoryService {
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
+    /** Issue #136 (X4): Staff reads the stock of the machines of their open work orders only. */
+    private final com.fruitmachine.backend.workorder.service.MachineScope scope;
 
     @Transactional
     // Issue #68: direct loading (outside a restock work order) is ADMIN only.
@@ -155,28 +157,37 @@ public class InventoryService {
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public InventoryItemResponse getInventoryItem(UUID id) {
         Instant now = clock.instant();
-        return mapper.item(items.findById(id).orElseThrow(() -> missing("Inventory item")), now, discountWindow(now));
+        var item = items.findById(id).orElseThrow(() -> missing("Inventory item"));
+        if (!scope.allows(item.getSlot() == null ? null : item.getSlot().getMachine().getId())) throw missing("Inventory item");
+        return mapper.item(item, now, discountWindow(now));
     }
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public InventoryPageResponse listInventory(int page, int size, UUID machineId, UUID slotId, UUID batchId, InventoryStatus status, Boolean expired, String sort) {
         Instant now = clock.instant();
+        // Paging and sort are validated first, also for a caller whose scope is empty.
+        var pageable = page(page, size, sort, Set.of("id", "status", "loadedAt", "createdAt", "updatedAt"));
+        if (machineId != null) scope.require(machineId);
+        var inScope = machineId == null ? scope.current().orElse(null) : null;
+        if (inScope != null && inScope.isEmpty()) return new InventoryPageResponse(List.of(), page, size, 0, 0);
         Specification<InventoryItem> filter = (root, query, cb) -> {
             var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
             if (machineId != null) predicates.add(cb.equal(root.get("slot").get("machine").get("id"), machineId));
+            if (inScope != null) predicates.add(root.get("slot").get("machine").get("id").in(inScope));
             if (slotId != null) predicates.add(cb.equal(root.get("slotId"), slotId));
             if (batchId != null) predicates.add(cb.equal(root.get("batch").get("id"), batchId));
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
             if (expired != null) predicates.add(expired ? cb.lessThanOrEqualTo(root.get("batch").get("expiresAt"), now) : cb.greaterThan(root.get("batch").get("expiresAt"), now));
             return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
         };
-        var result = items.findAll(filter, page(page, size, sort, Set.of("id", "status", "loadedAt", "createdAt", "updatedAt")));
+        var result = items.findAll(filter, pageable);
         var window = discountWindow(now);
         return new InventoryPageResponse(result.getContent().stream().map(item -> mapper.item(item, now, window)).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public InventoryPageResponse getMachineInventory(UUID machineId, int page, int size, InventoryStatus status, Boolean expired) {
+        scope.require(machineId);
         if (!machines.existsById(machineId)) throw missing("Machine");
         return listInventory(page, size, machineId, null, null, status, expired, null);
     }
@@ -201,6 +212,7 @@ public class InventoryService {
                 head != null && (head.getStatus() == InventoryStatus.EXPIRED || !head.getBatch().getExpiresAt().isAfter(now)));
     }
     private com.fruitmachine.backend.machine.entity.MachineSlot requireSlot(UUID machineId, UUID slotId) {
+        scope.require(machineId);
         if (!machines.existsById(machineId)) throw missing("Machine");
         return slots.findByIdAndMachineId(slotId, machineId).orElseThrow(() -> missing("Slot in specified machine"));
     }
@@ -212,9 +224,14 @@ public class InventoryService {
         // Issue #124: stock movements only; reservations and their returns stay written but are not history for people.
         if (type != null && !STOCK_MOVEMENTS.contains(type))
             throw new BadRequestException("type must be a stock movement", Map.of("type", "LOAD, SALE, EXPIRE, REMOVE or ADJUSTMENT"));
+        var pageable = page(page, size, null, Set.of("createdAt"));
+        if (machineId != null) scope.require(machineId);
+        var inScope = machineId == null ? scope.current().orElse(null) : null;
+        if (inScope != null && inScope.isEmpty()) return new InventoryTransactionPageResponse(List.of(), page, size, 0, 0);
         Specification<InventoryTransaction> filter = (root, query, cb) -> {
             var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
             predicates.add(root.get("type").in(STOCK_MOVEMENTS));
+            if (inScope != null) predicates.add(root.get("machineId").in(inScope));
             if (itemId != null) predicates.add(cb.equal(root.get("inventoryItem").get("id"), itemId));
             if (machineId != null) predicates.add(cb.equal(root.get("machineId"), machineId));
             if (slotId != null) predicates.add(cb.equal(root.get("slotId"), slotId));
@@ -222,7 +239,7 @@ public class InventoryService {
             if (type != null) predicates.add(cb.equal(root.get("type"), type));
             return cb.and(predicates.toArray(jakarta.persistence.criteria.Predicate[]::new));
         };
-        var result = history.findAll(filter, page(page, size, null, Set.of("createdAt")));
+        var result = history.findAll(filter, pageable);
         return new InventoryTransactionPageResponse(result.getContent().stream().map(mapper::transaction).toList(), page, size, result.getTotalElements(), result.getTotalPages());
     }
     private PageRequest page(int page, int size, String input, Set<String> fields) {

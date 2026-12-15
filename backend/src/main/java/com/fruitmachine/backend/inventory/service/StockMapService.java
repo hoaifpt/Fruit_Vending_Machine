@@ -33,10 +33,12 @@ public class StockMapService {
     private final Clock clock;
     private final ThresholdResolver thresholds;
     private final OrderProperties orders;
+    private final com.fruitmachine.backend.workorder.service.MachineScope scope;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public StockMapResponse stockMap(UUID machineId) {
+        scope.require(machineId);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         List<StockMapRow> rows = items.findStockMap(machineId, now, now.plus(orders.reservationTtl()));
         if (rows.isEmpty()) throw new ResourceNotFoundException("Machine not found");

@@ -58,7 +58,8 @@ GET /api/v1/machines/{machineId}/slots/{slotId}/inventory/summary	STAFF	404
 GET /api/v1/orders	ADMIN	200
 GET /api/v1/orders	ANONYMOUS	401
 GET /api/v1/orders	KIOSK	401
-GET /api/v1/orders	STAFF	200
+# Issue #136: Staff lists only the DISPENSE_FAILED orders of a machine of their open work orders (403 ORDER_SCOPE_RESTRICTED otherwise).
+GET /api/v1/orders	STAFF	403
 GET /api/v1/orders/{id}	ADMIN	404
 GET /api/v1/orders/{id}	ANONYMOUS	401
 GET /api/v1/orders/{id}	KIOSK	401

@@ -42,6 +42,16 @@ public final class WorkOrderFixtures {
         jdbc.update("INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)", userId, role);
     }
 
+    /**
+     * Issue #136: Staff reads stock and jammed orders only of machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders. Puts the machine
+     * in the user's scope with an ASSIGNED work order, unless they already have an open one there.
+     */
+    public static void inScope(JdbcTemplate jdbc, UUID machineId, UUID userId) {
+        Long open = jdbc.queryForObject("SELECT count(*) FROM work_orders WHERE machine_id = ? AND assignee_id = ? AND status IN ('ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')",
+                Long.class, machineId, userId);
+        if (open == null || open == 0) insert(jdbc, machineId, userId, "ASSIGNED");
+    }
+
     /** A work order in another status (OPEN has no assignee; DONE and CANCELLED get their required fields). */
     public static UUID withStatus(JdbcTemplate jdbc, UUID machineId, UUID assigneeId, String status) {
         return insert(jdbc, machineId, assigneeId, status);
