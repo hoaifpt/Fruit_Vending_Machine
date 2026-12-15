@@ -67,6 +67,9 @@ Responsible for operational activities such as:
 - monitoring temperature
 - handling operational alerts
 
+Issue #136 (X4, V47): STAFF reads stock read-only (no INVENTORY_WRITE) and only for the machines of their ASSIGNED / ACCEPTED /
+IN_PROGRESS work orders (`MachineScope`); orders only the DISPENSE_FAILED ones of those machines (or one they handed over). Admins read everything.
+
 ADMIN is a superset of STAFF (issue #104, V34): it holds every permission. STAFF holds a fixed field set. Both sets are written by
 migrations only; there is no permission editing API. The web reads the caller's real permissions from `GET /api/v1/auth/me`.
 

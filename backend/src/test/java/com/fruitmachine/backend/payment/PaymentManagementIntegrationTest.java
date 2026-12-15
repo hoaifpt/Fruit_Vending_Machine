@@ -93,7 +93,9 @@ class PaymentManagementIntegrationTest extends AbstractPaymentIntegrationTest {
         pay(order, 502);
         gateway.mode(Mode.SUCCESS);
         pay(order, 201);
-        for (String token : new String[]{admin.token(), staff.token()}) {
+        // Issue #136: Staff reads only jammed orders (or ones they handed over): this paid order is not one.
+        fixtures.response("GET", "/api/v1/orders/" + order.orderId(), null, staff.token(), 404);
+        for (String token : new String[]{admin.token()}) {
             JsonNode detail = fixtures.api("GET", "/api/v1/orders/" + order.orderId(), null, token, 200);
             JsonNode payments = detail.path("payments");
             assertThat(payments).hasSize(2);
@@ -103,7 +105,7 @@ class PaymentManagementIntegrationTest extends AbstractPaymentIntegrationTest {
             assertThat(payments.toString()).doesNotContain("qrCode", "paymentReference", "transactionId", "TEST-QR");
         }
         var empty = placeOrder();
-        assertThat(fixtures.api("GET", "/api/v1/orders/" + empty.orderId(), null, staff.token(), 200).path("payments")).isEmpty();
+        assertThat(fixtures.api("GET", "/api/v1/orders/" + empty.orderId(), null, admin.token(), 200).path("payments")).isEmpty();
         clock.advance(Duration.ofMinutes(10));
         assertThat(expiry.sweep()).isGreaterThanOrEqualTo(1);
         var after = fixtures.api("GET", "/api/v1/orders/" + order.orderId(), null, admin.token(), 200).path("payments");

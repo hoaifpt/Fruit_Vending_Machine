@@ -36,7 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Invalid parameters", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Missing/invalid/expired Bearer token (a kiosk key is not accepted here)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks ADMIN/STAFF role", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Authenticated account lacks ADMIN/STAFF role; or (issue #136) 403 ORDER_SCOPE_RESTRICTED: Staff listing other than the DISPENSE_FAILED orders of a machine in their scope", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
 })
 public class OrderController {
@@ -44,7 +44,8 @@ public class OrderController {
 
     @GetMapping("/api/v1/orders")
     @Operation(operationId = "listOrders", summary = "List and filter orders",
-            description = "ADMIN or STAFF. Database pagination page0/size20/max100. Filters combine: status, machineId, createdFrom (inclusive), createdTo (exclusive), search (literal case-insensitive substring of orderCode), discounted (issue #61). "
+            description = "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) only with machineId of a machine of their ASSIGNED / ACCEPTED / "
+                    + "IN_PROGRESS work orders and status=DISPENSE_FAILED (the jammed orders to hand over); otherwise 403 ORDER_SCOPE_RESTRICTED. Database pagination page0/size20/max100. Filters combine: status, machineId, createdFrom (inclusive), createdTo (exclusive), search (literal case-insensitive substring of orderCode), discounted (issue #61). "
                     + "Approved sorts createdAt (default desc), totalAmount, orderCode, each with a UUID tie-break.")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Database page of order summaries")
     public ResponseEntity<ApiResponse<OrderPageResponse>> list(
@@ -62,7 +63,8 @@ public class OrderController {
 
     @GetMapping("/api/v1/orders/{id}")
     @Operation(operationId = "getOrder", summary = "Get order details",
-            description = "ADMIN or STAFF. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status).")
+            description = "ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that "
+                    + "they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Order details"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

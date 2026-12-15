@@ -132,6 +132,8 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", b);
         jdbc.update("UPDATE machine_slots SET status = 'INACTIVE', lower_open = TRUE, upper_open = TRUE, head_ready = FALSE, gates_opened_at = now() WHERE id = ?", c);
 
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, machine, staff.id());
         var map = fixtures.api("GET", "/api/v1/machines/" + machine + "/stock-map", null, staff.token(), 200);
         assertThat(map.path("machineId").asText()).isEqualTo(machine.toString());
         assertThat(map.path("machineCode").asText()).isEqualTo(jdbc.queryForObject("SELECT code FROM machines WHERE id = ?", String.class, machine));
@@ -161,6 +163,7 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(second.path("counts").path("available").asLong()).isEqualTo(2);
         assertThat(second.path("counts").path("sellable").asLong()).as("the expired bowl is not sellable").isEqualTo(1);
         assertThat(texts(second.path("products"), "productId")).containsExactlyInAnyOrder(mango.toString(), melon.toString());
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, empty, staff.id());
         var third = slot(fixtures.api("GET", "/api/v1/machines/" + empty + "/stock-map", null, staff.token(), 200), "A");
         assertThat(third.path("counts").path("available").asLong()).isZero();
         assertThat(third.path("lowerOpen").asBoolean() && third.path("upperOpen").asBoolean()).isTrue();
@@ -178,8 +181,9 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
     @Test
     void theStockMapIsOneStatementWhateverTheNumberOfColumns() throws Exception {
         UUID machine = fixtures.machine(admin.token());
+        // Issue #136: a reader of every machine, so the scope adds no statement.
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("staff", null,
-                List.of(new SimpleGrantedAuthority(Permissions.INVENTORY_READ))));
+                List.of(new SimpleGrantedAuthority(Permissions.INVENTORY_READ), new SimpleGrantedAuthority(Permissions.WORK_ORDER_READ_ALL))));
         var statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
         statistics.clear();
         assertThat(stockMaps.stockMap(machine).slots()).isEmpty();
@@ -187,8 +191,9 @@ class StockMapAndOptionsIntegrationTest extends AbstractOrderIntegrationTest {
         SecurityContextHolder.clearContext();
         UUID product = createProduct("Map bowl", "35000");
         for (String code : List.of("A", "B")) load(fixtures.batch(product, 3, admin.token()), createSlot(machine, code, 6), 3);
+        // Issue #136: a reader of every machine, so the scope adds no statement.
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken("staff", null,
-                List.of(new SimpleGrantedAuthority(Permissions.INVENTORY_READ))));
+                List.of(new SimpleGrantedAuthority(Permissions.INVENTORY_READ), new SimpleGrantedAuthority(Permissions.WORK_ORDER_READ_ALL))));
         statistics.clear();
         assertThat(stockMaps.stockMap(machine).slots()).hasSize(2);
         assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);

@@ -91,6 +91,10 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMaintenancePlanIdAndScheduledFor(UUID maintenancePlanId, java.time.LocalDate scheduledFor);
 
+    /** Issue #136: the machines of the work orders assigned to a user in the given statuses. */
+    @Query("select distinct w.machineId from WorkOrder w where w.assignee.id = :userId and w.status in :statuses")
+    List<UUID> findMachineIdsByAssigneeAndStatusIn(@Param("userId") UUID userId, @Param("statuses") Collection<WorkOrderStatus> statuses);
+
     /** Issue #134: a work order of the occurrence that holds it (not CANCELLED) / one that was cancelled. */
     boolean existsByMaintenancePlanIdAndScheduledForAndStatusNot(UUID maintenancePlanId, java.time.LocalDate scheduledFor, WorkOrderStatus status);
 

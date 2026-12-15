@@ -13,7 +13,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PermissionSchemaIntegrationTest extends AbstractCoreIntegrationTest {
     static final UUID ADMIN = UUID.fromString("10000000-0000-0000-0000-000000000001");
     static final UUID STAFF = UUID.fromString("10000000-0000-0000-0000-000000000002");
-    static final List<String> STAFF_CODES = List.of("BATCH_READ", "INVENTORY_READ", "INVENTORY_WRITE",
+    static final List<String> STAFF_CODES = List.of("BATCH_READ", "INVENTORY_READ",
             "MACHINE_READ", "MAINTENANCE_COMMAND_EXECUTE", "MAINTENANCE_COMMAND_READ", "MAINTENANCE_PLAN_READ", "ORDER_READ", "PRICING_READ", "PRODUCT_READ",
             "RESTOCK_EXECUTE", "WORK_ORDER_EXECUTE", "WORK_ORDER_READ_ASSIGNED");
 
@@ -25,7 +25,7 @@ class PermissionSchemaIntegrationTest extends AbstractCoreIntegrationTest {
     @Test
     void v13AppliesAndSeedsExactlyTheCatalogWithFixedIds() {
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("46");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("47");
         var rows = jdbc.queryForList("SELECT id, code, description FROM permissions ORDER BY id");
         assertThat(rows).extracting(r -> r.get("code")).containsExactlyElementsOf(Permissions.ALL);
         for (int n = 0; n < rows.size(); n++) {
@@ -41,7 +41,7 @@ class PermissionSchemaIntegrationTest extends AbstractCoreIntegrationTest {
         // Issue #104 (V34): ADMIN is a superset of STAFF; both sets come from migrations only.
         assertThat(codesOf(ADMIN)).containsExactlyElementsOf(Permissions.ALL.stream().sorted().toList());
         assertThat(codesOf(STAFF)).containsExactlyElementsOf(STAFF_CODES);
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM role_permissions", Long.class)).isEqualTo(44 + 13);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM role_permissions", Long.class)).isEqualTo(44 + 12); // issue #136 (V47): STAFF without INVENTORY_WRITE
         assertThat(jdbc.queryForObject("SELECT count(*) FROM permissions", Long.class)).isEqualTo(codesOf(ADMIN).size());
         assertThat(codesOf(ADMIN)).containsAll(codesOf(STAFF));
         assertThat(codesOf(STAFF)).doesNotContain("WORK_ORDER_REVIEW", "PERMISSION_MANAGE", "BATCH_CREATE");

@@ -39,6 +39,8 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
             assertThat(row.get("status_after")).isEqualTo("AVAILABLE");
             assertThat(row.get("reference_id")).isEqualTo(operation);
         });
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, stock.machineId(), staff.id());
         var summary = fixtures.api("GET", stock.slotInventory()+"/summary", null, staff.token(), 200);
         assertThat(summary.path("occupiedCount").asInt()).isEqualTo(3);
         assertThat(summary.path("sellableCount").asInt()).isEqualTo(3);
@@ -71,6 +73,7 @@ class CoreManagementFlowIntegrationTest extends AbstractCoreIntegrationTest {
         var stock = fixtures.stock(4, 4, admin.token(), staff.token());
         fixtures.load(stock, 2, admin.token());
         fixtures.api("PATCH", "/api/v1/products/"+stock.productId()+"/status", Map.of("status", "INACTIVE"), admin.token(), 200);
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, stock.machineId(), staff.id());
         var summary = fixtures.api("GET", stock.slotInventory()+"/summary", null, staff.token(), 200);
         assertThat(summary.path("availableCount").asInt()).isEqualTo(2);
         assertThat(summary.path("sellableCount").asInt()).isZero();

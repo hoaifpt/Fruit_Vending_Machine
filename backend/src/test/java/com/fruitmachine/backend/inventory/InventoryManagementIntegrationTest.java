@@ -86,6 +86,8 @@ class InventoryManagementIntegrationTest {
         machine = machine(); otherMachine = machine(); slot = slot(machine, 6); otherSlot = slot(otherMachine, 6);
         // Issue #89: manual removal is done under an IN_PROGRESS work order of the machine; issue #124: by the Admin; issue #132: as its assignee.
         workOrder = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, machine.getId(), adminId);
+        // Issue #136: Staff reads the stock of the machine of its assigned work order.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, machine.getId(), staffId);
     }
     String removal(String reason) throws Exception { return removal(workOrder, reason); }
     String removal(UUID workOrderId, String reason) throws Exception {
@@ -347,14 +349,18 @@ class InventoryManagementIntegrationTest {
             mvc.perform(auth(get(PATH),staffToken).param(query[0],query[1])).andExpect(status().isBadRequest());
         for(String sort:List.of("id","status","loadedAt","createdAt","updatedAt")) mvc.perform(auth(get(PATH),staffToken).param("sort",sort+",asc")).andExpect(status().isOk());
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,slot);
-        mvc.perform(auth(delete(PATH+"/"+id),staffToken)).andExpect(status().isMethodNotAllowed());
-        mvc.perform(auth(patch(PATH+"/"+id),staffToken).contentType("application/json").content("{\"status\":\"SOLD\"}")).andExpect(status().isMethodNotAllowed());
+        // Issue #136 (V47): Staff no longer holds INVENTORY_WRITE (403); the Admin gets 405.
+        mvc.perform(auth(delete(PATH+"/"+id),staffToken)).andExpect(status().isForbidden());
+        mvc.perform(auth(delete(PATH+"/"+id),adminToken)).andExpect(status().isMethodNotAllowed());
+        mvc.perform(auth(patch(PATH+"/"+id),adminToken).contentType("application/json").content("{\"status\":\"SOLD\"}")).andExpect(status().isMethodNotAllowed());
         assertThat(items.findById(id).orElseThrow().getStatus()).isEqualTo(InventoryStatus.AVAILABLE);
     }
     @Test void emptySummaryAndLegacyOffMachineRowsRemainReadable() throws Exception {
         assertThat(summary().path("occupiedCount").asLong()).isZero(); assertThat(summary().path("remainingCapacity").asLong()).isEqualTo(6);
         UUID id=fixture(InventoryStatus.AVAILABLE,batch,null);
-        mvc.perform(auth(get(PATH+"/"+id),staffToken)).andExpect(status().isOk()).andExpect(jsonPath("$.data.slotId").doesNotExist()).andExpect(jsonPath("$.data.machineId").doesNotExist());
+        mvc.perform(auth(get(PATH+"/"+id),adminToken)).andExpect(status().isOk()).andExpect(jsonPath("$.data.slotId").doesNotExist()).andExpect(jsonPath("$.data.machineId").doesNotExist());
+        // Issue #136: a bowl outside any machine is in no Staff scope.
+        mvc.perform(auth(get(PATH+"/"+id),staffToken)).andExpect(status().isNotFound());
         // Issue #89: a bowl outside any machine has no machine work order to be removed under.
         mvc.perform(auth(post(PATH+"/"+id+"/remove"),adminToken).contentType("application/json").content(removal("Stockroom removal")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("WORK_ORDER_OTHER_MACHINE")));

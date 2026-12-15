@@ -60,6 +60,8 @@ import org.springframework.validation.annotation.Validated;
 public class OrderService {
     private static final int MAX_CODE_ATTEMPTS = 3;
     public static final String KIOSK_ORDER_IN_PROGRESS = "KIOSK_ORDER_IN_PROGRESS";
+    /** Issue #136: Staff may list only the DISPENSE_FAILED orders of a machine in their scope. */
+    public static final String ORDER_SCOPE_RESTRICTED = "ORDER_SCOPE_RESTRICTED";
     private static final Set<String> SORT_FIELDS = Set.of("createdAt", "totalAmount", "orderCode");
 
     private final OrderRepository orders;
@@ -76,6 +78,8 @@ public class OrderService {
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
+    /** Issue #136 (X4): Staff reads only the jammed orders of the machines of their open work orders. */
+    private final com.fruitmachine.backend.workorder.service.MachineScope scope;
 
     /**
      * Reserves exactly one bowl atomically: the head (next bowl to dispense) of a sellable slot. Lock order: Product
@@ -166,6 +170,9 @@ public class OrderService {
     @PreAuthorize(Permissions.HAS_ORDER_READ)
     public OrderPageResponse list(int page, int size, OrderStatus status, UUID machineId, Instant createdFrom, Instant createdTo,
             String search, String sort, Boolean discounted) {
+        if (scope.current().isPresent() && (machineId == null || status != OrderStatus.DISPENSE_FAILED || !scope.allows(machineId)))
+            throw new com.fruitmachine.backend.common.exception.ForbiddenException(ORDER_SCOPE_RESTRICTED + ": Staff lists only the DISPENSE_FAILED orders "
+                    + "of a machine of their open work orders (machineId and status=DISPENSE_FAILED)");
         Specification<Order> filter = (root, query, cb) -> {
             var predicates = new ArrayList<Predicate>();
             if (status != null) predicates.add(cb.equal(root.get("status"), status));
@@ -195,6 +202,7 @@ public class OrderService {
     @PreAuthorize(Permissions.HAS_ORDER_READ)
     public OrderDetailResponse getDetail(UUID id) {
         Order order = orders.findWithDetailsById(id).orElseThrow(OrderService::missing);
+        if (scope.current().isPresent() && !staffMaySee(order)) throw missing();
         Map<UUID, List<OrderItemAllocation>> byLine = allocations.findDetailsByOrderId(id).stream()
                 .collect(Collectors.groupingBy(a -> a.getOrderItem().getId()));
         var payments = paymentRepository.findByOrderIdOrderByCreatedAtAscIdAsc(id).stream().map(paymentMapper::summary).toList();
@@ -202,6 +210,16 @@ public class OrderService {
         var refunds = canReadRefunds() ? paymentRepository.findByOrderIdAndStatusOrderByRefundedAtAscIdAsc(id, PaymentStatus.REFUNDED).stream()
                 .map(paymentMapper::orderRefund).toList() : List.<OrderRefundResponse>of();
         return mapper.detail(order, byLine, payments, refunds);
+    }
+
+    /** Issue #136: a jammed order of a machine in scope, or one the caller handed over by hand. */
+    private boolean staffMaySee(Order order) {
+        if (!scope.allows(order.getMachine().getId())) return false;
+        if (order.getStatus() == OrderStatus.DISPENSE_FAILED) return true;
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        return order.isDeliveredManually() && order.getDeliveredManuallyBy() != null && authentication != null
+                && authentication.getPrincipal() instanceof com.fruitmachine.backend.security.user.AuthenticatedUser user
+                && order.getDeliveredManuallyBy().getId().equals(user.getId());
     }
 
     private static boolean canReadRefunds() {

@@ -195,7 +195,7 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(orderStatus(firstId)).isIn("PAID", "DISPENSING");
 
         // Admin views: original price, discount and paid amount.
-        var detail = fixtures.api("GET", "/api/v1/orders/" + firstId, null, staff.token(), 200);
+        var detail = fixtures.api("GET", "/api/v1/orders/" + firstId, null, admin.token(), 200);
         assertThat(detail.path("subtotal").decimalValue()).isEqualByComparingTo("35000");
         assertThat(detail.path("discountAmount").decimalValue()).isEqualByComparingTo("17500");
         assertThat(detail.path("totalAmount").decimalValue()).isEqualByComparingTo("17500");
@@ -266,6 +266,8 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
         load(batch(product, 2, today()), a, 2);
         load(batch(product, 1, tomorrow()), b, 1);
 
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, kiosk.machine(), staff.id());
         var items = fixtures.api("GET", "/api/v1/machines/" + kiosk.machine() + "/inventory?size=50", null, staff.token(), 200).path("content");
         assertThat(items).hasSize(3);
         for (JsonNode item : items) {
@@ -277,13 +279,13 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
         // Column A's head is now reserved; B's head (tomorrow) sells at full price.
         UUID full = UUID.fromString(order(kiosk, product).path("id").asText());
         String base = "/api/v1/orders?machineId=" + kiosk.machine();
-        assertThat(fixtures.api("GET", base + "&discounted=true", null, staff.token(), 200).path("content").findValuesAsText("id"))
+        assertThat(fixtures.api("GET", base + "&discounted=true", null, admin.token(), 200).path("content").findValuesAsText("id"))
                 .containsExactly(discounted.toString());
-        assertThat(fixtures.api("GET", base + "&discounted=false", null, staff.token(), 200).path("content").findValuesAsText("id"))
+        assertThat(fixtures.api("GET", base + "&discounted=false", null, admin.token(), 200).path("content").findValuesAsText("id"))
                 .containsExactly(full.toString());
-        var all = fixtures.api("GET", base, null, staff.token(), 200).path("content");
+        var all = fixtures.api("GET", base, null, admin.token(), 200).path("content");
         assertThat(all.findValuesAsText("discountAmount")).hasSize(2);
-        fixtures.response("GET", base + "&discounted=maybe", null, staff.token(), 400);
+        fixtures.response("GET", base + "&discounted=maybe", null, admin.token(), 400);
 
         change(false, 50);
         for (JsonNode item : fixtures.api("GET", "/api/v1/machines/" + kiosk.machine() + "/inventory?size=50", null, staff.token(), 200).path("content"))

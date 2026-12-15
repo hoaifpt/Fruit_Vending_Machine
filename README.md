@@ -244,6 +244,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - **X6c:** "Đã hoàn tiền" chỉ do ghi nhận hoàn tiền: `resolve` với `REFUNDED` → 400; đơn lỗi nhả hàng đã thanh toán chưa hoàn → `FIXED` / `NO_ACTION_NEEDED` → 409 `REFUND_REQUIRED`.
 - **X7:** ngăn chỉ có việc rút hộp kẹt không mở cửa trên (409 `JAM_LOWER_GATE_ONLY`).
 
+## Staff chỉ xem tồn kho và đơn của máy mình đang làm — Issue #136 (X4)
+
+- Staff (không có `WORK_ORDER_READ_ALL`) chỉ đọc tồn kho của các máy có công việc giao cho mình đang ASSIGNED / ACCEPTED / IN_PROGRESS: máy khác
+  → 404, danh sách không ghi `machineId` chỉ còn các máy đó. Tồn kho theo lô (`/inventory/batch-stock`) không đổi.
+- Đơn hàng: Staff chỉ liệt kê `GET /orders?machineId=…&status=DISPENSE_FAILED` của máy trong phạm vi (khác → 403 `ORDER_SCOPE_RESTRICTED`) và xem
+  chi tiết đơn kẹt của máy đó hoặc đơn mình đã giao tay (khác → 404). Migration V47: STAFF bỏ quyền `INVENTORY_WRITE`.
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

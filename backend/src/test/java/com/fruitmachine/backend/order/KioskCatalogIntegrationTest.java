@@ -134,6 +134,9 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
 
         // Optional section 9: the slot summary shows staff which head blocks a column; existing fields are unchanged.
         String summary = "/api/v1/machines/%s/slots/%s/inventory/summary";
+        // Issue #136: Staff reads the stock of machines of their open work orders.
+        com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, m1, staff.id());
+        for (UUID m : java.util.List.of(m2, m3, machine, covered)) com.fruitmachine.backend.support.WorkOrderFixtures.inScope(jdbc, m, staff.id());
         var expiredHead = fixtures.api("GET", summary.formatted(m1, a1), null, staff.token(), 200);
         assertThat(expiredHead.path("headStatus").asText()).isEqualTo("EXPIRED");
         assertThat(expiredHead.path("headExpired").asBoolean()).isTrue();
