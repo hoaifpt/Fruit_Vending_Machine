@@ -11,7 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Issue #141, daily: refresh tokens whose session ended more than 30 days ago are deleted. */
+/** Issue #141, daily: refresh tokens whose session ended more than 30 days ago are deleted; issue #143: reset links older than 7 days too. */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -19,13 +19,16 @@ public class RefreshTokenPurgeJob {
     public static final Duration RETENTION = Duration.ofDays(30);
 
     private final RefreshTokenRepository tokens;
+    private final com.fruitmachine.backend.auth.repository.PasswordResetTokenRepository resets;
+    public static final Duration RESET_RETENTION = Duration.ofDays(7);
 
     /** @return how many tokens were deleted */
     @Transactional
     public int purge(Instant now) {
         int deleted = tokens.deleteExpiredBefore(now.minus(RETENTION));
-        if (deleted > 0) log.info("{} expired refresh tokens deleted", deleted);
-        return deleted;
+        int links = resets.deleteCreatedBefore(now.minus(RESET_RETENTION));
+        if (deleted > 0 || links > 0) log.info("{} expired refresh tokens and {} old reset links deleted", deleted, links);
+        return deleted + links;
     }
 
     /** The schedule only; tests call {@link #purge} directly. */

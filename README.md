@@ -265,6 +265,14 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - `POST /api/v1/auth/change-password`: mật khẩu hiện tại, mật khẩu mới, nhập lại; đăng xuất mọi phiên khác ngay. Sai mật khẩu hiện tại 5 lần trong
   15 phút → 429. Cấu hình: `JWT_EXPIRATION_SECONDS` (900), `JWT_REFRESH_EXPIRATION_SECONDS` (604800). Xem [docs/jwt-authentication.md](docs/jwt-authentication.md).
 
+## Quên mật khẩu — Issue #143
+
+- `POST /api/v1/auth/forgot-password` luôn trả 202 cùng một câu, dù email có đăng ký hay không; tài khoản ACTIVE nhận email chứa link dùng một lần,
+  hiệu lực 15 phút (`PASSWORD_RESET_URL?token=...`). `POST /auth/reset-password/verify` kiểm tra link, `POST /auth/reset-password` đặt mật khẩu mới:
+  mọi phiên kết thúc, không tự đăng nhập, người dùng nhận email "Mật khẩu FreshVend đã được đổi" (cả khi đổi mật khẩu bình thường).
+- Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
+  **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

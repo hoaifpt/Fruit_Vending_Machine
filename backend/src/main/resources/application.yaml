@@ -1,4 +1,15 @@
 spring:
+  mail:
+    host: ${MAIL_HOST:}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_STARTTLS:true}
+      mail.smtp.connectiontimeout: 10000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
   application:
     name: fruit-machine-backend
   # Supports running Maven from the module or from the repository root.
@@ -51,8 +62,15 @@ management:
       access: read-only
       show-details: never
       show-components: never
+  health:
+    mail:
+      enabled: false
 
 app:
+  password-reset:
+    url: ${PASSWORD_RESET_URL:}
+    lifetime: PT15M
+    mail-from: ${MAIL_FROM:FreshVend <no-reply@freshvend.vn>}
   # Issue #61: business day of order codes, the near-expiry discount and reports. Database and JDBC stay UTC.
   business-zone: ${BUSINESS_ZONE:Asia/Ho_Chi_Minh}
   bootstrap:
@@ -208,6 +226,9 @@ security:
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:900}
     # Issue #141: refresh tokens (login session), 3600..2592000 seconds.
     refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
+
+# Issue #143: password reset emails. Without MAIL_HOST nothing is sent (a stub logs the skip); the prod profile requires MAIL_HOST and
+# PASSWORD_RESET_URL. The mail health check is off: a mail server outage must not mark the backend DOWN.
 
 # Opt in locally; production profile always disables documentation.
 springdoc:

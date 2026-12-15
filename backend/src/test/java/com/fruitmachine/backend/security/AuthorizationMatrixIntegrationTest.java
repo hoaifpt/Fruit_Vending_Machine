@@ -89,7 +89,9 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
             "GET /api/v1/public/report-forms/{reportToken}",
             "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings",
             // Issue #141: the refresh token is the credential.
-            "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout");
+            "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout",
+            // Issue #143: forgot password.
+            "POST /api/v1/auth/forgot-password", "POST /api/v1/auth/reset-password/verify", "POST /api/v1/auth/reset-password");
     /** Issue #74: kiosk-only operations added after the baseline (KIOSK allowed; anonymous 401; users 403). */
     static final Set<String> NEW_KIOSK_OPERATIONS = Set.of("GET /api/v1/kiosk/incident-report-link", "GET /api/v1/kiosk/orders/current",
             "POST /api/v1/kiosk/unpair");

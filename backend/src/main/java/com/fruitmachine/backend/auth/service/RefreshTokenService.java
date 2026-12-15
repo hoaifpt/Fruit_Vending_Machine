@@ -31,6 +31,8 @@ public class RefreshTokenService {
     public static final String LOGOUT = "LOGOUT";
     public static final String REUSE_DETECTED = "REUSE_DETECTED";
     public static final String PASSWORD_CHANGED = "PASSWORD_CHANGED";
+    /** Issue #143. */
+    public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String ACCOUNT_UNAVAILABLE = "ACCOUNT_UNAVAILABLE";
 
     private static final SecureRandom RANDOM = new SecureRandom();

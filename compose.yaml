@@ -37,6 +37,15 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in root .env}
       JWT_EXPIRATION_SECONDS: ${JWT_EXPIRATION_SECONDS:-900}
       JWT_REFRESH_EXPIRATION_SECONDS: ${JWT_REFRESH_EXPIRATION_SECONDS:-604800}
+      # Issue #143: required by the prod profile (staging included); MAIL_PASSWORD is a secret.
+      MAIL_HOST: ${MAIL_HOST:-}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:-}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
+      MAIL_FROM: ${MAIL_FROM:-FreshVend <no-reply@freshvend.vn>}
+      MAIL_STARTTLS: ${MAIL_STARTTLS:-true}
+      MAIL_SMTP_AUTH: ${MAIL_SMTP_AUTH:-true}
+      PASSWORD_RESET_URL: ${PASSWORD_RESET_URL:-}
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
       INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
       INITIAL_ADMIN_FULL_NAME: ${INITIAL_ADMIN_FULL_NAME:-Initial Administrator}
@@ -119,6 +128,16 @@ services:
       backend:
         # Fixed so the backend can trust Caddy's X-Forwarded-For (REPORT_TRUSTED_PROXIES).
         ipv4_address: 172.30.0.10
+
+  # Issue #143, local testing only: a mail catcher (docker compose --profile mail up mailpit); never started by default.
+  mailpit:
+    image: axllent/mailpit:v1.21
+    profiles: ["mail"]
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks:
+      - backend
 
 volumes:
   postgres_data:

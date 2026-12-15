@@ -64,6 +64,7 @@ public class AuthService {
     private final AccountCredentialPolicy policy;
     private final SlidingWindowRateLimiter limiter;
     private final AuditWriter audit;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional
     public LoginResponse login(LoginRequest request) {
@@ -147,6 +148,9 @@ public class AuthService {
         int revoked = refreshRows.revokeUser(user.getId(), RefreshTokenService.PASSWORD_CHANGED, now);
         audit.write(AuditActions.PASSWORD_CHANGED, AuditActions.USER, user.getId(), null,
                 JsonNodeFactory.instance.objectNode().put("passwordChangedAt", changedAt.toString()).put("revokedRefreshTokens", revoked));
+        // Issue #143: the user is told by email (after the commit).
+        events.publishEvent(new com.fruitmachine.backend.auth.mail.PasswordMailEvent(com.fruitmachine.backend.auth.mail.PasswordMailEvent.Kind.CHANGED,
+                user.getId(), user.getEmail(), null, changedAt));
         var current = userDetails.loadUserById(user.getId());
         return pair(current, refreshTokens.startFamily(user.getId()));
     }

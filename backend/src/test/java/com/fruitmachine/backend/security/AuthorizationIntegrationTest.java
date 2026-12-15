@@ -310,7 +310,8 @@ class AuthorizationIntegrationTest {
         var result = mvc.perform(get("/v3/api-docs")).andExpect(status().isOk()).andReturn();
         assertThat(mapper.readTree(result.getResponse().getContentAsString()).path("paths").fieldNames())
                 .toIterable().containsExactlyInAnyOrder("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
-                        "/api/v1/auth/change-password", "/api/v1/users",
+                        "/api/v1/auth/change-password", "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password/verify",
+                        "/api/v1/auth/reset-password", "/api/v1/users",
                         "/api/v1/users/{id}", "/api/v1/users/{id}/status",
                         "/api/v1/products", "/api/v1/products/{id}", "/api/v1/products/{id}/status", "/api/v1/products/{id}/image",
                         "/api/v1/machines", "/api/v1/machines/{id}", "/api/v1/machines/{id}/status", "/api/v1/machines/{id}/image",

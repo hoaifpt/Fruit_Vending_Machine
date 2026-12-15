@@ -11,7 +11,7 @@ tags:
   - name: "Audit Log"
     description: "Read-only audit log (who changed what, and when) for AUDIT_LOG_READ, held by ADMIN. Entries are written by the services that make the changes, in the same transaction; there is no create, update or delete endpoint. Issue #137: audited areas: products (create, edit, status, image), product batches (create, sale block / unblock), machines (automatic maintenance / activation, image, kiosk pairing, report token), settings (stock threshold, near-expiry pricing), maintenance plans and commands, work orders (create, edit, assign, unassign, accept, decline, check-in, check-out, cancel, alert link / unlink), column tasks (add, edit, delete, done, skip, reopen, inspection, result), restock lines, alerts (acknowledge, manual resolve), dispense and payment anomalies, refunds, customer reports and report exports. The codes are listed in the AuditAction and AuditEntityType schemas."
   - name: "Auth"
-    description: "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every permission, STAFF a fixed field set; both are set by migrations (issue #104). Issue #141: login returns a 15-minute access token and a refresh token (session of 7 days from the login); POST /refresh rotates it, POST /logout ends the session, POST /change-password changes the caller's own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS."
+    description: "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every permission, STAFF a fixed field set; both are set by migrations (issue #104). Issue #141: login returns a 15-minute access token and a refresh token (session of 7 days from the login); POST /refresh rotates it, POST /logout ends the session, POST /change-password changes the caller's own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS. Issue #143: POST /forgot-password, /reset-password/verify and /reset-password reset a forgotten password through an emailed one-time link."
   - name: "Customer Reports"
     description: "Review of customer incident reports (issue #74). ADMIN sees everything with full contact data; STAFF only reports of work orders assigned to them, contact masked."
   - name: "Dashboard"
@@ -15545,6 +15545,116 @@ paths:
       "security":
         -
           "bearerAuth": []
+  "/api/v1/auth/reset-password":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "Set a new password through a reset link"
+      "description": "Issue #143. Public; the token travels in the body. 204: the password is changed, the link is used, every session of the user ends (refresh tokens revoked, older access tokens refused) and the user is told by email; nobody is signed in (go to the login page). 400 INVALID_RESET_TOKEN (the link cannot be used), fieldErrors.confirmNewPassword (mismatch) or fieldErrors.newPassword (policy: PASSWORD_MIN_LENGTH, default 12, to 72 UTF-8 bytes); after a 400 for the password the link still works. 429 TOO_MANY_REQUESTS as verify. Audited as PASSWORD_RESET."
+      "operationId": "resetPassword"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ResetPasswordRequest"
+        "required": true
+      "responses":
+        "204":
+          "description": "Password changed"
+        "400":
+          "description": "INVALID_RESET_TOKEN or fieldErrors"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "TOO_MANY_REQUESTS (Retry-After header)"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+  "/api/v1/auth/reset-password/verify":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "Check a reset link before showing the form"
+      "description": "Issue #143. Public; the token travels in the body. 200 with expiresAt when the link can be used; 400 INVALID_RESET_TOKEN when it is unknown, expired, used, replaced by a newer link, or the account is no longer ACTIVE (one answer for every reason). 429 TOO_MANY_REQUESTS: 10 attempts (verify and reset together) from one client address within 15 minutes."
+      "operationId": "verifyPasswordResetToken"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ResetTokenRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "The link can be used"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseResetTokenResponse"
+        "400":
+          "description": "INVALID_RESET_TOKEN, missing token or unknown field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "TOO_MANY_REQUESTS (Retry-After header)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+  "/api/v1/auth/forgot-password":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "Ask for a password reset link by email"
+      "description": "Issue #143. Public. Always 202 with the same message, whether the email is registered or not. An ACTIVE account gets an email with a one-time link (PASSWORD_RESET_URL?token=..., valid 15 minutes); an earlier link of the account stops working. At most 3 links per email an hour (further requests: the same 202, nothing sent). 400: the email is malformed. 429 TOO_MANY_REQUESTS: 10 requests from one client address within 15 minutes."
+      "operationId": "forgotPassword"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ForgotPasswordRequest"
+        "required": true
+      "responses":
+        "202":
+          "description": "Accepted (same answer for every email)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseVoid"
+        "400":
+          "description": "Malformed email or unknown field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "TOO_MANY_REQUESTS (Retry-After header)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
 
 components:
   securitySchemes:
@@ -23590,7 +23700,7 @@ components:
           "format": "int64"
     "AuditAction":
       "type": "string"
-      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
       "enum":
         - "PRODUCT_CREATED"
         - "PRODUCT_UPDATED"
@@ -23654,6 +23764,7 @@ components:
         - "CUSTOMER_REPORT_FOLLOW_UP"
         - "REPORT_EXPORTED"
         - "PASSWORD_CHANGED"
+        - "PASSWORD_RESET"
         - "ROLE_PERMISSIONS_CHANGED"
     "AuditEntityType":
       "type": "string"
@@ -23716,3 +23827,72 @@ components:
         - "confirmNewPassword"
         - "currentPassword"
         - "newPassword"
+    "ResetPasswordRequest":
+      "type": "object"
+      "properties":
+        "token":
+          "type": "string"
+          "description": "The token from the reset link."
+          "maxLength": 128
+          "minLength": 0
+          "writeOnly": true
+        "newPassword":
+          "type": "string"
+          "format": "password"
+          "description": "At least PASSWORD_MIN_LENGTH (default 12) characters and at most 72 UTF-8 bytes."
+          "maxLength": 72
+          "minLength": 0
+          "writeOnly": true
+        "confirmNewPassword":
+          "type": "string"
+          "format": "password"
+          "description": "The new password again."
+          "maxLength": 72
+          "minLength": 0
+          "writeOnly": true
+      "required":
+        - "confirmNewPassword"
+        - "newPassword"
+        - "token"
+    "ResetTokenRequest":
+      "type": "object"
+      "properties":
+        "token":
+          "type": "string"
+          "description": "The token from the reset link (43 characters, base64url)."
+          "maxLength": 128
+          "minLength": 0
+          "writeOnly": true
+      "required":
+        - "token"
+    "ApiResponseResetTokenResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/ResetTokenResponse"
+    "ResetTokenResponse":
+      "type": "object"
+      "properties":
+        "expiresAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "When the link stops working."
+      "required":
+        - "expiresAt"
+    "ForgotPasswordRequest":
+      "type": "object"
+      "description": "The account email. The answer is the same whether it is registered or not."
+      "properties":
+        "email":
+          "type": "string"
+          "format": "email"
+          "example": "staff@example.com"
+          "maxLength": 254
+          "minLength": 0
+      "required":
+        - "email"
