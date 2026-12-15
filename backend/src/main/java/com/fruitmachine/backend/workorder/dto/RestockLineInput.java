@@ -17,7 +17,13 @@ public record RestockLineInput(
         @NotNull @Min(0) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "0", maximum = "1000", example = "6") Integer plannedQuantity,
         @Schema(types = {"string", "null"}, format = "uuid", description = "Issue #128, optional: the batch Staff loads for this line (of its product, not expired, "
-                + "not off sale). Left out: the FEFO default when loading.") UUID batchId) {
+                + "not off sale). Left out: the FEFO default when loading.") UUID batchId,
+        @Schema(types = {"boolean", "null"}, description = "Issue #146, optional: true adds the EMPTY_COLUMN task for the slot (by the caller, the rules of "
+                + "POST /work-orders/{id}/tasks) before the capacity check, so the column can be planned up to its capacity in one step.") Boolean emptyColumn) {
+    public RestockLineInput(UUID slotId, UUID productId, Integer plannedQuantity, UUID batchId) {
+        this(slotId, productId, plannedQuantity, batchId, null);
+    }
+
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new IllegalArgumentException("Unknown request field");

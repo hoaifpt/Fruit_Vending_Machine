@@ -28,6 +28,15 @@ public interface WorkOrderTaskHooks {
      */
     boolean addSystemTask(WorkOrder order, UUID slotId, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type, String instructions, boolean strict);
 
+    /**
+     * Issue #146: adds a task by the current user with the rules of POST /work-orders/{id}/tasks (slot of the machine, assignee may operate, usable
+     * type); nothing when the work order already has one of that type on the slot.
+     */
+    void addTaskByCaller(WorkOrder order, UUID slotId, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type);
+
+    /** Issue #146: whether the work order empties the slot itself: an EMPTY_COLUMN task of it that is OPEN or DONE (by anyone). */
+    boolean emptiesSlot(UUID workOrderId, UUID slotId);
+
     Map<UUID, WorkOrderTaskSummary> summaries(Collection<UUID> workOrderIds);
 
     boolean hasTasks(UUID workOrderId);

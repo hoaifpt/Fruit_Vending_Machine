@@ -195,6 +195,9 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         event(faulty, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"TEMP_SENSOR_ERROR\"}}");
         runner.runOnce();
         assertThat(open(cold, "LOW_TEMPERATURE")).hasSize(1);
+        // Issue #146: value, range and time, the Vietnamese way.
+        assertThat(jdbc.queryForObject("SELECT message FROM alerts WHERE machine_id = ? AND type = 'LOW_TEMPERATURE'", String.class, cold))
+                .matches("Máy .+: nhiệt độ 0,5 °C ngoài khoảng [0-9,]+–[0-9,]+ °C lúc \\d{2}:\\d{2} \\d{2}/\\d{2}/\\d{4}\\. Máy đã chuyển sang bảo trì\\.");
         assertThat(machineStatus(cold)).isEqualTo("MAINTENANCE");
         // Issue #134 (X6a): the temperature alert opens an INCIDENT work order whose description holds the alert message.
         assertThat(jdbc.queryForList("SELECT type, source, description FROM work_orders WHERE machine_id = ?", cold)).hasSize(1).first().satisfies(w -> {
@@ -339,6 +342,9 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(workOrders(machine)).hasSize(1);
         assertThat(linkedAlerts(workOrder)).containsExactlyInAnyOrder((UUID) failed.getFirst().get("id"), fault);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE'", Long.class, workOrder)).isEqualTo(1);
+        // Issue #146: the note carries the new alert's message.
+        assertThat(jdbc.queryForObject("SELECT note FROM work_order_events WHERE work_order_id=? AND type='NOTE'", String.class, workOrder))
+                .startsWith("Cảnh báo mới: ").contains(" – ");
 
         // An Admin cannot open a second work order for an alert that is already handled.
         mvc.perform(post("/api/v1/alerts/" + fault + "/work-orders").header("Authorization", "Bearer " + admin.token()))

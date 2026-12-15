@@ -64,6 +64,17 @@ public class RestockRemovalPlanner {
         return present || hooks.getObject().addSystemTask(order, slotId, WorkOrderTaskType.EMPTY_COLUMN, INSTRUCTIONS, strict);
     }
 
+    /** Issue #146: an EMPTY_COLUMN task by the caller (the rules of POST /work-orders/{id}/tasks); nothing when the work order has one already. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void emptyByCaller(WorkOrder order, UUID slotId) {
+        hooks.getObject().addTaskByCaller(order, slotId, WorkOrderTaskType.EMPTY_COLUMN);
+    }
+
+    /** Issue #146: the work order empties the column itself (an OPEN or DONE EMPTY_COLUMN task, by the system or the Administrator). */
+    public boolean emptiedHere(WorkOrder order, UUID slotId) {
+        return hooks.getObject().emptiesSlot(order.getId(), slotId);
+    }
+
     /** The removal task shown for a column: OPEN first, then DONE, then SKIPPED; EMPTY_COLUMN before the others. */
     public static Optional<WorkOrderTask> removalTask(Collection<WorkOrderTask> ofSlot) {
         return ofSlot.stream().filter(t -> REMOVAL.contains(t.getType()))

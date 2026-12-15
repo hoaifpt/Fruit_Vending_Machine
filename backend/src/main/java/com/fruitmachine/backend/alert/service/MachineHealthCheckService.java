@@ -95,7 +95,8 @@ public class MachineHealthCheckService {
             alerts.autoResolve(key, now);
         } else if (!since.isAfter(breachedBy)) {
             alerts.raiseProtecting(new AlertSpec(type, AlertSeverity.CRITICAL, machine.getId(), null, null, key, AlertTemplates.title(type, null),
-                    AlertTemplates.temperature(machine.getCode(), env.temperature(), machine.getTemperatureMin(), machine.getTemperatureMax())), true, now);
+                    AlertTemplates.temperature(machine.getCode(), env.temperature(), machine.getTemperatureMin(), machine.getTemperatureMax(), now,
+                            calendar.zone())), true, now);
         }
     }
 

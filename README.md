@@ -273,6 +273,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Xả cột do Admin thêm, nội dung cảnh báo nhiệt độ — Issue #146
+
+- Cột có task EMPTY_COLUMN (OPEN hoặc DONE) trong phiếu nạp, dù do hệ thống hay Admin thêm, được lập dòng nạp tới đủ sức chứa; `emptyColumn: true`
+  trên dòng nạp thêm task đó trong cùng bước. Quá chỗ trống → 400 `EXCEEDS_FREE_SPACE`. Không bỏ qua / xoá được task xả cột khi dòng nạp còn cần chỗ
+  (409 `LINE_EXCEEDS_FREE_SPACE`).
+- Cảnh báo nhiệt độ: "Máy FV-01: nhiệt độ 9,5 °C ngoài khoảng 2–8 °C lúc 13:05 15/12/2026. …"; ghi chú khi gắn vào phiếu có sẵn kèm nội dung cảnh báo.
+
 ## Hoàn tiền thủ công — Issue #72
 
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận

@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Fruit Machine Backend API
   version: v1
-  description: Management API. Login is public; other application endpoints require Bearer authentication. ADMIN/STAFF roles are independent. User Management requires ADMIN and creates STAFF accounts. No refresh tokens.
+  description: "Management API. Login is public; other application endpoints require Bearer authentication. ADMIN/STAFF roles are independent. User Management requires ADMIN and creates STAFF accounts. Sessions (issue #141): login returns a 15-minute access token and a refresh token (in the body, never a cookie); the session lasts 7 days from the login; POST /auth/refresh rotates the refresh token, POST /auth/logout ends the session."
 servers:
   - url: http://localhost:8080
 tags:
@@ -39,7 +39,7 @@ tags:
   - name: "Machines"
     description: "Machine management. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No public kiosk API."
   - name: "Maintenance Commands"
-    description: "Remote column controls while a machine is in MAINTENANCE (issue #118): open and close the lower gate, the upper gate or both, and FEED_ONE, which drops one bowl into the selling position (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee or a manager, issues #89, #104), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Stock changes only by what is entered when a gate is closed, once the machine reports COMPLETED or an uncertain command is reconciled as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, GATES_OPEN, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED."
+    description: "Remote column controls while a machine is in MAINTENANCE (issue #118): open and close the lower gate, the upper gate or both, and FEED_ONE, which drops one bowl into the selling position (Staff or Admin, under an IN_PROGRESS work order of the machine, as its assignee, issues #89, #132), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never overlap. Stock changes only by what is entered when a gate is closed, once the machine reports COMPLETED or an uncertain command is reconciled as DONE. 409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM, SLOT_EMPTY, GATES_OPEN, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED. GATES_OPEN (issue #146): only one column at a time may have its lower gate open: the columns share the bowl-count sensor at the chute (hardware); upper gates of several columns may be open together; check-out stays blocked while any gate is open."
   - name: "Maintenance Plans"
     description: "Recurring maintenance per machine: every intervalDays the system creates one MAINTENANCE work order (source SCHEDULE) leadDays before the due date, due at dueTime (Asia/Ho_Chi_Minh), assigned to the default assignee or announced to managers, with a copy of the plan's checklist template. Finishing it (DONE) moves the next due date to completion date + interval; cancelling skips the occurrence. MAINTENANCE_PLAN_READ (ADMIN, STAFF) reads, MAINTENANCE_PLAN_MANAGE (ADMIN) changes; every change is audited. Plans are deactivated, never deleted."
   - name: "Notifications"
@@ -7357,7 +7357,7 @@ paths:
       "tags":
         - "Maintenance Commands"
       "summary": "Send a maintenance command to one column"
-      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee (issue #132) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN), and an OPEN task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. The sensor count is only compared (countMismatch). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
+      "description": "MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee (issue #132) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN: the columns share the bowl-count sensor at the chute), and an OPEN task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. The sensor count is only compared (countMismatch). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED."
       "operationId": "createMaintenanceCommand"
       "parameters":
         -
@@ -19708,6 +19708,11 @@ components:
             - "null"
           "format": "uuid"
           "description": "Issue #128, optional: the batch Staff loads for this line (of its product, not expired, not off sale). Left out: the FEFO default when loading."
+        "emptyColumn":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #146, optional: true adds the EMPTY_COLUMN task for the slot (by the caller, the rules of POST /work-orders/{id}/tasks) before the capacity check, so the column can be planned up to its capacity in one step."
       "required":
         - "plannedQuantity"
         - "productId"
@@ -19836,6 +19841,11 @@ components:
             - "null"
           "format": "uuid"
           "description": "Issue #128: the batch to load; null clears the choice (FEFO default), left out keeps it. A new productId without batchId clears it."
+        "emptyColumn":
+          "type":
+            - "boolean"
+            - "null"
+          "description": "Issue #146, optional: true adds the EMPTY_COLUMN task for the slot (as POST /work-orders/{id}/tasks) before the capacity check of a new plannedQuantity."
     "RestockLoadRequest":
       "type": "object"
       "additionalProperties": false
@@ -22149,7 +22159,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open), SLOT_HAS_RESERVED_ITEM; INSPECTION_REQUIRED (issue #125) also while closing is still possible."
+          "description": "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open; one lower gate at a time: the columns share the bowl-count sensor), SLOT_HAS_RESERVED_ITEM; INSPECTION_REQUIRED (issue #125) also while closing is still possible."
         "commands":
           "type": "array"
           "description": "Maintenance commands done for this task, oldest first."

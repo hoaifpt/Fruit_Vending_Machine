@@ -908,7 +908,9 @@ public class OpenApiConfig {
     public OpenAPI backendOpenApi() {
         return new OpenAPI().info(new Info().title("Fruit Machine Backend API").version("v1")
                 .description("Management API. Login is public; other application endpoints require Bearer authentication. "
-                        + "ADMIN/STAFF roles are independent. User Management requires ADMIN and creates STAFF accounts. No refresh tokens."))
+                        + "ADMIN/STAFF roles are independent. User Management requires ADMIN and creates STAFF accounts. "
+                        + "Sessions (issue #141): login returns a 15-minute access token and a refresh token (in the body, never a cookie); the session lasts 7 "
+                        + "days from the login; POST /auth/refresh rotates the refresh token, POST /auth/logout ends the session."))
                 .components(new Components().addSecuritySchemes("bearerAuth", new SecurityScheme()
                         .type(SecurityScheme.Type.HTTP).scheme("bearer").bearerFormat("JWT")
                         .description("Paste the access token only (without the Bearer prefix)."))

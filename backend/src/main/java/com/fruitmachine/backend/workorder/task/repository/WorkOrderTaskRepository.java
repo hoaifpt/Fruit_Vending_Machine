@@ -4,6 +4,7 @@ import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
 import com.fruitmachine.backend.workorder.task.entity.WorkOrderTask;
 import com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType;
 import jakarta.persistence.LockModeType;
+import com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskStatus;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +39,12 @@ public interface WorkOrderTaskRepository extends JpaRepository<WorkOrderTask, UU
     boolean existsByWorkOrderId(UUID workOrderId);
 
     boolean existsByWorkOrderIdAndSlotIdAndType(UUID workOrderId, UUID slotId, WorkOrderTaskType type);
+
+    boolean existsByWorkOrderIdAndSlotIdAndTypeAndStatusIn(UUID workOrderId, UUID slotId, WorkOrderTaskType type, Collection<WorkOrderTaskStatus> statuses);
+
+    /** Issue #146: the most a restock line of the work order still has to load into the slot; null without a line. */
+    @Query(value = "SELECT max(planned_quantity - loaded_quantity) FROM restock_lines WHERE work_order_id = :workOrderId AND slot_id = :slotId", nativeQuery = true)
+    Integer maxRemainingPlanned(@Param("workOrderId") UUID workOrderId, @Param("slotId") UUID slotId);
 
     interface Summary {
         UUID getWorkOrderId(); long getOpenCount(); long getDoneCount(); long getSkippedCount();

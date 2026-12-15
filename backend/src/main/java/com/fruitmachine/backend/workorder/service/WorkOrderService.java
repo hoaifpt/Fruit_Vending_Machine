@@ -245,7 +245,9 @@ public class WorkOrderService {
                 details.put("priority", priority.name()).put("previousPriority", order.getPriority().name());
                 order.setPriority(priority);
             }
-            recordSystemNote(order, "New alert linked automatically: " + truncate(alert.getTitle(), 200), details);
+            // Issue #146: the note says what the new alert is about (e.g. the measured temperature, its range and time).
+            recordSystemNote(order, "Cảnh báo mới: " + truncate(alert.getTitle(), 200) + (alert.getMessage() == null ? "" : " – " + truncate(alert.getMessage(), 500)),
+                    details);
             log.info("Alert {} linked to open work order {} of machine {}", alertId, order.getCode(), machineId);
             return Optional.of(order);
         }

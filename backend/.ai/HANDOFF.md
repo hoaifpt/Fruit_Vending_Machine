@@ -1,3 +1,15 @@
+# Chat handoff - Issue #146, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/146, L7 restock space, temperature text, API docs.
+Branch feature/146-restock-space-temperature-text from origin/dev a5cef1e. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1075 tests, 0 failures. New: RestockIntegrationTest (L7), AlertTemplatesTest, AlertIntegrationTest assertions (temperature text, linked note). api.yaml synced; info.description edited by hand (the sync script does not touch info) and quoted (" #141" would start a YAML comment).
+Checkboxes of #146 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #143, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
