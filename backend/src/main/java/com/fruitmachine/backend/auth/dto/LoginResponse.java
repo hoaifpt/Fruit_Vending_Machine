@@ -7,11 +7,22 @@ public record LoginResponse(
         String accessToken,
         @Schema(allowableValues = "Bearer", requiredMode = Schema.RequiredMode.REQUIRED)
         String tokenType,
-        @Schema(description = "Access token lifetime in seconds", example = "3600", minimum = "1", maximum = "86400",
+        @Schema(description = "Access token lifetime in seconds (issue #141: 900 by default)", example = "900", minimum = "1", maximum = "86400",
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        long expiresIn) {
+        long expiresIn,
+        @Schema(description = "Issue #141: opaque refresh token (43 characters). Send it to POST /auth/refresh before the access token expires; it is "
+                + "rotated on every use and a reused one ends the session. Never log or share it.", requiredMode = Schema.RequiredMode.REQUIRED)
+        String refreshToken,
+        @Schema(description = "Issue #141: end of the login session (absolute, login + 7 days by default); after it the user signs in again.",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        java.time.Instant refreshExpiresAt) {
+    public LoginResponse(String accessToken, String tokenType, long expiresIn) {
+        this(accessToken, tokenType, expiresIn, null, null);
+    }
+
     @Override
     public String toString() {
-        return "LoginResponse[accessToken=REDACTED, tokenType=" + tokenType + ", expiresIn=" + expiresIn + "]";
+        return "LoginResponse[accessToken=REDACTED, tokenType=" + tokenType + ", expiresIn=" + expiresIn + ", refreshToken=REDACTED, refreshExpiresAt="
+                + refreshExpiresAt + "]";
     }
 }

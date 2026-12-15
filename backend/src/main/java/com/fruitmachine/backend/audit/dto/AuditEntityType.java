@@ -20,5 +20,6 @@ public enum AuditEntityType {
     SalesReport,
     INVENTORY_SETTINGS,
     PRICING_SETTINGS,
+    User,
     Role
 }

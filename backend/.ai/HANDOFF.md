@@ -1,3 +1,15 @@
+# Chat handoff - Issue #141, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/141, refresh tokens and change password.
+Branch feature/141-refresh-tokens-change-password from origin/dev f081fc6. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1064 tests, 0 failures (new AuthSessionIntegrationTest, 5 tests). Adapted: AuthIntegrationTest (900 s, refresh token, paths), AuthorizationIntegrationTest and the matrix (refresh / logout public, change-password signed-in only), permission documentation / rule tests, entity and table counts, migration counts to 49, NotificationTargets (fresh tokens after the clock moves 15+ min). api.yaml synced.
+Checkboxes of #141 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #137, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

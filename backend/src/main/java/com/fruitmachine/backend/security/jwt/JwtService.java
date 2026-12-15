@@ -24,6 +24,7 @@ import org.springframework.stereotype.Service;
 public class JwtService {
     private final byte[] key;
     private final long expirationSeconds;
+    private final long refreshExpirationSeconds;
     private final Clock clock;
 
     public JwtService(JwtProperties properties, Clock clock) {
@@ -39,6 +40,10 @@ public class JwtService {
         expirationSeconds = properties.expirationSeconds();
         if (expirationSeconds < 1 || expirationSeconds > 86400) {
             throw new IllegalStateException("JWT_EXPIRATION_SECONDS must be between 1 and 86400");
+        }
+        refreshExpirationSeconds = properties.refreshSeconds();
+        if (refreshExpirationSeconds < 3600 || refreshExpirationSeconds > 2592000) {
+            throw new IllegalStateException("JWT_REFRESH_EXPIRATION_SECONDS must be between 3600 and 2592000");
         }
     }
 
@@ -95,6 +100,11 @@ public class JwtService {
 
     public long expirationSeconds() {
         return expirationSeconds;
+    }
+
+    /** Issue #141: how long a login session lasts through refresh tokens (absolute, from the login). */
+    public long refreshExpirationSeconds() {
+        return refreshExpirationSeconds;
     }
 
     private BadCredentialsException invalid() {

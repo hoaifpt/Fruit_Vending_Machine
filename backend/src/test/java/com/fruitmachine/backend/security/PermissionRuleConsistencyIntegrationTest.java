@@ -46,7 +46,9 @@ class PermissionRuleConsistencyIntegrationTest extends AbstractCoreIntegrationTe
             JsonNode security = op.getValue().path("security");
             boolean bearer = security.isArray() && security.size() > 0 && security.get(0).has("bearerAuth");
             // Own notifications (#58) and the own profile (#104) need a signed-in user only: no permission to compare.
-            if (!bearer || path.getKey().startsWith("/api/v1/notifications") || path.getKey().equals("/api/v1/auth/me")) return;
+            // Issue #141: changing one's own password needs a signed-in user only, too.
+            if (!bearer || path.getKey().startsWith("/api/v1/notifications") || path.getKey().equals("/api/v1/auth/me")
+                    || path.getKey().equals("/api/v1/auth/change-password")) return;
             // Open to any of several permissions (#107, users/options): checked in StockMapAndOptionsIntegrationTest.
             if (op.getValue().has("x-required-any-permission")) return;
             String permission = op.getValue().path("x-required-permission").asText(null);

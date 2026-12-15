@@ -717,3 +717,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - Trigger `work_order_events_after_previous` (BEFORE INSERT, function `work_order_event_after_previous`): a new event gets a created_at strictly
   after the work order's latest event (latest + 1 µs when the clock reads the same or earlier). Existing rows unchanged; readers unchanged
   (createdAt, id).
+
+## 52. Issue #141 — V49 refresh tokens and password change
+
+- `refresh_tokens`: one row per refresh token (SHA-256 hex in `token_hash`, unique; the token is never stored), `family_id` = one login session,
+  `expires_at` = the family's absolute end (login + JWT_REFRESH_EXPIRATION_SECONDS), `used_at` (rotated), `revoked_at` + `revoke_reason`
+  (LOGOUT, REUSE_DETECTED, PASSWORD_CHANGED, ACCOUNT_UNAVAILABLE; both or neither), user agent and IP of the request that got it. FK users ON DELETE
+  CASCADE. Partial index on live tokens per user, index per family. Rows whose session ended more than 30 days ago are deleted daily.
+- `users.password_changed_at`: whole seconds; JwtAuthenticationFilter refuses access tokens whose iat is before it.
+- (V48 is the work order event order fix, so this migration is V49, not the V48 the issue expected.)

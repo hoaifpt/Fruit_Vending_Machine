@@ -89,7 +89,7 @@ class PermissionDocumentationTest {
         actual.path("paths").fields().forEachRemaining(path -> path.getValue().fields().forEachRemaining(op -> {
             // Own notifications (#58) and the own profile (#104) need a signed-in user only, so they carry no permission.
             boolean bearer = op.getValue().path("security").toString().contains("bearerAuth") && !path.getKey().startsWith("/api/v1/notifications")
-                    && !path.getKey().equals("/api/v1/auth/me");
+                    && !path.getKey().equals("/api/v1/auth/me") && !path.getKey().equals("/api/v1/auth/change-password");
             if (op.getValue().has("x-required-any-permission")) {
                 assertThat(path.getKey()).isEqualTo("/api/v1/users/options");
                 assertThat(op.getValue().path("x-required-any-permission").toString()).isEqualTo("[\"WORK_ORDER_MANAGE\",\"USER_READ\"]");

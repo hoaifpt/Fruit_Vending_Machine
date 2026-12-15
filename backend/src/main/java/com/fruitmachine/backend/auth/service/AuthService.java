@@ -1,32 +1,71 @@
 package com.fruitmachine.backend.auth.service;
 
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fruitmachine.backend.audit.service.AuditActions;
+import com.fruitmachine.backend.audit.service.AuditWriter;
+import com.fruitmachine.backend.auth.dto.ChangePasswordRequest;
 import com.fruitmachine.backend.auth.dto.CurrentUserResponse;
 import com.fruitmachine.backend.auth.dto.LoginRequest;
 import com.fruitmachine.backend.auth.dto.LoginResponse;
+import com.fruitmachine.backend.auth.dto.RefreshTokenRequest;
+import com.fruitmachine.backend.auth.repository.RefreshTokenRepository;
 import com.fruitmachine.backend.common.exception.BadRequestException;
+import com.fruitmachine.backend.common.exception.UnauthorizedException;
+import com.fruitmachine.backend.customerreport.ratelimit.SlidingWindowRateLimiter;
+import com.fruitmachine.backend.customerreport.ratelimit.TooManyRequestsException;
 import com.fruitmachine.backend.security.jwt.JwtService;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
+import com.fruitmachine.backend.security.user.CustomUserDetailsService;
 import com.fruitmachine.backend.user.entity.Permission;
 import com.fruitmachine.backend.user.entity.Role;
 import com.fruitmachine.backend.user.repository.UserRepository;
+import com.fruitmachine.backend.user.service.AccountCredentialPolicy;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Login, current user and (issue #141) the login session: a short access token (JWT, 15 min by default) and a refresh token that rotates on every
+ * use. A refresh token presented again after its use revokes the whole session (stolen-token detection). Changing the password signs out every
+ * other session.
+ */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+    public static final String INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN";
+    public static final String REFRESH_TOKEN_EXPIRED = "REFRESH_TOKEN_EXPIRED";
+    public static final String TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS";
+    /** Wrong current passwords allowed per user within {@link #ATTEMPT_WINDOW}; the next attempt is 429 until the window passes. */
+    public static final int MAX_WRONG_PASSWORDS = 5;
+    public static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(15);
+
     private final AuthenticationManager authenticationManager;
     private final JwtService tokens;
     private final UserRepository users;
+    private final RefreshTokenService refreshTokens;
+    private final RefreshTokenRepository refreshRows;
+    private final CustomUserDetailsService userDetails;
+    private final PasswordEncoder passwords;
+    private final AccountCredentialPolicy policy;
+    private final SlidingWindowRateLimiter limiter;
+    private final AuditWriter audit;
 
+    @Transactional
     public LoginResponse login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new BadRequestException("Password must not exceed 72 UTF-8 bytes");
@@ -34,7 +73,82 @@ public class AuthService {
         var authentication = authenticationManager.authenticate(
                 UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
         var user = (AuthenticatedUser) authentication.getPrincipal();
-        return new LoginResponse(tokens.generateToken(user), "Bearer", tokens.expirationSeconds());
+        return pair(user, refreshTokens.startFamily(user.getId()));
+    }
+
+    /**
+     * Issue #141: exchanges a refresh token for a new pair, in one transaction under the token's row lock. A revocation decided here is kept
+     * although the answer is 401.
+     */
+    @Transactional(noRollbackFor = UnauthorizedException.class)
+    public LoginResponse refresh(RefreshTokenRequest request) {
+        var row = refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken()))
+                .orElseThrow(() -> invalid("unknown refresh token"));
+        Instant now = refreshTokens.now();
+        if (row.getUsedAt() != null || row.getRevokedAt() != null) {
+            int revoked = refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.REUSE_DETECTED, now);
+            log.warn("Refresh token reused: user {}, family {} revoked ({} tokens)", row.getUserId(), row.getFamilyId(), revoked);
+            throw invalid("the refresh token was already used; sign in again");
+        }
+        if (!row.getExpiresAt().isAfter(now)) throw new UnauthorizedException(REFRESH_TOKEN_EXPIRED + ": the session ended; sign in again");
+        AuthenticatedUser user;
+        try {
+            user = userDetails.loadUserById(row.getUserId());
+        } catch (UsernameNotFoundException ex) {
+            user = null;
+        }
+        if (user == null || !user.isEnabled() || !user.isAccountNonLocked()) {
+            refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.ACCOUNT_UNAVAILABLE, now);
+            throw invalid("the account is unavailable");
+        }
+        row.setUsedAt(now);
+        refreshRows.flush();
+        return pair(user, refreshTokens.next(row));
+    }
+
+    /** Issue #141: ends the session of the token; an unknown or already revoked token changes nothing. */
+    @Transactional
+    public void logout(RefreshTokenRequest request) {
+        refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken()))
+                .ifPresent(row -> refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.LOGOUT, refreshTokens.now()));
+    }
+
+    /**
+     * Issue #141: the signed-in user changes their own password. Every refresh token of the user is revoked and access tokens issued before now
+     * are refused; this device gets a new session. Five wrong current passwords within 15 minutes block the user for the rest of the window.
+     */
+    @Transactional
+    @PreAuthorize(Permissions.IS_USER)
+    public LoginResponse changePassword(ChangePasswordRequest request) {
+        var principal = (AuthenticatedUser) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+        String key = "password-change:" + principal.getId();
+        limiter.peek(key, MAX_WRONG_PASSWORDS, ATTEMPT_WINDOW).ifPresent(wait -> {
+            throw new TooManyRequestsException(wait, TOO_MANY_ATTEMPTS + ": too many wrong current passwords; try again later");
+        });
+        var user = users.findById(principal.getId()).orElseThrow(() -> new BadCredentialsException("Account is unavailable"));
+        if (!passwords.matches(request.currentPassword(), user.getPasswordHash())) {
+            limiter.record(key);
+            throw new BadRequestException("Request validation failed", Map.of("currentPassword", "Mật khẩu hiện tại không đúng"));
+        }
+        if (!request.newPassword().equals(request.confirmNewPassword()))
+            throw new BadRequestException("Request validation failed", Map.of("confirmNewPassword", "Mật khẩu nhập lại không khớp"));
+        if (request.newPassword().equals(request.currentPassword()))
+            throw new BadRequestException("Request validation failed", Map.of("newPassword", "Mật khẩu mới phải khác mật khẩu hiện tại"));
+        try {
+            policy.validateNewPassword(request.newPassword());
+        } catch (IllegalArgumentException ex) {
+            throw new BadRequestException("Request validation failed", Map.of("newPassword", ex.getMessage()));
+        }
+        Instant now = refreshTokens.now();
+        Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
+        user.setPasswordHash(passwords.encode(request.newPassword()));
+        user.setPasswordChangedAt(changedAt);
+        users.flush();
+        int revoked = refreshRows.revokeUser(user.getId(), RefreshTokenService.PASSWORD_CHANGED, now);
+        audit.write(AuditActions.PASSWORD_CHANGED, AuditActions.USER, user.getId(), null,
+                JsonNodeFactory.instance.objectNode().put("passwordChangedAt", changedAt.toString()).put("revokedRefreshTokens", revoked));
+        var current = userDetails.loadUserById(user.getId());
+        return pair(current, refreshTokens.startFamily(user.getId()));
     }
 
     /** Issue #104: the caller's profile, roles and permissions, read from the database (never from the JWT claims). */
@@ -47,5 +161,13 @@ public class AuthService {
         return new CurrentUserResponse(user.getId(), user.getEmail(), user.getFullName(),
                 user.getRoles().stream().map(Role::getName).sorted().toList(),
                 user.getRoles().stream().flatMap(role -> role.getPermissions().stream()).map(Permission::getCode).distinct().sorted().toList());
+    }
+
+    private LoginResponse pair(AuthenticatedUser user, RefreshTokenService.Issued refresh) {
+        return new LoginResponse(tokens.generateToken(user), "Bearer", tokens.expirationSeconds(), refresh.token(), refresh.familyExpiresAt());
+    }
+
+    private static UnauthorizedException invalid(String reason) {
+        return new UnauthorizedException(INVALID_REFRESH_TOKEN + ": " + reason);
     }
 }

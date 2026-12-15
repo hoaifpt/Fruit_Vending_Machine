@@ -11,7 +11,7 @@ tags:
   - name: "Audit Log"
     description: "Read-only audit log (who changed what, and when) for AUDIT_LOG_READ, held by ADMIN. Entries are written by the services that make the changes, in the same transaction; there is no create, update or delete endpoint. Issue #137: audited areas: products (create, edit, status, image), product batches (create, sale block / unblock), machines (automatic maintenance / activation, image, kiosk pairing, report token), settings (stock threshold, near-expiry pricing), maintenance plans and commands, work orders (create, edit, assign, unassign, accept, decline, check-in, check-out, cancel, alert link / unlink), column tasks (add, edit, delete, done, skip, reopen, inspection, result), restock lines, alerts (acknowledge, manual resolve), dispense and payment anomalies, refunds, customer reports and report exports. The codes are listed in the AuditAction and AuditEntityType schemas."
   - name: "Auth"
-    description: "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every permission, STAFF a fixed field set; both are set by migrations (issue #104)."
+    description: "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every permission, STAFF a fixed field set; both are set by migrations (issue #104). Issue #141: login returns a 15-minute access token and a refresh token (session of 7 days from the login); POST /refresh rotates it, POST /logout ends the session, POST /change-password changes the caller's own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS."
   - name: "Customer Reports"
     description: "Review of customer incident reports (issue #74). ADMIN sees everything with full contact data; STAFF only reports of work orders assigned to them, contact masked."
   - name: "Dashboard"
@@ -2985,7 +2985,7 @@ paths:
       "tags":
         - "Auth"
       "summary": "Login using email and password"
-      "description": "Public endpoint. Only ACTIVE accounts may login. Returns a stateless access token; no refresh token. Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. Do not attach an expired/invalid Authorization header to this public endpoint."
+      "description": "Public endpoint. Only ACTIVE accounts may login. Returns an access token (JWT, JWT_EXPIRATION_SECONDS, 900 by default) and (issue #141) a refresh token with the end of the session (refreshExpiresAt, login + JWT_REFRESH_EXPIRATION_SECONDS, 7 days by default). Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. Do not attach an expired/invalid Authorization header to this public endpoint."
       "operationId": "login"
       "requestBody":
         "content":
@@ -2993,8 +2993,8 @@ paths:
             "schema":
               "$ref": "#/components/schemas/LoginRequest"
             "example":
-              "email": "developer@example.com"
               "password": "<your-account-password>"
+              "email": "developer@example.com"
         "required": true
       "responses":
         "200":
@@ -3026,13 +3026,13 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "fieldErrors":
-                  "email": "must be a well-formed email address"
                 "status": 400
                 "message": "Request validation failed"
                 "error": "Validation Failed"
                 "path": "/api/v1/auth/login"
                 "timestamp": "2026-10-03T00:00:00Z"
+                "fieldErrors":
+                  "email": "must be a well-formed email address"
         "401":
           "description": "Invalid email or password, unavailable account, or invalid Bearer header"
           "headers":
@@ -3045,11 +3045,11 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
               "example":
-                "path": "/api/v1/auth/login"
-                "status": 401
                 "message": "Invalid email or password"
                 "timestamp": "2026-10-03T00:00:00Z"
                 "error": "Unauthorized"
+                "path": "/api/v1/auth/login"
+                "status": 401
         "500":
           "description": "Unexpected server error; no internal details"
           "content":
@@ -15432,6 +15432,120 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "INVENTORY_READ"
+  "/api/v1/auth/refresh":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "Exchange a refresh token for a new access and refresh token"
+      "description": "Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. 401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the whole session is ended (a stolen token was replayed) and the newest token stops working too. 401 REFRESH_TOKEN_EXPIRED: the session ended."
+      "operationId": "refreshToken"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RefreshTokenRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "New token pair; response is not cacheable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseLoginResponse"
+        "400":
+          "description": "Missing refresh token or unknown field"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "INVALID_REFRESH_TOKEN or REFRESH_TOKEN_EXPIRED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+  "/api/v1/auth/logout":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "End the login session of a refresh token"
+      "description": "Issue #141. Public; the refresh token is the credential. Every refresh token of its session stops working. 204 also for an unknown or already ended token. The access token keeps working until it expires (at most JWT_EXPIRATION_SECONDS); the client drops it."
+      "operationId": "logout"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/RefreshTokenRequest"
+        "required": true
+      "responses":
+        "204":
+          "description": "Session ended (or nothing to end)"
+        "400":
+          "description": "Missing refresh token or unknown field"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "*/*":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+  "/api/v1/auth/change-password":
+    "post":
+      "tags":
+        - "Auth"
+      "summary": "Change the signed-in user's own password"
+      "description": "Issue #141. Any signed-in user (Admin or Staff). 400 fieldErrors: currentPassword (wrong; the session stays valid), confirmNewPassword (different from newPassword), newPassword (same as the current one, or against the policy: PASSWORD_MIN_LENGTH, default 12, to 72 UTF-8 bytes). Five wrong current passwords within 15 minutes: 429 TOO_MANY_ATTEMPTS until the window passes. On success every refresh token of the user is revoked, access tokens issued before the change are refused at once (401), and a new pair for this device is returned. Audited as PASSWORD_CHANGED, without password data."
+      "operationId": "changePassword"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/ChangePasswordRequest"
+        "required": true
+      "responses":
+        "200":
+          "description": "Password changed; new token pair, not cacheable"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseLoginResponse"
+        "400":
+          "description": "Validation failed (fieldErrors)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "429":
+          "description": "TOO_MANY_ATTEMPTS (Retry-After header)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+
 components:
   securitySchemes:
     bearerAuth:
@@ -16717,23 +16831,36 @@ components:
       "required":
         - "email"
         - "password"
-    LoginResponse:
-      type: object
-      required: [accessToken, tokenType, expiresIn]
-      properties:
-        accessToken:
-          type: string
-          description: Signed HS256 JWT access token. Never log or share it.
-        tokenType:
-          type: string
-          enum: [Bearer]
-        expiresIn:
-          type: integer
-          format: int64
-          minimum: 1
-          maximum: 86400
-          description: Access token lifetime in seconds
-          example: 3600
+    "LoginResponse":
+      "type": "object"
+      "properties":
+        "accessToken":
+          "type": "string"
+          "description": "Signed HS256 JWT access token. Never log or share it."
+        "tokenType":
+          "type": "string"
+          "enum":
+            - "Bearer"
+        "expiresIn":
+          "type": "integer"
+          "format": "int64"
+          "description": "Access token lifetime in seconds (issue #141: 900 by default)"
+          "example": 900
+          "maximum": 86400
+          "minimum": 1
+        "refreshToken":
+          "type": "string"
+          "description": "Issue #141: opaque refresh token (43 characters). Send it to POST /auth/refresh before the access token expires; it is rotated on every use and a reused one ends the session. Never log or share it."
+        "refreshExpiresAt":
+          "type": "string"
+          "format": "date-time"
+          "description": "Issue #141: end of the login session (absolute, login + 7 days by default); after it the user signs in again."
+      "required":
+        - "accessToken"
+        - "expiresIn"
+        - "refreshExpiresAt"
+        - "refreshToken"
+        - "tokenType"
     ApiResponseLoginResponse:
       type: object
       properties:
@@ -23463,7 +23590,7 @@ components:
           "format": "int64"
     "AuditAction":
       "type": "string"
-      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
       "enum":
         - "PRODUCT_CREATED"
         - "PRODUCT_UPDATED"
@@ -23526,6 +23653,7 @@ components:
         - "CUSTOMER_REPORT_REJECTED"
         - "CUSTOMER_REPORT_FOLLOW_UP"
         - "REPORT_EXPORTED"
+        - "PASSWORD_CHANGED"
         - "ROLE_PERMISSIONS_CHANGED"
     "AuditEntityType":
       "type": "string"
@@ -23546,4 +23674,45 @@ components:
         - "SalesReport"
         - "INVENTORY_SETTINGS"
         - "PRICING_SETTINGS"
+        - "User"
         - "Role"
+    "RefreshTokenRequest":
+      "type": "object"
+      "description": "A refresh token from login, refresh or change-password. Never log or share it."
+      "properties":
+        "refreshToken":
+          "type": "string"
+          "description": "Opaque refresh token (43 characters, base64url)."
+          "maxLength": 128
+          "minLength": 0
+          "writeOnly": true
+      "required":
+        - "refreshToken"
+    "ChangePasswordRequest":
+      "type": "object"
+      "description": "Current password, new password and the new password again. Passwords are never stored in plain text, logged or audited."
+      "properties":
+        "currentPassword":
+          "type": "string"
+          "format": "password"
+          "maxLength": 72
+          "minLength": 0
+          "writeOnly": true
+        "newPassword":
+          "type": "string"
+          "format": "password"
+          "description": "At least PASSWORD_MIN_LENGTH (default 12) characters and at most 72 UTF-8 bytes; different from the current one."
+          "maxLength": 72
+          "minLength": 0
+          "writeOnly": true
+        "confirmNewPassword":
+          "type": "string"
+          "format": "password"
+          "description": "The new password again."
+          "maxLength": 72
+          "minLength": 0
+          "writeOnly": true
+      "required":
+        - "confirmNewPassword"
+        - "currentPassword"
+        - "newPassword"

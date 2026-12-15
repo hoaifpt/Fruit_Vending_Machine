@@ -8,15 +8,27 @@ import org.springframework.security.core.userdetails.User;
 
 public final class AuthenticatedUser extends User {
     private final UUID id;
+    /** Issue #141: when the password was last changed (whole seconds); null when never. */
+    private final java.time.Instant passwordChangedAt;
 
     public AuthenticatedUser(UUID id, String email, String passwordHash, UserStatus status,
             Collection<? extends GrantedAuthority> authorities) {
+        this(id, email, passwordHash, status, authorities, null);
+    }
+
+    public AuthenticatedUser(UUID id, String email, String passwordHash, UserStatus status,
+            Collection<? extends GrantedAuthority> authorities, java.time.Instant passwordChangedAt) {
         super(email, passwordHash, status == UserStatus.ACTIVE, true, true,
                 status != UserStatus.LOCKED, authorities);
         this.id = id;
+        this.passwordChangedAt = passwordChangedAt;
     }
 
     public UUID getId() {
         return id;
+    }
+
+    public java.time.Instant getPasswordChangedAt() {
+        return passwordChangedAt;
     }
 }

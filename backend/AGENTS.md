@@ -251,8 +251,8 @@ embed a kiosk key in a frontend build (the frontend will remove the variable).
 ADMIN and STAFF permissions must be enforced by backend security,
 not only by the frontend.
 
-Refresh tokens are deliberately deferred. Do not add refresh-token endpoints, persistence
-or rotation until the user assigns a dedicated issue for that scope.
+Refresh tokens (issue #141): opaque, stored as SHA-256 only, rotated on every use, a reused
+token revokes its session; never log or audit tokens or passwords (docs/jwt-authentication.md).
 
 ---
 
