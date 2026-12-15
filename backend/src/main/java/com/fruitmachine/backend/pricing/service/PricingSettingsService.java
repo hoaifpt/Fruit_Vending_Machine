@@ -101,10 +101,4 @@ public class PricingSettingsService {
     }
 
     /** The caller's address as seen by the backend (X-Forwarded-For from the trusted proxy is applied by the server); at most 45 characters. */
-    private static String clientIp() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
-        String address = attributes.getRequest().getRemoteAddr();
-        if (address == null || address.isBlank()) return null;
-        return address.length() > 45 ? address.substring(0, 45) : address;
-    }
 }

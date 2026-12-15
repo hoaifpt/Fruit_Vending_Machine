@@ -59,10 +59,4 @@ public class ReportExportService {
         return "freshvend-sales_" + filters.from() + "_" + filters.to() + "." + format.name().toLowerCase(java.util.Locale.ROOT);
     }
 
-    private static String clientIp() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
-        String address = attributes.getRequest().getRemoteAddr();
-        if (address == null || address.isBlank()) return null;
-        return address.length() > 45 ? address.substring(0, 45) : address;
-    }
 }

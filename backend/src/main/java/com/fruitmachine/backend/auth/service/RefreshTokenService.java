@@ -38,6 +38,7 @@ public class RefreshTokenService {
     private final RefreshTokenRepository tokens;
     private final JwtService jwt;
     private final Clock clock;
+    private final AuditWriter audit;
 
     /** A token and the end of its family. */
     public record Issued(String token, Instant familyExpiresAt) { }
@@ -67,7 +68,7 @@ public class RefreshTokenService {
         row.setExpiresAt(familyExpiresAt);
         row.setCreatedAt(now);
         row.setUserAgent(userAgent());
-        row.setIpAddress(AuditWriter.clientIp());
+        row.setIpAddress(audit.clientIp());
         tokens.saveAndFlush(row);
         return new Issued(token, familyExpiresAt);
     }

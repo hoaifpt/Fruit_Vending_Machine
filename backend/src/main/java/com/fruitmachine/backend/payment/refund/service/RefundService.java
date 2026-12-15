@@ -197,12 +197,6 @@ public class RefundService {
     }
 
     /** The caller's address as seen by the backend; at most 45 characters. */
-    private static String clientIp() {
-        if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
-        String address = attributes.getRequest().getRemoteAddr();
-        if (address == null || address.isBlank()) return null;
-        return address.length() > 45 ? address.substring(0, 45) : address;
-    }
 
     private static Instant notBefore(Instant candidate, Instant floor) {
         return floor != null && candidate.isBefore(floor) ? floor : candidate;
