@@ -143,6 +143,26 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(order.path("code").asText()).matches("WO-\\d{8}-[0-9A-HJKMNP-TV-Z]{4}");
     }
 
+    /** V48: a wall clock that steps back (host or container time synchronisation) must not reorder the history of a work order. */
+    @Test
+    void theHistoryKeepsItsInsertionOrderWhenTheClockStepsBack() throws Exception {
+        var order = create("MAINTENANCE", machine(), null);
+        UUID id = UUID.fromString(order.path("id").asText());
+        java.sql.Timestamp created = jdbc.queryForObject("SELECT created_at FROM work_order_events WHERE work_order_id = ? AND type = 'CREATED'",
+                java.sql.Timestamp.class, id);
+        // An event whose clock reads an hour earlier, then one at the same instant as it.
+        for (String note : List.of("clock stepped back", "same instant"))
+            jdbc.update("INSERT INTO work_order_events (work_order_id, type, note, created_at) VALUES (?, 'NOTE', ?, ?)", id, note,
+                    java.sql.Timestamp.from(created.toInstant().minusSeconds(3600)));
+        var times = jdbc.queryForList("SELECT created_at FROM work_order_events WHERE work_order_id = ? ORDER BY created_at, id", java.sql.Timestamp.class, id);
+        assertThat(times).hasSize(3);
+        assertThat(times.get(1)).isAfter(times.get(0));
+        assertThat(times.get(2)).isAfter(times.get(1));
+        List<String> notes = new java.util.ArrayList<>();
+        fixtures.api("GET", path(order, "events") + "?size=100", null, admin.token(), 200).path("content").forEach(e -> notes.add(e.path("note").asText(e.path("type").asText())));
+        assertThat(notes).containsExactly("CREATED", "clock stepped back", "same instant");
+    }
+
     // ---- 9. lifecycle ----
 
     @Test

@@ -709,3 +709,11 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 - `role_permissions`: STAFF loses INVENTORY_WRITE (it only guarded non-GET /api/v1/inventory/**; load and remove have their own permissions). Stock
   changes go through work order tasks and restock loads. ADMIN unchanged (all).
 - No schema change. Reads are scoped in code (`MachineScope`: machines of the caller's work orders ASSIGNED / ACCEPTED / IN_PROGRESS, per request).
+
+## 51. V48 work order event order (fix, no issue)
+
+- `work_order_events.created_at` is `clock_timestamp()` (V36): a wall clock that steps back (host or Docker VM time synchronisation) made a
+  later event sort before an earlier one in GET /work-orders/{id}/events and the work log (seen as flaky test failures).
+- Trigger `work_order_events_after_previous` (BEFORE INSERT, function `work_order_event_after_previous`): a new event gets a created_at strictly
+  after the work order's latest event (latest + 1 µs when the clock reads the same or earlier). Existing rows unchanged; readers unchanged
+  (createdAt, id).

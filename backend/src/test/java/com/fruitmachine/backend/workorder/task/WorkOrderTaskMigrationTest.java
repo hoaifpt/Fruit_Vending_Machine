@@ -48,7 +48,7 @@ class WorkOrderTaskMigrationTest {
         }
 
         var flyway = Flyway.configure().dataSource(datasource).schemas("v31tasks").load();
-        assertThat(flyway.migrate().migrationsExecuted).as("V32, V33 (#101), V34 (#104), V35 (#106), V36 (#109), V37 (#110), V38 (#113), V39 (#114), V40 (#116), V41 (#118), V42 (#122), V43 (#124), V44 (#125), V45 (#128), V46 (#134) and V47 (#136)").isEqualTo(16);
+        assertThat(flyway.migrate().migrationsExecuted).as("V32, V33 (#101), V34 (#104), V35 (#106), V36 (#109), V37 (#110), V38 (#113), V39 (#114), V40 (#116), V41 (#118), V42 (#122), V43 (#124), V44 (#125), V45 (#128), V46 (#134), V47 (#136) and V48 (event order)").isEqualTo(17);
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
         ids.forEach((status, id) -> assertThat(jdbc.queryForObject("SELECT legacy_column_scope FROM work_orders WHERE id = ?", Boolean.class, id))
                 .as(status).isEqualTo(!status.equals("DONE") && !status.equals("CANCELLED")));
