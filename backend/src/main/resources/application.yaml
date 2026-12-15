@@ -205,7 +205,9 @@ app:
 security:
   jwt:
     secret: ${JWT_SECRET:}
-    expiration-seconds: ${JWT_EXPIRATION_SECONDS:3600}
+    expiration-seconds: ${JWT_EXPIRATION_SECONDS:900}
+    # Issue #141: refresh tokens (login session), 3600..2592000 seconds.
+    refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
 
 # Opt in locally; production profile always disables documentation.
 springdoc:

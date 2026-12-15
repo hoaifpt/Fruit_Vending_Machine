@@ -2,7 +2,7 @@
 
 Hệ thống máy bán trái cây tự động, gồm kiosk tại máy, bộ điều khiển phần cứng ESP32 và hệ thống quản trị tập trung.
 
-> **Trạng thái hiện tại:** backend đã có Flyway, JPA mappings, common foundation, User/Role persistence, JWT login/stateless authentication, Initial Admin Bootstrap, nền ADMIN/STAFF method authorization, Swagger/OpenAPI và health check. Đã có User Management API dành cho ADMIN, Product Management, Machine Management và Machine Slot Management API (ADMIN đọc/ghi, STAFF chỉ đọc); đã có Product Batch Management (ADMIN/STAFF tạo và đọc lô bất biến). Chưa có refresh token hoặc các API nghiệp vụ khác. Các nghiệp vụ mua hàng/payment/dispense dưới đây là thiết kế mục tiêu, chưa được triển khai đầy đủ; các phần còn lại có thể vẫn là placeholder.
+> **Trạng thái hiện tại:** backend đã có Flyway, JPA mappings, common foundation, User/Role persistence, JWT login/stateless authentication, Initial Admin Bootstrap, nền ADMIN/STAFF method authorization, Swagger/OpenAPI và health check. Đã có User Management API dành cho ADMIN, Product Management, Machine Management và Machine Slot Management API (ADMIN đọc/ghi, STAFF chỉ đọc); đã có Product Batch Management (ADMIN/STAFF tạo và đọc lô bất biến). Đã có refresh token và đổi mật khẩu (issue #141). Các nghiệp vụ mua hàng/payment/dispense dưới đây là thiết kế mục tiêu, chưa được triển khai đầy đủ; các phần còn lại có thể vẫn là placeholder.
 
 Hướng dẫn chạy backend, cấu hình `JWT_SECRET`, Swagger và login: [JWT authentication](docs/jwt-authentication.md).
 Hợp đồng API cho frontend: [api-contract/api.yaml](api-contract/api.yaml).
@@ -257,6 +257,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
   nhận, từ chối, check-in, check-out, huỷ, gắn / gỡ cảnh báo), task theo cột, dòng nạp hàng, xác nhận / xử lý cảnh báo bằng tay.
 - Mỗi thao tác một dòng, cùng transaction với thay đổi: người làm (null = hệ thống), mã thao tác, đối tượng, ảnh chụp trước / sau ngắn (không URL,
   không thông tin ngân hàng, chữ dài cắt 200 ký tự), IP. Danh sách mã: schema `AuditAction` / `AuditEntityType` trong `api.yaml`.
+
+## Refresh token và đổi mật khẩu — Issue #141
+
+- Đăng nhập trả access token 15 phút và refresh token (phiên 7 ngày kể từ lúc đăng nhập). `POST /api/v1/auth/refresh` đổi lấy cặp mới (refresh token
+  dùng một lần; dùng lại token cũ → kết thúc cả phiên), `POST /api/v1/auth/logout` kết thúc phiên.
+- `POST /api/v1/auth/change-password`: mật khẩu hiện tại, mật khẩu mới, nhập lại; đăng xuất mọi phiên khác ngay. Sai mật khẩu hiện tại 5 lần trong
+  15 phút → 429. Cấu hình: `JWT_EXPIRATION_SECONDS` (900), `JWT_REFRESH_EXPIRATION_SECONDS` (604800). Xem [docs/jwt-authentication.md](docs/jwt-authentication.md).
 
 ## Hoàn tiền thủ công — Issue #72
 

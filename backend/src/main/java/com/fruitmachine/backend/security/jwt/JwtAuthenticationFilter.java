@@ -44,9 +44,14 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (headers.size() != 1 || !match.matches()) {
                 throw new BadCredentialsException("Invalid Authorization header");
             }
-            var user = users.loadUserById(tokens.extractSubject(match.group(1)));
+            var claims = tokens.validateToken(match.group(1));
+            var user = users.loadUserById(java.util.UUID.fromString(claims.getSubject()));
             if (!user.isEnabled() || !user.isAccountNonLocked()) {
                 throw new BadCredentialsException("Account is unavailable");
+            }
+            // Issue #141: a password change signs out every access token issued before it.
+            if (user.getPasswordChangedAt() != null && claims.getIssueTime().toInstant().isBefore(user.getPasswordChangedAt())) {
+                throw new BadCredentialsException("Access token issued before the last password change");
             }
             user.eraseCredentials();
             var authentication = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());

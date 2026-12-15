@@ -1,0 +1,175 @@
+package com.fruitmachine.backend.auth;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fruitmachine.backend.auth.job.RefreshTokenPurgeJob;
+import com.fruitmachine.backend.customerreport.ratelimit.SlidingWindowRateLimiter;
+import com.fruitmachine.backend.support.AbstractWebhookIntegrationTest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** Issue #141: refresh tokens (rotation, reuse detection, session end, logout) and changing one's own password. */
+@ExtendWith(OutputCaptureExtension.class)
+class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
+    static final String NEW_PASSWORD = "Another-test-passphrase-141!";
+
+    @Autowired SlidingWindowRateLimiter limiter;
+    @Autowired RefreshTokenPurgeJob purge;
+
+    record Account(UUID id, String email) { }
+
+    @BeforeEach
+    void clean() {
+        limiter.reset();
+    }
+
+    Account account() throws Exception {
+        String email = UUID.randomUUID() + "@example.invalid";
+        var created = fixtures.api("POST", "/api/v1/users", Map.of("email", email, "password", PASSWORD, "fullName", "Session test"), admin.token(), 201);
+        return new Account(UUID.fromString(created.path("id").asText()), email);
+    }
+
+    JsonNode login(Account account, String password, int expected) throws Exception {
+        return fixtures.response("POST", "/api/v1/auth/login", Map.of("email", account.email(), "password", password), null, expected);
+    }
+
+    JsonNode refresh(String token, int expected) throws Exception {
+        return fixtures.response("POST", "/api/v1/auth/refresh", Map.of("refreshToken", token), null, expected);
+    }
+
+    int me(String accessToken) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/auth/me")
+                .header("Authorization", "Bearer " + accessToken)).andReturn().getResponse().getStatus();
+    }
+
+    JsonNode change(String accessToken, String current, String next, String confirm, int expected) throws Exception {
+        return fixtures.response("POST", "/api/v1/auth/change-password", Map.of("currentPassword", current, "newPassword", next, "confirmNewPassword", confirm),
+                accessToken, expected);
+    }
+
+    String code(JsonNode error) {
+        return error.path("message").asText().split(":")[0];
+    }
+
+    @Test
+    void theSchemaStoresHashesOnly() {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name = 'refresh_tokens' AND column_name = 'token_hash'", Long.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM information_schema.columns WHERE table_name = 'users' AND column_name = 'password_changed_at'", Long.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void loginGivesAShortAccessTokenAndARefreshTokenThatRotates(CapturedOutput output) throws Exception {
+        var account = account();
+        var first = login(account, PASSWORD, 200).path("data");
+        assertThat(first.path("expiresIn").asLong()).isEqualTo(900);
+        String refresh1 = first.path("refreshToken").asText();
+        assertThat(refresh1).matches("[A-Za-z0-9_-]{43}");
+        Instant sessionEnd = Instant.parse(first.path("refreshExpiresAt").asText());
+        assertThat(Duration.between(clock.instant(), sessionEnd)).isBetween(Duration.ofDays(7).minusMinutes(1), Duration.ofDays(7).plusMinutes(1));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE token_hash = ?", Long.class, refresh1)).as("never stored in clear").isZero();
+
+        // The access token lasts 15 minutes.
+        String access1 = first.path("accessToken").asText();
+        assertThat(me(access1)).isEqualTo(200);
+        clock.advance(Duration.ofMinutes(16));
+        assertThat(me(access1)).isEqualTo(401);
+
+        // Refresh: a new pair, the old refresh token used, the session end unchanged.
+        var second = refresh(refresh1, 200).path("data");
+        String refresh2 = second.path("refreshToken").asText();
+        assertThat(refresh2).isNotEqualTo(refresh1);
+        assertThat(Instant.parse(second.path("refreshExpiresAt").asText())).isEqualTo(sessionEnd);
+        assertThat(me(second.path("accessToken").asText())).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND used_at IS NOT NULL", Long.class, account.id())).isEqualTo(1);
+
+        // A used refresh token presented again ends the session: the newest one stops working too.
+        assertThat(code(refresh(refresh1, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(code(refresh(refresh2, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(jdbc.queryForList("SELECT DISTINCT revoke_reason FROM refresh_tokens WHERE user_id = ?", String.class, account.id())).containsExactly("REUSE_DETECTED");
+
+        // A session ends 7 days after its login, whatever the activity.
+        var later = login(account, PASSWORD, 200).path("data");
+        String token = refresh(later.path("refreshToken").asText(), 200).path("data").path("refreshToken").asText();
+        clock.advance(Duration.ofDays(7).plusMinutes(1));
+        assertThat(code(refresh(token, 401))).isEqualTo("REFRESH_TOKEN_EXPIRED");
+        assertThat(code(refresh("x".repeat(43), 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+
+        // The daily job deletes tokens of sessions that ended more than 30 days ago.
+        clock.advance(Duration.ofDays(31));
+        assertThat(purge.purge(clock.instant())).isPositive();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ?", Long.class, account.id())).isZero();
+
+        assertThat(output.getAll()).doesNotContain(refresh1, refresh2, token, access1, PASSWORD);
+    }
+
+    @Test
+    void lockedUsersAndLogoutEndTheSession() throws Exception {
+        var account = account();
+        var locked = login(account, PASSWORD, 200).path("data");
+        jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", account.id());
+        assertThat(code(refresh(locked.path("refreshToken").asText(), 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(jdbc.queryForList("SELECT DISTINCT revoke_reason FROM refresh_tokens WHERE user_id = ?", String.class, account.id()))
+                .containsExactly("ACCOUNT_UNAVAILABLE");
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", account.id());
+
+        String token = login(account, PASSWORD, 200).path("data").path("refreshToken").asText();
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of("refreshToken", token), null, 204);
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of("refreshToken", token), null, 204);
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of("refreshToken", "unknown-token"), null, 204);
+        assertThat(code(refresh(token, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of(), null, 400);
+    }
+
+    @Test
+    void changingThePasswordSignsOutEveryOtherSession(CapturedOutput output) throws Exception {
+        var account = account();
+        var other = login(account, PASSWORD, 200).path("data");
+        var here = login(account, PASSWORD, 200).path("data");
+        String access = here.path("accessToken").asText();
+
+        assertThat(change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400).path("fieldErrors").has("currentPassword")).isTrue();
+        assertThat(change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD + "x", 400).path("fieldErrors").has("confirmNewPassword")).isTrue();
+        assertThat(change(access, PASSWORD, PASSWORD, PASSWORD, 400).path("fieldErrors").has("newPassword")).isTrue();
+        assertThat(change(access, PASSWORD, "short", "short", 400).path("fieldErrors").has("newPassword")).isTrue();
+        fixtures.response("POST", "/api/v1/auth/change-password", Map.of("currentPassword", PASSWORD), null, 401);
+
+        // The second the change lands in must not be the one the old tokens were issued in.
+        clock.advance(Duration.ofSeconds(2));
+        var changed = change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD, 200).path("data");
+        assertThat(me(changed.path("accessToken").asText())).isEqualTo(200);
+        assertThat(refresh(changed.path("refreshToken").asText(), 200).path("data").path("refreshToken").asText()).isNotBlank();
+        assertThat(me(access)).as("old access token").isEqualTo(401);
+        assertThat(me(other.path("accessToken").asText())).as("another device").isEqualTo(401);
+        assertThat(code(refresh(other.path("refreshToken").asText(), 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        login(account, PASSWORD, 401);
+        login(account, NEW_PASSWORD, 200);
+
+        var audit = jdbc.queryForMap("SELECT user_id, old_value::text AS b, new_value::text AS a FROM audit_logs WHERE action = 'PASSWORD_CHANGED' AND entity_id = ?",
+                account.id());
+        assertThat(audit.get("user_id")).isEqualTo(account.id());
+        assertThat(String.valueOf(audit.get("a")) + audit.get("b")).doesNotContain(PASSWORD, NEW_PASSWORD, changed.path("refreshToken").asText());
+        assertThat(output.getAll()).doesNotContain(PASSWORD, NEW_PASSWORD, changed.path("refreshToken").asText(), changed.path("accessToken").asText());
+    }
+
+    @Test
+    void theSixthWrongCurrentPasswordWithinFifteenMinutesIs429() throws Exception {
+        var account = account();
+        String access = login(account, PASSWORD, 200).path("data").path("accessToken").asText();
+        for (int i = 0; i < 5; i++) change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400);
+        assertThat(code(change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 429))).isEqualTo("TOO_MANY_ATTEMPTS");
+        assertThat(code(change(access, PASSWORD, NEW_PASSWORD, NEW_PASSWORD, 429))).as("blocked for the window").isEqualTo("TOO_MANY_ATTEMPTS");
+        // Another user is not blocked.
+        var someoneElse = account();
+        change(login(someoneElse, PASSWORD, 200).path("data").path("accessToken").asText(), "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400);
+    }
+}

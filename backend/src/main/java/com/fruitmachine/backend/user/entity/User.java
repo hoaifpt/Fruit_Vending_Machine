@@ -32,6 +32,10 @@ public class User extends UpdatedEntity {
     @Column(name = "phone", length = 32)
     private String phone;
 
+    /** Issue #141: access tokens issued before this instant (whole seconds) are refused. */
+    @Column(name = "password_changed_at", columnDefinition = "timestamptz")
+    private java.time.Instant passwordChangedAt;
+
     @Enumerated(EnumType.STRING)
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "status", length = 16, nullable = false)

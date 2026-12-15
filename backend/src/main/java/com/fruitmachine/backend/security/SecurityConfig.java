@@ -57,6 +57,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> {
                     authorize.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/auth/login").permitAll();
+                    // Issue #141: the refresh token is the credential of these two; change-password needs a signed-in user (the rule below).
+                    authorize.requestMatchers(HttpMethod.POST, "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll();
                     authorize.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll();
                     // Issue #74 / #78 / #113: the only anonymous operations under /api/v1 (exact paths): the public customer report forms and the
                     // kiosk pairing exchange. Any other /api/v1/public path requires authentication.

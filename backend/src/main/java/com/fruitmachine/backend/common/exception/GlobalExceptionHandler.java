@@ -32,6 +32,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 .body(response(401, "Unauthorized", "Invalid email or password", Map.of(), request));
     }
 
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<Object> handleUnauthorized(UnauthorizedException ex, WebRequest request) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).header("Cache-Control", "no-store")
+                .body(response(401, "Unauthorized", ex.getMessage(), Map.of(), request));
+    }
+
     @ExceptionHandler(com.fruitmachine.backend.customerreport.ratelimit.TooManyRequestsException.class)
     public ResponseEntity<Object> handleTooManyRequests(com.fruitmachine.backend.customerreport.ratelimit.TooManyRequestsException ex, WebRequest request) {
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", Long.toString(ex.retryAfterSeconds()))

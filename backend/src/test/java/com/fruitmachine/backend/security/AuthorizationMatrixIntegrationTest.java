@@ -67,7 +67,7 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * Added by #53, #56, #58 and #61: ADMIN and STAFF are allowed (MACHINE_READ, ALERT_READ, ALERT_MANAGE, PRICING_READ, or any
      * signed-in user for the own notifications and GET /auth/me, #104); anonymous and kiosk keys are unauthenticated here.
      */
-    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "GET /api/v1/inventory/batch-stock", "GET /api/v1/inventory/batch-stock/summary", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
+    static final Set<String> NEW_READ_OPERATIONS = Set.of("GET /api/v1/auth/me", "POST /api/v1/auth/change-password", "GET /api/v1/inventory/batch-stock", "GET /api/v1/inventory/batch-stock/summary", "GET /api/v1/machines/{machineId}/stock-map", "GET /api/v1/machines/options",
             "GET /api/v1/products/options", "GET /api/v1/product-batches/options", "GET /api/v1/machines/{machineId}/telemetry", "GET /api/v1/machines/{machineId}/telemetry/latest",
             "GET /api/v1/machines/{machineId}/events", 
             "GET /api/v1/notifications/me", "GET /api/v1/notifications/me/unread-count",
@@ -87,7 +87,9 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
     /** Issue #74: the public customer report form, the only anonymous operations under /api/v1 (any identity, never 401/403). */
     static final Set<String> PUBLIC_OPERATIONS = Set.of("GET /api/v1/public/order-reports/{orderToken}", "POST /api/v1/public/order-reports/{orderToken}/reports",
             "GET /api/v1/public/report-forms/{reportToken}",
-            "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings");
+            "POST /api/v1/public/report-forms/{reportToken}/reports", "POST /api/v1/public/kiosk-pairings",
+            // Issue #141: the refresh token is the credential.
+            "POST /api/v1/auth/refresh", "POST /api/v1/auth/logout");
     /** Issue #74: kiosk-only operations added after the baseline (KIOSK allowed; anonymous 401; users 403). */
     static final Set<String> NEW_KIOSK_OPERATIONS = Set.of("GET /api/v1/kiosk/incident-report-link", "GET /api/v1/kiosk/orders/current",
             "POST /api/v1/kiosk/unpair");

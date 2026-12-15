@@ -92,7 +92,10 @@ class AuthIntegrationTest {
                         .content(mapper.writeValueAsString(new LoginRequest(user.getEmail().toUpperCase(), "Test-only-passphrase!"))))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
-                .andExpect(jsonPath("$.data.expiresIn").value(3600))
+                // Issue #141: a 15-minute access token and a refresh token (opaque, 43 characters).
+                .andExpect(jsonPath("$.data.expiresIn").value(900))
+                .andExpect(jsonPath("$.data.refreshToken").value(org.hamcrest.Matchers.matchesPattern("[A-Za-z0-9_-]{43}")))
+                .andExpect(jsonPath("$.data.refreshExpiresAt").isString())
                 .andExpect(content().string(not(containsString("Test-only-passphrase!"))))
                 .andExpect(content().string(not(containsString(user.getPasswordHash()))))
                 .andReturn();
@@ -225,7 +228,8 @@ class AuthIntegrationTest {
         assertThat(actual.path("info")).isEqualTo(contract.path("info"));
         assertThat(actual.path("tags")).isEqualTo(contract.path("tags"));
         assertThat(actual.at("/paths").fieldNames()).toIterable().containsExactlyInAnyOrder(
-                "/api/v1/auth/login", "/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/status",
+                "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout", "/api/v1/auth/change-password",
+                "/api/v1/users", "/api/v1/users/{id}", "/api/v1/users/{id}/status",
                 "/api/v1/products", "/api/v1/products/{id}", "/api/v1/products/{id}/status", "/api/v1/products/{id}/image",
                 "/api/v1/machines", "/api/v1/machines/{id}", "/api/v1/machines/{id}/status", "/api/v1/machines/{id}/image",
                 "/api/v1/machines/{machineId}/slots", "/api/v1/machines/{machineId}/slots/{slotId}", "/api/v1/machines/{machineId}/slots/{slotId}/status",

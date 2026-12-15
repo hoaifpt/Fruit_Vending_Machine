@@ -7,7 +7,12 @@ public class TooManyRequestsException extends RuntimeException {
     private final long retryAfterSeconds;
 
     public TooManyRequestsException(Duration retryAfter) {
-        super("Too many requests; try again later");
+        this(retryAfter, "Too many requests; try again later");
+    }
+
+    /** Issue #141: with a message of its own (code first). */
+    public TooManyRequestsException(Duration retryAfter, String message) {
+        super(message);
         this.retryAfterSeconds = Math.max(1, (retryAfter.toMillis() + 999) / 1000);
     }
 
