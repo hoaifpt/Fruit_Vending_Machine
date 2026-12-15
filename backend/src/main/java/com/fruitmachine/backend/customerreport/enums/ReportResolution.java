@@ -2,12 +2,13 @@ package com.fruitmachine.backend.customerreport.enums;
 
 import java.util.Set;
 
-/** How a report was closed: resolve uses REFUNDED, FIXED, NO_ACTION_NEEDED; reject uses SPAM, DUPLICATE. */
+/** How a report was closed: resolve uses FIXED, NO_ACTION_NEEDED; reject uses SPAM, DUPLICATE; REFUNDED and DELIVERED_MANUALLY are set by the system (issue #134). */
 public enum ReportResolution {
     REFUNDED, FIXED, NO_ACTION_NEEDED, SPAM, DUPLICATE,
     /** Issue #116: set by the system only, when Staff handed the jammed bowl to the customer. */
     DELIVERED_MANUALLY;
 
-    public static final Set<ReportResolution> RESOLVE = Set.of(REFUNDED, FIXED, NO_ACTION_NEEDED);
+    /** Issue #134 (X6c): REFUNDED only from a recorded refund (confirm-refund, RefundService). */
+    public static final Set<ReportResolution> RESOLVE = Set.of(FIXED, NO_ACTION_NEEDED);
     public static final Set<ReportResolution> REJECT = Set.of(SPAM, DUPLICATE);
 }

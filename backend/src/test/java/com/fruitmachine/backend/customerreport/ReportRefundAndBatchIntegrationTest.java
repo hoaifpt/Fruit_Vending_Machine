@@ -297,6 +297,28 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     // ---- 5. refund from the report ----
 
     @Test
+    void refundedComesOnlyFromARecordedRefundAndAnUnrefundedFailedOrderIsNotClosedOtherwise() throws Exception {
+        // Issue #134 (X6c).
+        UUID failedReport = report(failed(), "PAID_NOT_RECEIVED");
+        JsonNode manual = fixtures.response("POST", REPORTS + failedReport + "/resolve", Map.of("resolution", "REFUNDED"), admin.token(), 400);
+        assertThat(manual.path("fieldErrors").path("resolution").asText()).contains("confirm-refund");
+        for (String resolution : List.of("FIXED", "NO_ACTION_NEEDED"))
+            assertThat(code(fixtures.response("POST", REPORTS + failedReport + "/resolve", Map.of("resolution", resolution), admin.token(), 409)))
+                    .as(resolution).isEqualTo("REFUND_REQUIRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, failedReport)).isEqualTo("NEW");
+        JsonNode refunded = fixtures.api("POST", REPORTS + failedReport + "/confirm-refund", Map.of("transferReference", "FT-X6C-1"), admin.token(), 200);
+        assertThat(refunded.path("resolution").asText()).isEqualTo("REFUNDED");
+        assertThat(refunded.path("resolvedBy").path("id").asText()).isEqualTo(admin.id().toString());
+        // A completed order: the Admin may still close the report without a refund; reject stays possible.
+        UUID spoiled = report(completed(shop(3)), "SPOILED_FRUIT");
+        assertThat(fixtures.api("POST", REPORTS + spoiled + "/resolve", Map.of("resolution", "NO_ACTION_NEEDED"), admin.token(), 200).path("resolution").asText())
+                .isEqualTo("NO_ACTION_NEEDED");
+        UUID spam = report(failed(), "PAID_NOT_RECEIVED");
+        assertThat(fixtures.api("POST", REPORTS + spam + "/reject", Map.of("resolution", "SPAM", "note", "Báo trùng"), admin.token(), 200).path("resolution").asText())
+                .isEqualTo("SPAM");
+    }
+
+    @Test
     void confirmingTheRefundRecordsItWithTheReasonOfTheOrderAndClosesTheReports() throws Exception {
         record Case(PlacedOrder order, String type, String reason) { }
         int n = 0;

@@ -196,6 +196,12 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         runner.runOnce();
         assertThat(open(cold, "LOW_TEMPERATURE")).hasSize(1);
         assertThat(machineStatus(cold)).isEqualTo("MAINTENANCE");
+        // Issue #134 (X6a): the temperature alert opens an INCIDENT work order whose description holds the alert message.
+        assertThat(jdbc.queryForList("SELECT type, source, description FROM work_orders WHERE machine_id = ?", cold)).hasSize(1).first().satisfies(w -> {
+            assertThat(w.get("type")).isEqualTo("INCIDENT");
+            assertThat(w.get("source")).isEqualTo("ALERT");
+            assertThat((String) w.get("description")).isNotBlank();
+        });
         // Issue #87: a machine in its temperature range raises nothing (no other environment alert exists).
         assertThat(alerts(normal)).isEmpty();
         assertThat(machineStatus(normal)).isEqualTo("ACTIVE");
@@ -314,7 +320,8 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(failed).hasSize(1);
         var created = workOrders(machine);
         assertThat(created).hasSize(1).first().satisfies(w -> {
-            assertThat(w.get("type")).isEqualTo("MAINTENANCE");
+            // Issue #134 (X6a): an incident work order.
+            assertThat(w.get("type")).isEqualTo("INCIDENT");
             assertThat(w.get("source")).isEqualTo("ALERT");
             assertThat(w.get("status")).isEqualTo("OPEN");
             assertThat(w.get("priority")).isEqualTo("URGENT");
@@ -322,6 +329,8 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         });
         Object workOrder = created.getFirst().get("id");
         assertThat(linkedAlerts(workOrder)).containsExactly((UUID) failed.getFirst().get("id"));
+        // The jam gets its REMOVE_JAMMED task.
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, workOrder)).contains("REMOVE_JAMMED");
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id=?", String.class, failed.getFirst().get("id"))).isEqualTo("OPEN");
 
         // The controller fault that follows is the same visit: it joins the open work order (with a note), no second one.
@@ -348,7 +357,18 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         // Each stopping fault on another machine gets its own work order.
         UUID other = activeMachine();
         event(other, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"SERVO_INIT_FAILED\"}}");
-        assertThat(workOrders(other)).hasSize(1).first().satisfies(w -> assertThat(w.get("priority")).isEqualTo("URGENT"));
+        assertThat(workOrders(other)).hasSize(1).first().satisfies(w -> {
+            assertThat(w.get("priority")).isEqualTo("URGENT");
+            assertThat(w.get("type")).isEqualTo("INCIDENT");
+        });
+
+        // Issue #134: a MAINTENANCE alert work order from before the change still takes the machine's next stopping alert.
+        UUID older = activeMachine();
+        UUID maintenance = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, older, null, "OPEN");
+        jdbc.update("UPDATE work_orders SET source = 'ALERT' WHERE id = ?", maintenance);
+        event(older, "{\"eventType\":\"FAULT\",\"details\":{\"code\":\"CONTROLLER_FAULT\"}}");
+        assertThat(workOrders(older)).hasSize(1);
+        assertThat(linkedAlerts(maintenance)).containsExactly((UUID) open(older, "HARDWARE_FAULT").getFirst().get("id"));
     }
 
     @Test

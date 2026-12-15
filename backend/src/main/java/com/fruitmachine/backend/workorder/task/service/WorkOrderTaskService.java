@@ -405,6 +405,10 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
                 .collect(Collectors.groupingBy(MaintenanceCommand::getTaskId));
         Map<UUID, List<InventoryItem>> physicalBySlot = new HashMap<>();
         Map<UUID, WorkOrderTaskRepository.SlotCounts> countsBySlot = new HashMap<>();
+        // Issue #134 (X7): columns whose only work is a jammed bowl (all their OPEN tasks, not only the listed ones).
+        Map<UUID, List<WorkOrderTask>> openBySlot = tasks.findByWorkOrder(order.getId()).stream()
+                .filter(t -> t.getStatus() == WorkOrderTaskStatus.OPEN && !t.getType().retired()).collect(Collectors.groupingBy(WorkOrderTask::getSlotId));
+        Map<UUID, Boolean> jamOnlyBySlot = new HashMap<>();
         List<WorkOrderTaskResponse> out = new ArrayList<>();
         for (WorkOrderTask task : list) {
             MachineSlot slot = task.getSlot();
@@ -414,9 +418,12 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             InventoryStatus headStatus = head == null ? null : head.getStatus() == InventoryStatus.AVAILABLE && !head.getBatch().getExpiresAt().isAfter(now)
                     ? InventoryStatus.EXPIRED : head.getStatus();
             List<MaintenanceOperation> allowed = new ArrayList<>();
+            boolean jamOnly = jamOnlyBySlot.computeIfAbsent(slot.getId(), id -> TaskScope.jamOnly(openBySlot.getOrDefault(id, List.of()),
+                    order.getType() == WorkOrderType.RESTOCK && tasks.hasRestockLine(order.getId(), id)));
             String blocked = task.getStatus() != WorkOrderTaskStatus.OPEN ? "TASK_CLOSED" : machineBlock;
-            if (blocked == null) blocked = allowed(task, slot, counts, open, machine.getFirmwareVersion(), allowed);
-            else if (task.getStatus() == WorkOrderTaskStatus.OPEN && task.awaitsInspection() && machineBlock == null) allowed(task, slot, counts, open, machine.getFirmwareVersion(), allowed);
+            if (blocked == null) blocked = allowed(task, slot, counts, open, machine.getFirmwareVersion(), jamOnly, allowed);
+            else if (task.getStatus() == WorkOrderTaskStatus.OPEN && task.awaitsInspection() && machineBlock == null)
+                allowed(task, slot, counts, open, machine.getFirmwareVersion(), jamOnly, allowed);
             var commandViews = byTask.getOrDefault(task.getId(), List.of()).stream().map(c -> new WorkOrderTaskResponse.TaskCommand(c.getId(),
                     c.getCommandCode(), c.getOperation(), c.getStatus(), c.getRemovedCount(), c.getFinishedAt())).toList();
             Integer expected = task.getStatus() == WorkOrderTaskStatus.OPEN ? expected(task, physical, now) : task.getExpectedCount();
@@ -444,7 +451,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
 
     /** Fills {@code allowed} with the controls of the task that make sense for the gates as they are, or returns why none. */
     private static String allowed(WorkOrderTask task, MachineSlot slot, WorkOrderTaskRepository.SlotCounts counts, List<MachineSlot> open, String firmware,
-            List<MaintenanceOperation> allowed) {
+            boolean jamOnly, List<MaintenanceOperation> allowed) {
         boolean elsewhere = open.stream().anyMatch(s -> s.isLowerOpen() && !s.getId().equals(slot.getId()));
         boolean old = false;
         if (task.getType().retired()) return "TASK_CLOSED";
@@ -452,6 +459,8 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
                 MaintenanceOperation.CLOSE_UPPER, MaintenanceOperation.OPEN_ALL, MaintenanceOperation.CLOSE_ALL, MaintenanceOperation.FEED_ONE)) {
             // Issue #125: a damaged-bowl task opens nothing before its inspection; closing stays possible.
             if (operation.opens() && task.awaitsInspection()) continue;
+            // Issue #134 (X7): a jam-only column uses the lower gate (FEED_ONE stays: it drops the next bowl down).
+            if (jamOnly && operation.opens() && operation.upper()) continue;
             boolean fits = operation.closes() ? (!operation.lower() || slot.isLowerOpen()) && (!operation.upper() || slot.isUpperOpen())
                     : operation == MaintenanceOperation.FEED_ONE ? !slot.anyGateOpen() && counts.getPhysical() > 0
                     : !(operation.lower() && slot.isLowerOpen()) && !(operation.upper() && slot.isUpperOpen());

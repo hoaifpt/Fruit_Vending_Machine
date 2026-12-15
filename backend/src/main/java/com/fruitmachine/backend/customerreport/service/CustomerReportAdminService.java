@@ -57,6 +57,8 @@ public class CustomerReportAdminService {
     public static final String FINAL = "REPORT_ALREADY_CLOSED";
     public static final String NOT_NEW = "REPORT_NOT_NEW";
     public static final String FOLLOW_UP = "REPORT_IS_FOLLOW_UP";
+    /** Issue #134 (X6c): the report's order failed to dispense, is paid and not refunded: it is closed by recording the refund. */
+    public static final String REFUND_REQUIRED = "REFUND_REQUIRED";
     public static final String AUDIT_REVIEWED = "CUSTOMER_REPORT_REVIEWED";
     public static final String AUDIT_RESOLVED = "CUSTOMER_REPORT_RESOLVED";
     public static final String AUDIT_REJECTED = "CUSTOMER_REPORT_REJECTED";
@@ -145,7 +147,19 @@ public class CustomerReportAdminService {
     @Transactional
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     public CustomerReportDetailResponse resolve(UUID id, @Valid ReportDecisionRequest request) {
+        // Issue #134 (X6c): "Đã hoàn tiền" only from a recorded refund.
+        if (request.resolution() == ReportResolution.REFUNDED)
+            throw new BadRequestException("Request validation failed", Map.of("resolution", "ghi nhận hoàn tiền bằng POST /customer-reports/{id}/confirm-refund"));
         return close(id, request, ReportResolution.RESOLVE, ReportStatus.RESOLVED, AUDIT_RESOLVED);
+    }
+
+    /** Issue #134 (X6c): the order failed to dispense, was paid (a SUCCESS payment, not refunded) and the bowl was not handed over. */
+    private boolean awaitsRefund(UUID orderId) {
+        if (orderId == null) return false;
+        return entityManager.createQuery("select count(o) from Order o where o.id = :id and o.status = :failed and o.deliveredManually = false "
+                        + "and exists (select p.id from Payment p where p.order.id = o.id and p.status = :paid)", Long.class)
+                .setParameter("id", orderId).setParameter("failed", com.fruitmachine.backend.order.enums.OrderStatus.DISPENSE_FAILED)
+                .setParameter("paid", com.fruitmachine.backend.payment.enums.PaymentStatus.SUCCESS).getSingleResult() > 0;
     }
 
     @Transactional
@@ -184,6 +198,9 @@ public class CustomerReportAdminService {
             throw new BadRequestException("resolution must be one of " + allowed.stream().map(Enum::name).sorted().toList());
         CustomerReport report = lock(id);
         requireOpen(report);
+        if (target == ReportStatus.RESOLVED && awaitsRefund(report.getOrderId()))
+            throw new com.fruitmachine.backend.common.exception.ConflictException(REFUND_REQUIRED + ": the order failed to dispense and is paid; record the "
+                    + "refund (POST /customer-reports/" + id + "/confirm-refund) to close the report");
         ReportStatus before = report.getStatus();
         applyToAll(report, target, request.resolution(), request.note(), audit.actor());
         reports.flush();

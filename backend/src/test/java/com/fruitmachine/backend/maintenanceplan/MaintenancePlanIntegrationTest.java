@@ -114,9 +114,15 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         assertThatThrownBy(() -> jdbc.update("UPDATE work_orders SET type = 'RESTOCK' WHERE id = ?", generated.get("id"))).isInstanceOf(DataIntegrityViolationException.class);
         String copy = "INSERT INTO work_orders (code, type, source, machine_id, title, status, maintenance_plan_id, scheduled_for, cancelled_at, cancel_reason) "
                 + "VALUES (?, 'MAINTENANCE', 'SCHEDULE', ?, 'copy', ?, ?, ?, ?, ?)";
-        assertThatThrownBy(() -> jdbc.update(copy, "WO-20261113-DUP1", machine, "CANCELLED", id(plan), generated.get("scheduled_for"), java.sql.Timestamp.from(clock.instant()), "x"))
-                .isInstanceOf(DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> jdbc.update(copy, "WO-20261113-DUP2", machine, "OPEN", id(plan), today().plusDays(7), null, null))
+        // Issue #134 (V46): a cancelled work order no longer holds the occurrence; two that hold it are refused.
+        jdbc.update(copy, "WO-20261113-CPY00001", machine, "CANCELLED", id(plan), generated.get("scheduled_for"), java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(60)), "x");
+        jdbc.update(copy, "WO-20261113-CPY00003", machine, "CANCELLED", id(plan), generated.get("scheduled_for"), java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(60)), "y");
+        UUID done = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, machine, staff.id(), "DONE");
+        assertThatThrownBy(() -> jdbc.update("UPDATE work_orders SET source = 'SCHEDULE', maintenance_plan_id = ?, scheduled_for = ? WHERE id = ?", id(plan),
+                generated.get("scheduled_for"), done)).isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("uq_work_orders_plan_occurrence");
+        assertThat(jdbc.queryForObject("SELECT indexdef FROM pg_indexes WHERE indexname = 'uq_work_orders_plan_occurrence'", String.class))
+                .contains("<> 'CANCELLED'");
+        assertThatThrownBy(() -> jdbc.update(copy, "WO-20261113-CPY00002", machine, "OPEN", id(plan), today().plusDays(7), null, null))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
@@ -298,15 +304,30 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         complete((UUID) workOrders(lateOne).getFirst().get("id"), staff.token());
         assertThat(nextDue(lateOne)).isEqualTo(today().plusDays(7));
 
-        // Cancelled: the occurrence is skipped.
+        // Issue #134 (X5): cancelled: the date is kept, the plan notes OCCURRENCE_CANCELLED, the managers are told once; the scheduled run
+        // creates nothing and tells nobody; generate-now re-creates the occurrence and its completion moves the date as usual.
         var skipped = plan(machine(), 7, 0, today(), null);
         scheduler.runOnce(clock.instant());
         var generated = fixtures.api("GET", "/api/v1/work-orders/" + workOrders(skipped).getFirst().get("id"), null, admin.token(), 200);
         fixtures.api("POST", "/api/v1/work-orders/" + generated.path("id").asText() + "/cancel",
                 Map.of("reason", "Máy đang sửa", "version", generated.path("version").asLong()), admin.token(), 200);
-        assertThat(nextDue(skipped)).isEqualTo(today().plusDays(7));
+        assertThat(nextDue(skipped)).isEqualTo(today());
+        String told = "SELECT count(*) FROM notifications WHERE user_id = ? AND type = 'PLAN_SKIPPED' AND target_id = ?";
+        assertThat(fixtures.api("GET", path(skipped, null), null, admin.token(), 200).path("lastGenerationNote").asText()).isEqualTo("OCCURRENCE_CANCELLED");
+        assertThat(jdbc.queryForObject(told, Long.class, admin.id(), id(skipped))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT message FROM notifications WHERE user_id = ? AND type = 'PLAN_SKIPPED' AND target_id = ?", String.class, admin.id(), id(skipped)))
+                .contains(generated.path("code").asText()).contains("Tạo phiếu ngay");
+        scheduler.runOnce(clock.instant());
         scheduler.runOnce(clock.instant());
         assertThat(workOrders(skipped)).hasSize(1);
+        assertThat(jdbc.queryForObject(told, Long.class, admin.id(), id(skipped))).isEqualTo(1);
+        assertThat(fixtures.api("GET", path(skipped, null), null, admin.token(), 200).path("lastGenerationNote").asText()).isEqualTo("OCCURRENCE_CANCELLED");
+        var again = fixtures.api("POST", path(skipped, "generate-now"), null, admin.token(), 201);
+        assertThat(again.path("scheduledFor").asText()).isEqualTo(today().toString());
+        assertThat(workOrders(skipped)).hasSize(2);
+        jdbc.update("UPDATE work_orders SET assignee_id = ?, status = 'ASSIGNED' WHERE id = ?", staff.id(), id(again));
+        complete(id(again), staff.token());
+        assertThat(nextDue(skipped)).isEqualTo(today().plusDays(7));
 
         // A later date the Admin set is kept.
         var moved = plan(machine(), 7, 0, today(), staff.id());
@@ -387,7 +408,7 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(back.path("repeatUnit").asText()).isEqualTo("YEARLY");
         assertThat(back.path("intervalDays").asInt()).isEqualTo(365);
 
-        // Completed: next = completion day + 1 month; cancelled: next = the occurrence + 1 month. A plan without a unit is unchanged.
+        // Completed: next = completion day + 1 month; cancelled (issue #134): the date is kept. A plan without a unit is unchanged.
         var done = calendarPlan(machine(), "MONTHLY", 0, today());
         scheduler.runOnce(clock.instant());
         complete((UUID) workOrders(done).getFirst().get("id"), staff.token());
@@ -397,7 +418,7 @@ class MaintenancePlanIntegrationTest extends AbstractOrderIntegrationTest {
         var generated = fixtures.api("GET", "/api/v1/work-orders/" + workOrders(cancelled).getFirst().get("id"), null, admin.token(), 200);
         fixtures.api("POST", "/api/v1/work-orders/" + generated.path("id").asText() + "/cancel",
                 Map.of("reason", "Bỏ tuần này", "version", generated.path("version").asLong()), admin.token(), 200);
-        assertThat(nextDue(cancelled)).isEqualTo(today().plusWeeks(1));
+        assertThat(nextDue(cancelled)).isEqualTo(today());
         var old = plan(machine(), 10, 0, today(), staff.id());
         assertThat(old.path("repeatUnit").isNull()).isTrue();
         scheduler.runOnce(clock.instant());

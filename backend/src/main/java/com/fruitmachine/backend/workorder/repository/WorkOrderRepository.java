@@ -91,6 +91,11 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
 
     boolean existsByMaintenancePlanIdAndScheduledFor(UUID maintenancePlanId, java.time.LocalDate scheduledFor);
 
+    /** Issue #134: a work order of the occurrence that holds it (not CANCELLED) / one that was cancelled. */
+    boolean existsByMaintenancePlanIdAndScheduledForAndStatusNot(UUID maintenancePlanId, java.time.LocalDate scheduledFor, WorkOrderStatus status);
+
+    boolean existsByMaintenancePlanIdAndScheduledForAndStatus(UUID maintenancePlanId, java.time.LocalDate scheduledFor, WorkOrderStatus status);
+
     /** Issue #106: assigned work orders due in [from, until], for the due-soon notification. */
     @Query("select w from WorkOrder w where w.status in :statuses and w.assignee is not null and w.dueAt >= :from and w.dueAt <= :until")
     List<WorkOrder> findDueSoon(@Param("from") java.time.Instant from, @Param("until") java.time.Instant until,
@@ -113,9 +118,9 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
     Page<WorkOrder> findByPlan(@Param("planId") UUID planId, Pageable pageable);
 
     /** Open alert work orders of a machine (oldest first): where a new machine-stopping alert is linked instead of a second work order. */
-    @Query("select w from WorkOrder w where w.machineId = :machineId and w.type = :type and w.source = :source and w.status in :statuses"
+    @Query("select w from WorkOrder w where w.machineId = :machineId and w.type in :types and w.source = :source and w.status in :statuses"
             + " order by w.createdAt, w.id")
-    List<WorkOrder> findOpenForMachine(@Param("machineId") UUID machineId, @Param("type") WorkOrderType type,
+    List<WorkOrder> findOpenForMachine(@Param("machineId") UUID machineId, @Param("types") Collection<WorkOrderType> types,
             @Param("source") WorkOrderSource source, @Param("statuses") Collection<WorkOrderStatus> statuses);
 
     @Query("select w.id from WorkOrder w where w.dueAt < :now and w.status in :unfinished and w.overdueNotifiedAt is null order by w.dueAt, w.id")

@@ -29,6 +29,12 @@ IN_PROGRESS, gỡ tô bằng tay) chỉ dành cho người được giao. Admin 
 công việc IN_PROGRESS giữ nguyên trạng thái) rồi làm như Staff. Người thấy được công việc nhưng không được giao nhận 403 `NOT_ASSIGNEE`;
 người không thấy nhận 404. Ghi chú, giao việc, huỷ, sửa và sửa checklist trước check-in vẫn là việc quản lý của Admin.
 
+## Ngăn chỉ có hộp kẹt dùng cửa dưới (issue #134, X7)
+
+Ngăn mà mọi task OPEN đều là `REMOVE_JAMMED` (và với phiếu nạp hàng: ngăn không có dòng nạp) chỉ dùng cửa dưới: `allowedOperations` không có
+`OPEN_UPPER`, `OPEN_ALL`; gửi hai lệnh đó → 409 `JAM_LOWER_GATE_ONLY`. Vẫn dùng được Mở / Đóng ngăn dưới, các lệnh đóng và `FEED_ONE`
+(đưa hộp xuống vị trí bán, task tự xong). Ngăn có thêm việc khác (REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN, GATE_SERVICE, REFILL) hoặc dòng nạp: như cũ.
+
 ## Vị trí bán trống (`headReady`)
 
 Đóng cửa dưới sau khi lấy tô thì vị trí bán trống, cột còn tô cũng không bán được (`headReady = false`) cho tới khi **Thả một tô** hoặc nạp hàng rồi đóng cửa

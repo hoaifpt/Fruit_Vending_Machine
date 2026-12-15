@@ -1,3 +1,15 @@
+# Chat handoff - Issue #134, 2026-12-15
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/134, rules X5, X6a, X6c, X7.
+Branch feature/134-rules-x5-x6-x7 from origin/dev 2fa7ea9. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-15: 1050 tests, 0 failures. New tests: refund-only resolve (ReportRefundAndBatch), jam-only column (2, WorkOrderTask); updated: MaintenancePlan (cancelled occurrence, V46 index), Alert (INCIDENT, old MAINTENANCE dedupe), CustomerReport follow-ups (reject instead of FIXED on an unrefunded failed order), migration counts to 46. api.yaml synced.
+Checkboxes of #134 ticked except the one that waits for CI.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #132, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

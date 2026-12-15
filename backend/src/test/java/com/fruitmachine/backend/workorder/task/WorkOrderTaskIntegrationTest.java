@@ -361,6 +361,53 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void aJamOnlyColumnUsesTheLowerGate() throws Exception {
+        // Issue #134 (X7).
+        var rig = rig(3, 3);
+        List<UUID> bowls = bowls(rig.a());
+        status(bowls.get(0), "DISPENSE_FAILED");
+        UUID jam = UUID.fromString(addTask(rig.workOrder(), rig.a(), "REMOVE_JAMMED").path("task").path("id").asText());
+        List<String> allowed = new java.util.ArrayList<>();
+        task(rig, jam).path("allowedOperations").forEach(o -> allowed.add(o.asText()));
+        assertThat(allowed).contains("OPEN_LOWER", "FEED_ONE").doesNotContain("OPEN_UPPER", "OPEN_ALL");
+        for (String upper : List.of("OPEN_UPPER", "OPEN_ALL")) {
+            var refused = command(rig, rig.a(), op(upper), 409);
+            assertThat(code(refused)).as(upper).isEqualTo("JAM_LOWER_GATE_ONLY");
+            assertThat(refused.path("message").asText()).contains("chỉ có việc rút hộp kẹt");
+        }
+        complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_LOWER", "removed", Map.of("count", 1, "reason", "DISPENSE_FAILED")), 201));
+        complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
+        assertThat(task(rig, jam).path("status").asText()).as("finished by FEED_ONE").isEqualTo("DONE");
+
+        // A jam column with other work opens its upper gate.
+        status(bowls(rig.b()).get(0), "DISPENSE_FAILED");
+        UUID jamB = UUID.fromString(addTask(rig.workOrder(), rig.b(), "REMOVE_JAMMED").path("task").path("id").asText());
+        addTask(rig.workOrder(), rig.b(), "REMOVE_EXPIRED");
+        List<String> withOther = new java.util.ArrayList<>();
+        task(rig, jamB).path("allowedOperations").forEach(o -> withOther.add(o.asText()));
+        assertThat(withOther).contains("OPEN_UPPER", "OPEN_ALL");
+        complete(rig, command(rig, rig.b(), op("OPEN_UPPER"), 201));
+    }
+
+    @Test
+    void aJamColumnWithARestockLineOpensItsUpperGate() throws Exception {
+        var rig = rig(2, 0);
+        status(bowls(rig.a()).get(0), "DISPENSE_FAILED");
+        var body = new HashMap<String, Object>(Map.of("type", "RESTOCK", "machineId", rig.machine(), "title", "Nạp A", "assigneeId", staff.id(),
+                "restockLines", List.of(Map.of("slotId", rig.a(), "productId", rig.product(), "plannedQuantity", 2))));
+        UUID restock = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
+        // DISPENSE_FAILED needs emptying (issue #130): the line came with an EMPTY_COLUMN task; the jam task alone would be jam-only.
+        jdbc.update("DELETE FROM work_order_tasks WHERE work_order_id = ?", restock);
+        addTask(restock, rig.a(), "REMOVE_JAMMED");
+        fixtures.startWork(restock, staff.token());
+        jdbc.update("DELETE FROM work_order_tasks WHERE work_order_id = ? AND type <> 'REMOVE_JAMMED'", restock);
+        online(rig.machine());
+        var restockRig = new Rig(rig.machine(), rig.code(), rig.a(), rig.b(), rig.product(), restock);
+        complete(restockRig, command(restockRig, rig.a(), op("OPEN_UPPER"), 201));
+    }
+
+    @Test
     void theOldTaskTypesCannotBePlannedAndTheHintBelongsToBlockedBatches() throws Exception {
         var rig = rig(1, 0);
         for (String old : List.of("REMOVE", "CLEAR_JAM"))

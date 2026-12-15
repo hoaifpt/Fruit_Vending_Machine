@@ -6,7 +6,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-/** resolve: FIXED, NO_ACTION_NEEDED or REFUNDED; reject: SPAM or DUPLICATE. */
+/** resolve: FIXED or NO_ACTION_NEEDED (issue #134: REFUNDED only through confirm-refund); reject: SPAM or DUPLICATE. */
 @Schema(additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record ReportDecisionRequest(@NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED) ReportResolution resolution,
         @Size(max = 1000) @Schema(types = {"string", "null"}, maxLength = 1000, description = "Required to reject (issue #114).") String note) {
