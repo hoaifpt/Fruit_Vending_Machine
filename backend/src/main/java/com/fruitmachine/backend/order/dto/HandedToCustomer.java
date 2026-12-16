@@ -10,6 +10,6 @@ import java.util.UUID;
 public record HandedToCustomer(@NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "The DISPENSE_FAILED order this bowl was reserved for.") UUID orderId) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

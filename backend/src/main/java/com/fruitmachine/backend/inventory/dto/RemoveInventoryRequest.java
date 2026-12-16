@@ -29,5 +29,5 @@ public record RemoveInventoryRequest(
         reason = reason == null || reason.isBlank() ? null : reason.strip();
         note = note == null || note.isBlank() ? null : note.strip();
     }
-    @JsonAnySetter public void rejectUnknown(String field, Object value) { throw new IllegalArgumentException("Unknown request field"); }
+    @JsonAnySetter public void rejectUnknown(String field, Object value) { throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field); }
 }

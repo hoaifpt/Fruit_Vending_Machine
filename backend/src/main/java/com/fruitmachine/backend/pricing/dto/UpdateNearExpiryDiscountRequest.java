@@ -17,6 +17,6 @@ public record UpdateNearExpiryDiscountRequest(
         @NotNull @Min(0) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "version from the last GET.", example = "3") Long version) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

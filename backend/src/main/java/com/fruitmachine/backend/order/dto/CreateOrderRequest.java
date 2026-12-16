@@ -14,6 +14,6 @@ public record CreateOrderRequest(
                 requiredMode = Schema.RequiredMode.REQUIRED) UUID productId) {
     @JsonAnySetter
     public void rejectUnknown(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

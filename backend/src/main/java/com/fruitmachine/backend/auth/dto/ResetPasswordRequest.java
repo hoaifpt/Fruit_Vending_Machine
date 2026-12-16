@@ -18,7 +18,7 @@ public record ResetPasswordRequest(
                 description = "The new password again.") String confirmNewPassword) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 
     @Override

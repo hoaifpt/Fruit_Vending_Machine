@@ -9,6 +9,6 @@ import java.util.UUID;
 public record LinkAlertRequest(@NotNull @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "uuid") UUID alertId) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

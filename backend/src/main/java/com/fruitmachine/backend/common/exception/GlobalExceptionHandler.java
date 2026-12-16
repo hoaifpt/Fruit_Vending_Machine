@@ -173,9 +173,10 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
             if (mapping instanceof UnrecognizedPropertyException unknown) {
                 return unknownField(unknown.getPropertyName(), request);
             }
+            // The DTO names the field itself; Jackson's path is empty when the unknown property comes before a record's known ones.
             Throwable root = rootCause(mapping);
-            if (root instanceof IllegalArgumentException && "Unknown request field".equals(root.getMessage()) && !field.isEmpty()) {
-                return unknownField(field, request);
+            if (root instanceof com.fruitmachine.backend.common.error.UnknownRequestFieldException unknown) {
+                return unknownField(field.isEmpty() ? unknown.field() : field, request);
             }
             if (mapping instanceof InvalidFormatException invalid && !field.isEmpty()) {
                 return validation(List.of(typeError(field, invalid.getTargetType(), "Invalid value")), request);

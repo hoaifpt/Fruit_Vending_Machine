@@ -216,6 +216,13 @@ class GlobalExceptionHandlerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("UNKNOWN_FIELD")).andExpect(jsonPath("$.params.field").value("surprise"))
                 .andExpect(jsonPath("$.fieldErrors[0].field").value("surprise")).andExpect(jsonPath("$.fieldErrors[0].code").value("UNKNOWN_FIELD"));
+        // Issue #147 fix: a record DTO buffers its properties, so the unknown one may fail before or after the known ones (JSON order).
+        for (String body : java.util.List.of("{\"surprise\":1,\"token\":\"t\"}", "{\"token\":\"t\",\"surprise\":1}", "{\"surprise\":1}")) {
+            mvc.perform(post("/foundation-test/record").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("UNKNOWN_FIELD")).andExpect(jsonPath("$.params.field").value("surprise"))
+                    .andExpect(jsonPath("$.fieldErrors[0].field").value("surprise"));
+        }
         // A bad UUID or enum in the body: the field, INVALID_ID / INVALID_VALUE with the allowed values.
         mvc.perform(post("/foundation-test/rules").contentType(MediaType.APPLICATION_JSON).content("{\"owner\":\"nope\"}"))
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
@@ -266,6 +273,11 @@ class GlobalExceptionHandlerTest {
             return ApiResponse.success("ok", id.toString());
         }
 
+        @PostMapping("/foundation-test/record")
+        public ApiResponse<String> record(@Valid @RequestBody RecordRequest body) {
+            return ApiResponse.success("ok", "ok");
+        }
+
         @PostMapping("/foundation-test/rules")
         public ApiResponse<String> rules(@Valid @RequestBody RulesRequest body) {
             return ApiResponse.success("ok", "ok");
@@ -278,6 +290,14 @@ class GlobalExceptionHandlerTest {
     }
 
     public enum Level { LOW, HIGH }
+
+    /** Issue #147: a record with the any-setter every request DTO of the project has. */
+    public record RecordRequest(String token) {
+        @com.fasterxml.jackson.annotation.JsonAnySetter
+        public void rejectUnknownField(String field, Object value) {
+            throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
+        }
+    }
 
     /** Issue #147: one field per validation rule. */
     public static final class RulesRequest {
@@ -292,7 +312,7 @@ class GlobalExceptionHandlerTest {
 
         @com.fasterxml.jackson.annotation.JsonAnySetter
         public void rejectUnknownField(String field, Object value) {
-            throw new IllegalArgumentException("Unknown request field");
+            throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
         }
     }
 

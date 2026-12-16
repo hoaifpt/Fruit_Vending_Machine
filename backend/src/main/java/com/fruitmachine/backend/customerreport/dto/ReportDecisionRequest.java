@@ -16,6 +16,6 @@ public record ReportDecisionRequest(@NotNull @Schema(requiredMode = Schema.Requi
 
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

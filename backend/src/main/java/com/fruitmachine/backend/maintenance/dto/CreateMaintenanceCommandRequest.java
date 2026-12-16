@@ -52,12 +52,12 @@ public record CreateMaintenanceCommandRequest(
             @Schema(types = {"string", "null"}) MaintenanceReason reason) {
         @JsonAnySetter
         public void rejectUnknownField(String field, Object value) {
-            throw new IllegalArgumentException("Unknown request field");
+            throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
         }
     }
 
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

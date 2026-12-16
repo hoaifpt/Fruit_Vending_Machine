@@ -13,7 +13,7 @@ public record RefreshTokenRequest(
                 description = "Opaque refresh token (43 characters, base64url).") String refreshToken) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 
     @Override

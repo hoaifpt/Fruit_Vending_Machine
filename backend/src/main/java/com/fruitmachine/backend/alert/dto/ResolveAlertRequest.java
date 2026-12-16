@@ -10,6 +10,6 @@ public record ResolveAlertRequest(
                 types = {"string", "null"}, example = "Cleared the jam in column A and tested a dispense") String note) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }
