@@ -27,7 +27,7 @@ public record CreateUserRequest(
 
     @JsonAnySetter
     public void rejectUnknownField(String name, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(name);
     }
 
     @Override

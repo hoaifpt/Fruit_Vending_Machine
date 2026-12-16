@@ -26,5 +26,5 @@ public record CreateProductBatchRequest(
         expiresAt = expiresAt == null ? null : expiresAt.truncatedTo(java.time.temporal.ChronoUnit.MICROS);
     }
     @JsonAnySetter
-    public void rejectUnknownField(String field, Object value) { throw new IllegalArgumentException("Unknown request field"); }
+    public void rejectUnknownField(String field, Object value) { throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field); }
 }

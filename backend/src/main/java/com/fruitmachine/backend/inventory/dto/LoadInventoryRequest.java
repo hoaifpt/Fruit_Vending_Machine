@@ -10,5 +10,5 @@ import java.util.UUID;
 public record LoadInventoryRequest(@NotNull UUID batchId, @NotNull UUID slotId,
         @NotNull @Positive @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(description = "JSON integer token, 1..1000 per request; bounded bulk operation, independent of hardware capacity.", minimum = "1", maximum = "1000", example = "4") Integer quantity) {
-    @JsonAnySetter public void rejectUnknown(String field, Object value) { throw new IllegalArgumentException("Unknown request field"); }
+    @JsonAnySetter public void rejectUnknown(String field, Object value) { throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field); }
 }

@@ -19,6 +19,6 @@ public record RestockLoadRequest(
                 + "(it will be sold after them). Default false: 409 EXPIRY_INVERSION.") Boolean acknowledgeExpiryInversion) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

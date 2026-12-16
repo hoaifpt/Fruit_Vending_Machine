@@ -20,6 +20,6 @@ public record UpdateMachineSlotRequest(
                 types = {"integer", "null"}, format = "int32", minimum = "1", example = "8") Integer refillTarget) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

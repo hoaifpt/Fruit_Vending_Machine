@@ -14,6 +14,6 @@ public record UpdateUserRequest(
         @Schema(description = "Optional contact phone; omitted/null clears it (PUT replacement).", types = {"string", "null"}, example = "0912345678") String phone) {
     @JsonAnySetter
     public void rejectUnknownField(String name, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(name);
     }
 }

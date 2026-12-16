@@ -11,6 +11,6 @@ public record UpdateUserStatusRequest(
         @NotNull @Schema(description = "ACTIVE = usable; INACTIVE = disabled; LOCKED = blocked.", example = "INACTIVE") UserStatus status) {
     @JsonAnySetter
     public void rejectUnknownField(String name, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(name);
     }
 }

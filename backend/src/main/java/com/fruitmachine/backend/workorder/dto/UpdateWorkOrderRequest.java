@@ -17,6 +17,6 @@ public record UpdateWorkOrderRequest(
         @Schema(types = {"string", "null"}, format = "date-time", description = "Not in the past; changing it re-arms the overdue notification.") Instant dueAt) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }

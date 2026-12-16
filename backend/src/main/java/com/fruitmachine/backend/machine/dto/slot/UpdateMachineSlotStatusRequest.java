@@ -13,6 +13,6 @@ public record UpdateMachineSlotStatusRequest(
         @JsonDeserialize(using = SlotRequestDeserializers.Status.class) SlotStatus status) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
-        throw new IllegalArgumentException("Unknown request field");
+        throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);
     }
 }
