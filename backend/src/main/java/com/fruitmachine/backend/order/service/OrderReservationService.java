@@ -27,6 +27,7 @@ import org.springframework.transaction.annotation.Transactional;
  * Inventory side effects of an order: reserve physical bowls and release them again. Callers own the
  * transaction. Reservation lock order: Product, Machine, Slot, InventoryItem; release lock order: Order, Payment, InventoryItem.
  */
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderReservationService {
@@ -83,9 +84,15 @@ public class OrderReservationService {
         for (OrderItemAllocation allocation : allocations.findByOrderIdAndStatus(order.getId(), AllocationStatus.RESERVED)) {
             InventoryItem bowl = items.findForUpdateById(allocation.getInventoryItem().getId())
                     .orElseThrow(() -> new IllegalStateException("Allocated inventory item is missing"));
-            if (bowl.getStatus() != InventoryStatus.RESERVED) throw new IllegalStateException("Allocated inventory item is not RESERVED");
             allocation.setStatus(AllocationStatus.RELEASED);
             allocation.setReleasedAt(notBefore(now, allocation.getCreatedAt()));
+            // Issue #158: a bowl that left RESERVED meanwhile (taken out of its column) stays as it is. Throwing here kept the order
+            // PENDING_PAYMENT and failed every expiry sweep of it.
+            if (bowl.getStatus() != InventoryStatus.RESERVED) {
+                log.warn("Order {}: allocated bowl {} is {}, not RESERVED; the allocation is released, the bowl stays", order.getOrderCode(), bowl.getId(),
+                        bowl.getStatus());
+                continue;
+            }
             bowl.setStatus(InventoryStatus.AVAILABLE);
             bowl.setReservedAt(null);
             append(bowl, order, InventoryTransactionType.RETURN, reason, InventoryStatus.RESERVED, InventoryStatus.AVAILABLE);

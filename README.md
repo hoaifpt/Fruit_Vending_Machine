@@ -279,6 +279,15 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Một phiếu sự cố cho mỗi vấn đề, tô hỏng không cần kiểm đếm trước, tô giữ mồ côi — Issue #158
+
+- Phản ánh đơn hàng: gắn vào phiếu INCIDENT đang mở của máy đã xử lý ngăn đó (task OPEN trên ngăn, hoặc liên kết cảnh báo nhả lỗi của đơn), thêm task
+  cần thiết (PAID_NOT_RECEIVED + tô kẹt → REMOVE_JAMMED, SPOILED_FRUIT → REMOVE_DAMAGED); nếu không có thì tạo phiếu mới có task. Cảnh báo dừng máy
+  cũng gắn vào phiếu phản ánh có task trên ngăn của nó.
+- REMOVE_DAMAGED: mở cửa không cần kiểm đếm trước; kết quả so với số kiểm đếm (nếu có) hoặc số cảm biến đếm được khi đóng cửa dưới.
+- Xả cột (EMPTY_COLUMN, lô bị chặn) lấy luôn tô DISPENSE_FAILED và tô RESERVED của đơn đã kết thúc; bộ quét định kỳ và V52 sửa tô RESERVED mồ côi.
+- Tạo phiếu từ cảnh báo không chọn loại: lỗi máy (nhiệt độ, nhả lỗi, lỗi phần cứng) → INCIDENT.
+
 ## Máy mất kết nối không nhận đơn — Issue #151
 
 - Máy bán khi ACTIVE **và** đang kết nối (ONLINE, hoặc WARNING: trễ một heartbeat). OFFLINE (Last Will, im lặng quá 180 s) hay chưa từng

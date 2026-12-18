@@ -76,7 +76,8 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "createWorkOrderFromAlert", summary = "Create a work order for an alert",
             description = "WORK_ORDER_MANAGE. Source ALERT, the alert's machine, linked to the alert; an OPEN alert becomes ACKNOWLEDGED. Defaults come "
-                    + "from the alert. A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED "
+                    + "from the alert (type: RESTOCK for stock / expiry alerts, INCIDENT for machine faults since issue #158, else MAINTENANCE; default "
+                    + "column tasks of the alert's slot). A RESOLVED alert is 409 ALERT_RESOLVED; an alert already handled by an unfinished work order is 409 ALERT_ALREADY_HANDLED "
                     + "(the message names that work order). selfAssign: ACCEPTED by the caller. Body optional.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Work order created"),

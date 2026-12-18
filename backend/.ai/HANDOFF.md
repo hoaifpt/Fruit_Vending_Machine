@@ -1,3 +1,16 @@
+# Chat handoff - Issue #158, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/158 (RUN-1, RUN-11, BE-3, BE-4). Branch feature/158-incident-work-orders from origin/dev
+8f99795. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1101 tests, 0 failures. api.yaml synced. AzuriteMediaStorageTest failed once in an earlier run (1 s SAS expiry; passes again).
+Root cause of the staging RESERVED bowl (ORD-20261214-1WXDVKVR) not confirmed from the code alone (no staging DB access); the found path is a
+release that threw when the bowl had left RESERVED. The sweeper and V52 set any orphan right.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #155, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

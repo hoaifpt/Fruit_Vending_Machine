@@ -3,6 +3,7 @@ package com.fruitmachine.backend.order;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fruitmachine.backend.support.AbstractOrderIntegrationTest;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -138,23 +139,48 @@ class OrderCancelExpiryIntegrationTest extends AbstractOrderIntegrationTest {
     }
 
     @Test
-    void sweepContinuesWhenOneOrderFails() throws Exception {
+    void anOrderWhoseBowlLeftTheColumnStillExpires() throws Exception {
+        // Issue #158 (BE-3): the bowl was taken out of its column (REMOVED) while the order waited for payment. Releasing it used to throw,
+        // so the order stayed PENDING_PAYMENT and failed every sweep. Now the allocation is released and the bowl stays as it is.
         Shop shop = shop(2, 1), second = shop(1, 1);
-        UUID broken = UUID.fromString(order(shop).path("id").asText());
+        UUID taken = UUID.fromString(order(shop).path("id").asText());
         UUID healthyA = UUID.fromString(order(shop).path("id").asText());
         UUID healthyB = UUID.fromString(order(second).path("id").asText());
-        // Corrupt exactly one reservation: the bowl is no longer RESERVED, so releasing that order fails.
-        jdbc.update("UPDATE inventory_items SET status='REMOVED', removed_at=now(), reserved_at=NULL WHERE id IN (SELECT a.inventory_item_id FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id WHERE oi.order_id=?)", broken);
-        // Make the broken order the first due one.
-        jdbc.update("UPDATE orders SET expires_at = created_at + interval '1 second' WHERE id=?", broken);
+        jdbc.update("UPDATE inventory_items SET status='REMOVED', removed_at=now(), reserved_at=NULL WHERE id IN (SELECT a.inventory_item_id FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id WHERE oi.order_id=?)", taken);
+        jdbc.update("UPDATE orders SET expires_at = created_at + interval '1 second' WHERE id=?", taken);
         clock.advance(Duration.ofMinutes(10));
-        assertThat(expiry.sweep()).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, broken)).isEqualTo("PENDING_PAYMENT");
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, healthyA)).isEqualTo("CANCELLED");
-        assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, healthyB)).isEqualTo("CANCELLED");
-        // The failed order rolled back completely.
-        assertThat(count("SELECT count(*) FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id WHERE oi.order_id=? AND a.status='RESERVED'", broken)).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM inventory_transactions WHERE reference_id=? AND type='RETURN'", broken)).isZero();
+        assertThat(expiry.sweep()).isEqualTo(3);
+        for (UUID order : List.of(taken, healthyA, healthyB))
+            assertThat(jdbc.queryForObject("SELECT status FROM orders WHERE id=?", String.class, order)).isEqualTo("CANCELLED");
+        assertThat(count("SELECT count(*) FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id WHERE oi.order_id=? AND a.status='RESERVED'", taken)).isZero();
+        assertThat(count("SELECT count(*) FROM inventory_transactions WHERE reference_id=? AND type='RETURN'", taken)).as("the bowl is not given back").isZero();
+        assertThat(count("SELECT count(*) FROM inventory_items i JOIN order_item_allocations a ON a.inventory_item_id=i.id JOIN order_items oi ON oi.id=a.order_item_id"
+                + " WHERE oi.order_id=? AND i.status='REMOVED'", taken)).isEqualTo(1);
+    }
+
+    @Test
+    void reservationsOfFinishedOrdersAreSetRightByTheSweep() throws Exception {
+        // Issue #158 (BE-3): a RESERVED bowl whose order ended: CANCELLED → AVAILABLE (RETURN), COMPLETED → DISPENSE_FAILED (ADJUSTMENT).
+        Shop shop = shop(2, 1);
+        UUID cancelled = UUID.fromString(order(shop).path("id").asText());
+        UUID completed = UUID.fromString(order(shop).path("id").asText());
+        UUID cancelledBowl = reservedBowl(cancelled), completedBowl = reservedBowl(completed);
+        jdbc.update("UPDATE orders SET status='CANCELLED', cancelled_at=now() WHERE id=?", cancelled);
+        jdbc.update("UPDATE orders SET status='COMPLETED', paid_at=now(), completed_at=now() WHERE id=?", completed);
+        Shop live = shop(1, 1);
+        UUID pending = UUID.fromString(order(live).path("id").asText());
+        // Other tests of the shared database may leave some too.
+        assertThat(expiry.sweepOrphans()).isGreaterThanOrEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, cancelledBowl)).isEqualTo("AVAILABLE");
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, completedBowl)).isEqualTo("DISPENSE_FAILED");
+        assertThat(jdbc.queryForList("SELECT type FROM inventory_transactions WHERE reason='ORPHAN_RESERVATION' AND inventory_item_id IN (?, ?)", String.class,
+                cancelledBowl, completedBowl)).containsExactlyInAnyOrder("RETURN", "ADJUSTMENT");
+        assertThat(count("SELECT count(*) FROM order_item_allocations a JOIN order_items oi ON oi.id=a.order_item_id WHERE oi.order_id IN (?, ?) AND a.status='RESERVED'",
+                cancelled, completed)).isZero();
+        // A live order keeps its bowl.
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, reservedBowl(pending))).isEqualTo("RESERVED");
+        expiry.sweepOrphans();
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id=?", String.class, reservedBowl(pending))).isEqualTo("RESERVED");
     }
 
     @Test

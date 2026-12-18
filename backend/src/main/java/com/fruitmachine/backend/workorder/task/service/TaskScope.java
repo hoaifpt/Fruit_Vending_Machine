@@ -33,6 +33,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class TaskScope {
     public static final String OPERATION_NOT_IN_TASKS = "OPERATION_NOT_IN_TASKS";
+    /** Issue #125; no longer returned since issue #158 (damaged bowls are counted after opening). Kept for older clients. */
+    @Deprecated
     public static final String INSPECTION_REQUIRED = "INSPECTION_REQUIRED";
     /** Issue #125: the bowls of a column with a result task are counted through the result, not with the close. */
     public static final String USE_TASK_RESULT = "USE_TASK_RESULT";
@@ -62,12 +64,6 @@ public class TaskScope {
             if (operation.opens() && operation.upper() && jamOnly(open, line))
                 throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.JAM_LOWER_GATE_ONLY, java.util.Map.of("slotCode", slot.getSlotCode()),
                         JAM_LOWER_GATE_ONLY + ": ngăn " + slot.getSlotCode() + " chỉ có việc rút hộp kẹt: dùng Mở / Đóng ngăn dưới");
-            if (operation.opens()) {
-                var waiting = open.stream().filter(WorkOrderTask::awaitsInspection).findFirst();
-                if (waiting.isPresent())
-                    throw new ConflictException(INSPECTION_REQUIRED + ": record the damaged bowls of column " + slot.getSlotCode()
-                            + " first (POST /work-orders/" + order.getId() + "/tasks/" + waiting.get().getId() + "/inspection)");
-            }
         }
         if (taskId != null) {
             var named = open.stream().filter(t -> t.getId().equals(taskId)).findFirst();

@@ -95,6 +95,9 @@ public class WorkOrderService {
     private static final Set<WorkOrderStatus> BEFORE_CHECK_IN = EnumSet.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED);
     private static final Set<DispenseStatus> OPEN_DISPENSE = EnumSet.of(DispenseStatus.PENDING, DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
     private static final Set<AlertType> RESTOCK_ALERTS = EnumSet.of(AlertType.LOW_STOCK, AlertType.PRODUCT_EXPIRING, AlertType.PRODUCT_EXPIRED);
+    /** Issue #158 (BE-4): machine faults (temperature, dispense failure, hardware faults incl. multiple bowls and controller faults) are incidents. */
+    private static final Set<AlertType> INCIDENT_ALERTS = EnumSet.of(AlertType.HIGH_TEMPERATURE, AlertType.LOW_TEMPERATURE, AlertType.DISPENSE_FAILED,
+            AlertType.HARDWARE_FAULT);
 
     private final WorkOrderRepository workOrders;
     private final WorkOrderEventRepository history;
@@ -159,7 +162,8 @@ public class WorkOrderService {
         requireFuture(body.dueAt(), now);
         boolean selfAssign = selfAssign(body.selfAssign(), body.assigneeId());
         User assignee = body.assigneeId() == null ? null : assignee(body.assigneeId());
-        WorkOrderType type = body.type() != null ? body.type() : RESTOCK_ALERTS.contains(alert.getType()) ? WorkOrderType.RESTOCK : WorkOrderType.MAINTENANCE;
+        WorkOrderType type = body.type() != null ? body.type() : RESTOCK_ALERTS.contains(alert.getType()) ? WorkOrderType.RESTOCK
+                : INCIDENT_ALERTS.contains(alert.getType()) ? WorkOrderType.INCIDENT : WorkOrderType.MAINTENANCE;
         String title = body.title() != null ? body.title() : truncate(alert.getTitle(), 200);
         WorkOrderPriority priority = body.priority() != null ? body.priority() : WorkOrderPriority.of(alert.getSeverity());
         WorkOrder order = newWorkOrder(type, WorkOrderSource.ALERT, alert.getMachine().getId(), title, body.description(), priority, body.dueAt(), actor, assignee);
@@ -217,6 +221,34 @@ public class WorkOrderService {
     }
 
     /**
+     * Issue #158: the unfinished INCIDENT work order (source ALERT or CUSTOMER_REPORT) of the machine that already handles this problem: it has
+     * an OPEN task on the slot, or it is linked to the DISPENSE_FAILED alert of the order. Locked; oldest first.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<WorkOrder> openIncidentFor(UUID machineId, UUID slotId, UUID orderId) {
+        List<?> ids = entityManager.createNativeQuery("""
+                SELECT w.id FROM work_orders w
+                 WHERE w.machine_id = ?1 AND w.type = 'INCIDENT' AND w.source IN ('ALERT', 'CUSTOMER_REPORT') AND w.status IN ?2
+                   AND ((CAST(?3 AS uuid) IS NOT NULL AND EXISTS (SELECT 1 FROM work_order_tasks t
+                            WHERE t.work_order_id = w.id AND t.slot_id = CAST(?3 AS uuid) AND t.status = 'OPEN'))
+                     OR (CAST(?4 AS uuid) IS NOT NULL AND EXISTS (SELECT 1 FROM work_order_alerts l JOIN alerts a ON a.id = l.alert_id
+                            JOIN dispense_commands d ON a.dedupe_key = 'DISPENSE_FAILED:' || d.id
+                            WHERE l.work_order_id = w.id AND d.order_id = CAST(?4 AS uuid))))
+                 ORDER BY w.created_at, w.id LIMIT 1""")
+                .setParameter(1, machineId).setParameter(2, WorkOrderStatus.UNFINISHED.stream().map(Enum::name).toList())
+                .setParameter(3, slotId == null ? null : slotId.toString()).setParameter(4, orderId == null ? null : orderId.toString())
+                .getResultList();
+        return ids.stream().findFirst().map(id -> (UUID) id).flatMap(workOrders::findForUpdateById)
+                .filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()));
+    }
+
+    /** Issue #158: a column task of the system on a work order (nothing when it has one of that type on the slot). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean addSystemTask(WorkOrder order, UUID slotId, com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType type) {
+        return taskHooks.getObject().addSystemTask(order, slotId, type, null, false);
+    }
+
+    /**
      * A new alert whose problem put the machine in MAINTENANCE (e.g. a bowl stuck after NO_BOWL_DETECTED) gets a work order without
      * waiting for an Admin. It joins the machine's open ALERT work order (INCIDENT, or MAINTENANCE created before issue #134; OPEN, ASSIGNED,
      * ACCEPTED, IN_PROGRESS) with a system note; otherwise a new INCIDENT work order (issue #134, X6a) is created by the system
@@ -233,8 +265,11 @@ public class WorkOrderService {
         if (alert.getStatus() == AlertStatus.RESOLVED || !links.findActiveLinks(List.of(alertId)).isEmpty()) return Optional.empty();
         List<WorkOrder> open = workOrders.findOpenForMachine(machineId, List.of(WorkOrderType.INCIDENT, WorkOrderType.MAINTENANCE), WorkOrderSource.ALERT,
                 WorkOrderStatus.DUE_TRACKED);
-        if (!open.isEmpty()) {
-            WorkOrder order = workOrders.findForUpdateById(open.get(0).getId()).orElseThrow();
+        // Issue #158: else an incident work order of a customer report that already has an OPEN task on the alert's slot.
+        Optional<WorkOrder> target = !open.isEmpty() ? workOrders.findForUpdateById(open.get(0).getId())
+                : alert.getSlotId() == null ? Optional.empty() : openIncidentFor(machineId, alert.getSlotId(), null);
+        if (target.isPresent()) {
+            WorkOrder order = target.get();
             link(order, alert);
             if (!order.isLegacyColumnScope()) taskHooks.getObject().alertDefaults(order, alert, null, false);
             WorkOrderPriority priority = WorkOrderPriority.of(alert.getSeverity());
