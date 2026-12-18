@@ -117,6 +117,9 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 - [ ] Ghép: Admin tạo mã ghép cho máy (`Ghép kiosk`, mã `XXXX-XXXX`, 10 phút) → nhập trên màn hình cài đặt của `/buy` (khi frontend
       có màn hình này; trước đó dùng kiosk key do Admin cấp, không nhúng vào bản build). Chi tiết: [kiosk-setup.md](kiosk-setup.md).
 - [ ] Tablet hiển thị đúng sản phẩm và giá của máy.
+- [ ] Issue #151: rút điện / mạng của máy → sau tối đa 3 phút (ngay lập tức khi broker gửi Last Will) catalog trả `acceptingOrders=false`,
+      `reason: OFFLINE`, tablet không cho đặt hàng (đặt hàng → 409 `MACHINE_OFFLINE`, không giữ tô, không tạo QR); cắm lại → bán lại ở lần
+      poll kế tiếp. Máy chưa từng kết nối cũng là OFFLINE.
 
 ### B7. Chạy thử với tiền thật
 

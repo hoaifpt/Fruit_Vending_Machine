@@ -32,6 +32,27 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
     }
 
     /**
+     * Issue #151: a machine sells only while connected. The firmware sends a heartbeat every 30 s; tests that are not about connectivity get
+     * one at the test clock's time before every kiosk call (and when the key is issued). It never revives a machine whose Last Will
+     * (STATUS_OFFLINE) is newer than its last message. Connectivity tests turn it off.
+     */
+    protected boolean simulateHeartbeats = true;
+    private final Map<String, UUID> kioskMachines = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @BeforeEach
+    void heartbeatsOn() {
+        simulateHeartbeats = true;
+    }
+
+    /** One simulated heartbeat of the machine at the test clock's time (see {@link #simulateHeartbeats}). */
+    protected void heartbeat(UUID machineId) {
+        java.sql.Timestamp now = java.sql.Timestamp.from(clock.instant());
+        jdbc.update("""
+                UPDATE machines SET last_seen_at = ? WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < ?)
+                   AND (last_offline_at IS NULL OR (last_seen_at IS NOT NULL AND last_offline_at < last_seen_at))""", now, machineId, now);
+    }
+
+    /**
      * At least 30 minutes of the current business day left, so that something can still expire today: within the last 30 minutes before midnight
      * the clock moves into the next day. That outlives the access tokens, so the accounts sign in again.
      */
@@ -46,12 +67,17 @@ public abstract class AbstractOrderIntegrationTest extends AbstractCoreIntegrati
 
     /** Issues a kiosk credential through the real ADMIN endpoint and returns the plaintext key. */
     protected String issueKey(UUID machineId) throws Exception {
-        return fixtures.api("POST", "/api/v1/machines/" + machineId + "/kiosk-credentials", null, admin.token(), 201).path("apiKey").asText();
+        String key = fixtures.api("POST", "/api/v1/machines/" + machineId + "/kiosk-credentials", null, admin.token(), 201).path("apiKey").asText();
+        kioskMachines.put(key, machineId);
+        if (simulateHeartbeats) heartbeat(machineId);
+        return key;
     }
 
     protected MvcResult kioskCall(String method, String path, String key, Object body) throws Exception {
         var req = request(HttpMethod.valueOf(method), path).contentType("application/json");
         if (key != null) req.header("X-Kiosk-Key", key);
+        UUID machine = key == null ? null : kioskMachines.get(key);
+        if (simulateHeartbeats && machine != null) heartbeat(machine);
         if (body != null) req.content(body instanceof String text ? text : json.writeValueAsString(body));
         return mvc.perform(req).andReturn();
     }

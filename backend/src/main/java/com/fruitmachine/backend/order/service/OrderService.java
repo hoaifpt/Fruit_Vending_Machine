@@ -4,7 +4,6 @@ import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
 import com.fruitmachine.backend.config.properties.OrderProperties;
-import com.fruitmachine.backend.machine.enums.MachineStatus;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
 import com.fruitmachine.backend.order.dto.*;
 import com.fruitmachine.backend.order.entity.Order;
@@ -80,6 +79,7 @@ public class OrderService {
     private final Clock clock;
     /** Issue #136 (X4): Staff reads only the jammed orders of the machines of their open work orders. */
     private final com.fruitmachine.backend.workorder.service.MachineScope scope;
+    private final com.fruitmachine.backend.machine.service.MachineSaleGate saleGate;
 
     /**
      * Reserves exactly one bowl atomically: the head (next bowl to dispense) of a sellable slot. Lock order: Product
@@ -97,7 +97,15 @@ public class OrderService {
         if (product.getStatus() != ProductStatus.ACTIVE) throw new ConflictException("Product is not available for ordering");
         // Issue #78: the machine row is locked exclusively so concurrent creates on one machine serialize (one open order limit).
         var machine = machines.findForUpdateById(kiosk.machineId()).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
-        if (machine.getStatus() != MachineStatus.ACTIVE) throw new ConflictException("Machine is not accepting orders");
+        // Issue #151: an offline machine could not dispense; refused before the open-order limit and before any reservation.
+        var blocked = saleGate.check(machine, clock.instant());
+        if (blocked.isPresent()) {
+            if (blocked.get() == com.fruitmachine.backend.machine.enums.SaleBlockReason.OFFLINE)
+                throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.MACHINE_OFFLINE, Map.of("machineCode", machine.getCode()),
+                        "Machine is offline and is not accepting orders");
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.MACHINE_NOT_ACCEPTING_ORDERS, Map.of("reason", blocked.get().name()),
+                    "Machine is not accepting orders");
+        }
         List<Order> open = orders.findOpenPendingByMachineId(machine.getId(), now);
         if (open.size() >= properties.maxOpenOrdersPerMachine()) {
             Order existing = open.getFirst();

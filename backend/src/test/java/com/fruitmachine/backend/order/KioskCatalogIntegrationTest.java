@@ -59,7 +59,9 @@ class KioskCatalogIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(result.path("machineId").asText()).isEqualTo(machine.toString());
         // Removed in #35: one purchase is always one bowl.
         assertThat(result.has("maxTotalQuantity")).isFalse();
-        assertThat(result.fieldNames()).toIterable().containsExactlyInAnyOrder("machineId", "machineCode", "acceptingOrders", "products");
+        assertThat(result.fieldNames()).toIterable().containsExactlyInAnyOrder("machineId", "machineCode", "acceptingOrders", "reason", "products");
+        // Issue #151: no reason while the machine sells.
+        assertThat(result.path("reason").isNull()).isTrue();
         var only = product(result, sellable);
         assertThat(only).isNotNull();
         assertThat(only.path("availableQuantity").asInt()).isEqualTo(3);
