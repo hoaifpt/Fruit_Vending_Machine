@@ -49,6 +49,10 @@ public class RefreshToken {
     @Column(name = "revoke_reason", length = 32)
     private String revokeReason;
 
+    /** Issue #155: the token issued in exchange for this one (normal refresh, or a refresh within the grace window). */
+    @Column(name = "replaced_by_id")
+    private UUID replacedById;
+
     @Column(name = "user_agent", length = 255, updatable = false)
     private String userAgent;
 

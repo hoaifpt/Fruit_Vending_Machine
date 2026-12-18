@@ -733,3 +733,9 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   `used_at` (the reset) or `invalidated_at` (a newer link, or the reset itself for the other open links), never both; requested IP and user agent.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
+
+## 54. Issue #155 — V51 refresh token grace
+
+- `refresh_tokens.replaced_by_id` UUID FK refresh_tokens ON DELETE SET NULL: the token issued in exchange (normal refresh, or a refresh within
+  the grace window). `ck_refresh_tokens_reason` adds SUPERSEDED (a never-used successor replaced because its predecessor was sent again).
+- Audit actions LOGIN, LOGIN_FAILED, LOGOUT, SESSION_REVOKED (entity User; familyId / reason / userAgent in new_value; no token, no hash).

@@ -75,6 +75,8 @@ class InitialAdminBootstrapIntegrationTest {
     @BeforeEach
     void resetDisposableDatabase() {
         // This class owns its isolated container; never runs against the developer's database.
+        // Issue #155: logins write audit rows that reference the users.
+        jdbc.update("DELETE FROM audit_logs");
         jdbc.update("DELETE FROM user_roles");
         jdbc.update("DELETE FROM users");
     }

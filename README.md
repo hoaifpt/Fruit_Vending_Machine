@@ -265,6 +265,12 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - `POST /api/v1/auth/change-password`: mật khẩu hiện tại, mật khẩu mới, nhập lại; đăng xuất mọi phiên khác ngay. Sai mật khẩu hiện tại 5 lần trong
   15 phút → 429. Cấu hình: `JWT_EXPIRATION_SECONDS` (900), `JWT_REFRESH_EXPIRATION_SECONDS` (604800). Xem [docs/jwt-authentication.md](docs/jwt-authentication.md).
 
+## Refresh token gửi hai lần, audit phiên đăng nhập — Issue #155
+
+- Refresh thành công ở server nhưng trình duyệt không nhận được câu trả lời (tải lại trang, mạng chập chờn, máy ngủ): gửi lại token cũ trong
+  `JWT_REFRESH_REUSE_GRACE_SECONDS` (60 s) → nhận cặp mới, phiên không bị đăng xuất. Quá thời gian đó, hoặc phiên đã đi tiếp → vẫn kết thúc phiên.
+- Audit log ghi `LOGIN`, `LOGIN_FAILED` (chỉ tài khoản có thật), `LOGOUT`, `SESSION_REVOKED` (lý do trong `new_value`); không bao giờ có token / mật khẩu.
+
 ## Quên mật khẩu — Issue #143
 
 - `POST /api/v1/auth/forgot-password` luôn trả 202 cùng một câu, dù email có đăng ký hay không; tài khoản ACTIVE nhận email chứa link dùng một lần,

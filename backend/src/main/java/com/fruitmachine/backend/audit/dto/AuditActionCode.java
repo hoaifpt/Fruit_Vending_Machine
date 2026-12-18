@@ -3,7 +3,7 @@ package com.fruitmachine.backend.audit.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Issue #137: documentation of {@code AuditAction} in api.yaml; the values are AuditActions.ALL. AuditActionCodesTest keeps both in step. */
-@Schema(name = "AuditAction", enumAsRef = true, description = "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).")
+@Schema(name = "AuditAction", enumAsRef = true, description = "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).")
 public enum AuditActionCode {
     PRODUCT_CREATED,
     PRODUCT_UPDATED,
@@ -68,5 +68,9 @@ public enum AuditActionCode {
     REPORT_EXPORTED,
     PASSWORD_CHANGED,
     PASSWORD_RESET,
+    LOGIN,
+    LOGIN_FAILED,
+    LOGOUT,
+    SESSION_REVOKED,
     ROLE_PERMISSIONS_CHANGED
 }

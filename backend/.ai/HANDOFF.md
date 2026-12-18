@@ -1,3 +1,14 @@
+# Chat handoff - Issue #155, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/155, refresh grace window and session audit. Branch
+feature/155-refresh-grace-session-audit from origin/dev a7d51b7. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1093 tests, 0 failures. api.yaml synced (refresh description, AuditAction). Tests that delete users clear audit_logs first (logins now write rows that reference the user).
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #151, 2026-12-17
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

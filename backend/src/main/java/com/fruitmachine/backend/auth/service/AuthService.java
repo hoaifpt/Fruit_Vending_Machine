@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -65,16 +66,26 @@ public class AuthService {
     private final SlidingWindowRateLimiter limiter;
     private final AuditWriter audit;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final SessionAudit sessions;
 
     @Transactional
     public LoginResponse login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw BadRequestException.field("password", com.fruitmachine.backend.common.error.ErrorCode.TOO_LONG, Map.of("maxBytes", 72), "Password must not exceed 72 UTF-8 bytes");
         }
-        var authentication = authenticationManager.authenticate(
-                UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
+        org.springframework.security.core.Authentication authentication;
+        try {
+            authentication = authenticationManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
+        } catch (org.springframework.security.core.AuthenticationException ex) {
+            // Issue #155: an existing account gets a LOGIN_FAILED row (own transaction); the answer stays the same for every cause.
+            sessions.loginFailed(request.email(), ex instanceof org.springframework.security.authentication.LockedException ? SessionAudit.LOCKED
+                    : ex instanceof org.springframework.security.authentication.DisabledException ? SessionAudit.DISABLED : SessionAudit.WRONG_PASSWORD);
+            throw ex;
+        }
         var user = (AuthenticatedUser) authentication.getPrincipal();
-        return pair(user, refreshTokens.startFamily(user.getId()));
+        var issued = refreshTokens.startFamily(user.getId());
+        sessions.loggedIn(user.getId(), issued.familyId());
+        return pair(user, issued);
     }
 
     /**
@@ -87,31 +98,76 @@ public class AuthService {
                 .orElseThrow(() -> invalid("unknown refresh token"));
         Instant now = refreshTokens.now();
         if (row.getUsedAt() != null || row.getRevokedAt() != null) {
+            // Issue #155: the answer to the first refresh may have been lost; within the grace window the session goes on.
+            LoginResponse again = withinGrace(row, now);
+            if (again != null) return again;
+            // A successor replaced within the grace window never reached the client, or arrives late: refused, the session stays.
+            if (RefreshTokenService.SUPERSEDED.equals(row.getRevokeReason())) throw invalid("the refresh token was replaced; use the newest one");
             int revoked = refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.REUSE_DETECTED, now);
             log.warn("Refresh token reused: user {}, family {} revoked ({} tokens)", row.getUserId(), row.getFamilyId(), revoked);
+            if (revoked > 0) sessions.revoked(row.getUserId(), row.getFamilyId(), RefreshTokenService.REUSE_DETECTED);
             throw invalid("the refresh token was already used; sign in again");
         }
         if (!row.getExpiresAt().isAfter(now)) throw new UnauthorizedException(REFRESH_TOKEN_EXPIRED + ": the session ended; sign in again");
-        AuthenticatedUser user;
-        try {
-            user = userDetails.loadUserById(row.getUserId());
-        } catch (UsernameNotFoundException ex) {
-            user = null;
-        }
-        if (user == null || !user.isEnabled() || !user.isAccountNonLocked()) {
-            refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.ACCOUNT_UNAVAILABLE, now);
-            throw invalid("the account is unavailable");
-        }
+        AuthenticatedUser user = load(row.getUserId());
+        if (unavailable(user)) throw accountUnavailable(row, now);
         row.setUsedAt(now);
+        var issued = refreshTokens.next(row);
+        row.setReplacedById(issued.id());
         refreshRows.flush();
-        return pair(user, refreshTokens.next(row));
+        return pair(user, issued);
+    }
+
+    /**
+     * Issue #155: a used token T sent again within JWT_REFRESH_REUSE_GRACE_SECONDS of its use, while neither T nor its session is revoked and
+     * its successor S was never used (the session has not moved on): S is superseded and a new token N of the same session is issued
+     * (T.replaced_by_id = N). The earlier pair cannot be sent again (only hashes are stored); a new pair is equivalent. Null otherwise.
+     */
+    private LoginResponse withinGrace(com.fruitmachine.backend.auth.entity.RefreshToken row, Instant now) {
+        long grace = tokens.refreshReuseGraceSeconds();
+        if (grace == 0 || row.getRevokedAt() != null || row.getUsedAt() == null || row.getReplacedById() == null) return null;
+        if (!row.getUsedAt().isAfter(now.minusSeconds(grace)) || !row.getExpiresAt().isAfter(now)) return null;
+        if (refreshRows.familyRevoked(row.getFamilyId())) return null;
+        var successor = refreshRows.findForUpdateById(row.getReplacedById()).orElse(null);
+        if (successor == null || successor.getUsedAt() != null || successor.getRevokedAt() != null) return null;
+        AuthenticatedUser user = load(row.getUserId());
+        if (unavailable(user)) throw accountUnavailable(row, now);
+        successor.setRevokedAt(now);
+        successor.setRevokeReason(RefreshTokenService.SUPERSEDED);
+        var issued = refreshTokens.next(row);
+        row.setReplacedById(issued.id());
+        refreshRows.flush();
+        log.info("Refresh token sent again within the grace window: user {}, family {}; a new pair was issued", row.getUserId(), row.getFamilyId());
+        return pair(user, issued);
+    }
+
+    private AuthenticatedUser load(UUID userId) {
+        try {
+            return userDetails.loadUserById(userId);
+        } catch (UsernameNotFoundException ex) {
+            return null;
+        }
+    }
+
+    private static boolean unavailable(AuthenticatedUser user) {
+        return user == null || !user.isEnabled() || !user.isAccountNonLocked();
+    }
+
+    /** The session ends (ACCOUNT_UNAVAILABLE, audited); the caller throws the result. */
+    private UnauthorizedException accountUnavailable(com.fruitmachine.backend.auth.entity.RefreshToken row, Instant now) {
+        if (refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.ACCOUNT_UNAVAILABLE, now) > 0)
+            sessions.revoked(row.getUserId(), row.getFamilyId(), RefreshTokenService.ACCOUNT_UNAVAILABLE);
+        return invalid("the account is unavailable");
     }
 
     /** Issue #141: ends the session of the token; an unknown or already revoked token changes nothing. */
     @Transactional
     public void logout(RefreshTokenRequest request) {
-        refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken()))
-                .ifPresent(row -> refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.LOGOUT, refreshTokens.now()));
+        refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken())).ifPresent(row -> {
+            // Issue #155: audited when it ends a session (a repeated logout changes nothing).
+            if (refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.LOGOUT, refreshTokens.now()) > 0)
+                sessions.loggedOut(row.getUserId(), row.getFamilyId());
+        });
     }
 
     /**
@@ -145,6 +201,7 @@ public class AuthService {
         user.setPasswordHash(passwords.encode(request.newPassword()));
         user.setPasswordChangedAt(changedAt);
         users.flush();
+        sessions.revokingAll(user.getId(), RefreshTokenService.PASSWORD_CHANGED);
         int revoked = refreshRows.revokeUser(user.getId(), RefreshTokenService.PASSWORD_CHANGED, now);
         audit.write(AuditActions.PASSWORD_CHANGED, AuditActions.USER, user.getId(), null,
                 JsonNodeFactory.instance.objectNode().put("passwordChangedAt", changedAt.toString()).put("revokedRefreshTokens", revoked));

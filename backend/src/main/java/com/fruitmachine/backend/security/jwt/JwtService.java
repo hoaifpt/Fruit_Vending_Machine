@@ -25,6 +25,7 @@ public class JwtService {
     private final byte[] key;
     private final long expirationSeconds;
     private final long refreshExpirationSeconds;
+    private final long reuseGraceSeconds;
     private final Clock clock;
 
     public JwtService(JwtProperties properties, Clock clock) {
@@ -44,6 +45,10 @@ public class JwtService {
         refreshExpirationSeconds = properties.refreshSeconds();
         if (refreshExpirationSeconds < 3600 || refreshExpirationSeconds > 2592000) {
             throw new IllegalStateException("JWT_REFRESH_EXPIRATION_SECONDS must be between 3600 and 2592000");
+        }
+        reuseGraceSeconds = properties.reuseGraceSeconds();
+        if (reuseGraceSeconds < 0 || reuseGraceSeconds > 300) {
+            throw new IllegalStateException("JWT_REFRESH_REUSE_GRACE_SECONDS must be between 0 and 300");
         }
     }
 
@@ -105,6 +110,11 @@ public class JwtService {
     /** Issue #141: how long a login session lasts through refresh tokens (absolute, from the login). */
     public long refreshExpirationSeconds() {
         return refreshExpirationSeconds;
+    }
+
+    /** Issue #155: seconds during which a used refresh token sent again gets a new pair; 0 = none. */
+    public long refreshReuseGraceSeconds() {
+        return reuseGraceSeconds;
     }
 
     private BadCredentialsException invalid() {

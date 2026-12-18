@@ -7,6 +7,7 @@
 | `JWT_SECRET` | – (required) | Base64, at least 32 random decoded bytes (HS256). Never commit it. |
 | `JWT_EXPIRATION_SECONDS` | `900` | Access token lifetime, 1..86400 seconds (15 minutes since issue #141; was 3600). |
 | `JWT_REFRESH_EXPIRATION_SECONDS` | `604800` | Login session (refresh tokens), 3600..2592000 seconds (7 days). |
+| `JWT_REFRESH_REUSE_GRACE_SECONDS` | `60` | Issue #155: grace window for a refresh token sent twice, 0..300 seconds (0 = off). |
 | `PASSWORD_MIN_LENGTH` | `12` | Shared password policy (8..72 characters, at most 72 UTF-8 bytes). |
 
 `compose.yaml` passes the three JWT variables to the backend. Generate a secret locally, for example
@@ -20,11 +21,16 @@
    Each refresh token works once; keep the newest one. The session ends at `refreshExpiresAt` (login + 7 days) whatever the activity:
    then `401 REFRESH_TOKEN_EXPIRED` and the user signs in again.
 4. A refresh token used a second time (for example a stolen copy) ends the whole session: `401 INVALID_REFRESH_TOKEN`, and the newest
-   token of that session stops working too.
+   token of that session stops working too. Issue #155: when the answer to a refresh was lost (reload, flaky network, sleeping laptop), the
+   same token sent again within `JWT_REFRESH_REUSE_GRACE_SECONDS` (60 s) of its use gets a **new** pair of the same session, as long as the
+   token issued the first time was never used. That lost token is then refused (401) without ending the session. After the window, or once
+   the session moved on (the lost token was used), it is a reuse and ends the session.
 5. `POST /api/v1/auth/logout` `{ refreshToken }` → 204 ends the session (also for an unknown or already ended token). The access token keeps
    working until it expires; the client drops it.
 
-Refresh tokens are opaque (43 characters, base64url), stored only as SHA-256 hashes (`refresh_tokens`), never logged or audited. A daily job
+Refresh tokens are opaque (43 characters, base64url), stored only as SHA-256 hashes (`refresh_tokens`), never logged or audited.
+Issue #155: the audit log records `LOGIN`, `LOGIN_FAILED` (existing accounts only: WRONG_PASSWORD, DISABLED, LOCKED), `LOGOUT` and
+`SESSION_REVOKED` (REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET), entity = the user; refreshes are not audited. A daily job
 deletes tokens whose session ended more than 30 days ago.
 
 ## Change password

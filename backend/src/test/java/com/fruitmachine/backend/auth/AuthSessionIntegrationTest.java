@@ -93,7 +93,8 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(me(second.path("accessToken").asText())).isEqualTo(200);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND used_at IS NOT NULL", Long.class, account.id())).isEqualTo(1);
 
-        // A used refresh token presented again ends the session: the newest one stops working too.
+        // A used refresh token presented again after the grace window (issue #155: 60 s) ends the session: the newest one stops working too.
+        clock.advance(Duration.ofSeconds(61));
         assertThat(code(refresh(refresh1, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
         assertThat(code(refresh(refresh2, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
         assertThat(jdbc.queryForList("SELECT DISTINCT revoke_reason FROM refresh_tokens WHERE user_id = ?", String.class, account.id())).containsExactly("REUSE_DETECTED");
@@ -218,5 +219,100 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
                     access, refreshToken);
         }
         assertThat(output.getAll()).doesNotContain(PASSWORD, NEW_PASSWORD, fakeToken, access, refreshToken);
+    }
+
+    // ---- issue #155: grace window for a refresh token sent twice; session events in the audit log ----
+
+    List<String> audits(UUID user, String action) {
+        return jdbc.queryForList("SELECT coalesce(new_value::text, '') FROM audit_logs WHERE entity_type = 'User' AND entity_id = ? AND action = ? ORDER BY created_at",
+                String.class, user, action);
+    }
+
+    String reason(String token) {
+        return jdbc.queryForObject("SELECT revoke_reason FROM refresh_tokens WHERE token_hash = ?", String.class,
+                com.fruitmachine.backend.auth.service.RefreshTokenService.hash(token));
+    }
+
+    @Test
+    void aRefreshSentAgainWithinTheGraceWindowKeepsTheSession(CapturedOutput output) throws Exception {
+        var account = account();
+        String t = login(account, PASSWORD, 200).path("data").path("refreshToken").asText();
+        String s = refresh(t, 200).path("data").path("refreshToken").asText();
+        // The answer with S was lost: T again, 30 s later.
+        clock.advance(Duration.ofSeconds(30));
+        var again = refresh(t, 200).path("data");
+        String n = again.path("refreshToken").asText();
+        assertThat(n).isNotIn(t, s);
+        assertThat(me(again.path("accessToken").asText())).isEqualTo(200);
+        assertThat(reason(s)).isEqualTo("SUPERSEDED");
+        // S arrives late: refused, the session stays; N goes on.
+        assertThat(code(refresh(s, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        String next = refresh(n, 200).path("data").path("refreshToken").asText();
+        assertThat(refresh(next, 200).path("data").path("refreshToken").asText()).isNotBlank();
+        assertThat(audits(account.id(), "SESSION_REVOKED")).isEmpty();
+        assertThat(output.getAll()).contains("sent again within the grace window").doesNotContain(t, s, n, next);
+    }
+
+    @Test
+    void aReuseAfterTheWindowOrAfterTheSessionMovedOnEndsTheSession() throws Exception {
+        // After the window.
+        var account = account();
+        String t = login(account, PASSWORD, 200).path("data").path("refreshToken").asText();
+        String s = refresh(t, 200).path("data").path("refreshToken").asText();
+        clock.advance(Duration.ofSeconds(61));
+        assertThat(code(refresh(t, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(code(refresh(s, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(reason(s)).isEqualTo("REUSE_DETECTED");
+        assertThat(audits(account.id(), "SESSION_REVOKED")).singleElement().asString().contains("REUSE_DETECTED");
+
+        // Within the window, but S was used already (the session moved on): T is a real reuse.
+        var other = account();
+        String t2 = login(other, PASSWORD, 200).path("data").path("refreshToken").asText();
+        String s2 = refresh(t2, 200).path("data").path("refreshToken").asText();
+        String u2 = refresh(s2, 200).path("data").path("refreshToken").asText();
+        assertThat(code(refresh(t2, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(code(refresh(u2, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(audits(other.id(), "SESSION_REVOKED")).singleElement().asString().contains("REUSE_DETECTED");
+    }
+
+    @Test
+    void loginsFailuresLogoutsAndRevocationsAreAudited(CapturedOutput output) throws Exception {
+        var account = account();
+        var session = login(account, PASSWORD, 200).path("data");
+        assertThat(audits(account.id(), "LOGIN")).hasSize(1);
+        String actor = jdbc.queryForObject("SELECT user_id::text FROM audit_logs WHERE entity_id = ? AND action = 'LOGIN'", String.class, account.id());
+        assertThat(actor).isEqualTo(account.id().toString());
+
+        login(account, "Wrong-passphrase-123!", 401);
+        assertThat(audits(account.id(), "LOGIN_FAILED")).singleElement().asString().contains("WRONG_PASSWORD");
+        long before = jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action = 'LOGIN_FAILED'", Long.class);
+        String stranger = "nobody-" + UUID.randomUUID() + "@example.invalid";
+        fixtures.response("POST", "/api/v1/auth/login", Map.of("email", stranger, "password", PASSWORD), null, 401);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action = 'LOGIN_FAILED'", Long.class)).as("unknown email").isEqualTo(before);
+
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of("refreshToken", session.path("refreshToken").asText()), null, 204);
+        fixtures.response("POST", "/api/v1/auth/logout", Map.of("refreshToken", session.path("refreshToken").asText()), null, 204);
+        assertThat(audits(account.id(), "LOGOUT")).as("once").hasSize(1);
+
+        // A locked user: the failed login and the session the backend ends.
+        String token = login(account, PASSWORD, 200).path("data").path("refreshToken").asText();
+        jdbc.update("UPDATE users SET status = 'LOCKED' WHERE id = ?", account.id());
+        login(account, PASSWORD, 401);
+        assertThat(audits(account.id(), "LOGIN_FAILED")).last().asString().contains("LOCKED");
+        assertThat(code(refresh(token, 401))).isEqualTo("INVALID_REFRESH_TOKEN");
+        assertThat(audits(account.id(), "SESSION_REVOKED")).singleElement().asString().contains("ACCOUNT_UNAVAILABLE");
+        jdbc.update("UPDATE users SET status = 'ACTIVE' WHERE id = ?", account.id());
+
+        // A password change ends every open session: one row per session.
+        var a = login(account, PASSWORD, 200).path("data");
+        login(account, PASSWORD, 200);
+        change(a.path("accessToken").asText(), PASSWORD, NEW_PASSWORD, NEW_PASSWORD, 200);
+        assertThat(audits(account.id(), "SESSION_REVOKED").stream().filter(r -> r.contains("PASSWORD_CHANGED"))).hasSize(2);
+
+        String all = String.join(" ", jdbc.queryForList("SELECT coalesce(new_value::text, '') || coalesce(old_value::text, '') FROM audit_logs WHERE entity_id = ?",
+                String.class, account.id()));
+        assertThat(all).doesNotContain(PASSWORD, NEW_PASSWORD, token, session.path("refreshToken").asText(), stranger)
+                .doesNotContain(com.fruitmachine.backend.auth.service.RefreshTokenService.hash(token));
+        assertThat(output.getAll()).doesNotContain(PASSWORD, NEW_PASSWORD, token, stranger);
     }
 }

@@ -192,6 +192,8 @@ class AuthIntegrationTest {
                     .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Unauthorized"));
         }
         String valid = login(user);
+        // Issue #155: the login's audit row references the user.
+        jdbc.update("DELETE FROM audit_logs WHERE user_id = ? OR entity_id = ?", user.getId(), user.getId());
         users.deleteById(user.getId());
         mvc.perform(get("/api/v1/test-only/principal").header("Authorization", "Bearer " + valid))
                 .andExpect(status().isUnauthorized());
