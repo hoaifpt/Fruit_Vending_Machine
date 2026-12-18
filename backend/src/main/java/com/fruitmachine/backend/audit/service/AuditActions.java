@@ -76,6 +76,14 @@ public final class AuditActions {
     public static final String PASSWORD_CHANGED = "PASSWORD_CHANGED";
     /** Issue #143: a user set a new password through a reset link (actor = that user; no token, no password). */
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
+    /** Issue #155: a successful login (actor = the user; user agent in new_value). */
+    public static final String LOGIN = "LOGIN";
+    /** Issue #155: a failed login on an existing account (no actor; new_value.reason WRONG_PASSWORD, DISABLED or LOCKED). */
+    public static final String LOGIN_FAILED = "LOGIN_FAILED";
+    /** Issue #155: the user ended a session (new_value.familyId). */
+    public static final String LOGOUT = "LOGOUT";
+    /** Issue #155: a session ended by the backend (new_value.familyId, reason REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET). */
+    public static final String SESSION_REVOKED = "SESSION_REVOKED";
     /** Legacy: role permission edits, written until issue #104 (V34) removed the editing API; old rows keep it. */
     public static final String ROLE_PERMISSIONS_CHANGED = "ROLE_PERMISSIONS_CHANGED";
 
@@ -111,7 +119,8 @@ public final class AuditActions {
             WORK_ORDER_TASK_REOPENED, WORK_ORDER_TASK_INSPECTED, WORK_ORDER_TASK_RESULT, RESTOCK_LINE_ADDED, RESTOCK_LINE_UPDATED, RESTOCK_LINE_DELETED,
             ALERT_ACKNOWLEDGED, ALERT_RESOLVED, DISPENSE_LATE_RESULT_CONFLICT, DISPENSE_SUCCESS_AFTER_REFUND, PAYMENT_REFUNDED, PAYMENT_LATE,
             PAYMENT_DUPLICATE, PAYMENT_AMOUNT_MISMATCH, PAYMENT_TRANSACTION_CONFLICT, CUSTOMER_REPORT_REVIEWED, CUSTOMER_REPORT_RESOLVED,
-            CUSTOMER_REPORT_REJECTED, CUSTOMER_REPORT_FOLLOW_UP, REPORT_EXPORTED, PASSWORD_CHANGED, PASSWORD_RESET, ROLE_PERMISSIONS_CHANGED);
+            CUSTOMER_REPORT_REJECTED, CUSTOMER_REPORT_FOLLOW_UP, REPORT_EXPORTED, PASSWORD_CHANGED, PASSWORD_RESET, LOGIN, LOGIN_FAILED, LOGOUT, SESSION_REVOKED,
+            ROLE_PERMISSIONS_CHANGED);
 
     public static final List<String> ENTITY_TYPES = List.of(PRODUCT, PRODUCT_BATCH, MACHINE, WORK_ORDER, WORK_ORDER_TASK, RESTOCK_LINE, ALERT,
             MAINTENANCE_COMMAND, MAINTENANCE_PLAN, DISPENSE_COMMAND, PAYMENT, CUSTOMER_REPORT, SALES_REPORT, INVENTORY_SETTINGS, PRICING_SETTINGS, USER, ROLE);

@@ -34,6 +34,8 @@ public class RefreshTokenService {
     /** Issue #143. */
     public static final String PASSWORD_RESET = "PASSWORD_RESET";
     public static final String ACCOUNT_UNAVAILABLE = "ACCOUNT_UNAVAILABLE";
+    /** Issue #155: a successor replaced because its predecessor was sent again within the grace window. */
+    public static final String SUPERSEDED = "SUPERSEDED";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -42,8 +44,8 @@ public class RefreshTokenService {
     private final Clock clock;
     private final AuditWriter audit;
 
-    /** A token and the end of its family. */
-    public record Issued(String token, Instant familyExpiresAt) { }
+    /** A token, its row and the end of its family. */
+    public record Issued(UUID id, UUID familyId, String token, Instant familyExpiresAt) { }
 
     /** A new login session: a new family that ends {@code JWT_REFRESH_EXPIRATION_SECONDS} from now. */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -72,7 +74,7 @@ public class RefreshTokenService {
         row.setUserAgent(userAgent());
         row.setIpAddress(audit.clientIp());
         tokens.saveAndFlush(row);
-        return new Issued(token, familyExpiresAt);
+        return new Issued(row.getId(), familyId, token, familyExpiresAt);
     }
 
     public static String hash(String token) {

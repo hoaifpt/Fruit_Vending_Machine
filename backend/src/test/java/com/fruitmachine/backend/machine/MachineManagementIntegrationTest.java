@@ -84,7 +84,7 @@ class MachineManagementIntegrationTest {
     void setup() throws Exception {
         // Delete only fixtures inside this test's disposable container.
         for (String table : List.of("payments", "orders", "alerts", "sensor_readings", "machine_events",
-                "inventory_items", "product_batches", "products", "machine_slots", "machines", "user_roles", "users"))
+                "inventory_items", "product_batches", "products", "machine_slots", "machines", "audit_logs", "user_roles", "users"))
             jdbc.update("DELETE FROM " + table);
         adminToken = accountAndLogin("ADMIN");
         staffToken = accountAndLogin("STAFF");

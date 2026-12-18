@@ -63,7 +63,10 @@ public class AuthController {
             description = "Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer "
                     + "carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. "
                     + "401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the "
-                    + "whole session is ended (a stolen token was replayed) and the newest token stops working too. 401 REFRESH_TOKEN_EXPIRED: the session ended.")
+                    + "whole session is ended (a stolen token was replayed) and the newest token stops working too. Issue #155: a used token sent again within "
+                    + "JWT_REFRESH_REUSE_GRACE_SECONDS (60) of its use, while the token it was exchanged for was never used (the answer was lost), gets a new "
+                    + "pair of the same session instead; that unused token is replaced and refused afterwards (401, the session stays). "
+                    + "401 REFRESH_TOKEN_EXPIRED: the session ended.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "New token pair; response is not cacheable"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Missing refresh token or unknown field",

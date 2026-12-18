@@ -263,6 +263,8 @@ class AuthorizationIntegrationTest {
     void deletedAccountCannotAccessAdminOperation() throws Exception {
         User user = account("ADMIN");
         String token = login(user);
+        // Issue #155: the login's audit row references the user.
+        jdbc.update("DELETE FROM audit_logs WHERE user_id = ? OR entity_id = ?", user.getId(), user.getId());
         users.deleteById(user.getId());
         request("/admin", token).andExpect(status().isUnauthorized());
     }

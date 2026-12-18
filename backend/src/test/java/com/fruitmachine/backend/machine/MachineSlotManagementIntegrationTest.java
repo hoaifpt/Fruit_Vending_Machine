@@ -72,7 +72,7 @@ class MachineSlotManagementIntegrationTest {
     void setup() throws Exception {
         // This container is isolated; no developer database/environment import.
         for (String table : List.of("dispense_commands", "order_items", "orders", "inventory_items", "product_batches",
-                "products", "machine_slots", "machines", "user_roles", "users")) jdbc.update("DELETE FROM " + table);
+                "products", "machine_slots", "machines", "audit_logs", "user_roles", "users")) jdbc.update("DELETE FROM " + table);
         adminToken = login("ADMIN"); staffToken = login("STAFF");
         parent = machine("VM-A", MachineStatus.INACTIVE);
         other = machine("VM-B", MachineStatus.MAINTENANCE);

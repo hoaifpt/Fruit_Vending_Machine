@@ -16011,7 +16011,7 @@ paths:
       "tags":
         - "Auth"
       "summary": "Exchange a refresh token for a new access and refresh token"
-      "description": "Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. 401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the whole session is ended (a stolen token was replayed) and the newest token stops working too. 401 REFRESH_TOKEN_EXPIRED: the session ended."
+      "description": "Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. 401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the whole session is ended (a stolen token was replayed) and the newest token stops working too. Issue #155: a used token sent again within JWT_REFRESH_REUSE_GRACE_SECONDS (60) of its use, while the token it was exchanged for was never used (the answer was lost), gets a new pair of the same session instead; that unused token is replaced and refused afterwards (401, the session stays). 401 REFRESH_TOKEN_EXPIRED: the session ended."
       "operationId": "refreshToken"
       "requestBody":
         "content":
@@ -24315,7 +24315,7 @@ components:
           "format": "int64"
     "AuditAction":
       "type": "string"
-      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
       "enum":
         - "PRODUCT_CREATED"
         - "PRODUCT_UPDATED"
@@ -24380,6 +24380,10 @@ components:
         - "REPORT_EXPORTED"
         - "PASSWORD_CHANGED"
         - "PASSWORD_RESET"
+        - "LOGIN"
+        - "LOGIN_FAILED"
+        - "LOGOUT"
+        - "SESSION_REVOKED"
         - "ROLE_PERMISSIONS_CHANGED"
     "AuditEntityType":
       "type": "string"

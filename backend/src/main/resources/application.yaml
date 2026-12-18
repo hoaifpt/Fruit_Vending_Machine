@@ -226,6 +226,9 @@ security:
     expiration-seconds: ${JWT_EXPIRATION_SECONDS:900}
     # Issue #141: refresh tokens (login session), 3600..2592000 seconds.
     refresh-expiration-seconds: ${JWT_REFRESH_EXPIRATION_SECONDS:604800}
+    # Issue #155: a used refresh token sent again within this many seconds (the answer to the first refresh was lost) gets a new pair; 0..300,
+    # 0 = off (any reuse ends the session).
+    refresh-reuse-grace-seconds: ${JWT_REFRESH_REUSE_GRACE_SECONDS:60}
 
 # Issue #143: password reset emails. Without MAIL_HOST nothing is sent (a stub logs the skip); the prod profile requires MAIL_HOST and
 # PASSWORD_RESET_URL. The mail health check is off: a mail server outage must not mark the backend DOWN.

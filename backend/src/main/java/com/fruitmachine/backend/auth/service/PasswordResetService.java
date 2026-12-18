@@ -69,6 +69,7 @@ public class PasswordResetService {
     private final Clock clock;
     /** The client behind Caddy (trusted proxies, REPORT_TRUSTED_PROXIES), as for the public report form. */
     private final com.fruitmachine.backend.customerreport.ratelimit.ClientIpResolver clientIps;
+    private final SessionAudit sessions;
 
     @Transactional
     public void request(ForgotPasswordRequest request) {
@@ -124,6 +125,7 @@ public class PasswordResetService {
         row.setUsedAt(now);
         resets.flush();
         resets.invalidateOpen(user.getId(), now);
+        sessions.revokingAll(user.getId(), RefreshTokenService.PASSWORD_RESET);
         int revoked = refreshTokens.revokeUser(user.getId(), RefreshTokenService.PASSWORD_RESET, now);
         audit.writeAs(users.getReferenceById(user.getId()), AuditActions.PASSWORD_RESET, AuditActions.USER, user.getId(), null,
                 JsonNodeFactory.instance.objectNode().put("passwordChangedAt", changedAt.toString()).put("revokedRefreshTokens", revoked), true);
