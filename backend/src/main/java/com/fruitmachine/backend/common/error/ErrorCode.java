@@ -125,7 +125,7 @@ public enum ErrorCode {
     TASK_TYPE_RETIRED("Tasks of this type cannot be reopened."),
     RESULT_REQUIRED("Record the task result (bowls taken out) first."),
     RESULT_NOT_NEEDED("The task type takes no result."),
-    INSPECTION_REQUIRED("Record the damaged bowls of the column first."),
+    INSPECTION_REQUIRED("Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening."),
     INSPECTION_NOT_NEEDED("Only a REMOVE_DAMAGED task of damaged bowls is inspected."),
     USE_TASK_RESULT("The column's task is finished through its result; close the gate without counts."),
     EVIDENCE_INCOMPLETE("Required photos or checklist items are missing."),

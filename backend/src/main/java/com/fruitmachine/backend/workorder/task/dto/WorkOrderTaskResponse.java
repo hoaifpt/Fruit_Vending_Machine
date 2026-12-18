@@ -27,7 +27,9 @@ public record WorkOrderTaskResponse(
         @Schema(description = "Issue #118: false when the column holds bowls but none lies in the selling position: FEED_ONE is needed.") boolean headReady,
         @Schema(description = "Issue #125: finished through POST .../result (REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN).") boolean needsResult,
         @Schema(nullable = true, description = "Issue #125: OPEN, the count the result is compared with, computed now (expired bowls, the inspected count, bowls of "
-                + "the blocked batch, every removable bowl); DONE through a result: the value it was compared with. null for the other types, and before the inspection.")
+                + "the blocked batch, every removable bowl); DONE through a result: the value it was compared with. null for the other types. Issue #158: damaged bowls "
+                + "without an inspection: the sensor count of the column's lower-gate closes, null before one; EMPTY_COLUMN also counts DISPENSE_FAILED bowls and "
+                + "reservations of finished orders.")
         Integer expectedCount,
         @Schema(nullable = true, description = "Issue #125: the count of the result.") Integer reportedCount,
         @Schema(nullable = true) String resultNote,
@@ -38,7 +40,7 @@ public record WorkOrderTaskResponse(
         List<MaintenanceOperation> allowedOperations,
         @Schema(nullable = true, description = "Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, "
                 + "MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open; one lower gate at a time: the columns share the bowl-count sensor), SLOT_HAS_RESERVED_ITEM; "
-                + "INSPECTION_REQUIRED (issue #125) also while closing is still possible.")
+                + "(INSPECTION_REQUIRED of issue #125 is no longer returned since issue #158.)")
         String blockedReason,
         @Schema(description = "Maintenance commands done for this task, oldest first.") List<TaskCommand> commands,
         @Schema(nullable = true) String skipReason,

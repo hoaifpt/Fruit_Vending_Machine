@@ -275,16 +275,14 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void damagedBowlsNeedAnInspectionBeforeTheColumnOpens() throws Exception {
+    void damagedBowlsCanStillBeInspectedBeforeOpening() throws Exception {
         var rig = rig(3, 0);
         UUID taskId = taskOf(rig.workOrder(), rig.a(), "REMOVE_DAMAGED");
+        // Issue #158 (RUN-11): no inspection needed to open; nothing to compare yet (no inspection, no sensor count).
         var waiting = task(rig, taskId);
-        assertThat(waiting.path("blockedReason").asText()).isEqualTo("INSPECTION_REQUIRED");
-        assertThat(allowed(waiting)).containsExactly("FEED_ONE");
+        assertThat(waiting.path("blockedReason").isNull()).isTrue();
+        assertThat(allowed(waiting)).contains("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL");
         assertThat(waiting.path("expectedCount").isNull()).isTrue();
-        for (String opening : List.of("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL"))
-            assertThat(code(command(rig, rig.a(), op(opening), 409))).as(opening).isEqualTo("INSPECTION_REQUIRED");
-        assertThat(code(result(rig, taskId, Map.of("count", 0), 409))).isEqualTo("INSPECTION_REQUIRED");
         assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 4, "note", "nứt"), 400)).has("count")).isTrue();
         assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 1), 400)).has("note")).isTrue();
         assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(inspect(rig, taskId, Map.of("count", 1000, "note", "x"), 400)).has("count")).isTrue();
@@ -297,7 +295,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(events(rig.workOrder(), "TASK_INSPECTED")).isEqualTo(2);
         complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
         complete(rig, command(rig, rig.a(), op("CLOSE_LOWER"), 201));
-        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 1), 400)).has("note")).isTrue();
+        // Compared with the inspection (2); issue #147: field code REQUIRED.
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(result(rig, taskId, Map.of("count", 1), 400), "note").path("code").asText()).isEqualTo("REQUIRED");
         var done = result(rig, taskId, Map.of("count", 1, "note", "Một tô còn dùng được"), 200);
         assertThat(done.path("reportedCount").asInt()).isEqualTo(1);
         assertThat(done.path("resultNote").asText()).isEqualTo("Một tô còn dùng được");
@@ -341,7 +340,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         status(bowls.get(0), "DISPENSE_FAILED");
         UUID taskId = taskOf(rig.workOrder(), rig.a(), "EMPTY_COLUMN");
         UUID jam = taskOf(rig.workOrder(), rig.a(), "REMOVE_JAMMED");
-        assertThat(task(rig, taskId).path("expectedCount").asInt()).isEqualTo(3);
+        assertThat(task(rig, taskId).path("expectedCount").asInt()).as("issue #158: the jammed bowl too").isEqualTo(4);
         complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
         // The jammed bowl is discarded with the close although the column also has a result task.
         var discard = command(rig, rig.a(), op("CLOSE_LOWER", "removed", Map.of("count", 1, "reason", "DISPENSE_FAILED")), 201);
@@ -350,14 +349,15 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(task(rig, jam).path("status").asText()).as("waits for a bowl in the selling position").isEqualTo("OPEN");
         complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
         assertThat(task(rig, jam).path("status").asText()).isEqualTo("DONE");
+        // Issue #158 (BE-3): a reservation of no live order (here: of no order at all) goes with the column, first.
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(1));
-        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 3, "note", "x"), 400)).has("count")).isTrue();
-        var done = result(rig, taskId, Map.of("count", 2), 200);
-        assertThat(done.path("expectedCount").asInt()).isEqualTo(2);
-        assertThat(bowlStatus(bowls.get(1))).isEqualTo("RESERVED");
-        assertThat(List.of(bowlStatus(bowls.get(2)), bowlStatus(bowls.get(3)))).containsOnly("REMOVED");
-        assertThat(jdbc.queryForList("SELECT DISTINCT reason FROM inventory_transactions WHERE reference_id = ?", String.class, taskId)).containsExactly("RESTOCK");
-        assertThat(headReady(rig.a())).as("the last booked close moved the lower gate").isFalse();
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 4, "note", "x"), 400)).has("count")).isTrue();
+        var done = result(rig, taskId, Map.of("count", 3), 200);
+        assertThat(done.path("expectedCount").asInt()).isEqualTo(3);
+        assertThat(List.of(bowlStatus(bowls.get(1)), bowlStatus(bowls.get(2)), bowlStatus(bowls.get(3)))).containsOnly("REMOVED");
+        assertThat(jdbc.queryForList("SELECT DISTINCT reason FROM inventory_transactions WHERE reference_id = ?", String.class, taskId))
+                .containsExactlyInAnyOrder("RESTOCK", "ORPHAN_RESERVATION");
+        assertThat(bowls(rig.a())).as("the column is empty").isEmpty();
     }
 
     @Test
@@ -584,6 +584,9 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID jammed = raiseSlotAlert(rig.machine(), rig.b(), AlertType.DISPENSE_FAILED);
         UUID fromJammed = UUID.fromString(fixtures.api("POST", "/api/v1/alerts/" + jammed + "/work-orders", Map.of(), admin.token(), 201).path("id").asText());
         assertThat(taskTypes(fromJammed)).containsExactly("B REMOVE_JAMMED");
+        // Issue #158 (BE-4): without a type, machine faults give INCIDENT work orders; stock and expiry alerts RESTOCK.
+        assertThat(jdbc.queryForObject("SELECT type FROM work_orders WHERE id = ?", String.class, fromJammed)).isEqualTo("INCIDENT");
+        assertThat(jdbc.queryForObject("SELECT type FROM work_orders WHERE id = ?", String.class, fromExpired)).isEqualTo("RESTOCK");
         // A machine-wide alert brings no task.
         String offlineKey = AlertSpec.machineKey(AlertType.MACHINE_OFFLINE, rig.machine());
         transactions.executeWithoutResult(s -> alertService.raise(new AlertSpec(AlertType.MACHINE_OFFLINE, AlertSeverity.WARNING, rig.machine(), null, null,
@@ -635,5 +638,39 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.api("POST", "/api/v1/inventory/" + bowls(rig.a()).getFirst() + "/remove", Map.of("workOrderId", legacy, "reason", "Rơi vỡ"), admin.token(), 200);
         jdbc.update("UPDATE work_orders SET assignee_id = ? WHERE id = ?", staff.id(), legacy);
         assertThat(fixtures.api("GET", wo(legacy, null), null, staff.token(), 200).path("legacyColumnScope").asBoolean()).isTrue();
+    }
+
+    // ---- issue #158 ----
+
+    @Test
+    void damagedBowlsAreCountedAfterOpeningAndComparedWithTheSensor() throws Exception {
+        var rig = rig(3, 0);
+        UUID taskId = taskOf(rig.workOrder(), rig.a(), "REMOVE_DAMAGED");
+        complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
+        var close = command(rig, rig.a(), op("CLOSE_LOWER"), 201);
+        event(rig, "MAINTENANCE_CLOSE_LOWER_ACCEPTED", close.path("commandCode").asText(), Map.of());
+        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 2));
+        online(rig.machine());
+        assertThat(task(rig, taskId).path("expectedCount").asInt()).as("the sensor count of the close").isEqualTo(2);
+        var refused = result(rig, taskId, Map.of("count", 3), 400);
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(refused, "note").path("code").asText()).isEqualTo("REQUIRED");
+        var done = result(rig, taskId, Map.of("count", 2), 200);
+        assertThat(done.path("status").asText()).isEqualTo("DONE");
+        assertThat(done.path("expectedCount").asInt()).isEqualTo(2);
+        assertThat(done.path("countMismatch").asBoolean()).isFalse();
+    }
+
+    @Test
+    void emptyingTakesTheJammedBowlsFirst() throws Exception {
+        var rig = rig(3, 0);
+        List<UUID> bowls = bowls(rig.a());
+        status(bowls.get(0), "DISPENSE_FAILED");
+        UUID taskId = taskOf(rig.workOrder(), rig.a(), "EMPTY_COLUMN");
+        assertThat(task(rig, taskId).path("expectedCount").asInt()).isEqualTo(3);
+        var done = result(rig, taskId, Map.of("count", 3), 200);
+        assertThat(bowls.stream().map(this::bowlStatus).toList()).containsOnly("REMOVED");
+        assertThat(jdbc.queryForObject("SELECT reason FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", String.class, bowls.get(0)))
+                .isEqualTo("DISPENSE_FAILED");
+        assertThat(done.path("removedCount").asInt()).isEqualTo(3);
     }
 }

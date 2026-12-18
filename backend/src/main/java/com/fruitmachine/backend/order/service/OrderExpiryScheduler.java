@@ -15,5 +15,11 @@ public class OrderExpiryScheduler {
     @Scheduled(fixedDelayString = "${app.order.expiry-sweep.interval:PT30S}")
     public void sweep() {
         expiry.sweep();
+        // Issue #158: reservations of finished orders.
+        try {
+            expiry.sweepOrphans();
+        } catch (RuntimeException ex) {
+            org.slf4j.LoggerFactory.getLogger(OrderExpiryScheduler.class).warn("Orphan reservation sweep failed: {}", ex.getClass().getSimpleName());
+        }
     }
 }

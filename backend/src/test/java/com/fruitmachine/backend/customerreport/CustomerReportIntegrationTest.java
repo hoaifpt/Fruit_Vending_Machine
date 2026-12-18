@@ -35,6 +35,7 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -338,23 +339,45 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void reportsCreateOrJoinAnIncidentWorkOrderAndAdminsAreNotifiedOnce(CapturedOutput output) throws Exception {
-        PlacedOrder order = failedOrder();
+    void aDeliveredOrderReportOpensAnIncidentWorkOrderWithoutATask() throws Exception {
+        // Issue #158 (RUN-1): a paid order the machine says it delivered: a new INCIDENT work order of the report, without a task.
+        PlacedOrder delivered = completedOrder();
         Instant before = clock.instant();
+        String report = submitForOrder(orderToken(delivered), orderReport("PAID_NOT_RECEIVED", "Đã chuyển khoản nhưng máy không ra hàng"), 201)
+                .path("data").path("reportCode").asText();
+        Map<String, Object> created = jdbc.queryForMap("SELECT * FROM work_orders WHERE id=?", column(report, "work_order_id"));
+        assertThat(created.get("type")).isEqualTo("INCIDENT");
+        assertThat(created.get("source")).isEqualTo("CUSTOMER_REPORT");
+        assertThat(created.get("priority")).isEqualTo("HIGH");
+        assertThat(created.get("status")).isEqualTo("OPEN");
+        assertThat((String) created.get("title")).startsWith("[" + report + "]");
+        Instant due = ((java.sql.Timestamp) created.get("due_at")).toInstant();
+        assertThat(Duration.between(before.plus(Duration.ofHours(24)), due).abs()).isLessThan(Duration.ofMinutes(1));
+        assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=?", created.get("id"))).isZero();
+        // Issue #106: the new work order and the report itself.
+        assertThat(notifications(report)).isEqualTo(2);
+
+    }
+
+    @Test
+    void reportsCreateOrJoinAnIncidentWorkOrderAndAdminsAreNotifiedOnce(CapturedOutput output) throws Exception {
+        // A dispense failure: the report joins the failure's work order (one work order, one REMOVE_JAMMED task, no "new work" notice).
+        PlacedOrder order = failedOrder();
+        UUID alertWorkOrder = jdbc.queryForObject("SELECT id FROM work_orders WHERE machine_id=? AND source='ALERT'", UUID.class, order.shop().machineId());
+        long newWork = count("SELECT count(*) FROM notifications WHERE type='WORK_ORDER_SYSTEM_CREATED'");
         String first = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", "Đã chuyển khoản nhưng máy không ra hàng"), 201)
                 .path("data").path("reportCode").asText();
         UUID workOrder = (UUID) column(first, "work_order_id");
-        Map<String, Object> wo = jdbc.queryForMap("SELECT * FROM work_orders WHERE id=?", workOrder);
-        assertThat(wo.get("type")).isEqualTo("INCIDENT");
-        assertThat(wo.get("source")).isEqualTo("CUSTOMER_REPORT");
-        assertThat(wo.get("priority")).isEqualTo("HIGH");
-        assertThat(wo.get("status")).isEqualTo("OPEN");
-        assertThat((String) wo.get("title")).startsWith("[" + first + "]");
-        Instant due = ((java.sql.Timestamp) wo.get("due_at")).toInstant();
-        assertThat(Duration.between(before.plus(Duration.ofHours(24)), due).abs()).isLessThan(Duration.ofMinutes(1));
+        assertThat(workOrder).isEqualTo(alertWorkOrder);
+        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id=?", order.shop().machineId())).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=? AND type='REMOVE_JAMMED'", workOrder)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM notifications WHERE type='WORK_ORDER_SYSTEM_CREATED'")).isEqualTo(newWork);
+        String orderCode = jdbc.queryForObject("SELECT order_code FROM orders WHERE id=?", String.class, order.orderId());
+        assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note=?", workOrder,
+                "Phản ánh " + first + " của đơn " + orderCode)).isEqualTo(1);
         assertThat(column(first, "status")).isEqualTo("NEW");
-        // Issue #106: the new work order and the report itself.
-        assertThat(notifications(first)).isEqualTo(2);
+        // The report itself is told (the work order is not new).
+        assertThat(notifications(first)).isEqualTo(1);
 
         String second = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
@@ -362,7 +385,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(column(second, "parent_report_id")).isEqualTo(reportId(first));
         assertThat(column(second, "status")).isEqualTo("NEW");
         assertThat(notifications(second)).isZero();
-        assertThat(notifications(first)).isEqualTo(2);
+        assertThat(notifications(first)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note LIKE ?", workOrder, "%" + second + "%")).isEqualTo(1);
 
         // Priorities of the other types.
@@ -799,7 +822,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         }
         assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ? AND parent_report_id IS NULL", order.orderId())).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ?", order.orderId())).isEqualTo(parallel);
-        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id = ? AND source = 'CUSTOMER_REPORT'", order.shop().machineId())).isEqualTo(1);
+        // Issue #158: they joined the work order of the dispense failure.
+        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id = ?", order.shop().machineId())).isEqualTo(1);
     }
 
     @Test
@@ -989,7 +1013,18 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     private PlacedOrder completedOrder() throws Exception {
-        PlacedOrder order = paidOrder();
+        return completedOrder(paidOrder());
+    }
+
+    /** Issue #158: an order of the given shop, paid and delivered. */
+    private PlacedOrder completedOrder(Shop shop) throws Exception {
+        PlacedOrder order = placeOrder(shop);
+        pay(order, 201);
+        assertThat(paid(referenceOf(order.orderId()), "TXN-" + order.orderId(), orderTotal(order.orderId()))).isEqualTo(200);
+        return completedOrder(order);
+    }
+
+    private PlacedOrder completedOrder(PlacedOrder order) throws Exception {
         dispense.handleMachineEvent(machineCode(order), DispenseService.EVENT_ACCEPTED, commandCode(order));
         dispense.handleMachineEvent(machineCode(order), DispenseService.EVENT_COMPLETED, commandCode(order));
         assertThat(orderStatus(order.orderId())).isEqualTo("COMPLETED");
@@ -1012,5 +1047,53 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         MachineCommandGateway connectedCommandGateway() {
             return (machineCode, commandCode, columnCode) -> true;
         }
+    }
+
+    // ---- issue #158 (RUN-1): one incident work order per problem, with the column task ----
+
+    @Test
+    void spoiledFruitGetsADamagedBowlTaskOnTheOrdersSlotAndASecondReportJoins() throws Exception {
+        Shop shop = shop(3);
+        PlacedOrder first = completedOrder(shop);
+        String a = submitForOrder(orderToken(first), orderReport("SPOILED_FRUIT", "Táo dập"), 201, photo()).path("data").path("reportCode").asText();
+        UUID workOrder = (UUID) column(a, "work_order_id");
+        assertThat(jdbc.queryForObject("SELECT type || '/' || source FROM work_orders WHERE id=?", String.class, workOrder)).isEqualTo("INCIDENT/CUSTOMER_REPORT");
+        assertThat(jdbc.queryForList("SELECT type || '@' || slot_id FROM work_order_tasks WHERE work_order_id=?", String.class, workOrder))
+                .containsExactly("REMOVE_DAMAGED@" + shop.slotId());
+        PlacedOrder second = completedOrder(shop);
+        String b = submitForOrder(orderToken(second), orderReport("SPOILED_FRUIT", "Lê hư"), 201, photo()).path("data").path("reportCode").asText();
+        assertThat(column(b, "work_order_id")).isEqualTo(workOrder);
+        assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=?", workOrder)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id=?", shop.machineId())).isEqualTo(1);
+        // The work order lists both reports.
+        assertThat(fixtures.api("GET", "/api/v1/work-orders/" + workOrder, null, admin.token(), 200).path("linkedReports")).hasSize(2);
+    }
+
+    @Test
+    void aMachineStoppingAlertOfTheSlotJoinsTheReportWorkOrder() throws Exception {
+        Shop shop = shop(3);
+        PlacedOrder spoiled = completedOrder(shop);
+        String code = submitForOrder(orderToken(spoiled), orderReport("SPOILED_FRUIT", "Táo dập"), 201, photo()).path("data").path("reportCode").asText();
+        UUID workOrder = (UUID) column(code, "work_order_id");
+        // A dispense failure in the same column afterwards.
+        PlacedOrder failing = placeOrder(shop);
+        pay(failing, 201);
+        assertThat(paid(referenceOf(failing.orderId()), "TXN-" + failing.orderId(), orderTotal(failing.orderId()))).isEqualTo(200);
+        dispense.handleMachineEvent(machineCode(failing), DispenseService.EVENT_ABORTED, commandCode(failing));
+        UUID alert = await().atMost(Duration.ofSeconds(10)).until(() -> jdbc.queryForList("SELECT alert_id FROM work_order_alerts WHERE work_order_id=?",
+                UUID.class, workOrder), list -> !list.isEmpty()).getFirst();
+        assertThat(jdbc.queryForObject("SELECT type FROM alerts WHERE id=?", String.class, alert)).isEqualTo("DISPENSE_FAILED");
+        assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id=?", shop.machineId())).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id=?", String.class, workOrder))
+                .containsExactlyInAnyOrder("REMOVE_DAMAGED", "REMOVE_JAMMED");
+    }
+
+    @Test
+    void machineFormReportsStillOpenATasklessWorkOrder() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        String code = submit(token(machine), withoutContact(report("MACHINE_FAULT", null, "Màn hình tối")), 201).path("data").path("reportCode").asText();
+        UUID workOrder = (UUID) column(code, "work_order_id");
+        assertThat(jdbc.queryForObject("SELECT source FROM work_orders WHERE id=?", String.class, workOrder)).isEqualTo("CUSTOMER_REPORT");
+        assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=?", workOrder)).isZero();
     }
 }

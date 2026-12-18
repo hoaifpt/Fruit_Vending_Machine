@@ -9,6 +9,12 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface OrderItemAllocationRepository extends JpaRepository<OrderItemAllocation, UUID> {
+    /** Issue #158: the RESERVED allocation of a bowl taken away from a finished order is released. */
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE order_item_allocations SET status = 'RELEASED', released_at = GREATEST(CAST(:at AS timestamptz), created_at), updated_at = GREATEST(now(), created_at)"
+            + " WHERE inventory_item_id = :itemId AND status = 'RESERVED'", nativeQuery = true)
+    int releaseReservedOf(@Param("itemId") UUID itemId, @Param("at") java.time.Instant at);
+
     /** Sorted by inventory item so every release locks items in one global order. */
     @Query("select a from OrderItemAllocation a where a.orderItem.order.id = :orderId and a.status = :status order by a.inventoryItem.id")
     List<OrderItemAllocation> findByOrderIdAndStatus(@Param("orderId") UUID orderId, @Param("status") AllocationStatus status);

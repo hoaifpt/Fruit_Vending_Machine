@@ -94,10 +94,12 @@ public class WorkOrderTask extends UpdatedEntity {
     @Column(name = "count_mismatch", nullable = false)
     private boolean countMismatch;
 
-    /** REMOVE_DAMAGED of damaged bowls (not a blocked batch) that has no inspection yet: no gate may be opened. */
-    public boolean awaitsInspection() {
-        return type == WorkOrderTaskType.REMOVE_DAMAGED && reasonHint != com.fruitmachine.backend.maintenance.enums.MaintenanceReason.BATCH_BLOCKED
-                && inspectedCount == null;
+    /**
+     * REMOVE_DAMAGED of damaged bowls (not a blocked batch). Issue #158 (RUN-11): the inspection is optional; the result is compared with it,
+     * else with the sensor count of the lower-gate closes.
+     */
+    public boolean damagedBowls() {
+        return type == WorkOrderTaskType.REMOVE_DAMAGED && reasonHint != com.fruitmachine.backend.maintenance.enums.MaintenanceReason.BATCH_BLOCKED;
     }
 
     /** NULL with doneAt: met automatically. */

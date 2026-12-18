@@ -9,7 +9,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Schema(description = "A work order for an alert (source ALERT, the alert's machine). Every field is optional: type defaults from the alert type "
-        + "(LOW_STOCK, PRODUCT_* -> RESTOCK, others MAINTENANCE), title from the alert title, priority from its severity "
+        + "(LOW_STOCK, PRODUCT_* -> RESTOCK; issue #158: HIGH_TEMPERATURE, LOW_TEMPERATURE, DISPENSE_FAILED, HARDWARE_FAULT -> INCIDENT; others "
+        + "MAINTENANCE), title from the alert title, priority from its severity "
         + "(CRITICAL -> URGENT, WARNING -> HIGH, INFO -> NORMAL).", additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record CreateWorkOrderFromAlertRequest(
         @Schema(types = {"string", "null"}) WorkOrderType type,

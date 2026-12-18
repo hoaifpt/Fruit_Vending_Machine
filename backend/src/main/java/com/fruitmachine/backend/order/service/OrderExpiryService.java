@@ -27,14 +27,53 @@ public class OrderExpiryService {
     private final OrderProperties properties;
     private final Clock clock;
     private final TransactionTemplate transaction;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     public OrderExpiryService(OrderRepository orders, OrderReservationService reservations, OrderProperties properties,
-            Clock clock, PlatformTransactionManager transactionManager) {
+            Clock clock, PlatformTransactionManager transactionManager, org.springframework.jdbc.core.JdbcTemplate jdbc) {
         this.orders = orders;
         this.reservations = reservations;
         this.properties = properties;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
+        this.jdbc = jdbc;
+    }
+
+    /**
+     * Issue #158 (BE-3): RESERVED bowls whose order is finished (or that belong to no order). CANCELLED order → AVAILABLE (RETURN); any other
+     * finished order, or none → DISPENSE_FAILED (ADJUSTMENT: the column needs a check) and a WARN. The allocation is released. Live orders
+     * (PENDING_PAYMENT, PAID, DISPENSING) are left to the expiry sweep and the dispense flow. Locked rows of others are skipped.
+     *
+     * @return how many bowls were set right
+     */
+    public int sweepOrphans() {
+        Integer fixed = transaction.execute(status -> {
+            java.sql.Timestamp now = java.sql.Timestamp.from(clock.instant().truncatedTo(ChronoUnit.MICROS));
+            List<java.util.Map<String, Object>> rows = jdbc.queryForList("""
+                    SELECT i.id AS item_id, s.machine_id, i.slot_id, o.id AS order_id, o.order_code, o.status AS order_status
+                      FROM inventory_items i JOIN machine_slots s ON s.id = i.slot_id
+                      LEFT JOIN order_item_allocations a ON a.inventory_item_id = i.id AND a.status = 'RESERVED'
+                      LEFT JOIN order_items oi ON oi.id = a.order_item_id LEFT JOIN orders o ON o.id = oi.order_id
+                     WHERE i.status = 'RESERVED' AND (o.id IS NULL OR o.status NOT IN ('PENDING_PAYMENT', 'PAID', 'DISPENSING'))
+                     ORDER BY i.id LIMIT ? FOR UPDATE OF i SKIP LOCKED""", properties.expirySweep().batchSize());
+            for (var row : rows) {
+                boolean cancelled = "CANCELLED".equals(row.get("order_status"));
+                String after = cancelled ? "AVAILABLE" : "DISPENSE_FAILED";
+                jdbc.update("UPDATE inventory_items SET status = ?, reserved_at = CASE WHEN ? THEN NULL ELSE reserved_at END, updated_at = GREATEST(now(), created_at) WHERE id = ?",
+                        after, cancelled, row.get("item_id"));
+                jdbc.update("""
+                        INSERT INTO inventory_transactions (inventory_item_id, machine_id, slot_id, type, reference_id, reason, status_before, status_after)
+                        VALUES (?, ?, ?, ?, ?, 'ORPHAN_RESERVATION', 'RESERVED', ?)""", row.get("item_id"), row.get("machine_id"), row.get("slot_id"),
+                        cancelled ? "RETURN" : "ADJUSTMENT", row.get("order_id"), after);
+                jdbc.update("UPDATE order_item_allocations SET status = 'RELEASED', released_at = GREATEST(?, created_at), updated_at = GREATEST(now(), created_at)"
+                        + " WHERE inventory_item_id = ? AND status = 'RESERVED'", now, row.get("item_id"));
+                if (cancelled) log.info("Reserved bowl {} of cancelled order {} returned to AVAILABLE", row.get("item_id"), row.get("order_code"));
+                else log.warn("Reserved bowl {} of finished order {} ({}) set DISPENSE_FAILED: check the column", row.get("item_id"),
+                        row.get("order_code"), row.get("order_status"));
+            }
+            return rows.size();
+        });
+        return fixed == null ? 0 : fixed;
     }
 
     /** Expires one batch of due orders and returns how many were released. A failing order never blocks the others. */

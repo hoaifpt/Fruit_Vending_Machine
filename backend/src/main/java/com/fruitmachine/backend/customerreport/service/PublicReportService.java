@@ -223,7 +223,7 @@ public class PublicReportService {
                     open.get().getCode());
             return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
         }
-        attachWorkOrder(report, machine);
+        attachWorkOrder(report, machine, check.bowl());
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
                 machine.getCode(), report.getWorkOrderId());
@@ -282,7 +282,11 @@ public class PublicReportService {
      * Reports of the machine form while an unfinished customer-report INCIDENT work order exists for the machine -> that one. Otherwise a new INCIDENT work
      * order, announced by the work order notifier to every WORK_ORDER_MANAGE holder.
      */
-    private void attachWorkOrder(CustomerReport report, Machine machine) {
+    private void attachWorkOrder(CustomerReport report, Machine machine, ReportOrderVerifier.SoldBowl bowl) {
+        if (report.getForm() == ReportForm.ORDER && report.getOrderId() != null) {
+            attachOrderReport(report, machine, bowl);
+            return;
+        }
         if (report.getForm() == ReportForm.MACHINE) {
             List<UUID> open = entityManager.createQuery("select w.id from WorkOrder w where w.machineId = :machine and w.type = :type"
                     + " and w.source = :source and w.status in (:unfinished) order by w.createdAt, w.id", UUID.class)
@@ -299,6 +303,42 @@ public class PublicReportService {
                 "[" + report.getCode() + "] " + report.getType().label(), summary(report), priority(report.getType()),
                 clock.instant().plus(DUE_AFTER), List.of());
         report.setWorkOrderId(created.getId());
+    }
+
+    /**
+     * Issue #158: one INCIDENT work order per problem, carrying the column task Staff needs. The task: REMOVE_JAMMED for a paid order whose
+     * bowl is DISPENSE_FAILED, REMOVE_DAMAGED for spoiled fruit, none otherwise (the Admin adds one). The report joins the unfinished incident
+     * work order of the machine that already handles the slot or the order's dispense failure (no new work order, no "new work" notice);
+     * otherwise a new one is created with the task.
+     */
+    private void attachOrderReport(CustomerReport report, Machine machine, ReportOrderVerifier.SoldBowl bowl) {
+        UUID slotId = bowl == null ? null : bowl.slotId();
+        com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType task = slotId == null ? null : switch (report.getType()) {
+            case PAID_NOT_RECEIVED -> jammed(report.getOrderId(), slotId) ? com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.REMOVE_JAMMED : null;
+            case SPOILED_FRUIT -> com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.REMOVE_DAMAGED;
+            default -> null;
+        };
+        Optional<WorkOrder> existing = workOrderService.openIncidentFor(machine.getId(), slotId, report.getOrderId());
+        if (existing.isPresent()) {
+            String orderCode = jdbc.queryForObject("SELECT order_code FROM orders WHERE id = ?", String.class, report.getOrderId());
+            join(report, existing.get(), "Phản ánh " + report.getCode() + " của đơn " + orderCode);
+            if (task != null) workOrderService.addSystemTask(existing.get(), slotId, task);
+            return;
+        }
+        WorkOrder created = workOrderService.createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.CUSTOMER_REPORT, machine.getId(),
+                "[" + report.getCode() + "] " + report.getType().label(), summary(report), priority(report.getType()),
+                clock.instant().plus(DUE_AFTER), List.of());
+        if (task != null) workOrderService.addSystemTask(created, slotId, task);
+        report.setWorkOrderId(created.getId());
+    }
+
+    /** Issue #158: the order's bowl in the slot is DISPENSE_FAILED (still in the machine). */
+    private boolean jammed(UUID orderId, UUID slotId) {
+        Boolean found = jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM order_item_allocations a JOIN order_items oi ON oi.id = a.order_item_id
+                                 JOIN inventory_items i ON i.id = a.inventory_item_id
+                                WHERE oi.order_id = ? AND i.slot_id = ? AND i.status = 'DISPENSE_FAILED')""", Boolean.class, orderId, slotId);
+        return Boolean.TRUE.equals(found);
     }
 
     /**

@@ -119,6 +119,21 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
         """)
     List<InventoryItem> findHeadCandidates(@Param("slotId") UUID slotId, @Param("physical") Collection<InventoryStatus> physical, Pageable pageable);
 
+    /**
+     * Issue #158 (BE-3): RESERVED bowls of the slot that belong to no live order. Live = PENDING_PAYMENT not expired, or PAID / DISPENSING
+     * with a dispense command in progress (PENDING, SENT, ACKNOWLEDGED).
+     */
+    @Query(value = """
+            SELECT i.id FROM inventory_items i
+             WHERE i.slot_id = :slotId AND i.status = 'RESERVED' AND NOT EXISTS (
+                   SELECT 1 FROM order_item_allocations a JOIN order_items oi ON oi.id = a.order_item_id JOIN orders o ON o.id = oi.order_id
+                    WHERE a.inventory_item_id = i.id AND a.status = 'RESERVED'
+                      AND ((o.status = 'PENDING_PAYMENT' AND o.expires_at > :now)
+                        OR (o.status IN ('PAID', 'DISPENSING') AND EXISTS (SELECT 1 FROM dispense_commands d
+                                WHERE d.order_id = o.id AND d.status IN ('PENDING', 'SENT', 'ACKNOWLEDGED')))))
+            """, nativeQuery = true)
+    List<UUID> findOrphanReservedIds(@Param("slotId") UUID slotId, @Param("now") Instant now);
+
     /** Issue #64: bowls of a slot in the given states, locked in id order (closes). */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select i from InventoryItem i where i.slotId = :slotId and i.status in :statuses order by i.id")

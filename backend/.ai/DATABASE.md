@@ -734,6 +734,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
 
+## 55. Issue #158 — V52 orphan reservations
+
+- Data only. RESERVED bowls whose order is finished or missing: column emptied after the reservation (EMPTY_COLUMN DONE or a result) → REMOVED;
+  order CANCELLED → AVAILABLE (RETURN); otherwise → DISPENSE_FAILED (ADJUSTMENT). Live orders (PENDING_PAYMENT, PAID, DISPENSING) untouched.
+  Each change has an inventory transaction (reason "V52 ORPHAN_RESERVATION"); the RESERVED allocation is released.
+
 ## 54. Issue #155 — V51 refresh token grace
 
 - `refresh_tokens.replaced_by_id` UUID FK refresh_tokens ON DELETE SET NULL: the token issued in exchange (normal refresh, or a refresh within

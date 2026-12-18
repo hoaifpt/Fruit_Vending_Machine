@@ -1,20 +1,24 @@
-# Issue #155 — [BE] Grace Window for a Refresh Token Sent Twice; Session Events in the Audit Log
+# Issue #158 — [BE] One Incident Work Order with Column Tasks per Problem, Damaged Bowls without Prior Inspection, Orphan Reservations, Alert Work Order Type
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/155
-Branch: feature/155-refresh-grace-session-audit (from origin/dev a7d51b7), in the backend folder. Backend only.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/158
+Branch: feature/158-incident-work-orders (from origin/dev 8f99795), in the backend folder. Backend only.
 
 ## Scope delivered
-- V51: refresh_tokens.replaced_by_id, revoke reason SUPERSEDED (see DATABASE.md §54).
-- security.jwt.refresh-reuse-grace-seconds (JWT_REFRESH_REUSE_GRACE_SECONDS, default 60, 0..300 checked by JwtService).
-- AuthService.refresh: normal refresh sets T.replaced_by_id = S. A used T within the window, T and its session not revoked, successor S never
-  used nor revoked → S SUPERSEDED, new N in the same family, T.replaced_by_id = N, INFO log. A SUPERSEDED token sent later: 401, session
-  stays. Otherwise REUSE_DETECTED as before.
-- SessionAudit: LOGIN (actor = user, familyId, userAgent), LOGIN_FAILED (REQUIRES_NEW; existing account only; WRONG_PASSWORD / DISABLED /
-  LOCKED; unknown email → WARN with a hash prefix), LOGOUT (only when it ends a session), SESSION_REVOKED (REUSE_DETECTED,
-  ACCOUNT_UNAVAILABLE; PASSWORD_CHANGED / PASSWORD_RESET one row per open session).
-- Docs: AuthController refresh description, docs/jwt-authentication.md, README, .env.example, compose.yaml, AuditAction enum.
-- Tests: AuthSessionIntegrationTest (grace, after window, session moved on, audits, no secrets), RefreshGraceOffIntegrationTest (grace 0);
-  migration counts bumped for V51.
+- RUN-1: PublicReportService.attachOrderReport: task from the report (PAID_NOT_RECEIVED + DISPENSE_FAILED bowl of the order → REMOVE_JAMMED,
+  SPOILED_FRUIT → REMOVE_DAMAGED, else none) on the order's slot; WorkOrderService.openIncidentFor (unfinished INCIDENT, source ALERT or
+  CUSTOMER_REPORT, OPEN task on the slot or linked to the order's DISPENSE_FAILED alert via dispense_commands) → join (note "Phản ánh … của đơn …",
+  task added, no new-work notice) else createBySystem + task. openForMachineStoppingAlert also joins a report work order with an OPEN task on the
+  alert's slot. Read side: WorkOrderResponse.linkedReports (issue #74) already lists the reports.
+- RUN-11: WorkOrderTask.damagedBowls() replaces awaitsInspection: no INSPECTION_REQUIRED (gates, allowedOperations, blockedReason, result);
+  expected = inspection, else sensor sum of CLOSE_LOWER / CLOSE_ALL under the work order, else null. Note required → field code REQUIRED.
+  ErrorCode INSPECTION_REQUIRED kept (deprecated).
+- BE-3: /result of EMPTY_COLUMN and BATCH_BLOCKED takes DISPENSE_FAILED bowls and orphan RESERVED bowls (InventoryItemRepository
+  .findOrphanReservedIds) first, allocation released, reasons DISPENSE_FAILED / ORPHAN_RESERVATION; expectedCount of EMPTY_COLUMN includes them.
+  OrderReservationService.release no longer throws on a bowl that left RESERVED (the order stayed PENDING_PAYMENT and every sweep failed).
+  OrderExpiryService.sweepOrphans (run by OrderExpiryScheduler): CANCELLED → AVAILABLE, other finished / none → DISPENSE_FAILED. V52 data fix.
+- BE-4: createFromAlert default type: HIGH/LOW_TEMPERATURE, DISPENSE_FAILED, HARDWARE_FAULT → INCIDENT.
+- Tests: CustomerReportIntegrationTest (RUN-1), WorkOrderTaskIntegrationTest (RUN-11, BE-3, BE-4), OrderCancelExpiryIntegrationTest (release fix,
+  sweeper), OrphanReservationMigrationTest (V52); migration counts for V52.
 
 ## Status and verification
 See HANDOFF.md.
