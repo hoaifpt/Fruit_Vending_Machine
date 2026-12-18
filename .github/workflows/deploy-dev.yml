@@ -17,7 +17,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The backend tests of the pushed commit; the deploy waits for them and is skipped when they fail.
+  tests:
+    uses: ./.github/workflows/backend-tests.yml
+
   deploy:
+    needs: tests
     runs-on: ubuntu-latest
 
     steps:

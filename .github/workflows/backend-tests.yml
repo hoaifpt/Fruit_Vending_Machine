@@ -8,14 +8,18 @@ on:
       - 'api-contract/**'
       - 'docs/**'
       - '.github/workflows/backend-tests.yml'
+  # Branches are tested through their pull request (the merge with the base), not on every push; dev is tested by deploy-dev.yml
+  # before it deploys.
   push:
-    branches: [dev, main, 'feature/**', 'fix/**']
+    branches: [main]
     paths:
       - 'backend/**'
       - 'api-contract/**'
       - 'docs/**'
       - '.github/workflows/backend-tests.yml'
   workflow_dispatch:
+  # deploy-dev.yml runs these tests first and deploys only when they pass.
+  workflow_call:
 
 permissions:
   contents: read
