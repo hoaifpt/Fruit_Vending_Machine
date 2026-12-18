@@ -71,6 +71,19 @@ public class UserService {
         return mapper.toResponse(users.findWithRolesById(id).orElseThrow(() -> notFound()));
     }
 
+    /** Issue #160 (BE-8): Vietnamese numbers only; spaces, dots and dashes removed first; stored as digits (a leading + kept). Blank clears it. */
+    private static final java.util.regex.Pattern PHONE = java.util.regex.Pattern.compile("^(0|\\+84)\\d{9,10}$");
+
+    static String phone(String raw) {
+        if (raw == null) return null;
+        String phone = raw.replaceAll("[\\s.-]", "");
+        if (phone.isEmpty()) return null;
+        if (!PHONE.matcher(phone).matches())
+            throw BadRequestException.field("phone", com.fruitmachine.backend.common.error.ErrorCode.PATTERN, Map.of("example", "0901234567"),
+                    "phone must be a Vietnamese number such as 0901234567 or +84901234567");
+        return phone;
+    }
+
     @Transactional
     @PreAuthorize(Permissions.HAS_USER_WRITE)
     public UserResponse createStaff(CreateUserRequest request) {
@@ -94,7 +107,7 @@ public class UserService {
         user.setEmail(email);
         user.setPasswordHash(encoder.encode(request.password()));
         user.setFullName(request.fullName().strip());
-        user.setPhone(request.phone());
+        user.setPhone(phone(request.phone()));
         user.setStatus(UserStatus.ACTIVE);
         users.saveAndFlush(user);
         UserRole membership = new UserRole();
@@ -110,7 +123,7 @@ public class UserService {
     public UserResponse updateUser(UUID id, UpdateUserRequest request) {
         User user = users.findForUpdateById(id).orElseThrow(() -> notFound());
         user.setFullName(request.fullName().strip());
-        user.setPhone(request.phone());
+        user.setPhone(phone(request.phone()));
         users.flush();
         return mapper.toResponse(user);
     }

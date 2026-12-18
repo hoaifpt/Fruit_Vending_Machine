@@ -41,6 +41,7 @@ public class CustomUserDetailsService implements UserDetailsService {
             role.getPermissions().forEach(permission -> authorities.add(permission.getCode()));
         }
         return new AuthenticatedUser(user.getId(), user.getEmail(), user.getPasswordHash(),
-                user.getStatus(), authorities.stream().map(SimpleGrantedAuthority::new).toList(), user.getPasswordChangedAt());
+                user.getStatus(), authorities.stream().map(SimpleGrantedAuthority::new).toList(), user.getPasswordChangedAt(),
+                user.isMustChangePassword());
     }
 }

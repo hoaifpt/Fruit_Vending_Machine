@@ -84,6 +84,8 @@ public final class AuditActions {
     public static final String LOGOUT = "LOGOUT";
     /** Issue #155: a session ended by the backend (new_value.familyId, reason REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET). */
     public static final String SESSION_REVOKED = "SESSION_REVOKED";
+    /** Issue #160: an Administrator reset a user's password (actor = the Administrator; new_value.method EMAIL or TEMPORARY; no password, no token). */
+    public static final String USER_PASSWORD_RESET = "USER_PASSWORD_RESET";
     /** Legacy: role permission edits, written until issue #104 (V34) removed the editing API; old rows keep it. */
     public static final String ROLE_PERMISSIONS_CHANGED = "ROLE_PERMISSIONS_CHANGED";
 
@@ -120,6 +122,7 @@ public final class AuditActions {
             ALERT_ACKNOWLEDGED, ALERT_RESOLVED, DISPENSE_LATE_RESULT_CONFLICT, DISPENSE_SUCCESS_AFTER_REFUND, PAYMENT_REFUNDED, PAYMENT_LATE,
             PAYMENT_DUPLICATE, PAYMENT_AMOUNT_MISMATCH, PAYMENT_TRANSACTION_CONFLICT, CUSTOMER_REPORT_REVIEWED, CUSTOMER_REPORT_RESOLVED,
             CUSTOMER_REPORT_REJECTED, CUSTOMER_REPORT_FOLLOW_UP, REPORT_EXPORTED, PASSWORD_CHANGED, PASSWORD_RESET, LOGIN, LOGIN_FAILED, LOGOUT, SESSION_REVOKED,
+            USER_PASSWORD_RESET,
             ROLE_PERMISSIONS_CHANGED);
 
     public static final List<String> ENTITY_TYPES = List.of(PRODUCT, PRODUCT_BATCH, MACHINE, WORK_ORDER, WORK_ORDER_TASK, RESTOCK_LINE, ALERT,

@@ -21,7 +21,7 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 @Slf4j
 @Configuration
 @EnableAsync
-@EnableConfigurationProperties(PasswordResetProperties.class)
+@EnableConfigurationProperties({PasswordResetProperties.class, com.fruitmachine.backend.auth.config.LoginLimitProperties.class})
 public class MailConfig {
     public static final String EXECUTOR = "mailExecutor";
 

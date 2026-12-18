@@ -70,6 +70,72 @@ public class PasswordResetService {
     /** The client behind Caddy (trusted proxies, REPORT_TRUSTED_PROXIES), as for the public report form. */
     private final com.fruitmachine.backend.customerreport.ratelimit.ClientIpResolver clientIps;
     private final SessionAudit sessions;
+    private final com.fruitmachine.backend.auth.mail.MailTransport transport;
+    private final LoginAttemptLimiter loginAttempts;
+
+    /** Issue #160: a link sent by an Administrator lasts longer (the user may not read mail within 15 minutes). */
+    public static final java.time.Duration ADMIN_LINK_LIFETIME = java.time.Duration.ofHours(24);
+    /** Issue #160: temporary passwords: letters and digits without look-alikes (0 O o 1 l I). */
+    private static final String TEMPORARY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+    private static final int TEMPORARY_LENGTH = 16;
+
+    /**
+     * Issue #160 (B2b): an Administrator resets another user's password. Both methods end every session of the user and invalidate their open
+     * links, clear the email's failed-login window and write USER_PASSWORD_RESET (method only). EMAIL: a 24-hour link, the password unchanged until
+     * it is used. TEMPORARY: a generated password, returned once, to be changed at the next login.
+     */
+    @Transactional
+    @org.springframework.security.access.prepost.PreAuthorize(com.fruitmachine.backend.security.permission.Permissions.HAS_USER_WRITE)
+    public com.fruitmachine.backend.auth.dto.AdminPasswordResetResponse adminReset(UUID userId, com.fruitmachine.backend.auth.dto.AdminPasswordResetRequest request) {
+        UUID actorId = AuditWriter.currentUserId();
+        if (userId.equals(actorId))
+            throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.SELF_PASSWORD_RESET, Map.of(),
+                    "SELF_PASSWORD_RESET: use change password for your own account");
+        User user = users.findById(userId).orElseThrow(() -> new com.fruitmachine.backend.common.exception.ResourceNotFoundException("User not found"));
+        if (user.getStatus() == UserStatus.INACTIVE)
+            throw new com.fruitmachine.backend.common.exception.ConflictException(com.fruitmachine.backend.common.error.ErrorCode.USER_INACTIVE, Map.of(),
+                    "USER_INACTIVE: the account is INACTIVE");
+        var method = request.method();
+        if (method == com.fruitmachine.backend.auth.dto.AdminPasswordResetRequest.Method.EMAIL && (user.getEmail() == null || transport.stub()))
+            throw new com.fruitmachine.backend.common.exception.ConflictException(com.fruitmachine.backend.common.error.ErrorCode.MAIL_NOT_CONFIGURED, Map.of(),
+                    "MAIL_NOT_CONFIGURED: email cannot be sent; use a temporary password");
+        Instant now = now();
+        resets.invalidateOpen(user.getId(), now);
+        sessions.revokingAll(user.getId(), RefreshTokenService.PASSWORD_RESET);
+        refreshTokens.revokeUser(user.getId(), RefreshTokenService.PASSWORD_RESET, now);
+        loginAttempts.clear(AuthService.emailKey(user.getEmail()));
+        audit.write(AuditActions.USER_PASSWORD_RESET, AuditActions.USER, user.getId(), null,
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("method", method.name()));
+        if (method == com.fruitmachine.backend.auth.dto.AdminPasswordResetRequest.Method.EMAIL) {
+            byte[] bytes = new byte[32];
+            RANDOM.nextBytes(bytes);
+            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+            var row = new PasswordResetToken();
+            row.setId(UUID.randomUUID());
+            row.setUserId(user.getId());
+            row.setTokenHash(RefreshTokenService.hash(token));
+            row.setCreatedAt(now);
+            row.setExpiresAt(now.plus(ADMIN_LINK_LIFETIME));
+            row.setIssuedBy(actorId);
+            row.setRequestedIp(clientIp());
+            row.setRequestedUserAgent(userAgent());
+            resets.saveAndFlush(row);
+            events.publishEvent(new PasswordMailEvent(PasswordMailEvent.Kind.ADMIN_RESET_LINK, user.getId(), user.getEmail(), token, row.getExpiresAt()));
+            return new com.fruitmachine.backend.auth.dto.AdminPasswordResetResponse(method, row.getExpiresAt(), null);
+        }
+        StringBuilder temporary = new StringBuilder(TEMPORARY_LENGTH);
+        for (int i = 0; i < TEMPORARY_LENGTH; i++) temporary.append(TEMPORARY_ALPHABET.charAt(RANDOM.nextInt(TEMPORARY_ALPHABET.length())));
+        Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
+        // The revocations above clear the persistence context: change a managed row.
+        user = users.findById(user.getId()).orElseThrow();
+        user.setPasswordHash(passwords.encode(temporary));
+        user.setPasswordChangedAt(changedAt);
+        user.setMustChangePassword(true);
+        users.flush();
+        if (user.getEmail() != null)
+            events.publishEvent(new PasswordMailEvent(PasswordMailEvent.Kind.ADMIN_TEMPORARY, user.getId(), user.getEmail(), null, changedAt));
+        return new com.fruitmachine.backend.auth.dto.AdminPasswordResetResponse(method, null, temporary.toString());
+    }
 
     @Transactional
     public void request(ForgotPasswordRequest request) {
@@ -121,6 +187,8 @@ public class PasswordResetService {
         Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
         user.setPasswordHash(passwords.encode(request.newPassword()));
         user.setPasswordChangedAt(changedAt);
+        // Issue #160: a link (own request or sent by an Administrator) replaces a temporary password too.
+        user.setMustChangePassword(false);
         users.flush();
         row.setUsedAt(now);
         resets.flush();

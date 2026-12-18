@@ -734,6 +734,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
 
+## 56. Issue #160 — V53 login limits and administrator reset
+
+- `users.must_change_password` BOOLEAN NOT NULL DEFAULT FALSE: a temporary password set by an Administrator (cleared by change-password or a link).
+- `password_reset_tokens.issued_by` UUID FK users ON DELETE SET NULL: the Administrator who sent the link (NULL = forgot-password).
+- Audit action USER_PASSWORD_RESET (new_value.method). Login attempt limits are in memory (no table).
+
 ## 55. Issue #158 — V52 orphan reservations
 
 - Data only. RESERVED bowls whose order is finished or missing: column emptied after the reservation (EMPTY_COLUMN DONE or a result) → REMOVED;

@@ -15,14 +15,17 @@ public record LoginResponse(
         String refreshToken,
         @Schema(description = "Issue #141: end of the login session (absolute, login + 7 days by default); after it the user signs in again.",
                 requiredMode = Schema.RequiredMode.REQUIRED)
-        java.time.Instant refreshExpiresAt) {
+        java.time.Instant refreshExpiresAt,
+        @Schema(description = "Issue #160: the password was reset by an administrator (temporary password): only POST /auth/change-password, GET /auth/me, "
+                + "logout and refresh work (403 PASSWORD_CHANGE_REQUIRED otherwise) until it is changed.", requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean mustChangePassword) {
     public LoginResponse(String accessToken, String tokenType, long expiresIn) {
-        this(accessToken, tokenType, expiresIn, null, null);
+        this(accessToken, tokenType, expiresIn, null, null, false);
     }
 
     @Override
     public String toString() {
         return "LoginResponse[accessToken=REDACTED, tokenType=" + tokenType + ", expiresIn=" + expiresIn + ", refreshToken=REDACTED, refreshExpiresAt="
-                + refreshExpiresAt + "]";
+                + refreshExpiresAt + ", mustChangePassword=" + mustChangePassword + "]";
     }
 }

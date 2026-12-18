@@ -31,6 +31,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         return path.startsWith("/api/v1/public/");
     }
 
+    /** Issue #160: what a user who must change their password may still call. */
+    static boolean allowedBeforePasswordChange(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        String method = request.getMethod();
+        return ("GET".equals(method) && path.equals("/api/v1/auth/me"))
+                || ("POST".equals(method) && (path.equals("/api/v1/auth/change-password") || path.equals("/api/v1/auth/logout")
+                        || path.equals("/api/v1/auth/refresh")));
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -59,6 +68,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             var context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);
+            // Issue #160: a temporary password set by an Administrator is changed first.
+            if (user.isMustChangePassword() && !allowedBeforePasswordChange(request)) {
+                errors.passwordChangeRequired(request, response);
+                return;
+            }
         } catch (AuthenticationException ex) {
             SecurityContextHolder.clearContext();
             errors.entryPoint().commence(request, response, ex);

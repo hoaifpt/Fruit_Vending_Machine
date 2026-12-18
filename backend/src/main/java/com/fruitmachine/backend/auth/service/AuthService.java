@@ -67,12 +67,20 @@ public class AuthService {
     private final AuditWriter audit;
     private final org.springframework.context.ApplicationEventPublisher events;
     private final SessionAudit sessions;
+    private final LoginAttemptLimiter loginAttempts;
+    private final com.fruitmachine.backend.auth.config.LoginLimitProperties loginLimit;
 
     @Transactional
     public LoginResponse login(LoginRequest request) {
         if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
             throw BadRequestException.field("password", com.fruitmachine.backend.common.error.ErrorCode.TOO_LONG, Map.of("maxBytes", 72), "Password must not exceed 72 UTF-8 bytes");
         }
+        // Issue #160 (B3): too many failures for the email or from the address: refused before the password is checked (one answer for every email).
+        String emailKey = emailKey(request.email());
+        String ip = audit.clientIp();
+        String ipKey = ip == null ? null : "login-ip:" + ip;
+        var wait = loginAttempts.blocked(emailKey).or(() -> ipKey == null ? java.util.Optional.empty() : loginAttempts.blocked(ipKey));
+        if (wait.isPresent()) throw new TooManyRequestsException(wait.get(), TOO_MANY_ATTEMPTS + ": too many failed logins; try again later");
         org.springframework.security.core.Authentication authentication;
         try {
             authentication = authenticationManager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(request.email(), request.password()));
@@ -80,8 +88,17 @@ public class AuthService {
             // Issue #155: an existing account gets a LOGIN_FAILED row (own transaction); the answer stays the same for every cause.
             sessions.loginFailed(request.email(), ex instanceof org.springframework.security.authentication.LockedException ? SessionAudit.LOCKED
                     : ex instanceof org.springframework.security.authentication.DisabledException ? SessionAudit.DISABLED : SessionAudit.WRONG_PASSWORD);
+            if (loginAttempts.failed(emailKey, loginLimit.emailAttempts(), loginLimit.window())) {
+                sessions.loginFailed(request.email(), SessionAudit.TOO_MANY_ATTEMPTS);
+                log.warn("Login blocked for {} after {} failures (email sha256 prefix {})", loginLimit.window(), loginLimit.emailAttempts(),
+                        RefreshTokenService.hash(emailKey).substring(0, 12));
+            }
+            if (ipKey != null && loginAttempts.failed(ipKey, loginLimit.ipAttempts(), loginLimit.window()))
+                log.warn("Login blocked for {} after {} failures from one address (sha256 prefix {})", loginLimit.window(), loginLimit.ipAttempts(),
+                        RefreshTokenService.hash(ipKey).substring(0, 12));
             throw ex;
         }
+        loginAttempts.clear(emailKey);
         var user = (AuthenticatedUser) authentication.getPrincipal();
         var issued = refreshTokens.startFamily(user.getId());
         sessions.loggedIn(user.getId(), issued.familyId());
@@ -200,6 +217,8 @@ public class AuthService {
         Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
         user.setPasswordHash(passwords.encode(request.newPassword()));
         user.setPasswordChangedAt(changedAt);
+        // Issue #160: a temporary password is now replaced.
+        user.setMustChangePassword(false);
         users.flush();
         sessions.revokingAll(user.getId(), RefreshTokenService.PASSWORD_CHANGED);
         int revoked = refreshRows.revokeUser(user.getId(), RefreshTokenService.PASSWORD_CHANGED, now);
@@ -221,11 +240,18 @@ public class AuthService {
                 .orElseThrow(() -> new BadCredentialsException("Account is unavailable"));
         return new CurrentUserResponse(user.getId(), user.getEmail(), user.getFullName(),
                 user.getRoles().stream().map(Role::getName).sorted().toList(),
-                user.getRoles().stream().flatMap(role -> role.getPermissions().stream()).map(Permission::getCode).distinct().sorted().toList());
+                user.getRoles().stream().flatMap(role -> role.getPermissions().stream()).map(Permission::getCode).distinct().sorted().toList(),
+                user.isMustChangePassword());
+    }
+
+    /** Issue #160: the failure window of an email (trimmed, lower case; unknown emails too). */
+    public static String emailKey(String email) {
+        return "login-email:" + (email == null ? "" : email.strip().toLowerCase(java.util.Locale.ROOT));
     }
 
     private LoginResponse pair(AuthenticatedUser user, RefreshTokenService.Issued refresh) {
-        return new LoginResponse(tokens.generateToken(user), "Bearer", tokens.expirationSeconds(), refresh.token(), refresh.familyExpiresAt());
+        return new LoginResponse(tokens.generateToken(user), "Bearer", tokens.expirationSeconds(), refresh.token(), refresh.familyExpiresAt(),
+                user.isMustChangePassword());
     }
 
     private static UnauthorizedException invalid(String reason) {

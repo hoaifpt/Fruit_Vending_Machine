@@ -17,5 +17,8 @@ public record CurrentUserResponse(
         List<String> roles,
         @ArraySchema(arraySchema = @Schema(description = "Permission codes of those roles, sorted and distinct. Use them to show menus, routes and buttons; "
                 + "every endpoint still checks its own permission.", example = "[\"ALERT_READ\", \"BATCH_READ\"]", requiredMode = Schema.RequiredMode.REQUIRED))
-        List<String> permissions) {
+        List<String> permissions,
+        @Schema(description = "Issue #160: a temporary password must be changed first (403 PASSWORD_CHANGE_REQUIRED on other endpoints).",
+                requiredMode = Schema.RequiredMode.REQUIRED)
+        boolean mustChangePassword) {
 }

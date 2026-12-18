@@ -28,6 +28,16 @@ public class SecurityErrorHandler {
         return (request, response, exception) -> write(request, response, HttpStatus.FORBIDDEN, "Access denied");
     }
 
+    /** Issue #160: 403 PASSWORD_CHANGE_REQUIRED for a user with a temporary password. */
+    public void passwordChangeRequired(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setStatus(HttpStatus.FORBIDDEN.value());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader("Cache-Control", "no-store");
+        mapper.writeValue(response.getOutputStream(), ApiErrorResponse.of(403, HttpStatus.FORBIDDEN.getReasonPhrase(),
+                com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_CHANGE_REQUIRED,
+                "PASSWORD_CHANGE_REQUIRED: change the temporary password first (POST /api/v1/auth/change-password)", request.getRequestURI()));
+    }
+
     private void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status,
             String message) throws IOException {
         response.setStatus(status.value());

@@ -81,7 +81,8 @@ class PermissionDocumentationTest {
         // Every bearer operation states its permission, from the endpoint's own @PreAuthorize, identically in Swagger and the contract.
         Map<String, String> served = requiredPermissions(actual);
         assertThat(served).isEqualTo(requiredPermissions(expected));
-        assertThat(served).hasSize(142);
+        // Issue #160: + POST /api/v1/users/{id}/reset-password.
+        assertThat(served).hasSize(143);
         assertThat(served.values()).allMatch(Permissions.ALL::contains);
         assertThat(served).containsEntry("POST /api/v1/products", "PRODUCT_WRITE").containsEntry("GET /api/v1/products", "PRODUCT_READ")
                 .containsEntry("POST /api/v1/inventory/load", "INVENTORY_LOAD_DIRECT").containsEntry("GET /api/v1/machines/{machineId}/inventory", "INVENTORY_READ")
@@ -99,7 +100,7 @@ class PermissionDocumentationTest {
         }));
 
         assertThat(actual.at("/components/schemas/CurrentUserResponse/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("id", "email", "fullName", "roles", "permissions");
+                .containsExactlyInAnyOrder("id", "email", "fullName", "roles", "permissions", "mustChangePassword");
         assertThat(actual.at("/paths/~1api~1v1~1auth~1me/get/responses").fieldNames()).toIterable().containsExactlyInAnyOrder("200", "401", "500");
         assertThat(actual.path("paths").fieldNames()).toIterable().noneMatch(p -> p.startsWith("/api/v1/roles") || p.startsWith("/api/v1/permissions"));
     }

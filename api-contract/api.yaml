@@ -16229,6 +16229,166 @@ paths:
             "application/json":
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
+  "/api/v1/users/{id}/reset-password":
+    "post":
+      "tags":
+        - "Users"
+      "summary": "Reset another user's password"
+      "description": "Issue #160, ADMIN only (USER_WRITE). Both methods end every session of the user (refresh tokens revoked, reason PASSWORD_RESET), invalidate the user's open reset links, clear the failed-login limit of the email and write the audit action USER_PASSWORD_RESET (method only). EMAIL: a reset link valid 24 hours is emailed (\"Quản trị viên đã yêu cầu đặt lại mật khẩu\"); the password is unchanged until the link is used; 202 { method, expiresAt }; 409 MAIL_NOT_CONFIGURED when the server cannot send email. TEMPORARY: a 16-character password (letters and digits without look-alikes) is set and returned once in temporaryPassword (never stored in clear, never logged); the user must change it at the next login (mustChangePassword, 403 PASSWORD_CHANGE_REQUIRED elsewhere); 200. Own account: 400 SELF_PASSWORD_RESET (use change password). INACTIVE user: 409 USER_INACTIVE; a LOCKED user stays LOCKED."
+      "operationId": "resetUserPassword"
+      "parameters":
+        -
+          "name": "id"
+          "in": "path"
+          "description": "Account UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/AdminPasswordResetRequest"
+            "example":
+              "status": "INACTIVE"
+        "required": true
+      "responses":
+        "200":
+          "description": "TEMPORARY: the new password, shown once"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseAdminPasswordResetResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "data":
+                  "status": "ACTIVE"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "phone": "0901234567"
+                  "roles":
+                    - "STAFF"
+                  "email": "staff@example.com"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                  "fullName": "Nguyen Van A"
+                "message": "User retrieved"
+        "202":
+          "description": "EMAIL: the link was sent"
+          "headers":
+            "Cache-Control":
+              "schema":
+                "type": "string"
+                "const": "no-store"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseAdminPasswordResetResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "data":
+                  "status": "ACTIVE"
+                  "updatedAt": "2026-10-06T00:00:00Z"
+                  "createdAt": "2026-10-06T00:00:00Z"
+                  "phone": "0901234567"
+                  "roles":
+                    - "STAFF"
+                  "email": "staff@example.com"
+                  "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a01"
+                  "fullName": "Nguyen Van A"
+                "message": "User retrieved"
+        "400":
+          "description": "Invalid parameters, validation failure or malformed/unknown JSON fields"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 400
+                "error": "Bad Request"
+                "code": "MALFORMED_BODY"
+                "message": "Request body is missing or malformed"
+                "path": "/api/v1/users/{id}/reset-password"
+        "404":
+          "description": "User not found"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 404
+                "error": "Not Found"
+                "code": "NOT_FOUND"
+                "message": "User not found"
+                "path": "/api/v1/users/{id}/reset-password"
+        "409":
+          "description": "USER_INACTIVE or MAIL_NOT_CONFIGURED"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 409
+                "error": "Conflict"
+                "code": "SELF_STATUS_CHANGE"
+                "message": "You cannot disable or lock your own account"
+                "path": "/api/v1/users/{id}/reset-password"
+        "401":
+          "description": "Missing/invalid/expired Bearer token or unavailable account"
+          "headers":
+            "WWW-Authenticate":
+              "schema":
+                "type": "string"
+                "const": "Bearer"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 401
+                "error": "Unauthorized"
+                "code": "UNAUTHORIZED"
+                "message": "Authentication required or access token invalid"
+                "path": "/api/v1/users/{id}/reset-password"
+        "403":
+          "description": "Authenticated account lacks ADMIN access"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 403
+                "error": "Forbidden"
+                "code": "FORBIDDEN"
+                "message": "Access denied"
+                "path": "/api/v1/users/{id}/reset-password"
+        "500":
+          "description": "Unexpected server/configuration error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+              "example":
+                "timestamp": "2026-10-06T00:00:00Z"
+                "status": 500
+                "error": "Internal Server Error"
+                "code": "INTERNAL_ERROR"
+                "message": "An unexpected error occurred"
+                "path": "/api/v1/users/{id}/reset-password"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "USER_WRITE"
 
 components:
   securitySchemes:
@@ -17389,56 +17549,64 @@ components:
       "required":
         - "name"
         - "price"
-    CreateUserRequest:
-      type: object
-      additionalProperties: false
-      required: [email, password, fullName]
-      description: Create an ACTIVE STAFF account. Only these four fields are accepted; roles/status are server controlled.
-      properties:
-        email:
-          type: string
-          format: email
-          minLength: 1
-          maxLength: 254
-          description: Login email; stripped and lowercased before validation and persistence.
-          example: staff@example.com
-        password:
-          type: string
-          format: password
-          writeOnly: true
-          minLength: 1
-          maxLength: 72
-          description: Unmodified password. Shared PASSWORD_MIN_LENGTH policy (default 12 Unicode code points); at most 72 UTF-8 bytes.
-        fullName:
-          type: string
-          minLength: 1
-          maxLength: 200
-          description: Nonblank display name, stripped before saving.
-          example: Nguyen Van A
-        phone:
-          type: [string, 'null']
-          maxLength: 32
-          description: Optional contact phone, maximum 32 characters; null clears it.
-          minLength: 0
-          example: '0901234567'
-    UpdateUserRequest:
-      type: object
-      additionalProperties: false
-      required: [fullName]
-      description: Replace profile fields only. Email, password, roles, status and persistence fields are rejected.
-      properties:
-        fullName:
-          type: string
-          minLength: 1
-          maxLength: 200
-          description: Nonblank display name, stripped before saving.
-          example: Nguyen Van B
-        phone:
-          type: [string, 'null']
-          maxLength: 32
-          description: Optional contact phone; omitted/null clears it (PUT replacement).
-          minLength: 0
-          example: '0912345678'
+    "CreateUserRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Create an ACTIVE STAFF account. Only these four fields are accepted; roles/status are server controlled."
+      "properties":
+        "email":
+          "type": "string"
+          "format": "email"
+          "description": "Login email; stripped and lowercased before validation and persistence."
+          "example": "staff@example.com"
+          "maxLength": 254
+          "minLength": 1
+        "password":
+          "type": "string"
+          "format": "password"
+          "description": "Unmodified password. Shared PASSWORD_MIN_LENGTH policy (default 12 Unicode code points); at most 72 UTF-8 bytes."
+          "maxLength": 72
+          "minLength": 1
+          "writeOnly": true
+        "fullName":
+          "type": "string"
+          "description": "Nonblank display name, stripped before saving."
+          "example": "Nguyen Van A"
+          "maxLength": 200
+          "minLength": 1
+        "phone":
+          "type":
+            - "string"
+            - "null"
+          "description": "Optional contact phone, maximum 32 characters; null clears it. Issue #160: a Vietnamese number; spaces, dots and dashes are removed, then it must match ^(0|\\+84)\\d{9,10}$ (400 fieldErrors.phone code PATTERN); stored as digits."
+          "example": "0901234567"
+          "maxLength": 32
+          "minLength": 0
+      "required":
+        - "email"
+        - "fullName"
+        - "password"
+    "UpdateUserRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Replace profile fields only. Email, password, roles, status and persistence fields are rejected."
+      "properties":
+        "fullName":
+          "type": "string"
+          "description": "Nonblank display name, stripped before saving."
+          "example": "Nguyen Van B"
+          "maxLength": 200
+          "minLength": 1
+        "phone":
+          "type":
+            - "string"
+            - "null"
+          "description": "Optional contact phone; omitted/null clears it (PUT replacement). Issue #160: a Vietnamese number; spaces, dots and dashes are removed, then it must match ^(0|\\+84)\\d{9,10}$ (400 fieldErrors.phone code PATTERN); stored as digits."
+          "example": "0912345678"
+          "maxLength": 32
+          "minLength": 0
+      "required":
+        - "fullName"
     UpdateUserStatusRequest:
       type: object
       additionalProperties: false
@@ -17539,9 +17707,13 @@ components:
           "type": "string"
           "format": "date-time"
           "description": "Issue #141: end of the login session (absolute, login + 7 days by default); after it the user signs in again."
+        "mustChangePassword":
+          "type": "boolean"
+          "description": "Issue #160: the password was reset by an administrator (temporary password): only POST /auth/change-password, GET /auth/me, logout and refresh work (403 PASSWORD_CHANGE_REQUIRED otherwise) until it is changed."
       "required":
         - "accessToken"
         - "expiresIn"
+        - "mustChangePassword"
         - "refreshExpiresAt"
         - "refreshToken"
         - "tokenType"
@@ -23026,10 +23198,14 @@ components:
           "description": "Permission codes of those roles, sorted and distinct. Use them to show menus, routes and buttons; every endpoint still checks its own permission."
           "items":
             "type": "string"
+        "mustChangePassword":
+          "type": "boolean"
+          "description": "Issue #160: a temporary password must be changed first (403 PASSWORD_CHANGE_REQUIRED on other endpoints)."
       "required":
         - "email"
         - "fullName"
         - "id"
+        - "mustChangePassword"
         - "permissions"
         - "roles"
     "ApiResponseWorkOrderEventPageResponse":
@@ -24315,7 +24491,7 @@ components:
           "format": "int64"
     "AuditAction":
       "type": "string"
-      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
       "enum":
         - "PRODUCT_CREATED"
         - "PRODUCT_UPDATED"
@@ -24384,6 +24560,7 @@ components:
         - "LOGIN_FAILED"
         - "LOGOUT"
         - "SESSION_REVOKED"
+        - "USER_PASSWORD_RESET"
         - "ROLE_PERMISSIONS_CHANGED"
     "AuditEntityType":
       "type": "string"
@@ -24517,7 +24694,7 @@ components:
         - "email"
     "ErrorCode":
       "type": "string"
-      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params name the columns).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing.\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time.\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: The column only has a jammed-bowl task; use the lower gate.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
+      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params name the columns).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing.\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time.\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: The column only has a jammed-bowl task; use the lower gate.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
       "enum":
         - "BAD_REQUEST"
         - "UNAUTHORIZED"
@@ -24556,6 +24733,10 @@ components:
         - "TOO_MANY_ATTEMPTS"
         - "SELF_STATUS_CHANGE"
         - "LAST_ADMIN"
+        - "SELF_PASSWORD_RESET"
+        - "USER_INACTIVE"
+        - "MAIL_NOT_CONFIGURED"
+        - "PASSWORD_CHANGE_REQUIRED"
         - "CURRENT_PASSWORD_WRONG"
         - "PASSWORD_MISMATCH"
         - "PASSWORD_UNCHANGED"
@@ -24700,6 +24881,10 @@ components:
         - "Too many wrong current passwords; see Retry-After."
         - "An administrator cannot disable or lock their own account."
         - "The last active administrator cannot be disabled or locked."
+        - "An administrator resets other users' passwords; use change password for the own account."
+        - "The account is INACTIVE."
+        - "Email is not configured on the server; use a temporary password."
+        - "The password was reset by an administrator: change it first (only change-password, me, logout and refresh work)."
         - "Field currentPassword: the current password is wrong."
         - "Field confirmNewPassword: the two new passwords differ."
         - "Field newPassword: the new password equals the current one."
@@ -24841,3 +25026,47 @@ components:
         - "OFFLINE"
         - "MAINTENANCE"
         - "INACTIVE"
+    "AdminPasswordResetRequest":
+      "type": "object"
+      "description": "EMAIL: a reset link (24 hours) is emailed, the password stays until the link is used. TEMPORARY: a new password is generated, shown once in the answer, and must be changed at the next login."
+      "properties":
+        "method":
+          "type": "string"
+          "enum":
+            - "EMAIL"
+            - "TEMPORARY"
+          "example": "TEMPORARY"
+      "required":
+        - "method"
+    "AdminPasswordResetResponse":
+      "type": "object"
+      "properties":
+        "method":
+          "type": "string"
+          "enum":
+            - "EMAIL"
+            - "TEMPORARY"
+        "expiresAt":
+          "type":
+            - "string"
+            - "null"
+          "format": "date-time"
+          "description": "EMAIL: when the link stops working (24 hours)."
+        "temporaryPassword":
+          "type":
+            - "string"
+            - "null"
+          "description": "TEMPORARY: the new password, 16 characters, shown this once (never stored in clear, never logged). Give it to the user; they must change it at the next login."
+          "example": "Kp7wQm3xTz9bHf2R"
+      "required":
+        - "method"
+    "ApiResponseAdminPasswordResetResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/AdminPasswordResetResponse"

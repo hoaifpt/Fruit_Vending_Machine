@@ -25,6 +25,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 @RequiredArgsConstructor
 public class SessionAudit {
     public static final String WRONG_PASSWORD = "WRONG_PASSWORD", DISABLED = "DISABLED", LOCKED = "LOCKED";
+    /** Issue #160: the failure that reached the login limit. */
+    public static final String TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS";
 
     private final AuditWriter audit;
     private final UserRepository users;
