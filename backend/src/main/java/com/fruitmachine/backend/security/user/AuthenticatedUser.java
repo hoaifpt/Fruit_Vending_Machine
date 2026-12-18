@@ -10,6 +10,8 @@ public final class AuthenticatedUser extends User {
     private final UUID id;
     /** Issue #141: when the password was last changed (whole seconds); null when never. */
     private final java.time.Instant passwordChangedAt;
+    /** Issue #160. */
+    private final boolean mustChangePassword;
 
     public AuthenticatedUser(UUID id, String email, String passwordHash, UserStatus status,
             Collection<? extends GrantedAuthority> authorities) {
@@ -18,10 +20,20 @@ public final class AuthenticatedUser extends User {
 
     public AuthenticatedUser(UUID id, String email, String passwordHash, UserStatus status,
             Collection<? extends GrantedAuthority> authorities, java.time.Instant passwordChangedAt) {
+        this(id, email, passwordHash, status, authorities, passwordChangedAt, false);
+    }
+
+    public AuthenticatedUser(UUID id, String email, String passwordHash, UserStatus status,
+            Collection<? extends GrantedAuthority> authorities, java.time.Instant passwordChangedAt, boolean mustChangePassword) {
         super(email, passwordHash, status == UserStatus.ACTIVE, true, true,
                 status != UserStatus.LOCKED, authorities);
         this.id = id;
         this.passwordChangedAt = passwordChangedAt;
+        this.mustChangePassword = mustChangePassword;
+    }
+
+    public boolean isMustChangePassword() {
+        return mustChangePassword;
     }
 
     public UUID getId() {

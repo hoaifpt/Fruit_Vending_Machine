@@ -20,7 +20,9 @@ public record CreateUserRequest(
         @NotBlank @Size(min = 1, max = 200)
         @Schema(description = "Nonblank display name, stripped before saving.", example = "Nguyen Van A") String fullName,
         @Size(max = 32)
-        @Schema(description = "Optional contact phone, maximum 32 characters; null clears it.", types = {"string", "null"}, example = "0901234567") String phone) {
+        @Schema(description = "Optional contact phone, maximum 32 characters; null clears it. Issue #160: a Vietnamese number; spaces, dots and dashes "
+                + "are removed, then it must match ^(0|\\+84)\\d{9,10}$ (400 fieldErrors.phone code PATTERN); stored as digits.", types = {"string", "null"},
+                example = "0901234567") String phone) {
     public CreateUserRequest {
         email = email == null ? null : email.strip().toLowerCase(Locale.ROOT);
     }

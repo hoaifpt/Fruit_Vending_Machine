@@ -8,6 +8,7 @@
 | `JWT_EXPIRATION_SECONDS` | `900` | Access token lifetime, 1..86400 seconds (15 minutes since issue #141; was 3600). |
 | `JWT_REFRESH_EXPIRATION_SECONDS` | `604800` | Login session (refresh tokens), 3600..2592000 seconds (7 days). |
 | `JWT_REFRESH_REUSE_GRACE_SECONDS` | `60` | Issue #155: grace window for a refresh token sent twice, 0..300 seconds (0 = off). |
+| `LOGIN_LIMIT_EMAIL_ATTEMPTS` / `LOGIN_LIMIT_IP_ATTEMPTS` / `LOGIN_LIMIT_WINDOW` | `5` / `20` / `PT15M` | Issue #160: failed logins per email and per client address within the window; reaching it blocks for one window (429 `TOO_MANY_ATTEMPTS` + `Retry-After`, the password is not checked). In memory, one backend instance; accounts are never LOCKED by it. |
 | `PASSWORD_MIN_LENGTH` | `12` | Shared password policy (8..72 characters, at most 72 UTF-8 bytes). |
 
 `compose.yaml` passes the three JWT variables to the backend. Generate a secret locally, for example
@@ -32,6 +33,17 @@ Refresh tokens are opaque (43 characters, base64url), stored only as SHA-256 has
 Issue #155: the audit log records `LOGIN`, `LOGIN_FAILED` (existing accounts only: WRONG_PASSWORD, DISABLED, LOCKED), `LOGOUT` and
 `SESSION_REVOKED` (REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET), entity = the user; refreshes are not audited. A daily job
 deletes tokens whose session ended more than 30 days ago.
+
+## Administrator password reset (issue #160)
+
+`POST /api/v1/users/{id}/reset-password` `{ method: EMAIL | TEMPORARY }` (USER_WRITE, never the own account):
+both end every session of the user and clear the failed-login limit of the email.
+
+- `EMAIL` → 202 `{ method, expiresAt }`: a reset link valid 24 hours is emailed; the password is unchanged until it is used
+  (409 `MAIL_NOT_CONFIGURED` without MAIL_HOST).
+- `TEMPORARY` → 200 `{ method, temporaryPassword }`: shown once, never stored in clear or logged. Login answers `mustChangePassword: true`;
+  until `POST /auth/change-password` every other authenticated endpoint except `GET /auth/me`, logout and refresh answers
+  403 `PASSWORD_CHANGE_REQUIRED`.
 
 ## Change password
 

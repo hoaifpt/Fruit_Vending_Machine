@@ -40,6 +40,21 @@ public class PasswordMailListener {
             html = "<p>Xin chào,</p><p>Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu tài khoản FreshVend.</p><p><a href=\"" + HtmlUtils.htmlEscape(link)
                     + "\">Đặt mật khẩu mới</a> (hiệu lực " + minutes + " phút, dùng một lần).</p>"
                     + "<p>Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu của bạn không đổi.</p><p>FreshVend</p>";
+        } else if (event.kind() == PasswordMailEvent.Kind.ADMIN_RESET_LINK) {
+            String link = properties.url() + (properties.url().contains("?") ? "&" : "?") + "token=" + event.token();
+            String until = TIME.withZone(calendar.zone()).format(event.at());
+            subject = "Quản trị viên đã yêu cầu đặt lại mật khẩu";
+            text = "Xin chào,\n\nQuản trị viên FreshVend đã yêu cầu đặt lại mật khẩu tài khoản của bạn. Mở liên kết sau để đặt mật khẩu mới (hiệu lực đến "
+                    + until + ", dùng một lần):\n\n" + link + "\n\nMọi phiên đăng nhập của bạn đã bị đăng xuất.\n\nFreshVend";
+            html = "<p>Xin chào,</p><p>Quản trị viên FreshVend đã yêu cầu đặt lại mật khẩu tài khoản của bạn.</p><p><a href=\"" + HtmlUtils.htmlEscape(link)
+                    + "\">Đặt mật khẩu mới</a> (hiệu lực đến " + until + ", dùng một lần).</p><p>Mọi phiên đăng nhập của bạn đã bị đăng xuất.</p><p>FreshVend</p>";
+        } else if (event.kind() == PasswordMailEvent.Kind.ADMIN_TEMPORARY) {
+            String when = TIME.withZone(calendar.zone()).format(event.at());
+            subject = "Mật khẩu của bạn đã được quản trị viên đặt lại";
+            text = "Xin chào,\n\nQuản trị viên FreshVend đã đặt lại mật khẩu tài khoản của bạn lúc " + when + " (giờ Việt Nam). Hãy hỏi quản trị viên mật khẩu "
+                    + "tạm thời và đổi mật khẩu ngay khi đăng nhập. Mọi phiên đăng nhập khác đã bị đăng xuất.\n\nFreshVend";
+            html = "<p>Xin chào,</p><p>Quản trị viên FreshVend đã đặt lại mật khẩu tài khoản của bạn lúc " + when + " (giờ Việt Nam). Hãy hỏi quản trị viên "
+                    + "mật khẩu tạm thời và đổi mật khẩu ngay khi đăng nhập. Mọi phiên đăng nhập khác đã bị đăng xuất.</p><p>FreshVend</p>";
         } else {
             String when = TIME.withZone(calendar.zone()).format(event.at());
             subject = "Mật khẩu FreshVend đã được đổi";

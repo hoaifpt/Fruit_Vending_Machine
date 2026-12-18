@@ -42,6 +42,7 @@ import org.springframework.web.bind.annotation.*;
 })
 public class UserController {
     private final UserService users;
+    private final com.fruitmachine.backend.auth.service.PasswordResetService passwordResets;
 
     @PreAuthorize(Permissions.HAS_USER_READ)
     @GetMapping
@@ -125,6 +126,31 @@ public class UserController {
     public ResponseEntity<ApiResponse<UserResponse>> status(@PathVariable @Parameter(description = "Account UUID.") UUID id,
             @Valid @RequestBody UpdateUserStatusRequest request) {
         return success("User status updated", users.updateStatus(id, request));
+    }
+
+    @PreAuthorize(Permissions.HAS_USER_WRITE)
+    @PostMapping(value = "/{id}/reset-password", consumes = "application/json")
+    @Operation(operationId = "resetUserPassword", summary = "Reset another user's password",
+            description = "Issue #160, ADMIN only (USER_WRITE). Both methods end every session of the user (refresh tokens revoked, reason PASSWORD_RESET), "
+                    + "invalidate the user's open reset links, clear the failed-login limit of the email and write the audit action USER_PASSWORD_RESET "
+                    + "(method only). EMAIL: a reset link valid 24 hours is emailed (\"Quản trị viên đã yêu cầu đặt lại mật khẩu\"); the password is "
+                    + "unchanged until the link is used; 202 { method, expiresAt }; 409 MAIL_NOT_CONFIGURED when the server cannot send email. TEMPORARY: a "
+                    + "16-character password (letters and digits without look-alikes) is set and returned once in temporaryPassword (never stored in clear, "
+                    + "never logged); the user must change it at the next login (mustChangePassword, 403 PASSWORD_CHANGE_REQUIRED elsewhere); 200. "
+                    + "Own account: 400 SELF_PASSWORD_RESET (use change password). INACTIVE user: 409 USER_INACTIVE; a LOCKED user stays LOCKED.")
+    @ApiResponses({
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "TEMPORARY: the new password, shown once"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "202", description = "EMAIL: the link was sent"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "SELF_PASSWORD_RESET or validation", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "User not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "USER_INACTIVE or MAIL_NOT_CONFIGURED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ResponseEntity<ApiResponse<com.fruitmachine.backend.auth.dto.AdminPasswordResetResponse>> resetPassword(
+            @PathVariable @Parameter(description = "Account UUID.") UUID id, @Valid @RequestBody com.fruitmachine.backend.auth.dto.AdminPasswordResetRequest request) {
+        var result = passwordResets.adminReset(id, request);
+        var status = result.method() == com.fruitmachine.backend.auth.dto.AdminPasswordResetRequest.Method.EMAIL
+                ? org.springframework.http.HttpStatus.ACCEPTED : org.springframework.http.HttpStatus.OK;
+        return ResponseEntity.status(status).header("Cache-Control", "no-store").body(ApiResponse.success("Password reset", result));
     }
 
     private ResponseEntity<ApiResponse<UserResponse>> success(String message, UserResponse user) {

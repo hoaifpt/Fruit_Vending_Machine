@@ -40,6 +40,10 @@ public class PasswordResetToken {
     @Column(name = "invalidated_at", columnDefinition = "timestamptz")
     private Instant invalidatedAt;
 
+    /** Issue #160: the Administrator who sent the link; null = the user's own forgot-password request. */
+    @Column(name = "issued_by", updatable = false)
+    private UUID issuedBy;
+
     @Column(name = "requested_ip", length = 45, updatable = false)
     private String requestedIp;
 

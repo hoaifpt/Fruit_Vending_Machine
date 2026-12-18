@@ -1,3 +1,15 @@
+# Chat handoff - Issue #160, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/160 (B3, B2b, BE-8). Branch feature/160-login-limits-admin-reset from origin/dev 9cbfa49.
+Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1108 tests, 1 failure: AzuriteMediaStorageTest.privateBlobsNeedASignedUrlThatExpires (1 s SAS; the Docker VM clock was 3 s behind the host), which passed 2 of 2 runs alone; every other test passed. api.yaml synced.
+Note: the login limits are per backend instance (memory); tests sharing a context reset LoginAttemptLimiter.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #158, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

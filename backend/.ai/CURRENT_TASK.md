@@ -1,24 +1,20 @@
-# Issue #158 — [BE] One Incident Work Order with Column Tasks per Problem, Damaged Bowls without Prior Inspection, Orphan Reservations, Alert Work Order Type
+# Issue #160 — [BE] Login Attempt Limits, Administrator Password Reset, Phone Format
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/158
-Branch: feature/158-incident-work-orders (from origin/dev 8f99795), in the backend folder. Backend only.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/160
+Branch: feature/160-login-limits-admin-reset (from origin/dev 9cbfa49), in the backend folder. Backend only.
 
 ## Scope delivered
-- RUN-1: PublicReportService.attachOrderReport: task from the report (PAID_NOT_RECEIVED + DISPENSE_FAILED bowl of the order → REMOVE_JAMMED,
-  SPOILED_FRUIT → REMOVE_DAMAGED, else none) on the order's slot; WorkOrderService.openIncidentFor (unfinished INCIDENT, source ALERT or
-  CUSTOMER_REPORT, OPEN task on the slot or linked to the order's DISPENSE_FAILED alert via dispense_commands) → join (note "Phản ánh … của đơn …",
-  task added, no new-work notice) else createBySystem + task. openForMachineStoppingAlert also joins a report work order with an OPEN task on the
-  alert's slot. Read side: WorkOrderResponse.linkedReports (issue #74) already lists the reports.
-- RUN-11: WorkOrderTask.damagedBowls() replaces awaitsInspection: no INSPECTION_REQUIRED (gates, allowedOperations, blockedReason, result);
-  expected = inspection, else sensor sum of CLOSE_LOWER / CLOSE_ALL under the work order, else null. Note required → field code REQUIRED.
-  ErrorCode INSPECTION_REQUIRED kept (deprecated).
-- BE-3: /result of EMPTY_COLUMN and BATCH_BLOCKED takes DISPENSE_FAILED bowls and orphan RESERVED bowls (InventoryItemRepository
-  .findOrphanReservedIds) first, allocation released, reasons DISPENSE_FAILED / ORPHAN_RESERVATION; expectedCount of EMPTY_COLUMN includes them.
-  OrderReservationService.release no longer throws on a bowl that left RESERVED (the order stayed PENDING_PAYMENT and every sweep failed).
-  OrderExpiryService.sweepOrphans (run by OrderExpiryScheduler): CANCELLED → AVAILABLE, other finished / none → DISPENSE_FAILED. V52 data fix.
-- BE-4: createFromAlert default type: HIGH/LOW_TEMPERATURE, DISPENSE_FAILED, HARDWARE_FAULT → INCIDENT.
-- Tests: CustomerReportIntegrationTest (RUN-1), WorkOrderTaskIntegrationTest (RUN-11, BE-3, BE-4), OrderCancelExpiryIntegrationTest (release fix,
-  sweeper), OrphanReservationMigrationTest (V52); migration counts for V52.
+- V53: users.must_change_password, password_reset_tokens.issued_by (DATABASE.md §56).
+- B3: LoginAttemptLimiter (in memory; a key reaching its limit is blocked one window from that failure), app.auth.login-limit (5 per email,
+  20 per IP, PT15M). AuthService.login: blocked → 429 TOO_MANY_ATTEMPTS + Retry-After before the password check; failure → LOGIN_FAILED
+  (+ TOO_MANY_ATTEMPTS once when the email limit is reached), WARN with a hash; success clears the email window. Never LOCKED.
+- B2b: POST /api/v1/users/{id}/reset-password (USER_WRITE) → PasswordResetService.adminReset: SELF_PASSWORD_RESET 400, USER_INACTIVE 409,
+  MAIL_NOT_CONFIGURED 409; sessions revoked (SESSION_REVOKED rows), open links invalidated, email window cleared, audit USER_PASSWORD_RESET.
+  EMAIL: 24-hour link (issued_by), mail ADMIN_RESET_LINK, 202. TEMPORARY: 16 characters without look-alikes, must_change_password, mail
+  ADMIN_TEMPORARY (no password), 200 once. JwtAuthenticationFilter: must change → 403 PASSWORD_CHANGE_REQUIRED except GET /auth/me,
+  POST change-password / logout / refresh. LoginResponse and CurrentUserResponse + mustChangePassword; change-password and reset by link clear it.
+- BE-8: UserService.phone: spaces / dots / dashes removed, ^(0|\+84)\d{9,10}$ else 400 phone PATTERN; stored normalised.
+- Tests: LoginLimitIntegrationTest, AdminPasswordResetIntegrationTest; path lists, /auth/me fields, migration counts.
 
 ## Status and verification
 See HANDOFF.md.

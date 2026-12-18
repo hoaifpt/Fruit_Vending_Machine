@@ -8,7 +8,8 @@ import java.util.UUID;
  * password changed. toString never shows the address or the token.
  */
 public record PasswordMailEvent(Kind kind, UUID userId, String email, String token, Instant at) {
-    public enum Kind { RESET_LINK, CHANGED }
+    /** Issue #160: ADMIN_RESET_LINK (24-hour link sent by an Administrator), ADMIN_TEMPORARY (a temporary password was set; never in the mail). */
+    public enum Kind { RESET_LINK, CHANGED, ADMIN_RESET_LINK, ADMIN_TEMPORARY }
 
     @Override
     public String toString() {

@@ -67,6 +67,13 @@ management:
       enabled: false
 
 app:
+  # Issue #160 (B3): failed logins per email (unknown emails too) and per client address within the window; reaching the limit blocks
+  # for one window (429 TOO_MANY_ATTEMPTS + Retry-After). In memory, one backend instance; accounts are never LOCKED by it.
+  auth:
+    login-limit:
+      email-attempts: ${LOGIN_LIMIT_EMAIL_ATTEMPTS:5}
+      ip-attempts: ${LOGIN_LIMIT_IP_ATTEMPTS:20}
+      window: ${LOGIN_LIMIT_WINDOW:PT15M}
   password-reset:
     url: ${PASSWORD_RESET_URL:}
     lifetime: PT15M

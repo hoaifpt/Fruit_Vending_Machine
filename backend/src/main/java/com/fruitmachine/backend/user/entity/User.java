@@ -41,6 +41,10 @@ public class User extends UpdatedEntity {
     @Column(name = "status", length = 16, nullable = false)
     private UserStatus status = UserStatus.ACTIVE;
 
+    /** Issue #160: a temporary password set by an Administrator; only change-password (and me, logout, refresh) until it is changed. */
+    @Column(name = "must_change_password", nullable = false)
+    private boolean mustChangePassword;
+
     @OneToMany(mappedBy = "user", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<UserRole> roleMemberships = new HashSet<>();

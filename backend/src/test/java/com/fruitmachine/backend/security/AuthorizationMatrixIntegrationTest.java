@@ -39,6 +39,8 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * checklists (#82, WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
     static final Set<String> NEW_OPERATIONS = Set.of(
+            // Issue #160: an Administrator resets another user's password (USER_WRITE).
+            "POST /api/v1/users/{id}/reset-password",
             // Issue #124 (V43): the Administrator's coordination work; Staff gets 403.
             "GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/acknowledge", "POST /api/v1/alerts/{id}/resolve",
             "GET /api/v1/customer-reports", "GET /api/v1/customer-reports/{id}", "GET /api/v1/customer-reports/{id}/photos/{photoId}",

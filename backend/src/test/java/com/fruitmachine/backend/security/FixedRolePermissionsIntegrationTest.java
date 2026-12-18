@@ -48,7 +48,9 @@ class FixedRolePermissionsIntegrationTest extends AbstractCoreIntegrationTest {
             assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
             var me = json.readTree(response.getContentAsString()).path("data");
             var row = jdbc.queryForMap("SELECT email, full_name FROM users WHERE id = ?", account.getValue().id());
-            assertThat(me.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "email", "fullName", "roles", "permissions");
+            assertThat(me.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "email", "fullName", "roles", "permissions", "mustChangePassword");
+            // Issue #160.
+            assertThat(me.path("mustChangePassword").asBoolean()).isFalse();
             assertThat(me.path("id").asText()).isEqualTo(account.getValue().id().toString());
             assertThat(me.path("email").asText()).isEqualTo(row.get("email"));
             assertThat(me.path("fullName").asText()).isEqualTo(row.get("full_name"));
