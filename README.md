@@ -273,6 +273,12 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Máy mất kết nối không nhận đơn — Issue #151
+
+- Máy bán khi ACTIVE **và** đang kết nối (ONLINE, hoặc WARNING: trễ một heartbeat). OFFLINE (Last Will, im lặng quá 180 s) hay chưa từng
+  kết nối → catalog `acceptingOrders=false`, `reason: OFFLINE`, không sản phẩm; đặt hàng → 409 `MACHINE_OFFLINE`, không giữ tô, không QR.
+- MAINTENANCE / INACTIVE → `reason` tương ứng, đặt hàng → 409 `MACHINE_NOT_ACCEPTING_ORDERS`. Có heartbeat lại là bán tiếp.
+
 ## Mã lỗi ổn định — Issue #147
 
 - Mọi lỗi có `code` ổn định (enum `ErrorCode`, liệt kê trong `api.yaml`), `params` để dựng câu, `fieldErrors` là danh sách có mã riêng.

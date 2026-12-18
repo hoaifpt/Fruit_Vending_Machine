@@ -1,3 +1,15 @@
+# Chat handoff - Issue #151, 2026-12-17
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/151, offline machine takes no orders. Branch feature/151-offline-machine-no-orders
+from origin/dev 272eb59. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-18: 1089 tests, 0 failures. api.yaml synced (kiosk catalog and orders, KioskCatalogResponse, SaleBlockReason, ErrorCode).
+Test note: order / payment tests sell only from a connected machine now; AbstractOrderIntegrationTest.heartbeat stands in for the firmware.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #147, 2026-12-15
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

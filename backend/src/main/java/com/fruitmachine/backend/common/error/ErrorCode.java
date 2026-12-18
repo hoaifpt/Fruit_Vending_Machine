@@ -70,7 +70,8 @@ public enum ErrorCode {
 
     // ---- Machines, slots and kiosks ----
     MACHINE_INACTIVE("The machine is INACTIVE."),
-    MACHINE_OFFLINE("The machine is not online."),
+    MACHINE_OFFLINE("The machine is not online (params.machineCode for a refused order)."),
+    MACHINE_NOT_ACCEPTING_ORDERS("The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason)."),
     MACHINE_NOT_IN_MAINTENANCE("The operation needs the machine in MAINTENANCE."),
     MACHINE_HAS_ACTIVE_ORDERS("A customer order is still open on the machine."),
     MACHINE_COMMAND_IN_PROGRESS("Another maintenance command of the machine is not finished."),
