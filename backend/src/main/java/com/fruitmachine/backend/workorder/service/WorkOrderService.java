@@ -206,10 +206,20 @@ public class WorkOrderService {
     @Transactional
     public WorkOrder createBySystem(WorkOrderType type, WorkOrderSource source, UUID machineId, String title, String description,
             WorkOrderPriority priority, Instant dueAt, List<UUID> alertIds) {
+        return createBySystem(type, source, machineId, title, description, priority, dueAt, alertIds, true);
+    }
+
+    /**
+     * @param announce Issue #162: false when the caller's own notification (the alert, the customer report) names the work order, so one event
+     *                 rings the bell once (no WORK_ORDER_SYSTEM_CREATED)
+     */
+    @Transactional
+    public WorkOrder createBySystem(WorkOrderType type, WorkOrderSource source, UUID machineId, String title, String description,
+            WorkOrderPriority priority, Instant dueAt, List<UUID> alertIds, boolean announce) {
         if (source == WorkOrderSource.MANUAL) throw new IllegalArgumentException("System work orders are not MANUAL");
         if (source == WorkOrderSource.SCHEDULE) throw new IllegalArgumentException("SCHEDULE work orders come from a maintenance plan (createScheduled)");
         machines.findById(machineId).orElseThrow(() -> new ResourceNotFoundException("Machine not found"));
-        WorkOrder order = newWorkOrder(type, source, machineId, title, description, priority, dueAt, null, null);
+        WorkOrder order = newWorkOrder(type, source, machineId, title, description, priority, dueAt, null, null, w -> { }, announce);
         for (UUID alertId : alertIds == null ? List.<UUID>of() : alertIds) {
             Alert alert = alerts.findForUpdateById(alertId).orElseThrow(() -> new ResourceNotFoundException("Alert not found"));
             if (!alert.getMachine().getId().equals(machineId)) throw new BadRequestException("Alert belongs to another machine");
@@ -286,8 +296,9 @@ public class WorkOrderService {
             log.info("Alert {} linked to open work order {} of machine {}", alertId, order.getCode(), machineId);
             return Optional.of(order);
         }
+        // Issue #162: the alert's notification names this work order (no separate "new work" notification).
         return Optional.of(createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.ALERT, machineId, truncate(alert.getTitle(), 200),
-                alert.getMessage(), WorkOrderPriority.of(alert.getSeverity()), null, List.of(alertId)));
+                alert.getMessage(), WorkOrderPriority.of(alert.getSeverity()), null, List.of(alertId), false));
     }
 
     /**
@@ -312,6 +323,12 @@ public class WorkOrderService {
 
     private WorkOrder newWorkOrder(WorkOrderType type, WorkOrderSource source, UUID machineId, String title, String description,
             WorkOrderPriority priority, Instant dueAt, User creator, User assignee, java.util.function.Consumer<WorkOrder> customize) {
+        return newWorkOrder(type, source, machineId, title, description, priority, dueAt, creator, assignee, customize, true);
+    }
+
+    /** @param announce Issue #162: false when the event that created it (an alert, a customer report) is notified itself, with the work order. */
+    private WorkOrder newWorkOrder(WorkOrderType type, WorkOrderSource source, UUID machineId, String title, String description,
+            WorkOrderPriority priority, Instant dueAt, User creator, User assignee, java.util.function.Consumer<WorkOrder> customize, boolean announce) {
         if (title == null || title.isBlank()) throw new BadRequestException("title is required");
         var order = new WorkOrder();
         order.setCode(newCode());
@@ -333,7 +350,7 @@ public class WorkOrderService {
         if (dueAt != null) details.put("dueAt", dueAt.toString());
         record(order, WorkOrderEventType.CREATED, null, order.getStatus(), creator, null, details);
         if (assignee != null) notice(order, WorkOrderNotice.Kind.ASSIGNED, creator);
-        else if (creator == null) notice(order, WorkOrderNotice.Kind.SYSTEM_CREATED, null);
+        else if (creator == null && announce) notice(order, WorkOrderNotice.Kind.SYSTEM_CREATED, null);
         log.info("Work order {} ({}, {}) created for machine {}", order.getCode(), type, source, machineId);
         return order;
     }

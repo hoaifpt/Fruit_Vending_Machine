@@ -18897,6 +18897,12 @@ components:
           "type": "string"
           "format": "date-time"
           "description": "Instant of the change, UTC."
+        "targetLabel":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162: the record in words: WorkOrder → code, Machine → code, Product → sku · name, ProductBatch → batch code, CustomerReport → code, User → full name (email), Alert → title · machine code, Payment / Order → order code, MaintenancePlan → title, WorkOrderTask / RestockLine → work order code · slot, MaintenanceCommand / DispenseCommand → command code; null when deleted or unknown (entityId still says which)."
+          "example": "WO-20261216-SRCW"
       "required":
         - "action"
         - "actor"
@@ -19050,6 +19056,16 @@ components:
             - "null"
           "description": "Email of the user who resolved it, \"system\" when the condition cleared by itself; null while unresolved."
           "example": "system"
+        "acknowledgedByName":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162: full name of who acknowledged it; null if not acknowledged."
+        "resolvedByName":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162: full name of who resolved it; null while unresolved and when the system resolved it."
         "resolutionNote":
           "type":
             - "string"
@@ -19245,6 +19261,44 @@ components:
             - "null"
           "description": "Issue #106: web page to open, for the reader's role: holders of WORK_ORDER_MANAGE get the Admin page, others the Staff page. null when that role has no page for it (then only mark it read)."
           "example": "/admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11"
+        "workOrderCode":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162: the linked work order now (null without one)."
+          "example": "WO-20261216-SRCW"
+        "workOrderType":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162."
+          "enum":
+            - "RESTOCK"
+            - "MAINTENANCE"
+            - "INCIDENT"
+        "workOrderTitle":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162."
+        "workOrderStatus":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162."
+          "enum":
+            - "OPEN"
+            - "ASSIGNED"
+            - "ACCEPTED"
+            - "IN_PROGRESS"
+            - "PENDING_REVIEW"
+            - "DONE"
+            - "CANCELLED"
+        "assigneeName":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #162: who has the work order now; null when unassigned."
       "required":
         - "createdAt"
         - "id"
@@ -23037,7 +23091,7 @@ components:
             - "string"
             - "null"
           "description": "Optional instructions for the Staff. Blank means none."
-          "example": "Lấy 2 tô hết hạn ở đáy cột"
+          "example": "Lấy 2 hộp hết hạn ở đáy cột"
           "maxLength": 500
           "minLength": 0
       "required":
@@ -24333,7 +24387,7 @@ components:
           "minimum": 0
         "note":
           "type": "string"
-          "example": "2 tô nứt nắp"
+          "example": "2 hộp nứt nắp"
           "maxLength": 500
           "minLength": 0
       "required":

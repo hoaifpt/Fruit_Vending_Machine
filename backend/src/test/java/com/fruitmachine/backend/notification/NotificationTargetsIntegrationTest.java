@@ -221,11 +221,13 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         machineReports(serving, DispenseService.EVENT_COMPLETED);
         assertThat(only(admin, NotificationType.REFUND_CANDIDATE).path("targetId").asText()).isEqualTo(early.toString());
 
-        // CUSTOMER_REPORT: the customer of a completed order says nothing came out.
+        // CUSTOMER_REPORT: the customer of a completed order says nothing came out. Issue #162: the report's own notification names the amount;
+        // no separate REFUND_CANDIDATE for that payment.
         jdbc.update("DELETE FROM notifications");
         PlacedOrder reported = completedOrder();
         submitReport(reported, "Không nhận được hàng");
-        assertThat(only(admin, NotificationType.REFUND_CANDIDATE).path("targetId").asText()).isEqualTo(paymentId(referenceOf(reported.orderId())).toString());
+        assertThat(mine(admin, NotificationType.REFUND_CANDIDATE)).isEmpty();
+        assertThat(only(admin, NotificationType.CUSTOMER_REPORT).path("message").asText()).contains("có thể hoàn").contains("₫");
     }
 
     @Test
@@ -236,7 +238,10 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         UUID report = jdbc.queryForObject("SELECT id FROM customer_reports WHERE code = ?", UUID.class, first);
         var n = only(admin, NotificationType.CUSTOMER_REPORT);
         assertNotification(n, NotificationTargetType.CUSTOMER_REPORT, report, "/admin/customer-reports/" + report);
-        assertThat(n.path("title").asText()).isEqualTo("Khách báo không nhận hàng " + order.orderCode());
+        // Issue #162: what, where, the order and the work order handling it.
+        assertThat(n.path("title").asText()).startsWith("Khách báo đã thanh toán nhưng không nhận được hàng · máy " + machineCode(order.shop().machineId()));
+        assertThat(n.path("message").asText()).contains("Phản ánh " + first, order.orderCode(), "có thể hoàn", "Phiếu sự cố WO-");
+        assertThat(n.path("workOrderCode").asText()).startsWith("WO-");
         assertThat(mine(staff, NotificationType.CUSTOMER_REPORT)).isEmpty();
         String second = submitReport(order, "Vẫn chưa nhận được");
         assertThat(count("SELECT count(DISTINCT work_order_id) FROM customer_reports WHERE code IN (?, ?)", first, second)).isEqualTo(1);
@@ -273,7 +278,8 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         UUID low = raise(machine, slot, AlertType.LOW_STOCK, AlertSeverity.WARNING);
         var n = only(admin, NotificationType.ALERT);
         assertNotification(n, NotificationTargetType.ALERT, low, "/admin/tickets/new?machineId=" + machine + "&from=low-stock&alertId=" + low);
-        assertThat(n.path("title").asText()).isEqualTo("Ngăn A máy " + machineCode(machine) + " sắp hết hàng");
+        // Issue #162: an alert without low-stock numbers keeps its title, with where.
+        assertThat(n.path("title").asText()).isEqualTo("Tiêu đề LOW_STOCK · máy " + machineCode(machine) + ", ngăn A");
 
         var elsewhere = fixtures.staff(admin.token(), PASSWORD);
         WorkOrderFixtures.inProgress(jdbc, fixtures.machine(admin.token()), elsewhere.id());
@@ -285,7 +291,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertNotification(only(admin, NotificationType.ALERT), NotificationTargetType.ALERT, critical, "/admin/alerts/" + critical);
         var worker = only(staff, NotificationType.ALERT);
         assertNotification(worker, NotificationTargetType.ALERT, critical, "/admin/my-work/" + workOrder);
-        assertThat(worker.path("title").asText()).isEqualTo("Tiêu đề HIGH_TEMPERATURE");
+        assertThat(worker.path("title").asText()).isEqualTo("Tiêu đề HIGH_TEMPERATURE · máy " + machineCode(machine));
         assertThat(mine(elsewhere, NotificationType.ALERT)).as("working on another machine").isEmpty();
 
         // An Admin doing the work gets one notification, as a manager.
@@ -305,7 +311,13 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         String staffPath = "/admin/my-work/" + id, adminPath = "/admin/tickets/" + id;
         var assigned = only(staff, NotificationType.WORK_ORDER_ASSIGNED);
         assertNotification(assigned, NotificationTargetType.WORK_ORDER, id, staffPath);
-        assertThat(assigned.path("title").asText()).isEqualTo("Bạn được giao " + order.path("code").asText());
+        assertThat(assigned.path("title").asText()).isEqualTo("Bạn được giao phiếu bảo trì " + order.path("code").asText());
+        // Issue #162: the work order now.
+        assertThat(assigned.path("workOrderCode").asText()).isEqualTo(order.path("code").asText());
+        assertThat(assigned.path("workOrderType").asText()).isEqualTo("MAINTENANCE");
+        assertThat(assigned.path("workOrderTitle").asText()).isEqualTo("Bảo trì");
+        assertThat(assigned.path("workOrderStatus").asText()).isEqualTo("ASSIGNED");
+        assertThat(assigned.path("assigneeName").asText()).isEqualTo("Core test staff");
         assertThat(assigned.path("workOrderId").asText()).isEqualTo(id.toString());
 
         fixtures.api("PATCH", WORK_ORDERS + "/" + id, Map.of("title", "Bảo trì quạt", "version", order.path("version").asLong()), admin.token(), 200);
@@ -322,7 +334,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         act(order, "cancel", Map.of("reason", "Không cần"), admin);
         var cancelled = only(staff, NotificationType.WORK_ORDER_CANCELLED);
         assertNotification(cancelled, NotificationTargetType.WORK_ORDER, id, staffPath);
-        assertThat(cancelled.path("title").asText()).isEqualTo(order.path("code").asText() + " đã bị hủy");
+        assertThat(cancelled.path("title").asText()).isEqualTo("Đã hủy phiếu bảo trì " + order.path("code").asText());
         // The Admin who did all of it was never told, nor when they unassign themself.
         act(workOrder(machine, admin.id()), "unassign", Map.of(), admin);
         assertThat(count("SELECT count(*) FROM notifications WHERE user_id = ?", admin.id())).isZero();
@@ -338,14 +350,19 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         fixtures.accept(id, staff.token());
         var accepted = only(admin, NotificationType.WORK_ORDER_ACCEPTED);
         assertNotification(accepted, NotificationTargetType.WORK_ORDER, id, adminPath);
-        assertThat(accepted.path("title").asText()).isEqualTo("Core test staff đã nhận " + order.path("code").asText());
+        assertThat(accepted.path("title").asText()).isEqualTo("Core test staff đã nhận phiếu bảo trì " + order.path("code").asText());
+        assertThat(accepted.path("message").asText()).startsWith("Máy " + machineCode(machine) + ", hạn ").endsWith(": Bảo trì");
         assertThat(mine(boss, NotificationType.WORK_ORDER_ACCEPTED)).as("the creator only").isEmpty();
         fixtures.checkIn(id, staff.token(), 200);
         fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "REFILL"), admin.token(), 201);
         assertNotification(only(staff, NotificationType.WORK_ORDER_TASK_ADDED), NotificationTargetType.WORK_ORDER, id, staffPath);
         jdbc.update("UPDATE work_order_tasks SET status = 'DONE', done_at = now() WHERE work_order_id = ?", id);
         fixtures.finishWork(id, "Xong", staff.token());
-        assertNotification(only(admin, NotificationType.WORK_ORDER_DONE), NotificationTargetType.WORK_ORDER, id, adminPath);
+        var done = only(admin, NotificationType.WORK_ORDER_DONE);
+        assertNotification(done, NotificationTargetType.WORK_ORDER, id, adminPath);
+        // Issue #162: "{type} hoàn tất: {title}", "{WO} · máy {machine} · {assignee}. Ghi chú: {note}".
+        assertThat(done.path("title").asText()).isEqualTo("Bảo trì hoàn tất: Bảo trì");
+        assertThat(done.path("message").asText()).isEqualTo(order.path("code").asText() + " · máy " + machineCode(machine) + " · Core test staff. Ghi chú: Xong");
         assertNotification(only(boss, NotificationType.WORK_ORDER_DONE), NotificationTargetType.WORK_ORDER, id, adminPath);
         assertThat(mine(staff, NotificationType.WORK_ORDER_DONE)).as("their own action").isEmpty();
 
@@ -355,7 +372,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         for (var manager : List.of(admin, boss)) {
             var n = only(manager, NotificationType.WORK_ORDER_DECLINED);
             assertNotification(n, NotificationTargetType.WORK_ORDER, id(declined), "/admin/tickets/" + id(declined));
-            assertThat(n.path("title").asText()).isEqualTo("Core test staff từ chối " + declined.path("code").asText());
+            assertThat(n.path("title").asText()).isEqualTo("Core test staff từ chối phiếu bảo trì " + declined.path("code").asText());
             assertThat(n.path("message").asText()).contains("Xe hỏng");
         }
         assertThat(mine(staff, NotificationType.WORK_ORDER_DECLINED)).isEmpty();
@@ -510,5 +527,121 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(two.path("totalElements").asLong()).isEqualTo(2);
         assertThat(two.path("content").findValuesAsText("type")).containsExactlyInAnyOrder("SYSTEM", "ALERT");
         fixtures.response("GET", me + "?type=NOPE", null, staff.token(), 400);
+    }
+
+    // ---- issue #162: one notification per event, in clear Vietnamese ----
+
+    /** Upper-case codes outside identifiers (WO-…, ORD-…, TEST-…), and the word "tô". */
+    static final java.util.regex.Pattern CODE = java.util.regex.Pattern.compile("(?<![\\w-])[A-Z][A-Z_]{3,}(?![\\w-])");
+    static final java.util.regex.Pattern TO = java.util.regex.Pattern.compile("(?<![\\p{L}])tô(?![\\p{L}])", java.util.regex.Pattern.CASE_INSENSITIVE);
+
+    static void assertVietnamese(String what, String text) {
+        if (text == null) return;
+        // The customer's own words are theirs.
+        String ours = text.contains("\nKhách ghi: ") ? text.substring(0, text.indexOf("\nKhách ghi: ")) : text;
+        assertThat(CODE.matcher(ours).find()).as("%s has a code: %s", what, ours).isFalse();
+        assertThat(TO.matcher(ours).find()).as("%s says tô: %s", what, ours).isFalse();
+    }
+
+    @Test
+    void aDispenseFailureRingsOnceWithItsWorkOrderAndEveryTextIsVietnamese() throws Exception {
+        PlacedOrder order = failedOrder();
+        UUID workOrder = jdbc.queryForObject("SELECT id FROM work_orders WHERE machine_id = ?", UUID.class, order.shop().machineId());
+        String woCode = jdbc.queryForObject("SELECT code FROM work_orders WHERE id = ?", String.class, workOrder);
+        var alert = only(admin, NotificationType.ALERT);
+        assertThat(alert.path("workOrderId").asText()).isEqualTo(workOrder.toString());
+        assertThat(alert.path("workOrderCode").asText()).isEqualTo(woCode);
+        assertThat(alert.path("title").asText()).isEqualTo("Nhả hàng thất bại · máy " + machineCode(order.shop().machineId()) + ", ngăn A");
+        assertThat(alert.path("message").asText()).startsWith("Đơn " + order.orderCode() + " ").contains("₫. Đã tạo phiếu sự cố " + woCode + ", chưa giao.");
+        assertThat(mine(admin, NotificationType.WORK_ORDER_SYSTEM_CREATED)).as("the alert names the work order").isEmpty();
+        // Nobody reported it: the refund candidate is still told, once.
+        only(admin, NotificationType.REFUND_CANDIDATE);
+
+        // A report on that order joins the work order and rings once more (its own event), nothing else.
+        submitReport(order, "Không nhận được hàng");
+        only(admin, NotificationType.CUSTOMER_REPORT);
+        assertThat(mine(admin, NotificationType.WORK_ORDER_SYSTEM_CREATED)).isEmpty();
+        assertThat(mine(admin, NotificationType.REFUND_CANDIDATE)).hasSize(1);
+
+        // Every text produced here: notifications, alerts, work orders.
+        for (var row : jdbc.queryForList("SELECT title, message FROM notifications")) {
+            assertVietnamese("notification title", (String) row.get("title"));
+            assertVietnamese("notification message", (String) row.get("message"));
+        }
+        for (var row : jdbc.queryForList("SELECT title, message FROM alerts WHERE machine_id = ?", order.shop().machineId())) {
+            assertVietnamese("alert title", (String) row.get("title"));
+            assertVietnamese("alert message", (String) row.get("message"));
+        }
+        for (var row : jdbc.queryForList("SELECT title, description FROM work_orders WHERE machine_id = ?", order.shop().machineId())) {
+            assertVietnamese("work order title", (String) row.get("title"));
+            assertVietnamese("work order description", (String) row.get("description"));
+        }
+        for (String note : jdbc.queryForList("SELECT note FROM work_order_events WHERE work_order_id = ? AND type = 'NOTE'", String.class, workOrder))
+            assertVietnamese("work order note", note);
+    }
+
+    @Test
+    void aWorkOrderTheSystemCreatesForAnotherReasonIsStillAnnounced() throws Exception {
+        // E.g. a batch recall (check-batch): no alert or report notification names it.
+        UUID machine = fixtures.machine(admin.token());
+        var system = transactions.execute(s -> workOrderService.createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.CUSTOMER_REPORT, machine,
+                "Thu hồi lô", null, WorkOrderPriority.HIGH, null, List.of()));
+        var n = only(admin, NotificationType.WORK_ORDER_SYSTEM_CREATED);
+        assertThat(n.path("title").asText()).isEqualTo("Có phiếu bảo trì mới " + system.getCode() + " chưa giao");
+        assertVietnamese("system notification", n.path("title").asText() + " " + n.path("message").asText());
+    }
+
+    @Test
+    void lowStockCountsTheBowlsLeftToSellWhateverTheHeadAndAlertAndNotificationAgree() throws Exception {
+        Shop shop = shop(4);
+        jdbc.update("UPDATE machine_slots SET low_stock_threshold = 2 WHERE id = ?", shop.slotId());
+        jdbc.update("UPDATE machines SET last_seen_at = ? WHERE id = ?", java.sql.Timestamp.from(clock.instant()), shop.machineId());
+        List<UUID> bowls = jdbc.queryForList("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id", UUID.class, shop.slotId());
+        // A jam: the head bowl is stuck, three bowls are behind it.
+        jdbc.update("UPDATE inventory_items SET status = 'DISPENSE_FAILED' WHERE id = ?", bowls.get(0));
+        healthChecks.checkMachine(shop.machineId(), clock.instant());
+        assertThat(count("SELECT count(*) FROM alerts WHERE slot_id = ? AND type = 'LOW_STOCK'", shop.slotId())).as("a jam is not low stock").isZero();
+        // A reservation does not lower it.
+        jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(1));
+        healthChecks.checkMachine(shop.machineId(), clock.instant());
+        assertThat(count("SELECT count(*) FROM alerts WHERE slot_id = ? AND type = 'LOW_STOCK'", shop.slotId())).as("reserved, not sold").isZero();
+        // Sold down to two.
+        jdbc.update("UPDATE inventory_items SET status = 'SOLD', sold_at = loaded_at, reserved_at = NULL WHERE id = ?", bowls.get(1));
+        healthChecks.checkMachine(shop.machineId(), clock.instant());
+        var details = json.readTree(jdbc.queryForObject("SELECT details::text FROM alerts WHERE slot_id = ? AND type = 'LOW_STOCK'", String.class, shop.slotId()));
+        assertThat(details.path("sellable").asLong()).isEqualTo(2);
+        var n = only(admin, NotificationType.ALERT);
+        assertThat(n.path("title").asText()).isEqualTo("Ngăn A sắp hết " + details.path("productName").asText() + " · máy " + machineCode(shop.machineId()));
+        assertThat(n.path("message").asText()).startsWith("Còn 2/" + details.path("refillTarget").asInt() + " hộp bán được");
+    }
+
+    @Test
+    void alertsShowNamesAndAuditRowsShowLabels() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        UUID alert = raise(machine, null, AlertType.LOW_TEMPERATURE, AlertSeverity.WARNING);
+        fixtures.api("POST", "/api/v1/alerts/" + alert + "/acknowledge", null, admin.token(), 200);
+        var resolved = fixtures.api("POST", "/api/v1/alerts/" + alert + "/resolve", Map.of("note", "Đã kiểm tra"), admin.token(), 200);
+        String adminName = jdbc.queryForObject("SELECT full_name FROM users WHERE id = ?", String.class, admin.id());
+        assertThat(resolved.path("acknowledgedByName").asText()).isEqualTo(adminName);
+        assertThat(resolved.path("resolvedByName").asText()).isEqualTo(adminName);
+        // Resolved by the system: no name.
+        UUID cleared = raise(machine, null, AlertType.HIGH_TEMPERATURE, AlertSeverity.WARNING);
+        transactions.executeWithoutResult(s -> alertService.autoResolve(jdbc.queryForObject("SELECT dedupe_key FROM alerts WHERE id = ?", String.class, cleared),
+                clock.instant().truncatedTo(ChronoUnit.MICROS)));
+        var system = fixtures.api("GET", "/api/v1/alerts/" + cleared, null, admin.token(), 200);
+        assertThat(system.path("resolvedBy").asText()).isEqualTo("system");
+        assertThat(system.path("resolvedByName").isNull()).isTrue();
+
+        // Audit rows name their target.
+        var order = workOrder(machine, staff.id());
+        var page = fixtures.api("GET", "/api/v1/audit-logs?entityId=" + id(order), null, admin.token(), 200).path("content");
+        assertThat(page).isNotEmpty().allSatisfy(row -> assertThat(row.path("targetLabel").asText()).isEqualTo(order.path("code").asText()));
+        var alertRows = fixtures.api("GET", "/api/v1/audit-logs?entityId=" + alert, null, admin.token(), 200).path("content");
+        assertThat(alertRows).isNotEmpty().allSatisfy(row -> assertThat(row.path("targetLabel").asText()).endsWith(" · " + machineCode(machine)));
+        String code = machineCode(machine);
+        UUID product = createProduct("Nhãn kiểm toán", "10000");
+        var productRows = fixtures.api("GET", "/api/v1/audit-logs?entityId=" + product, null, admin.token(), 200).path("content");
+        assertThat(productRows).isNotEmpty().allSatisfy(row -> assertThat(row.path("targetLabel").asText()).endsWith(" · Nhãn kiểm toán"));
+        assertThat(code).isNotBlank();
     }
 }

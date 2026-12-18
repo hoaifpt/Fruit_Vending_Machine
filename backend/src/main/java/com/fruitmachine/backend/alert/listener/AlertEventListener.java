@@ -43,9 +43,12 @@ public class AlertEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void on(AlertRaisedEvent event) {
-        run("notifications for alert " + event.alertId(), () -> notifications.notifyAlert(event.alertId()));
-        // The machine stopped selling because of this alert: someone has to go to the machine, so it gets a work order now.
-        if (event.stopsMachine()) run("work order for alert " + event.alertId(), () -> workOrders.openForMachineStoppingAlert(event.alertId()));
+        // The machine stopped selling because of this alert: someone has to go to the machine, so it gets a work order now. Issue #162: first,
+        // so the alert's one notification names it (the work order is not announced separately).
+        java.util.concurrent.atomic.AtomicReference<java.util.UUID> workOrder = new java.util.concurrent.atomic.AtomicReference<>();
+        if (event.stopsMachine()) run("work order for alert " + event.alertId(),
+                () -> workOrders.openForMachineStoppingAlert(event.alertId()).ifPresent(order -> workOrder.set(order.getId())));
+        run("notifications for alert " + event.alertId(), () -> notifications.notifyAlert(event.alertId(), workOrder.get()));
     }
 
     private static void run(String what, Runnable action) {

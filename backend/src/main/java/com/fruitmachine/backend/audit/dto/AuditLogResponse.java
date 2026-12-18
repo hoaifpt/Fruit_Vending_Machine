@@ -19,4 +19,8 @@ public record AuditLogResponse(
         @Schema(description = "State before the change, as recorded; null when not recorded.", types = {"object", "null"}) JsonNode oldValue,
         @Schema(description = "State after the change, as recorded; null when not recorded.", types = {"object", "null"}) JsonNode newValue,
         @Schema(description = "Client IP address when recorded; null otherwise.", types = {"string", "null"}) String ipAddress,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Instant of the change, UTC.") Instant createdAt) { }
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Instant of the change, UTC.") Instant createdAt,
+        @Schema(description = "Issue #162: the record in words: WorkOrder → code, Machine → code, Product → sku · name, ProductBatch → batch code, "
+                + "CustomerReport → code, User → full name (email), Alert → title · machine code, Payment / Order → order code, MaintenancePlan → title, "
+                + "WorkOrderTask / RestockLine → work order code · slot, MaintenanceCommand / DispenseCommand → command code; null when deleted or unknown "
+                + "(entityId still says which).", types = {"string", "null"}, example = "WO-20261216-SRCW") String targetLabel) { }

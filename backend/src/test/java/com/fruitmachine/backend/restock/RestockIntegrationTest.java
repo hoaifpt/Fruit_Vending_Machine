@@ -368,7 +368,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         var missing = fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409);
         assertThat(conflictCode(missing)).isEqualTo("RESTOCK_VARIANCE_REASON_REQUIRED");
         assertThat(missing.path("message").asText()).contains(lineA.path("id").asText()).doesNotContain(lineB.path("id").asText());
-        var variance = Map.of("resultNote", "Đã nạp", "lineVariances", List.of(Map.of("lineId", lineA.path("id").asText(), "reason", "Lô mới chỉ đủ 5 tô")));
+        var variance = Map.of("resultNote", "Đã nạp", "lineVariances", List.of(Map.of("lineId", lineA.path("id").asText(), "reason", "Lô mới chỉ đủ 5 hộp")));
         jdbc.update("UPDATE machine_slots SET upper_open = TRUE, gates_opened_at = now() WHERE id = ?", rig.b());
         assertThat(conflictCode(fixtures.checkOut(woId, variance, staff.token(), 409))).isEqualTo("COLUMN_OPEN");
         jdbc.update("UPDATE machine_slots SET upper_open = FALSE, gates_opened_at = NULL WHERE id = ?", rig.b());
@@ -376,7 +376,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("restockSummary").path("varianceLines").asInt()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT variance_reason FROM restock_lines WHERE id = ?", String.class, UUID.fromString(lineA.path("id").asText())))
-                .isEqualTo("Lô mới chỉ đủ 5 tô");
+                .isEqualTo("Lô mới chỉ đủ 5 hộp");
 
         // The CHECKED_OUT event carries the summary; the health check ran: LOW_STOCK of the refilled column B is resolved by the system.
         JsonNode completed = null;
@@ -635,7 +635,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID fresh = batch(rig.product(), 20, 5);
         var refused = fixtures.response("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 409);
         assertThat(conflictCode(refused)).isEqualTo("REMOVAL_RESULT_REQUIRED");
-        assertThat(refused.path("message").asText()).contains("ghi số tô đã lấy ra của ngăn A trước khi nạp");
+        assertThat(refused.path("message").asText()).contains("ghi số hộp đã lấy ra của ngăn A trước khi nạp");
         assertThat(refused.path("params").path("taskId").asText()).isEqualTo(empty.path("id").asText());
         fixtures.api("POST", wo(order, "tasks/" + empty.path("id").asText() + "/result"), Map.of("count", 6), staff.token(), 200);
         var loaded = fixtures.api("POST", loads(order, lineA), Map.of("batchId", fresh, "quantity", 6), staff.token(), 201);

@@ -107,7 +107,7 @@ public class RestockExecutionService {
                 && t.getStatus() == com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskStatus.OPEN && RestockRemovalPlanner.REMOVAL.contains(t.getType()))
                 .findFirst();
         if (removal.isPresent())
-            throw new ConflictException(REMOVAL_RESULT_REQUIRED + ": ghi số tô đã lấy ra của ngăn " + slot.getSlotCode() + " trước khi nạp",
+            throw new ConflictException(REMOVAL_RESULT_REQUIRED + ": ghi số hộp đã lấy ra của ngăn " + slot.getSlotCode() + " trước khi nạp",
                     java.util.Map.of("taskId", removal.get().getId().toString()));
         if (!Boolean.TRUE.equals(request.acknowledgeExpiryInversion())) {
             var blocking = queries.laterExpiring(slot.getId(), batch.getExpiresAt());

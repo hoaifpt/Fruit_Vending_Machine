@@ -354,8 +354,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         Instant due = ((java.sql.Timestamp) created.get("due_at")).toInstant();
         assertThat(Duration.between(before.plus(Duration.ofHours(24)), due).abs()).isLessThan(Duration.ofMinutes(1));
         assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=?", created.get("id"))).isZero();
-        // Issue #106: the new work order and the report itself.
-        assertThat(notifications(report)).isEqualTo(2);
+        // Issue #162: the report's one notification names the new work order (no separate "new work order").
+        assertThat(notifications(report)).isEqualTo(1);
 
     }
 
@@ -411,7 +411,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String third = submit(token, withoutContact(report("OTHER", null, "Bẩn")), 201).path("data").path("reportCode").asText();
         assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
         assertThat(column(third, "work_order_id")).isEqualTo(workOrder);
-        assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note=?", workOrder, "New customer report " + second)).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note=?", workOrder, "Phản ánh mới " + second)).isEqualTo(1);
         assertThat(notifications(second)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id=?", machine)).isEqualTo(1);
         // Work order detail lists the linked reports.

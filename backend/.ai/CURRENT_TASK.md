@@ -1,20 +1,23 @@
-# Issue #160 — [BE] Login Attempt Limits, Administrator Password Reset, Phone Format
+# Issue #162 — [BE] One Notification per Event in Clear Vietnamese, Correct Low-stock Alerts, Names and Labels
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/160
-Branch: feature/160-login-limits-admin-reset (from origin/dev 9cbfa49), in the backend folder. Backend only.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/162
+Branch: feature/162-notifications-labels (from origin/dev 58000d3), in the backend folder. Backend only. No migration.
 
 ## Scope delivered
-- V53: users.must_change_password, password_reset_tokens.issued_by (DATABASE.md §56).
-- B3: LoginAttemptLimiter (in memory; a key reaching its limit is blocked one window from that failure), app.auth.login-limit (5 per email,
-  20 per IP, PT15M). AuthService.login: blocked → 429 TOO_MANY_ATTEMPTS + Retry-After before the password check; failure → LOGIN_FAILED
-  (+ TOO_MANY_ATTEMPTS once when the email limit is reached), WARN with a hash; success clears the email window. Never LOCKED.
-- B2b: POST /api/v1/users/{id}/reset-password (USER_WRITE) → PasswordResetService.adminReset: SELF_PASSWORD_RESET 400, USER_INACTIVE 409,
-  MAIL_NOT_CONFIGURED 409; sessions revoked (SESSION_REVOKED rows), open links invalidated, email window cleared, audit USER_PASSWORD_RESET.
-  EMAIL: 24-hour link (issued_by), mail ADMIN_RESET_LINK, 202. TEMPORARY: 16 characters without look-alikes, must_change_password, mail
-  ADMIN_TEMPORARY (no password), 200 once. JwtAuthenticationFilter: must change → 403 PASSWORD_CHANGE_REQUIRED except GET /auth/me,
-  POST change-password / logout / refresh. LoginResponse and CurrentUserResponse + mustChangePassword; change-password and reset by link clear it.
-- BE-8: UserService.phone: spaces / dots / dashes removed, ^(0|\+84)\d{9,10}$ else 400 phone PATTERN; stored normalised.
-- Tests: LoginLimitIntegrationTest, AdminPasswordResetIntegrationTest; path lists, /auth/me fields, migration counts.
+- TB-1 one event: AlertEventListener opens / joins the work order first, then NotificationService.notifyAlert(alertId, workOrderId) (one
+  ALERT naming it). WorkOrderService.createBySystem(..., announce=false) for alert and customer report work orders (no SYSTEM_CREATED).
+  PublicReportService.announce: one CUSTOMER_REPORT with where, order, amount ("có thể hoàn"), work order. RefundCandidateNotifier skips orders
+  with a customer report. A machine-reported dispense failure still gets its REFUND_CANDIDATE (money event).
+- TB-1 texts: notification/text/NotificationTexts (type labels, fault and dispense reason labels, verdicts, money, time, where, work order
+  sentence). WorkOrderNotifier titles "{what} phiếu {type} {WO}", DONE "{type} hoàn tất: {title}". AlertTemplates: HARDWARE_FAULT titles from
+  the fault, dispense reasons in words, "hộp". "tô" → "hộp" in every runtime text.
+- TB-1 fields: NotificationResponse + workOrderCode, workOrderType, workOrderTitle, workOrderStatus, assigneeName (WorkOrderRepository
+  .findDetailsByIdIn, one query per page).
+- RUN-9: HealthCheckQueries.slots uses STOCK_LEFT (AVAILABLE + RESERVED, ACTIVE product, not expiring within the hold, not sale-blocked); the
+  dashboard keeps the head rule. LOW_STOCK notification text from the alert details.
+- RUN-3: report work order descriptions and notes Vietnamese (verdict in words), batch recall description.
+- BE-5: AlertResponse + acknowledgedByName, resolvedByName. BE-9: AuditLogResponse + targetLabel (one statement per entity type per page).
+- Tests: NotificationTargetsIntegrationTest (one notification per event, text scan, low stock, names, labels) and adapted texts elsewhere.
 
 ## Status and verification
 See HANDOFF.md.

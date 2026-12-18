@@ -268,7 +268,9 @@ public class AlertService {
         return new AlertResponse(alert.getId(), alert.getMachine().getId(), alert.getMachine().getCode(), alert.getSlotId(),
                 slot == null ? null : slot.getSlotCode(), alert.getType(), alert.getSeverity(), alert.getErrorCode(), alert.getTitle(),
                 alert.getMessage(), alert.getStatus(), alert.getTriggeredAt(), alert.getAcknowledgedAt(),
-                acknowledgedBy == null ? null : acknowledgedBy.getEmail(), alert.getResolvedAt(), resolver, alert.getResolutionNote(),
+                acknowledgedBy == null ? null : acknowledgedBy.getEmail(), alert.getResolvedAt(), resolver,
+                acknowledgedBy == null ? null : acknowledgedBy.getFullName(),
+                alert.getStatus() != AlertStatus.RESOLVED || resolvedBy == null ? null : resolvedBy.getFullName(), alert.getResolutionNote(),
                 workOrder == null ? null : workOrder.getWorkOrderId(), workOrder == null ? null : workOrder.getCode(), details(alert));
     }
 

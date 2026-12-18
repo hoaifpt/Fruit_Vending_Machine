@@ -31,6 +31,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class RefundCandidateNotifier {
     private final RefundQueryService queries;
     private final NotificationPublisher publisher;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -47,6 +48,8 @@ public class RefundCandidateNotifier {
     void check(UUID orderId) {
         try {
             if (!queries.mayHaveCandidates(orderId)) return;
+            // Issue #162: a customer report of the order already rang the bell (its notification names the amount).
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM customer_reports WHERE order_id = ?)", Boolean.class, orderId))) return;
             for (var candidate : queries.candidatesOfOrder(orderId)) {
                 publisher.write(NotificationRequest.of(NotificationType.REFUND_CANDIDATE,
                                 "Cần hoàn " + money(candidate.amount()) + " cho " + candidate.orderCode(),
@@ -69,6 +72,6 @@ public class RefundCandidateNotifier {
     }
 
     static String money(java.math.BigDecimal amount) {
-        return NumberFormat.getIntegerInstance(Locale.of("vi", "VN")).format(amount.setScale(0, RoundingMode.HALF_UP)) + " ₫";
+        return com.fruitmachine.backend.notification.text.NotificationTexts.money(amount);
     }
 }
