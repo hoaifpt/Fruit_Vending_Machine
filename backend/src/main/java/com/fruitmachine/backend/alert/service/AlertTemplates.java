@@ -26,7 +26,8 @@ public final class AlertTemplates {
             case PRODUCT_EXPIRING -> "Hàng sắp hết hạn";
             case PRODUCT_EXPIRED -> "Hàng đã hết hạn";
             case DISPENSE_FAILED -> "Nhả hàng thất bại";
-            case HARDWARE_FAULT -> "Lỗi phần cứng: " + errorCode;
+            // Issue #162: the fault itself, in Vietnamese (never the code).
+            case HARDWARE_FAULT -> com.fruitmachine.backend.notification.text.NotificationTexts.fault(errorCode);
         };
     }
 
@@ -50,19 +51,19 @@ public final class AlertTemplates {
         return plain.replace('.', ',');
     }
 
-    /** Issue #110, e.g. "Ngăn A máy FV-01 còn 2/10 tô Xoài cắt, đề xuất nạp 8 tô (lô L-1205, HSD 13/12)". */
+    /** Issue #110, e.g. "Ngăn A máy FV-01 còn 2/10 hộp Xoài cắt, đề xuất nạp 8 hộp (lô L-1205, HSD 13/12)". */
     public static String lowStock(String machineCode, long sellable, SlotSuggestion slot, ZoneId zone) {
         var product = slot.suggestedProduct();
         var text = new StringBuilder("Ngăn ").append(slot.slotCode()).append(" máy ").append(machineCode).append(" còn ").append(sellable).append('/')
-                .append(slot.refillTarget()).append(" tô").append(product == null ? "" : " " + product.name());
+                .append(slot.refillTarget()).append(" hộp").append(product == null ? "" : " " + product.name());
         if (slot.suggestedLoadQuantity() <= 0) return text.toString();
         text.append(slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD ? ", đề xuất xả ngăn rồi nạp " : ", đề xuất nạp ")
-                .append(slot.suggestedLoadQuantity()).append(" tô");
+                .append(slot.suggestedLoadQuantity()).append(" hộp");
         if (product == null) return text.toString();
         var batch = slot.suggestedBatch();
         if (batch == null) return text.append(" (không có lô còn hạn để nạp)").toString();
         return text.append(" (lô ").append(batch.code()).append(", HSD ").append(DAY.format(batch.expiresAt().atZone(zone)))
-                .append(slot.batchShort() ? ", chỉ còn " + batch.remaining() + " tô)" : ")").toString();
+                .append(slot.batchShort() ? ", chỉ còn " + batch.remaining() + " hộp)" : ")").toString();
     }
 
     public static String expiring(String machineCode, String slotCode, long bowls) {
@@ -74,11 +75,11 @@ public final class AlertTemplates {
     }
 
     public static String dispenseFailed(String machineCode, String slotCode, String commandCode, String reason, boolean bowlReturned) {
-        return "Máy " + machineCode + ", ngăn " + slotCode + ": lệnh " + commandCode + " thất bại (" + reason + "). "
+        return "Máy " + machineCode + ", ngăn " + slotCode + ": lệnh " + commandCode + " thất bại (" + com.fruitmachine.backend.notification.text.NotificationTexts.dispenseReason(reason) + "). "
                 + (bowlReturned ? "Hộp chưa rời máy và đã được trả lại." : "Không rõ hộp đã rơi chưa: kiểm tra ngăn, máy đã chuyển sang bảo trì.");
     }
 
     public static String hardwareFault(String machineCode, String errorCode, boolean maintenance) {
-        return "Máy " + machineCode + " báo lỗi " + errorCode + "." + (maintenance ? " Máy đã chuyển sang bảo trì." : "");
+        return "Máy " + machineCode + " báo: " + com.fruitmachine.backend.notification.text.NotificationTexts.fault(errorCode).toLowerCase(java.util.Locale.ROOT) + "." + (maintenance ? " Máy đã chuyển sang bảo trì." : "");
     }
 }

@@ -18,7 +18,7 @@ public record WorkOrderTaskInput(
                 + "no inspection needed.")
         MaintenanceReason reasonHint,
         @Size(max = 500) @Schema(types = {"string", "null"}, maxLength = 500, description = "Optional instructions for the Staff. Blank means none.",
-                example = "Lấy 2 tô hết hạn ở đáy cột") String instructions) {
+                example = "Lấy 2 hộp hết hạn ở đáy cột") String instructions) {
     public WorkOrderTaskInput {
         instructions = instructions == null || instructions.isBlank() ? null : instructions.strip();
     }

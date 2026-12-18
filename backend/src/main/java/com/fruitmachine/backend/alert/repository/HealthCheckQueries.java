@@ -27,7 +27,8 @@ public class HealthCheckQueries {
             Integer slotThreshold, Integer machineThreshold, Integer systemThreshold) { }
 
     public List<SlotCondition> slots(UUID machineId, Instant now, Instant holdDeadline, Instant expiringBy) {
-        return jdbc.query(slotSql("s.machine_id = ?"),
+        // Issue #162 (RUN-9): the low-stock count is every bowl still to be sold, whatever the head state.
+        return jdbc.query(withStockLeft(slotSql("s.machine_id = ?")),
                 (rs, row) -> new SlotCondition(rs.getObject(1, UUID.class), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getLong(5), rs.getLong(6),
                         rs.getObject(7, Integer.class), rs.getObject(8, Integer.class), rs.getObject(9, Integer.class)),
                 machineId, ts(holdDeadline), ts(holdDeadline), ts(now), ts(expiringBy), ts(now), machineId);
@@ -44,6 +45,25 @@ public class HealthCheckQueries {
                 (rs, row) -> new MachineSlotCondition(rs.getObject(4, UUID.class), rs.getObject(1, UUID.class), rs.getString(3), rs.getString(5),
                         rs.getLong(6), rs.getLong(7), rs.getLong(8), rs.getObject(9, Integer.class), rs.getObject(10, Integer.class), rs.getObject(11, Integer.class)),
                 ts(holdDeadline), ts(holdDeadline), ts(now), ts(expiringBy), ts(now));
+    }
+
+    /** The kiosk catalog rule (sellable behind a sellable head), the dashboard's count: replaced for the low-stock check. */
+    private static final java.util.regex.Pattern HEAD_SELLABLE = java.util.regex.Pattern.compile(
+            "\\(SELECT count\\(\\*\\) FROM phys x JOIN heads h.*?\\) AS sellable,", java.util.regex.Pattern.DOTALL);
+    /**
+     * Issue #162 (RUN-9): bowls of the column that can still be sold: AVAILABLE or RESERVED (reserved, not sold yet), of an ACTIVE product, not
+     * expired within the hold, not sale-blocked. A jam, open gates or maintenance do not lower it (they have their own alerts); a reservation
+     * does not either: the count drops when a bowl is sold, removed or expires. Same two parameters as the head rule.
+     */
+    private static final String STOCK_LEFT = "(SELECT count(*) FROM phys x JOIN products p ON p.id = x.product_id"
+            + " WHERE x.slot_id = s.id AND s.status = 'ACTIVE' AND p.status = 'ACTIVE' AND x.status IN ('AVAILABLE', 'RESERVED')"
+            + " AND x.expires_at > ? AND x.expires_at > ? AND NOT x.sale_blocked) AS sellable,";
+
+    /** Issue #162: the slot statement with the low-stock count instead of the head rule. */
+    private static String withStockLeft(String sql) {
+        var matcher = HEAD_SELLABLE.matcher(sql);
+        if (!matcher.find()) throw new IllegalStateException("sellable column not found");
+        return matcher.replaceFirst(java.util.regex.Matcher.quoteReplacement(STOCK_LEFT));
     }
 
     /** One text for both: {@code machines} selects the machines (with or without a parameter). */

@@ -49,6 +49,7 @@ public class NotificationService {
     private final AlertRepository alerts;
     private final WorkOrderRepository workOrders;
     private final Clock clock;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     /**
      * A new alert, called after it committed: to the ALERT_NOTIFY holders and, when it is CRITICAL, to the assignee of every IN_PROGRESS
@@ -57,25 +58,63 @@ public class NotificationService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public int notifyAlert(UUID alertId) {
+        return notifyAlert(alertId, null);
+    }
+
+    /**
+     * Issue #162: the one notification of an alert, written after its work order was opened or joined ({@code workOrderId}, may be null): the
+     * title says what and where, the message the details (the order and its amount for a dispense failure, the numbers for low stock) and the
+     * work order handling it. Vietnamese, no codes.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int notifyAlert(UUID alertId, UUID workOrderId) {
         var alert = alerts.findDetailsById(alertId).orElse(null);
         if (alert == null) return 0;
         String machine = alert.getMachine().getCode();
-        String title = alert.getType() == AlertType.LOW_STOCK && alert.getSlot() != null
-                ? "Ngăn " + alert.getSlot().getSlotCode() + " máy " + machine + " sắp hết hàng" : alert.getTitle();
-        int created = publisher.write(alertRequest(alert, title).toHoldersOf(Permissions.ALERT_NOTIFY));
+        String slot = alert.getSlot() == null ? null : alert.getSlot().getSlotCode();
+        String title;
+        String message;
+        var details = alert.getDetails();
+        if (alert.getType() == AlertType.LOW_STOCK && slot != null && details != null && details.has("sellable")) {
+            String product = details.path("productName").isTextual() ? details.path("productName").asText() : "hàng";
+            title = "Ngăn " + slot + " sắp hết " + product + " · máy " + machine;
+            message = "Còn " + details.path("sellable").asLong() + "/" + details.path("refillTarget").asInt() + " hộp bán được"
+                    + (details.path("suggestedQty").asInt() > 0 ? ", đề xuất nạp " + details.path("suggestedQty").asInt() + " hộp." : ".");
+        } else if (alert.getType() == AlertType.DISPENSE_FAILED) {
+            title = alert.getTitle() + com.fruitmachine.backend.notification.text.NotificationTexts.where(machine, slot);
+            var order = jdbc.query("SELECT o.order_code, o.total_amount FROM dispense_commands d JOIN orders o ON o.id = d.order_id"
+                    + " WHERE 'DISPENSE_FAILED:' || d.id = ?", (rs, row) -> "Đơn " + rs.getString(1) + " " + com.fruitmachine.backend.notification.text.NotificationTexts.money(rs.getBigDecimal(2)) + ".",
+                    alert.getDedupeKey()).stream().findFirst().orElse(alert.getMessage());
+            message = order;
+        } else {
+            title = alert.getTitle() + com.fruitmachine.backend.notification.text.NotificationTexts.where(machine, slot);
+            message = alert.getMessage();
+        }
+        if (workOrderId != null) {
+            var order = workOrders.findDetailsById(workOrderId).orElse(null);
+            if (order != null) {
+                boolean joined = order.getCreatedAt() != null && alert.getTriggeredAt() != null && order.getCreatedAt().isBefore(alert.getTriggeredAt());
+                String assignee = order.getAssignee() == null ? null : order.getAssignee().getFullName();
+                message = (message == null ? "" : message + " ") + (joined
+                        ? "Đã gắn vào " + com.fruitmachine.backend.notification.text.NotificationTexts.workOrder(order.getType()) + " " + order.getCode() + (assignee == null ? ", chưa giao." : " của " + assignee + ".")
+                        : "Đã tạo " + com.fruitmachine.backend.notification.text.NotificationTexts.workOrder(order.getType()) + " " + order.getCode() + (assignee == null ? ", chưa giao." : ", giao cho " + assignee + "."));
+            }
+        }
+        final String text = message;
+        int created = publisher.write(alertRequest(alert, title, text).workOrder(workOrderId).toHoldersOf(Permissions.ALERT_NOTIFY));
         if (alert.getSeverity() == AlertSeverity.CRITICAL)
             for (var order : workOrders.findByMachineIdAndStatusAndAssigneeNotNull(alert.getMachine().getId(), WorkOrderStatus.IN_PROGRESS))
-                created += publisher.write(alertRequest(alert, title).to(order.getAssignee().getId()).workOrder(order.getId()));
+                created += publisher.write(alertRequest(alert, title, text).to(order.getAssignee().getId()).workOrder(order.getId()));
         // Issue #110: whoever is about to restock this machine hears that another slot needs it.
         if (alert.getType() == AlertType.LOW_STOCK)
             for (var order : workOrders.findByMachineIdAndTypeAndStatusInAndAssigneeNotNull(alert.getMachine().getId(), WorkOrderType.RESTOCK, WorkOrderStatus.UNFINISHED))
-                created += publisher.write(alertRequest(alert, title).to(order.getAssignee().getId()).workOrder(order.getId()));
+                created += publisher.write(alertRequest(alert, title, text).to(order.getAssignee().getId()).workOrder(order.getId()));
         log.debug("Alert {} notified {} user(s)", alertId, created);
         return created;
     }
 
-    private static NotificationRequest alertRequest(Alert alert, String title) {
-        return NotificationRequest.of(NotificationType.ALERT, title, alert.getMessage()).severity(alert.getSeverity())
+    private static NotificationRequest alertRequest(Alert alert, String title, String message) {
+        return NotificationRequest.of(NotificationType.ALERT, title, message).severity(alert.getSeverity())
                 .target(NotificationTargetType.ALERT, alert.getId()).alert(alert.getId()).dedupe("ALERT:" + alert.getId());
     }
 
@@ -88,7 +127,13 @@ public class NotificationService {
                 PageRequest.of(page, size, Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
         boolean manager = SecurityContextHolder.getContext().getAuthentication().getAuthorities().stream()
                 .anyMatch(a -> Permissions.WORK_ORDER_MANAGE.equals(a.getAuthority()));
-        return new NotificationPageResponse(result.getContent().stream().map(n -> toResponse(n, manager)).toList(), page, size,
+        // Issue #162: the linked work orders of the page in one query.
+        var ids = result.getContent().stream().map(Notification::getWorkOrderId).filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Map<UUID, NotificationResponse.LinkedWorkOrder> linked = new java.util.HashMap<>();
+        if (!ids.isEmpty()) for (var order : workOrders.findDetailsByIdIn(ids))
+            linked.put(order.getId(), new NotificationResponse.LinkedWorkOrder(order.getCode(), order.getType(), order.getTitle(), order.getStatus(),
+                    order.getAssignee() == null ? null : order.getAssignee().getFullName()));
+        return new NotificationPageResponse(result.getContent().stream().map(n -> toResponse(n, manager, linked.get(n.getWorkOrderId()))).toList(), page, size,
                 result.getTotalElements(), result.getTotalPages());
     }
 
@@ -114,9 +159,11 @@ public class NotificationService {
         return new MarkedReadResponse(notifications.markAllRead(currentUser(), now()));
     }
 
-    private static NotificationResponse toResponse(Notification n, boolean manager) {
+    private static NotificationResponse toResponse(Notification n, boolean manager, NotificationResponse.LinkedWorkOrder order) {
         return new NotificationResponse(n.getId(), n.getAlert() == null ? null : n.getAlert().getId(), n.getWorkOrderId(), n.getTitle(), n.getMessage(), n.getSeverity(),
-                n.getReadAt() != null, n.getReadAt(), n.getCreatedAt(), n.getType(), n.getTargetType(), n.getTargetId(), NotificationPaths.of(n, manager));
+                n.getReadAt() != null, n.getReadAt(), n.getCreatedAt(), n.getType(), n.getTargetType(), n.getTargetId(), NotificationPaths.of(n, manager),
+                order == null ? null : order.code(), order == null ? null : order.type(), order == null ? null : order.title(),
+                order == null ? null : order.status(), order == null ? null : order.assigneeName());
     }
 
     private static UUID currentUser() {

@@ -251,7 +251,7 @@ public class PublicReportService {
                 .put("followUpCode", report.getCode()).put("type", report.getType().name()).put("verdict", report.getVerdict().name()));
         if (parent.getWorkOrderId() != null)
             workOrders.findForUpdateById(parent.getWorkOrderId()).filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()))
-                    .ifPresent(w -> join(report, w, "Another customer report for the same order: " + report.getCode()));
+                    .ifPresent(w -> join(report, w, "Phản ánh thêm " + report.getCode() + " cho cùng đơn"));
         // What the order is owed may have changed since the first submission; a candidate is told once per order.
         events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
     }
@@ -295,13 +295,13 @@ public class PublicReportService {
             Optional<WorkOrder> existing = open.stream().findFirst().flatMap(workOrders::findForUpdateById)
                     .filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()));
             if (existing.isPresent()) {
-                join(report, existing.get(), "New customer report " + report.getCode());
+                join(report, existing.get(), "Phản ánh mới " + report.getCode());
                 return;
             }
         }
         WorkOrder created = workOrderService.createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.CUSTOMER_REPORT, machine.getId(),
-                "[" + report.getCode() + "] " + report.getType().label(), summary(report), priority(report.getType()),
-                clock.instant().plus(DUE_AFTER), List.of());
+                "[" + report.getCode() + "] " + report.getType().label(), summary(report, slotCode(report)), priority(report.getType()),
+                clock.instant().plus(DUE_AFTER), List.of(), false);
         report.setWorkOrderId(created.getId());
     }
 
@@ -326,8 +326,8 @@ public class PublicReportService {
             return;
         }
         WorkOrder created = workOrderService.createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.CUSTOMER_REPORT, machine.getId(),
-                "[" + report.getCode() + "] " + report.getType().label(), summary(report), priority(report.getType()),
-                clock.instant().plus(DUE_AFTER), List.of());
+                "[" + report.getCode() + "] " + report.getType().label(), summary(report, slotCode(report)), priority(report.getType()),
+                clock.instant().plus(DUE_AFTER), List.of(), false);
         if (task != null) workOrderService.addSystemTask(created, slotId, task);
         report.setWorkOrderId(created.getId());
     }
@@ -345,27 +345,32 @@ public class PublicReportService {
      * Issue #106: every new report is told to the CUSTOMER_REPORT_MANAGE holders, also when it joined an existing work order, and may make
      * its order's payment a refund candidate. No contact data and no customer text in the notification.
      */
+    /**
+     * Issue #162: the one notification of a report (no separate "new work order" nor refund candidate for its payment): what the customer said,
+     * where, the order and what it may be owed, and the work order handling it.
+     */
     private void announce(CustomerReport report, String machineCode, ReportOrderVerifier.SoldBowl bowl) {
-        notifications.publish(NotificationRequest.of(NotificationType.CUSTOMER_REPORT, title(report, machineCode),
-                        "Báo cáo " + report.getCode() + ", máy " + machineCode + "."
-                                + (report.getType() == ReportType.WRONG_ITEM && bowl != null ? " Kiểm tra ngăn " + bowl.slotCode() + " có nạp nhầm sản phẩm." : ""))
+        String label = report.getType().label();
+        String title = "Khách báo " + Character.toLowerCase(label.charAt(0)) + label.substring(1)
+                + com.fruitmachine.backend.notification.text.NotificationTexts.where(machineCode, bowl == null ? null : bowl.slotCode());
+        var message = new StringBuilder("Phản ánh ").append(report.getCode());
+        if (report.getOrderId() != null) {
+            var order = jdbc.queryForMap("SELECT order_code, total_amount FROM orders WHERE id = ?", report.getOrderId());
+            message.append(", đơn ").append(order.get("order_code"));
+            if (report.getVerdict() == com.fruitmachine.backend.customerreport.enums.ReportVerdict.REFUND_ELIGIBLE
+                    || report.getVerdict() == com.fruitmachine.backend.customerreport.enums.ReportVerdict.DELIVERED_PER_MACHINE)
+                message.append(", có thể hoàn ").append(com.fruitmachine.backend.notification.text.NotificationTexts.money((java.math.BigDecimal) order.get("total_amount")));
+        }
+        message.append('.');
+        if (report.getType() == ReportType.WRONG_ITEM && bowl != null) message.append(" Kiểm tra ngăn ").append(bowl.slotCode()).append(" có nạp nhầm sản phẩm.");
+        if (report.getWorkOrderId() != null) workOrders.findDetailsById(report.getWorkOrderId()).ifPresent(w -> message.append(com.fruitmachine.backend.notification.text.NotificationTexts.workOrderSentence(
+                w.getType(), w.getCode(), w.getAssignee() == null ? null : w.getAssignee().getFullName())));
+        notifications.publish(NotificationRequest.of(NotificationType.CUSTOMER_REPORT, title, message.toString())
                 .toHoldersOf(Permissions.CUSTOMER_REPORT_MANAGE)
                 .severity(report.getForm() == ReportForm.ORDER ? AlertSeverity.WARNING : AlertSeverity.INFO)
                 .target(NotificationTargetType.CUSTOMER_REPORT, report.getId()).workOrder(report.getWorkOrderId())
                 .dedupe("CUSTOMER_REPORT:" + report.getId()));
         if (report.getOrderId() != null) events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
-    }
-
-    private static String title(CustomerReport report, String machineCode) {
-        String what = switch (report.getType()) {
-            case PAID_NOT_RECEIVED -> "Khách báo không nhận hàng";
-            case WRONG_ITEM -> "Khách báo nhận sai món";
-            case SPOILED_FRUIT -> "Khách báo trái cây hư";
-            case MACHINE_FAULT -> "Khách báo máy lỗi";
-            case SCREEN_FAULT -> "Khách báo màn hình lỗi";
-            case OTHER -> "Khách gửi phản ánh";
-        };
-        return what + " " + (report.getOrderId() != null ? report.getOrderCodeInput() : "máy " + machineCode);
     }
 
     private void join(CustomerReport report, WorkOrder workOrder, String note) {
@@ -374,12 +379,30 @@ public class PublicReportService {
                 .put("reportCode", report.getCode()).put("type", report.getType().name()).put("verdict", report.getVerdict().name()));
     }
 
-    /** What happened, never who reported it (no contact data). */
-    private static String summary(CustomerReport report) {
-        var text = new StringBuilder("Customer report ").append(report.getCode()).append(" (").append(report.getType().name()).append(")");
-        if (report.getOrderCodeInput() != null) text.append("\nOrder: ").append(report.getOrderCodeInput()).append(" -> ").append(report.getVerdict().name());
-        if (report.getDescription() != null) text.append("\n").append(report.getDescription());
+    /**
+     * What happened, never who reported it (no contact data). Issue #162: Vietnamese, no codes, e.g. "Khách báo trái cây hư (RPT-…), đơn ORD-…,
+     * ngăn A. Kiểm tra và bỏ hộp hỏng."; the customer's own words follow.
+     */
+    private static String summary(CustomerReport report, String slotCode) {
+        String label = report.getType().label();
+        var text = new StringBuilder("Khách báo ").append(Character.toLowerCase(label.charAt(0))).append(label.substring(1)).append(" (").append(report.getCode()).append(")");
+        if (report.getOrderCodeInput() != null) text.append(", đơn ").append(report.getOrderCodeInput());
+        if (slotCode != null) text.append(", ngăn ").append(slotCode);
+        text.append(". ").append(switch (report.getType()) {
+            case PAID_NOT_RECEIVED -> "Kiểm tra ngăn và lấy hộp bị kẹt nếu có.";
+            case WRONG_ITEM -> "Kiểm tra ngăn có nạp nhầm sản phẩm không.";
+            case SPOILED_FRUIT -> "Kiểm tra và bỏ hộp hỏng.";
+            default -> "Kiểm tra máy.";
+        });
+        if (report.getOrderCodeInput() != null) text.append("\nKiểm tra đơn: ")
+                .append(com.fruitmachine.backend.notification.text.NotificationTexts.verdict(report.getVerdict())).append('.');
+        if (report.getDescription() != null) text.append("\nKhách ghi: ").append(report.getDescription());
         return text.length() > 2000 ? text.substring(0, 2000) : text.toString();
+    }
+
+    private String slotCode(CustomerReport report) {
+        if (report.getSlotId() == null) return null;
+        return jdbc.queryForObject("SELECT slot_code FROM machine_slots WHERE id = ?", String.class, report.getSlotId());
     }
 
     private static WorkOrderPriority priority(ReportType type) {

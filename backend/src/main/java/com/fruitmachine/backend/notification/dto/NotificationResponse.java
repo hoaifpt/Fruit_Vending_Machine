@@ -23,4 +23,13 @@ public record NotificationResponse(
         @Schema(description = "Issue #106: id of the target.", types = {"string", "null"}, format = "uuid") UUID targetId,
         @Schema(description = "Issue #106: web page to open, for the reader's role: holders of WORK_ORDER_MANAGE get the Admin page, others the Staff page. "
                 + "null when that role has no page for it (then only mark it read).", types = {"string", "null"},
-                example = "/admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11") String actionPath) { }
+                example = "/admin/tickets/5f0c7a52-3a0e-4b6e-9a53-0f1f6f3f2b11") String actionPath,
+        @Schema(description = "Issue #162: the linked work order now (null without one).", types = {"string", "null"}, example = "WO-20261216-SRCW") String workOrderCode,
+        @Schema(description = "Issue #162.", types = {"string", "null"}) com.fruitmachine.backend.workorder.enums.WorkOrderType workOrderType,
+        @Schema(description = "Issue #162.", types = {"string", "null"}) String workOrderTitle,
+        @Schema(description = "Issue #162.", types = {"string", "null"}) com.fruitmachine.backend.workorder.enums.WorkOrderStatus workOrderStatus,
+        @Schema(description = "Issue #162: who has the work order now; null when unassigned.", types = {"string", "null"}) String assigneeName) {
+    /** Issue #162: the current values of a linked work order. */
+    public record LinkedWorkOrder(String code, com.fruitmachine.backend.workorder.enums.WorkOrderType type, String title,
+            com.fruitmachine.backend.workorder.enums.WorkOrderStatus status, String assigneeName) { }
+}

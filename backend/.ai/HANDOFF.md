@@ -1,3 +1,15 @@
+# Chat handoff - Issue #162, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/162 (TB-1, RUN-9, RUN-3, BE-5, BE-9). Branch feature/162-notifications-labels from
+origin/dev 58000d3. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1112 tests, 0 failures. api.yaml synced.
+Decision: a dispense failure nobody reported rings ALERT and REFUND_CANDIDATE (the issue's §1 table and testing list disagree on this).
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #160, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

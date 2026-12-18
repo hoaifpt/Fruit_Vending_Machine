@@ -217,14 +217,16 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(details.path("batchShort").asBoolean()).isFalse();
         Instant expires = jdbc.queryForObject("SELECT expires_at FROM product_batches WHERE id = ?", java.sql.Timestamp.class, next).toInstant();
         assertThat(Instant.parse(details.path("batchExpiresAt").asText())).isEqualTo(expires);
-        String message = "Ngăn A máy " + code(machine) + " còn 3/10 tô Xoài cắt, đề xuất nạp 7 tô (lô " + batchCode(next) + ", HSD "
+        String message = "Ngăn A máy " + code(machine) + " còn 3/10 hộp Xoài cắt, đề xuất nạp 7 hộp (lô " + batchCode(next) + ", HSD "
                 + DateTimeFormatter.ofPattern("dd/MM").format(expires.atZone(calendar.zone())) + ")";
         assertThat(alert.path("message").asText()).isEqualTo(message);
         UUID id = UUID.fromString(alert.path("id").asText());
         JsonNode notice = null;
         for (JsonNode each : fixtures.api("GET", "/api/v1/notifications/me?size=100", null, admin.token(), 200).path("content"))
             if (each.path("targetId").asText().equals(id.toString())) notice = each;
-        assertThat(notice.path("message").asText()).isEqualTo(message);
+        // Issue #162: the notification says the numbers of the alert (same counts), shortly.
+        assertThat(notice.path("message").asText()).isEqualTo("Còn 3/10 hộp bán được, đề xuất nạp 7 hộp.");
+        assertThat(notice.path("title").asText()).isEqualTo("Ngăn A sắp hết Xoài cắt · máy " + jdbc.queryForObject("SELECT code FROM machines WHERE id = ?", String.class, machine));
         assertThat(notice.path("actionPath").asText()).isEqualTo("/admin/tickets/new?machineId=" + machine + "&from=low-stock&alertId=" + id);
         var map = stockMap(machine, slot);
         assertThat(map.path("belowThreshold").asBoolean()).isTrue();
@@ -244,7 +246,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(refreshed.path("id").asText()).isEqualTo(id.toString());
         assertThat(refreshed.path("status").asText()).isEqualTo("ACKNOWLEDGED");
         assertThat(refreshed.at("/details/suggestedQty").asInt()).isEqualTo(8);
-        assertThat(refreshed.path("message").asText()).contains("còn 2/10", "nạp 8 tô");
+        assertThat(refreshed.path("message").asText()).contains("còn 2/10", "nạp 8 hộp");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM notifications WHERE alert_id = ?", Long.class, id)).isEqualTo(told);
 
         // The Admin lowers the threshold: not low any more.
@@ -266,7 +268,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         var details = lowStock(bad).path("details");
         assertThat(details.path("action").asText()).isEqualTo("EMPTY_THEN_LOAD");
         assertThat(details.path("suggestedQty").asInt()).isEqualTo(8);
-        assertThat(lowStock(bad).path("message").asText()).contains("đề xuất xả ngăn rồi nạp 8 tô");
+        assertThat(lowStock(bad).path("message").asText()).contains("đề xuất xả ngăn rồi nạp 8 hộp");
         jdbc.update("UPDATE inventory_items SET status = 'DISPENSE_FAILED' WHERE status = 'EXPIRED' AND slot_id = ?", bad);
         check(machine);
         assertThat(lowStock(bad).at("/details/action").asText()).isEqualTo("EMPTY_THEN_LOAD");
@@ -274,7 +276,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         // Never loaded: a quantity, no product. Sold out: the product it held.
         assertThat(lowStock(empty).at("/details/suggestedQty").asInt()).isEqualTo(6);
         assertThat(lowStock(empty).at("/details/productId").isNull()).isTrue();
-        assertThat(lowStock(empty).path("message").asText()).isEqualTo("Ngăn B máy " + code(machine) + " còn 0/6 tô, đề xuất nạp 6 tô");
+        assertThat(lowStock(empty).path("message").asText()).isEqualTo("Ngăn B máy " + code(machine) + " còn 0/6 hộp, đề xuất nạp 6 hộp");
         load(used, empty, 1);
         jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = now() WHERE slot_id = ?", empty);
         UUID fresh = batch(product, 9, 6);
@@ -294,7 +296,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         check(machine);
         assertThat(lowStock(slot).at("/details/batchId").isNull()).as("the only batch is used up").isTrue();
         assertThat(lowStock(slot).at("/details/batchShort").asBoolean()).isTrue();
-        assertThat(lowStock(slot).path("message").asText()).endsWith("đề xuất nạp 9 tô (không có lô còn hạn để nạp)");
+        assertThat(lowStock(slot).path("message").asText()).endsWith("đề xuất nạp 9 hộp (không có lô còn hạn để nạp)");
 
         // Today's batch does not count; another product's neither.
         awayFromMidnight(calendar);
@@ -307,7 +309,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         var partial = lowStock(slot);
         assertThat(partial.at("/details/batchId").asText()).isEqualTo(larger.toString());
         assertThat(partial.at("/details/batchShort").asBoolean()).isTrue();
-        assertThat(partial.path("message").asText()).endsWith(", chỉ còn 5 tô)");
+        assertThat(partial.path("message").asText()).endsWith(", chỉ còn 5 hộp)");
         UUID enough = batch(product, 9, 6);
         batch(product, 100, 7);
         check(machine);

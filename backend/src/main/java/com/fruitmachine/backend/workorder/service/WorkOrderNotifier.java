@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.service;
 
+import com.fruitmachine.backend.notification.text.NotificationTexts;
 import com.fruitmachine.backend.user.repository.UserRepository;
 import com.fruitmachine.backend.user.entity.User;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
@@ -48,46 +49,52 @@ public class WorkOrderNotifier {
         }
     }
 
+    /**
+     * Issue #162: Vietnamese, the type and the job named, never an enum: title "{what happened} phiếu {type} {WO}", message "Máy {machine}, hạn
+     * {due}: {title}" (+ the reason of a decline or cancel).
+     */
     private NotificationRequest request(WorkOrderNotice notice, WorkOrder order) {
         String code = order.getCode();
         String machine = order.getMachine().getCode();
-        String work = order.getType() + ", máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
+        String kind = NotificationTexts.workOrder(order.getType());
+        String work = "Máy " + machine + ", hạn " + due(order) + ": " + order.getTitle();
         UUID assignee = order.getAssignee() == null ? null : order.getAssignee().getId();
         UUID creator = order.getCreatedBy() == null ? null : order.getCreatedBy().getId();
         AlertSeverity priority = order.getPriority().severity();
         AlertSeverity atLeastWarning = priority == AlertSeverity.INFO ? AlertSeverity.WARNING : priority;
         return switch (notice.kind()) {
-            case ASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_ASSIGNED, "Bạn được giao " + code, work).to(assignee).severity(priority);
-            case UNASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_UNASSIGNED, code + " không còn giao cho bạn",
+            case ASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_ASSIGNED, "Bạn được giao " + kind + " " + code, work).to(assignee).severity(priority);
+            case UNASSIGNED -> NotificationRequest.of(NotificationType.WORK_ORDER_UNASSIGNED, "Bạn không còn được giao " + kind + " " + code,
                     "Máy " + machine + ": " + order.getTitle() + ". Bạn không cần làm tiếp.").to(notice.previousAssigneeId());
-            case UPDATED -> NotificationRequest.of(NotificationType.WORK_ORDER_UPDATED, code + " đã thay đổi", work).to(assignee).severity(priority);
-            case DUE_SOON -> NotificationRequest.of(NotificationType.WORK_ORDER_DUE_SOON, code + " sắp đến hạn", work).to(assignee).severity(atLeastWarning)
+            case UPDATED -> NotificationRequest.of(NotificationType.WORK_ORDER_UPDATED, "Đã sửa " + kind + " " + code, work).to(assignee).severity(priority);
+            case DUE_SOON -> NotificationRequest.of(NotificationType.WORK_ORDER_DUE_SOON, "Sắp đến hạn " + kind + " " + code, work).to(assignee).severity(atLeastWarning)
                     // A new due time announces again.
                     .dedupe("WORK_ORDER_DUE_SOON:" + order.getId() + ":" + order.getDueAt());
             case SYSTEM_CREATED -> {
-                String message = order.getType() + " (" + order.getSource() + "), máy " + machine + ": " + order.getTitle();
+                String message = work;
                 // Issue #101: a scheduled work order is unassigned only when the plan's default assignee is missing or no longer valid.
                 if (order.getSource() == com.fruitmachine.backend.workorder.enums.WorkOrderSource.SCHEDULE)
                     message += ". Lịch bảo trì chưa có người làm mặc định hoặc người làm mặc định không còn hợp lệ: hãy phân công.";
-                yield NotificationRequest.of(NotificationType.WORK_ORDER_SYSTEM_CREATED, "Công việc mới " + code + " chưa được giao", message)
+                yield NotificationRequest.of(NotificationType.WORK_ORDER_SYSTEM_CREATED, "Có " + kind + " mới " + code + " chưa giao", message)
                         .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(priority);
             }
-            case ACCEPTED -> NotificationRequest.of(NotificationType.WORK_ORDER_ACCEPTED, name(order.getAssignee()) + " đã nhận " + code, work).to(creator);
+            case ACCEPTED -> NotificationRequest.of(NotificationType.WORK_ORDER_ACCEPTED, name(order.getAssignee()) + " đã nhận " + kind + " " + code, work).to(creator);
             // Issue #109: nobody has it any more; the managers assign it again.
             case DECLINED -> NotificationRequest.of(NotificationType.WORK_ORDER_DECLINED,
-                            name(users.findById(notice.previousAssigneeId()).orElse(null)) + " từ chối " + code,
+                            name(users.findById(notice.previousAssigneeId()).orElse(null)) + " từ chối " + kind + " " + code,
                             "Máy " + machine + ": " + order.getTitle() + ". Lý do: " + notice.reason())
                     .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(atLeastWarning);
-            case DONE -> NotificationRequest.of(NotificationType.WORK_ORDER_DONE, code + " đã hoàn thành",
-                    "Máy " + machine + ", " + name(order.getCompletedBy()) + ": " + order.getResultNote()).to(creator).toHoldersOf(Permissions.WORK_ORDER_MANAGE);
-            case CANCELLED -> NotificationRequest.of(NotificationType.WORK_ORDER_CANCELLED, code + " đã bị hủy",
-                    "Máy " + machine + ": " + order.getCancelReason()).to(creator).to(assignee);
+            case DONE -> NotificationRequest.of(NotificationType.WORK_ORDER_DONE, NotificationTexts.workOrderType(order.getType()) + " hoàn tất: " + order.getTitle(),
+                    code + " · máy " + machine + " · " + name(order.getCompletedBy()) + (order.getResultNote() == null ? "" : ". Ghi chú: " + order.getResultNote()))
+                    .to(creator).toHoldersOf(Permissions.WORK_ORDER_MANAGE);
+            case CANCELLED -> NotificationRequest.of(NotificationType.WORK_ORDER_CANCELLED, "Đã hủy " + kind + " " + code,
+                    "Máy " + machine + ": " + order.getTitle() + ". Lý do: " + order.getCancelReason()).to(creator).to(assignee);
             // Issue #106: the managers too, also when someone is assigned.
-            case OVERDUE -> NotificationRequest.of(NotificationType.WORK_ORDER_OVERDUE, code + " đã quá hạn", work
+            case OVERDUE -> NotificationRequest.of(NotificationType.WORK_ORDER_OVERDUE, "Quá hạn " + kind + " " + code, work
                             + (order.getAssignee() == null ? " (chưa giao)" : " (người làm: " + order.getAssignee().getFullName() + ")"))
                     .to(assignee).toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(atLeastWarning);
-            case TASK_ADDED -> NotificationRequest.of(NotificationType.WORK_ORDER_TASK_ADDED, code + " có công việc mới",
-                    "Máy " + machine + ": đã thêm việc cần làm ở cột, xem danh sách việc của phiếu.").to(assignee).severity(priority);
+            case TASK_ADDED -> NotificationRequest.of(NotificationType.WORK_ORDER_TASK_ADDED, "Thêm việc vào " + kind + " " + code,
+                    "Máy " + machine + ": đã thêm việc cần làm ở ngăn, xem danh sách việc của phiếu.").to(assignee).severity(priority);
         };
     }
 
@@ -96,6 +103,6 @@ public class WorkOrderNotifier {
     }
 
     private String due(WorkOrder order) {
-        return order.getDueAt() == null ? "không có" : DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(order.getDueAt());
+        return NotificationTexts.time(order.getDueAt(), calendar.zone());
     }
 }

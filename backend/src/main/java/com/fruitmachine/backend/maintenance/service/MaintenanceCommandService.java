@@ -667,7 +667,7 @@ public class MaintenanceCommandService {
             String title = gates + " cột " + slot.getSlotCode() + " máy " + machineCode + " đang mở quá lâu";
             String message = gates + " của cột " + slot.getSlotCode() + " máy " + machineCode + " đã mở từ "
                     + java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(calendar.zone()).format(slot.getGatesOpenedAt())
-                    + ". Làm xong thì đóng cửa và nhập số tô đã lấy hoặc đã nạp" + (order == null ? "." : " trong công việc " + order.getCode() + ".");
+                    + ". Làm xong thì đóng cửa và nhập số hộp đã lấy hoặc đã nạp" + (order == null ? "." : " trong công việc " + order.getCode() + ".");
             // Issue #106: the assignee of the work order and the managers, once per opening, after the health check committed.
             publisher.publish(NotificationRequest.of(NotificationType.COLUMN_OPEN_TOO_LONG, title, message)
                     .to(order == null || order.getAssignee() == null ? null : order.getAssignee().getId()).toHoldersOf(Permissions.WORK_ORDER_MANAGE)

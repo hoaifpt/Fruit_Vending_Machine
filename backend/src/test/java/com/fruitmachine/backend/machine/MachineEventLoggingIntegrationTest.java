@@ -308,7 +308,7 @@ class MachineEventLoggingIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(byUser.path("totalElements").asLong()).isGreaterThanOrEqualTo(1);
         var role = byUser.path("content").get(0);
         assertThat(role.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "action", "entityType", "entityId", "userId", "userEmail", "actor",
-                "oldValue", "newValue", "ipAddress", "createdAt");
+                "oldValue", "newValue", "ipAddress", "createdAt", "targetLabel");
         assertThat(role.path("userId").asText()).isEqualTo(admin.id().toString());
         assertThat(role.path("actor").asText()).isEqualTo(role.path("userEmail").asText()).contains("@");
         assertThat(role.path("newValue").path("permissions")).hasSize(staffCodes.size());

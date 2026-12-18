@@ -451,7 +451,7 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(unread.path("totalElements").asLong()).isEqualTo(1);
         var item = unread.path("content").get(0);
         assertThat(item.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "alertId", "workOrderId", "title", "message", "severity", "read", "readAt", "createdAt",
-                "type", "targetType", "targetId", "actionPath");
+                "type", "targetType", "targetId", "actionPath", "workOrderCode", "workOrderType", "workOrderTitle", "workOrderStatus", "assigneeName");
         assertThat(item.path("alertId").asText()).isEqualTo(second.toString());
         assertThat(item.path("read").asBoolean()).isFalse();
         String id = item.path("id").asText();

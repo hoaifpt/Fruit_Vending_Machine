@@ -279,6 +279,16 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Một thông báo cho mỗi sự kiện, tiếng Việt rõ ràng, cảnh báo sắp hết hàng đúng — Issue #162
+
+- Cảnh báo tạo / gắn vào phiếu: chỉ một thông báo ALERT có kèm phiếu (không còn "Công việc mới"). Phản ánh của khách: chỉ CUSTOMER_REPORT (kèm
+  phiếu và số tiền có thể hoàn), không gửi thêm REFUND_CANDIDATE cho đơn đó. Phiếu hệ thống tạo vì lý do khác (lịch bảo trì, thu hồi lô) vẫn
+  báo "Có phiếu … mới".
+- Văn bản thông báo, cảnh báo, mô tả phiếu: tiếng Việt, không mã enum, "hộp" thay "tô", tiền `2.000 ₫`, giờ `HH:mm dd/MM/yyyy`
+  (`notification/text/NotificationTexts`). Danh sách thông báo trả thêm workOrderCode / Type / Title / Status, assigneeName.
+- LOW_STOCK đếm hộp còn bán được (AVAILABLE + RESERVED, còn hạn, không bị chặn bán) bất kể hộp đầu cột kẹt hay cửa mở; giữ chỗ không làm giảm.
+- Cảnh báo có acknowledgedByName / resolvedByName; dòng audit có targetLabel (mã phiếu, mã máy, SKU · tên, mã lô, mã phản ánh, …).
+
 ## Giới hạn đăng nhập sai, Admin đặt lại mật khẩu, định dạng số điện thoại — Issue #160
 
 - 5 lần sai mật khẩu cho một email (kể cả email không tồn tại) hoặc 20 lần từ một IP trong 15 phút → khoá tạm 15 phút (429 `TOO_MANY_ATTEMPTS`);

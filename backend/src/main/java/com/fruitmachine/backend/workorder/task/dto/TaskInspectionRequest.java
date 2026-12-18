@@ -14,7 +14,7 @@ import jakarta.validation.constraints.Size;
 public record TaskInspectionRequest(
         @NotNull @Min(0) @Max(999) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "0", maximum = "999", example = "2") Integer count,
-        @NotBlank @Size(max = 500) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 500, example = "2 tô nứt nắp") String note) {
+        @NotBlank @Size(max = 500) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, maxLength = 500, example = "2 hộp nứt nắp") String note) {
     public TaskInspectionRequest {
         note = note == null ? null : note.strip();
     }

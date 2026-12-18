@@ -50,8 +50,8 @@ public class MaintenancePlanNotifier {
         if (MaintenancePlanGenerator.OCCURRENCE_CANCELLED.equals(event.note())) {
             // Issue #134 (X5): told once, at the cancellation; the scheduled run that meets the cancelled occurrence is quiet.
             String code = event.workOrderId() == null ? "" : workOrders.findById(event.workOrderId()).map(w -> w.getCode() + " ").orElse("");
-            publisher.write(NotificationRequest.of(NotificationType.PLAN_SKIPPED, "Phiếu " + code + "của lịch “" + plan.getTitle() + "” đã bị hủy",
-                            "Phiếu " + code + "của lịch " + plan.getTitle() + " (kỳ " + occurrence + ", máy " + machine + ") đã bị hủy; bấm Tạo phiếu ngay để tạo lại "
+            publisher.write(NotificationRequest.of(NotificationType.PLAN_SKIPPED, "Phiếu " + code + " của lịch “" + plan.getTitle() + "” đã bị hủy",
+                            "Phiếu " + code + " của lịch " + plan.getTitle() + " (kỳ " + occurrence + ", máy " + machine + ") đã bị hủy; bấm Tạo phiếu ngay để tạo lại "
                                     + "hoặc sửa ngày bảo trì kế tiếp.")
                     .toHoldersOf(Permissions.WORK_ORDER_MANAGE).severity(AlertSeverity.WARNING).workOrder(event.workOrderId())
                     .target(NotificationTargetType.MAINTENANCE_PLAN, plan.getId())
