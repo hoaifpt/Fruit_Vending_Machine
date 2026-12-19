@@ -1,3 +1,16 @@
+# Chat handoff - Issue #164, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/164 (RUN-2, RUN-4, L1, RUN-12, L6, RUN-5, RUN-7, RUN-6, PLAN-1, BE-7). Branch
+feature/164-reports-restock-expiry-plans from origin/dev fbbae94. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1124 tests, 1 failure: AzuriteMediaStorageTest.privateBlobsNeedASignedUrlThatExpires (1 s SAS, Docker VM clock behind), which passed alone right after; every other test passed. api.yaml synced.
+Decisions: RUN-6 counts whole periods from the old date (MONTHLY 31/01 → 31/03, not 28/03); no flat workOrderCode / workOrderStatus on report
+responses (the nested workOrder already carries them); the list gained the resolution filter the issue assumed.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #162, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

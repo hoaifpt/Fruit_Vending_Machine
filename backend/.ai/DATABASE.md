@@ -734,6 +734,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
 
+## 57. Issue #164 — V54 reports, plans, expiry
+
+- `ck_customer_reports_resolution_value` adds NOT_VALID (every value V40 lists kept).
+- Data: NEW reports with a work order → IN_REVIEW. AVAILABLE bowls of batches with `expires_at <= now()` → EXPIRED, each with an inventory
+  transaction EXPIRE (reason "V54 batch expired", performed_by NULL); RESERVED bowls untouched. From now on InventoryExpiryJob does the same.
+
 ## 56. Issue #160 — V53 login limits and administrator reset
 
 - `users.must_change_password` BOOLEAN NOT NULL DEFAULT FALSE: a temporary password set by an Administrator (cleared by change-password or a link).

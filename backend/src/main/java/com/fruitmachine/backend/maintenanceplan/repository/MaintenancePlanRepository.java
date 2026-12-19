@@ -24,7 +24,7 @@ public interface MaintenancePlanRepository extends JpaRepository<MaintenancePlan
     @Query(value = """
             select p from MaintenancePlan p join fetch p.machine left join fetch p.defaultAssignee join fetch p.createdBy
             where (:machineId is null or p.machineId = :machineId) and (:active is null or p.active = :active)
-            order by p.nextDueDate, p.title, p.id""",
+            order by p.active desc, p.nextDueDate, p.title, p.id""",
             countQuery = "select count(p) from MaintenancePlan p where (:machineId is null or p.machineId = :machineId) and (:active is null or p.active = :active)")
     Page<MaintenancePlan> search(@Param("machineId") UUID machineId, @Param("active") Boolean active, Pageable pageable);
 
@@ -32,7 +32,7 @@ public interface MaintenancePlanRepository extends JpaRepository<MaintenancePlan
     @Query("""
             select p from MaintenancePlan p join fetch p.machine left join fetch p.defaultAssignee join fetch p.createdBy
             where p.active = true and p.nextDueDate <= :until and (:machineId is null or p.machineId = :machineId)
-            order by p.nextDueDate, p.title, p.id""")
+            order by p.active desc, p.nextDueDate, p.title, p.id""")
     List<MaintenancePlan> findUpcoming(@Param("until") LocalDate until, @Param("machineId") UUID machineId);
 
     /**

@@ -17,5 +17,7 @@ public record OrderReportFormResponse(
         List<ReportType> types,
         @Schema(description = "Per type the fields that must be filled in; photos = at least one photo.") Map<ReportType, List<String>> requiredFields,
         @Schema(description = "Text the customer accepts with consent = true; it names the bank details (issue #114).") String consentText,
-        int maxPhotos, int maxPhotoBytes) {
+        int maxPhotos, int maxPhotoBytes,
+        @Schema(description = "Issue #164: the report already sent for this order (one report per order); null when none. A new submission "
+                + "answers 409 REPORT_ALREADY_EXISTS.", types = {"string", "null"}, example = "RPT-20261216-K7QF") String existingReportCode) {
 }

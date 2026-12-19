@@ -297,7 +297,8 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(refundCandidate(jam)).isTrue();
             assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, jam.task())).isEqualTo("DONE");
         }
-        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, report)).isEqualTo("NEW");
+        // Still open (issue #164: IN_REVIEW, handled by the work order): it waits for the refund.
+        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, report)).isEqualTo("IN_REVIEW");
     }
 
     // ---- refusals ----

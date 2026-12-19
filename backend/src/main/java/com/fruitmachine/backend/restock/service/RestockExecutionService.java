@@ -140,7 +140,9 @@ public class RestockExecutionService {
             return line.getBatchId();
         }
         if (requested != null) return requested;
-        var fallback = views.defaultBatches(java.util.List.of(line.getProductId())).get(line.getProductId());
+        // Issue #164 (L6): the first to expire with the bowls the line still needs, else the first to expire.
+        var fallback = RestockViewService.defaultBatch(views.loadable(java.util.List.of(line.getProductId())).get(line.getProductId()),
+                Math.max(0, line.getPlannedQuantity() - line.getLoadedQuantity()));
         if (fallback == null) throw RestockPlanningService.conflict(RestockLoads.BATCH_REQUIRED, "no batch of this product can be loaded; register one or send batchId");
         return fallback.getId();
     }

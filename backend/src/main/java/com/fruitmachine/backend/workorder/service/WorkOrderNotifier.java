@@ -36,14 +36,17 @@ public class WorkOrderNotifier {
     private final NotificationPublisher publisher;
     private final UserRepository users;
     private final BusinessCalendar calendar;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void on(WorkOrderNotice notice) {
         try {
             var order = workOrders.findDetailsById(notice.workOrderId()).orElse(null);
-            if (order != null) publisher.write(request(notice, order).target(NotificationTargetType.WORK_ORDER, order.getId()).workOrder(order.getId())
-                    .actor(notice.actorId()));
+            if (order == null) return;
+            var request = request(notice, order).target(NotificationTargetType.WORK_ORDER, order.getId()).workOrder(order.getId()).actor(notice.actorId());
+            if (notice.kind() == WorkOrderNotice.Kind.DONE || notice.kind() == WorkOrderNotice.Kind.CANCELLED) request = withPendingReports(request, notice, order);
+            publisher.write(request);
         } catch (RuntimeException ex) {
             log.error("Notification {} for work order {} could not be created", notice.kind(), notice.workOrderId(), ex);
         }
@@ -96,6 +99,21 @@ public class WorkOrderNotifier {
             case TASK_ADDED -> NotificationRequest.of(NotificationType.WORK_ORDER_TASK_ADDED, "Thêm việc vào " + kind + " " + code,
                     "Máy " + machine + ": đã thêm việc cần làm ở ngăn, xem danh sách việc của phiếu.").to(assignee).severity(priority);
         };
+    }
+
+    /**
+     * Issue #164 (RUN-4): a finished or cancelled work order whose customer reports still wait for a decision says so in its own notification
+     * (one event, one notification), also to the CUSTOMER_REPORT_MANAGE holders; it opens the report when there is exactly one.
+     */
+    private NotificationRequest withPendingReports(NotificationRequest request, WorkOrderNotice notice, WorkOrder order) {
+        var pending = jdbc.query("SELECT id, code FROM customer_reports WHERE work_order_id = ? AND status IN ('NEW', 'IN_REVIEW') ORDER BY created_at, id",
+                (rs, row) -> java.util.Map.entry(rs.getObject(1, UUID.class), rs.getString(2)), order.getId());
+        if (pending.isEmpty()) return request;
+        String codes = String.join(", ", pending.stream().map(java.util.Map.Entry::getValue).toList());
+        request = request.appendMessage(notice.kind() == WorkOrderNotice.Kind.DONE ? " Phản ánh " + codes + " chờ giải quyết." : " Phản ánh " + codes + " chưa được xử lý.")
+                .toHoldersOf(Permissions.CUSTOMER_REPORT_MANAGE);
+        if (pending.size() == 1) request = request.target(NotificationTargetType.CUSTOMER_REPORT, pending.getFirst().getKey());
+        return request;
     }
 
     private static String name(User user) {

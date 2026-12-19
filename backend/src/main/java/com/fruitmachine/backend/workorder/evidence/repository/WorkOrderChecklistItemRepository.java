@@ -22,6 +22,9 @@ public interface WorkOrderChecklistItemRepository extends JpaRepository<WorkOrde
 
     boolean existsByIdAndWorkOrderId(UUID id, UUID workOrderId);
 
+    /** Issue #164. */
+    boolean existsByWorkOrderId(UUID workOrderId);
+
     @Modifying(flushAutomatically = true)
     @Query("delete from WorkOrderChecklistItem i where i.workOrderId = :workOrderId")
     int deleteByWorkOrder(@Param("workOrderId") UUID workOrderId);

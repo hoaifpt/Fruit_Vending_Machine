@@ -41,7 +41,11 @@ public class MaintenancePlanWorkOrderListener {
             if (order == null || order.getMaintenancePlanId() == null || order.getCompletedAt() == null) return;
             MaintenancePlan plan = plans.findForUpdateById(order.getMaintenancePlanId()).orElseThrow();
             plan.setLastCompletedAt(order.getCompletedAt());
-            advance(plan, com.fruitmachine.backend.maintenanceplan.service.PlanSchedule.next(plan, calendar.dayOf(order.getCompletedAt())));
+            // Issue #164 (RUN-7): the occurrence just done + one period (the completion day for a work order made by hand), never before today.
+            java.time.LocalDate base = order.getScheduledFor() != null ? order.getScheduledFor() : calendar.dayOf(order.getCompletedAt());
+            java.time.LocalDate next = com.fruitmachine.backend.maintenanceplan.service.PlanSchedule.next(plan, base);
+            java.time.LocalDate today = calendar.today(clock.instant());
+            advance(plan, next.isBefore(today) ? today : next);
         } catch (RuntimeException ex) {
             log.error("Next due date after work order {} could not be computed", event.workOrderId(), ex);
         }

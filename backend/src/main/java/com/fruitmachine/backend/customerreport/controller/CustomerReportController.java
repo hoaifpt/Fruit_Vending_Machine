@@ -62,13 +62,15 @@ public class CustomerReportController {
             @RequestParam(required = false) @Parameter(description = "Status filter.") ReportStatus status,
             @RequestParam(required = false) @Parameter(description = "Type filter.") ReportType type,
             @RequestParam(required = false) @Parameter(description = "Verdict filter.") ReportVerdict verdict,
+            @RequestParam(required = false) @Parameter(description = "Issue #164: resolution filter (closed reports), e.g. NOT_VALID.")
+            com.fruitmachine.backend.customerreport.enums.ReportResolution resolution,
             @RequestParam(required = false) @Parameter(description = "Machine UUID filter.") UUID machineId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Parameter(description = "First business-zone day (inclusive).") LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Parameter(description = "Last business-zone day (inclusive).") LocalDate to,
             @RequestParam(required = false) @Parameter(description = "true: only reports with a verified order; false: only without.") Boolean hasOrder,
             @RequestParam(defaultValue = "0") @Min(0) @Parameter(description = "Zero-based page.") int page,
             @RequestParam(defaultValue = "20") @Min(1) @Max(100) @Parameter(description = "Page size 1..100.") int size) {
-        return ok("Customer reports retrieved", reports.list(status, type, verdict, machineId, from, to, hasOrder, page, size));
+        return ok("Customer reports retrieved", reports.list(status, type, verdict, resolution, machineId, from, to, hasOrder, page, size));
     }
 
     @GetMapping(path = "/api/v1/customer-reports/{id}", produces = "application/json")
@@ -175,7 +177,7 @@ public class CustomerReportController {
     @PostMapping(path = "/api/v1/customer-reports/{id}/reject", consumes = "application/json", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "rejectCustomerReport", summary = "Reject a report",
-            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.")
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

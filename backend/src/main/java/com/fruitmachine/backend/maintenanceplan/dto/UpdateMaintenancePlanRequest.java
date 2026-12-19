@@ -26,7 +26,13 @@ public record UpdateMaintenancePlanRequest(
                 + "when the plan has tasks (400 DEFAULT_ASSIGNEE_NOT_VALID).") UUID defaultAssigneeId,
         @Schema(types = {"boolean", "null"}, description = "Issue #101: true is refused (400 DEFAULT_ASSIGNEE_REQUIRED): the default assignee can be "
                 + "changed, not cleared.") Boolean clearDefaultAssignee,
-        @Schema(types = {"string", "null"}, format = "date", description = "Today or later.") LocalDate nextDueDate) {
+        @Schema(types = {"string", "null"}, format = "date", description = "Today or later.") LocalDate nextDueDate,
+        @jakarta.validation.constraints.Size(max = 30) @jakarta.validation.Valid
+        @Schema(types = {"array", "null"}, description = "Issue #164 (PLAN-1): the checklist template (0..30 items, the rules of PUT …/checklist); null = unchanged, [] = clear.")
+        java.util.List<com.fruitmachine.backend.workorder.evidence.dto.ChecklistItemInput> checklist,
+        @jakarta.validation.constraints.Size(max = 20) @jakarta.validation.Valid
+        @Schema(types = {"array", "null"}, description = "Issue #164 (PLAN-1): the column task templates (the rules of PUT …/tasks); null = unchanged, [] = clear.")
+        java.util.List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);

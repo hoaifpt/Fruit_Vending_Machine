@@ -69,6 +69,11 @@ management:
 app:
   # Issue #160 (B3): failed logins per email (unknown emails too) and per client address within the window; reaching the limit blocks
   # for one window (429 TOO_MANY_ATTEMPTS + Retry-After). In memory, one backend instance; accounts are never LOCKED by it.
+  # Issue #164 (RUN-5): AVAILABLE bowls of an expired batch become EXPIRED.
+  inventory:
+    expiry-sweep:
+      enabled: ${INVENTORY_EXPIRY_SWEEP_ENABLED:true}
+      interval: ${INVENTORY_EXPIRY_SWEEP_INTERVAL:PT5M}
   auth:
     login-limit:
       email-attempts: ${LOGIN_LIMIT_EMAIL_ATTEMPTS:5}

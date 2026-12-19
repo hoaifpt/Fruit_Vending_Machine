@@ -279,6 +279,21 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Phản ánh, nạp hàng, hộp hết hạn, lịch bảo trì — Issue #164
+
+- Mỗi đơn chỉ một phản ánh: gửi lần hai → 409 `REPORT_ALREADY_EXISTS` (`params.reportCode`), không lưu gì (cả ảnh). Trang phản ánh của đơn có
+  `existingReportCode` để báo trước khi khách nhập. Phản ánh có phiếu (tạo hoặc gắn) chuyển ngay `IN_REVIEW` (hệ thống nhận, audit
+  CUSTOMER_REPORT_REVIEWED không người). Phiếu xong / huỷ mà còn phản ánh chưa đóng: thông báo WORK_ORDER_DONE / CANCELLED của phiếu thêm
+  "Phản ánh … chờ giải quyết." / "… chưa được xử lý." và gửi thêm người có CUSTOMER_REPORT_MANAGE; mở trang phản ánh khi chỉ có một.
+- Lý do từ chối mới `NOT_VALID` ("Không đúng sự thật", cần ghi chú); danh sách phản ánh lọc được theo `resolution`.
+- Phiếu nạp từ gợi ý dùng đúng sản phẩm gợi ý (cột trống cũng có dòng). Lô mặc định của dòng nạp: lô hết hạn sớm nhất **đủ hộp** cho phần còn
+  phải nạp, không lô nào đủ thì lô hết hạn sớm nhất; lô đã chọn được giữ. Dòng nạp có `batchShort`.
+- Job `InventoryExpiryJob` (mặc định 5 phút, `INVENTORY_EXPIRY_SWEEP_ENABLED` / `INVENTORY_EXPIRY_SWEEP_INTERVAL`): hộp AVAILABLE của lô đã hết
+  hạn → EXPIRED kèm giao dịch EXPIRE; hộp đang giữ cho đơn chưa xong không đụng. V54 làm một lần cho dữ liệu cũ.
+- Lịch bảo trì: ngày kế tiếp = lần vừa làm + một chu kỳ, không sớm hơn hôm nay; bật lại lịch quá hạn → nhảy tới ngày đúng chu kỳ đầu tiên từ
+  hôm nay, không tạo phiếu quá hạn. Tạo / sửa lịch nhận `checklist` và `tasks` (lưu trước khi sinh phiếu); đặt mẫu sau thì phiếu chưa check-in và
+  chưa có mục nào cũng được chép. Danh sách lịch: lịch đang bật lên trước.
+
 ## Một thông báo cho mỗi sự kiện, tiếng Việt rõ ràng, cảnh báo sắp hết hàng đúng — Issue #162
 
 - Cảnh báo tạo / gắn vào phiếu: chỉ một thông báo ALERT có kèm phiếu (không còn "Công việc mới"). Phản ánh của khách: chỉ CUSTOMER_REPORT (kèm

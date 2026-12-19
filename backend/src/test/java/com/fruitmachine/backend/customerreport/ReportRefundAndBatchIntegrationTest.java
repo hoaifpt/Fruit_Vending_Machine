@@ -165,21 +165,18 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     @Test
     void bankDetailsAreEncryptedMaskedAndShownInFullOnlyToRefunders(CapturedOutput output) throws Exception {
         PlacedOrder order = failed();
-        UUID report = report(order, "PAID_NOT_RECEIVED"), followUp = report(order, "PAID_NOT_RECEIVED");
+        UUID report = report(order, "PAID_NOT_RECEIVED");
         var row = jdbc.queryForMap("SELECT * FROM customer_reports WHERE id = ?", report);
         assertThat(row.get("form")).isEqualTo("ORDER");
         assertThat(row.get("bank_name")).isEqualTo("Techcombank");
         assertThat(row.get("bank_account_last4")).isEqualTo("5678");
         for (String column : List.of("bank_account_number_enc", "bank_account_holder_enc")) assertThat((String) row.get(column)).startsWith("v1:").doesNotContain(NUMBER, HOLDER);
-        // A random IV per value: the same account twice looks different.
-        assertThat(row.get("bank_account_number_enc")).isNotEqualTo(jdbc.queryForObject("SELECT bank_account_number_enc FROM customer_reports WHERE id = ?", String.class, followUp));
         assertThatThrownBy(() -> jdbc.update("UPDATE customer_reports SET bank_name = NULL WHERE id = ?", report)).isInstanceOf(DataIntegrityViolationException.class);
 
         JsonNode full = detail(report, admin.token());
         assertThat(full.path("bank").path("accountNumber").asText()).isEqualTo(NUMBER);
         assertThat(full.path("bank").path("accountHolder").asText()).isEqualTo(HOLDER);
         assertThat(full.path("bank").path("masked").asBoolean()).isFalse();
-        assertThat(full.at("/followUps/0/bank/accountNumber").asText()).isEqualTo(NUMBER);
         // Everyone else: last four digits and initials.
         JsonNode masked = detail(report, holderOf("CUSTOMER_REPORT_READ", "CUSTOMER_REPORT_MANAGE"));
         assertThat(masked.path("bank").path("accountNumber").asText()).isEqualTo("****5678");
@@ -210,6 +207,8 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         String stored = cipher.encrypt(HOLDER);
         assertThat(cipher.decrypt(stored)).isEqualTo(HOLDER);
         assertThat(cipher(other).decrypt(stored)).isNull();
+        // A random IV per value: the same account twice looks different.
+        assertThat(cipher.encrypt(HOLDER)).isNotEqualTo(stored);
         assertThat(cipher.decrypt(stored.substring(0, stored.length() - 4) + "AAAA")).as("tampered").isNull();
         assertThat(cipher.encrypt("x".repeat(20)).length()).isLessThanOrEqualTo(255);
         assertThat(cipher.encrypt("Ệ".repeat(100)).length()).isLessThanOrEqualTo(512);
@@ -226,15 +225,15 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
     @Test
     void bankDetailsAreDeletedThirtyDaysAfterTheReportWasClosed() throws Exception {
         PlacedOrder closedOrder = failed(), openOrder = failed(), refundedOrder = failed();
-        UUID closed = report(closedOrder, "PAID_NOT_RECEIVED"), followUp = report(closedOrder, "PAID_NOT_RECEIVED"), open = report(openOrder, "PAID_NOT_RECEIVED");
+        UUID closed = report(closedOrder, "PAID_NOT_RECEIVED"), open = report(openOrder, "PAID_NOT_RECEIVED");
         fixtures.api("POST", REPORTS + closed + "/reject", Map.of("resolution", "SPAM", "note", "Không đúng sự thật"), admin.token(), 200);
         purge.purge(clock.instant().plus(Duration.ofDays(29)));
         assertThat(detail(closed, admin.token()).path("bank").path("accountNumber").asText()).isEqualTo(NUMBER);
         // The order of an open report was refunded long ago.
         UUID late = report(refundedOrder, "PAID_NOT_RECEIVED");
         jdbc.update("UPDATE orders SET status = 'REFUNDED', refunded_at = now() WHERE id = ?", refundedOrder.orderId());
-        assertThat(purge.purge(clock.instant().plus(Duration.ofDays(31)))).isGreaterThanOrEqualTo(3);
-        for (UUID id : List.of(closed, followUp, late)) {
+        assertThat(purge.purge(clock.instant().plus(Duration.ofDays(31)))).isGreaterThanOrEqualTo(2);
+        for (UUID id : List.of(closed, late)) {
             var row = jdbc.queryForMap("SELECT bank_name, bank_account_number_enc, bank_account_last4, bank_account_holder_enc, bank_purged_at, contact_name FROM customer_reports WHERE id = ?", id);
             for (String column : List.of("bank_name", "bank_account_number_enc", "bank_account_last4", "bank_account_holder_enc")) assertThat(row.get(column)).as(column).isNull();
             assertThat(row.get("bank_purged_at")).isNotNull();
@@ -255,7 +254,8 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         UUID batch = batchOf(shop);
         PlacedOrder first = completed(shop), second = completed(other);
         UUID one = report(first, "SPOILED_FRUIT");
-        report(first, "SPOILED_FRUIT");
+        // Issue #164: one report per order.
+        send(first, body("SPOILED_FRUIT"), true, 409);
         String signal = "SELECT count(*) FROM notifications WHERE type = 'BATCH_SPOILAGE_SUSPECTED' AND user_id = ?";
         assertThat(count(signal, admin.id())).as("the same order twice").isZero();
         UUID two = report(second, "SPOILED_FRUIT");
@@ -305,7 +305,8 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         for (String resolution : List.of("FIXED", "NO_ACTION_NEEDED"))
             assertThat(code(fixtures.response("POST", REPORTS + failedReport + "/resolve", Map.of("resolution", resolution), admin.token(), 409)))
                     .as(resolution).isEqualTo("REFUND_REQUIRED");
-        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, failedReport)).isEqualTo("NEW");
+        // Issue #164 (RUN-4): handled by the dispense failure's work order.
+        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, failedReport)).isEqualTo("IN_REVIEW");
         JsonNode refunded = fixtures.api("POST", REPORTS + failedReport + "/confirm-refund", Map.of("transferReference", "FT-X6C-1"), admin.token(), 200);
         assertThat(refunded.path("resolution").asText()).isEqualTo("REFUNDED");
         assertThat(refunded.path("resolvedBy").path("id").asText()).isEqualTo(admin.id().toString());
@@ -324,15 +325,12 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         int n = 0;
         for (Case c : List.of(new Case(failed(), "PAID_NOT_RECEIVED", "DISPENSE_FAILED"), new Case(completed(shop(3)), "WRONG_ITEM", "WRONG_ITEM"),
                 new Case(completed(shop(3)), "SPOILED_FRUIT", "SPOILED_FRUIT"), new Case(completed(shop(3)), "PAID_NOT_RECEIVED", "OTHER"))) {
-            UUID report = report(c.order(), c.type()), followUp = report(c.order(), c.type());
+            UUID report = report(c.order(), c.type());
             String reference = "FT-CONFIRM-" + ++n;
-            assertThat(code(fixtures.response("POST", REPORTS + followUp + "/confirm-refund", Map.of("transferReference", reference), admin.token(), 409)))
-                    .isEqualTo("REPORT_IS_FOLLOW_UP");
             JsonNode detail = fixtures.api("POST", REPORTS + report + "/confirm-refund", Map.of("transferReference", reference), admin.token(), 200);
             assertThat(detail.path("status").asText()).isEqualTo("RESOLVED");
             assertThat(detail.path("resolution").asText()).isEqualTo("REFUNDED");
             assertThat(detail.path("order").path("status").asText()).isEqualTo("REFUNDED");
-            assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, followUp)).isEqualTo("RESOLVED");
             var payment = jdbc.queryForMap("SELECT status, refund_reason, refund_transfer_ref, refunded_by FROM payments WHERE order_id = ?", c.order().orderId());
             assertThat(payment).containsEntry("status", "REFUNDED").containsEntry("refund_reason", c.reason()).containsEntry("refund_transfer_ref", reference)
                     .containsEntry("refunded_by", admin.id());
@@ -346,7 +344,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
         UUID report = report(refunded, "PAID_NOT_RECEIVED");
         assertThat(code(fixtures.response("POST", REPORTS + report + "/confirm-refund", Map.of("transferReference", "FT-BEFORE-2"), admin.token(), 409)))
                 .isEqualTo("PAYMENT_ALREADY_REFUNDED");
-        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, report)).isEqualTo("NEW");
+        assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, report)).isEqualTo("IN_REVIEW");
         // A transfer is recorded once.
         UUID reused = report(failed(), "PAID_NOT_RECEIVED");
         assertThat(code(fixtures.response("POST", REPORTS + reused + "/confirm-refund", Map.of("transferReference", "FT-BEFORE-1"), admin.token(), 409)))

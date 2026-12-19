@@ -289,7 +289,7 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
     }
 
     @Test
-    void theBatchIsTheFirstToExpireWithEnoughBowlsElseTheLargest() throws Exception {
+    void theBatchIsTheFirstToExpireWithEnoughBowlsElseTheFirstToExpire() throws Exception {
         UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 10), product = createProduct("Mít", "35000");
         UUID loaded = batch(product, 1, 9);
         load(loaded, slot, 1);
@@ -307,15 +307,16 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
         UUID small = batch(product, 3, 2), larger = batch(product, 5, 4);
         check(machine);
         var partial = lowStock(slot);
-        assertThat(partial.at("/details/batchId").asText()).isEqualTo(larger.toString());
+        // Issue #164 (L6): none has enough: the first to expire (the restock screen chooses the same one).
+        assertThat(partial.at("/details/batchId").asText()).isEqualTo(small.toString());
         assertThat(partial.at("/details/batchShort").asBoolean()).isTrue();
-        assertThat(partial.path("message").asText()).endsWith(", chỉ còn 5 hộp)");
+        assertThat(partial.path("message").asText()).endsWith(", chỉ còn 3 hộp)");
+        assertThat(larger).isNotNull();
         UUID enough = batch(product, 9, 6);
         batch(product, 100, 7);
         check(machine);
         assertThat(lowStock(slot).at("/details/batchId").asText()).isEqualTo(enough.toString());
         assertThat(lowStock(slot).at("/details/batchShort").asBoolean()).isFalse();
-        assertThat(small).isNotNull();
         // Other alert types carry no details.
         jdbc.update("UPDATE machines SET last_seen_at = now() - interval '1 hour' WHERE id = ?", machine);
         check(machine);

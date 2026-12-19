@@ -76,6 +76,11 @@ public interface RestockQueries extends Repository<com.fruitmachine.backend.rest
             """, nativeQuery = true)
     List<LoadableBatch> loadableBatches(@Param("productIds") List<UUID> productIds, @Param("dayEnd") Instant dayEnd);
 
+    /** Issue #164 (L6): bowls of the batch's declared quantity not loaded yet. */
+    @Query(value = "SELECT b.quantity - (SELECT count(*) FROM inventory_items i WHERE i.batch_id = b.id) FROM product_batches b WHERE b.id = :batchId",
+            nativeQuery = true)
+    long remaining(@Param("batchId") UUID batchId);
+
     @Query(value = """
             SELECT id FROM alerts WHERE machine_id = :machineId AND slot_id IN (:slotIds) AND status <> 'RESOLVED'
               AND type IN ('LOW_STOCK', 'PRODUCT_EXPIRING', 'PRODUCT_EXPIRED')""", nativeQuery = true)

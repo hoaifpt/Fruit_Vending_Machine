@@ -54,6 +54,10 @@ app:
     # Issue #80: no connection string = in-memory storage (test profile only); Azurite suites set one. Tests call the job directly.
     cleanup:
       enabled: false
+  inventory:
+    expiry-sweep:
+      # Issue #164: tests call InventoryExpiryJob.sweep directly with a controlled clock.
+      enabled: false
   health-check:
     # Tests call MachineHealthCheckRunner.runOnce directly with a controlled clock.
     enabled: false

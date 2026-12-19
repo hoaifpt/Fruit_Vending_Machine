@@ -78,7 +78,7 @@ public class CustomerReportAdminService {
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
-    public CustomerReportPageResponse list(ReportStatus status, ReportType type, ReportVerdict verdict, UUID machineId, LocalDate from, LocalDate to,
+    public CustomerReportPageResponse list(ReportStatus status, ReportType type, ReportVerdict verdict, ReportResolution resolution, UUID machineId, LocalDate from, LocalDate to,
             Boolean hasOrder, int page, int size) {
         if (page < 0 || size < 1 || size > MAX_PAGE_SIZE) throw new BadRequestException("page must be >= 0 and size 1..100");
         if (from != null && to != null && to.isBefore(from)) throw new BadRequestException("to must not be before from");
@@ -88,6 +88,7 @@ public class CustomerReportAdminService {
         if (status != null) filters.add((r, q, cb) -> cb.equal(r.get("status"), status));
         if (type != null) filters.add((r, q, cb) -> cb.equal(r.get("type"), type));
         if (verdict != null) filters.add((r, q, cb) -> cb.equal(r.get("verdict"), verdict));
+        if (resolution != null) filters.add((r, q, cb) -> cb.equal(r.get("resolution"), resolution));
         if (machineId != null) filters.add((r, q, cb) -> cb.equal(r.get("machineId"), machineId));
         if (from != null) filters.add((r, q, cb) -> cb.greaterThanOrEqualTo(r.get("createdAt"), calendar.dayStart(from)));
         if (to != null) filters.add((r, q, cb) -> cb.lessThan(r.get("createdAt"), calendar.dayEnd(to)));

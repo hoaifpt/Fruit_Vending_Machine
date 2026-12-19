@@ -101,7 +101,10 @@ public class RestockSuggestionService {
         return slot.getProductId() == null ? slot.getLastProductId() : slot.getProductId();
     }
 
-    /** The first to expire with enough bowls left, else the one with the most. {@code batches} is in expiry order. */
+    /**
+     * The first to expire with enough bowls left; issue #164 (L6): else the first to expire (the restock line default uses the same rule).
+     * {@code batches} is in expiry order.
+     */
     private static RestockSuggestionResponse.SuggestedBatch batch(List<RestockQueries.LoadableBatch> batches, int quantity) {
         RestockQueries.LoadableBatch best = null;
         for (var candidate : batches) {
@@ -109,7 +112,7 @@ public class RestockSuggestionService {
                 best = candidate;
                 break;
             }
-            if (best == null || candidate.getRemaining() > best.getRemaining()) best = candidate;
+            if (best == null) best = candidate;
         }
         return best == null ? null : new RestockSuggestionResponse.SuggestedBatch(best.getId(), best.getBatchCode(), best.getExpiresAt(), best.getRemaining());
     }

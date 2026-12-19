@@ -76,6 +76,12 @@ public class ChecklistService {
         return workOrders.get(order.getId());
     }
 
+    /** Issue #164: whether the work order has a checklist item. */
+    @Transactional(readOnly = true)
+    public boolean hasItems(UUID workOrderId) {
+        return items.existsByWorkOrderId(workOrderId);
+    }
+
     /** Plan generation (issue #70): the plan's template becomes the new work order's checklist, in the caller's transaction. */
     @Transactional(propagation = Propagation.MANDATORY)
     public int copyFromPlan(UUID planId, UUID workOrderId) {

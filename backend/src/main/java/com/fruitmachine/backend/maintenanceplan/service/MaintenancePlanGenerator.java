@@ -79,6 +79,24 @@ public class MaintenancePlanGenerator {
     private final com.fruitmachine.backend.maintenanceplan.repository.MaintenancePlanTaskTemplateRepository taskTemplates;
     private final org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService> tasks;
 
+    /** Issue #164 (PLAN-1): the plan's work orders not checked in yet (OPEN, ASSIGNED, ACCEPTED). */
+    private java.util.List<com.fruitmachine.backend.workorder.entity.WorkOrder> waiting(UUID planId) {
+        return workOrders.findByPlanAndStatusIn(planId, java.util.EnumSet.of(WorkOrderStatus.OPEN, WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED));
+    }
+
+    /** Issue #164 (PLAN-1): the checklist template into this plan's waiting work orders that have none yet. */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void copyChecklistToWaiting(UUID planId) {
+        for (var order : waiting(planId)) if (!checklists.hasItems(order.getId())) checklists.copyFromPlan(planId, order.getId());
+    }
+
+    /** Issue #164 (PLAN-1): the task templates into this plan's waiting work orders that have no task yet. */
+    @org.springframework.transaction.annotation.Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void copyTasksToWaiting(UUID planId) {
+        var service = tasks.getObject();
+        for (var order : waiting(planId)) if (!service.hasTasks(order.getId())) service.copyFromPlan(planId, order);
+    }
+
     /**
      * Scheduler step for one plan, and the immediate generation after a plan change (issue #101), in its own transaction; a plan
      * that is not (or no longer) due is left alone.

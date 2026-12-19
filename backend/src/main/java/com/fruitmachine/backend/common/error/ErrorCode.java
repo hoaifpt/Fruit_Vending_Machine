@@ -172,6 +172,7 @@ public enum ErrorCode {
 
     // ---- Customer reports ----
     REPORT_ALREADY_CLOSED("The report is already closed."),
+    REPORT_ALREADY_EXISTS("The order already has a report: one report per order (params.reportCode)."),
     REPORT_HAS_NO_BATCH("The report has no batch."),
     REPORT_HAS_NO_ORDER("The report has no order."),
     REPORT_IS_FOLLOW_UP("The report is a follow-up of another report."),
