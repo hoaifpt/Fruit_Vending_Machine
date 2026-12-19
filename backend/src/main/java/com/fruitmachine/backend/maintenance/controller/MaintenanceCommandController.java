@@ -45,9 +45,9 @@ public class MaintenanceCommandController {
             + "issues #89, #132), plus RESET of a controller fault (Admin). One unfinished command per machine; dispense and maintenance never "
             + "overlap. Stock changes only by what is entered when a gate is closed, once the machine reports COMPLETED or an uncertain command is reconciled as DONE. "
             + "409 messages start with a code: MACHINE_NOT_IN_MAINTENANCE, MACHINE_COMMAND_IN_PROGRESS, MACHINE_OFFLINE, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM, "
-            + "SLOT_EMPTY, GATES_OPEN, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, "
+            + "SLOT_EMPTY, REMOVED_COUNT_EXCEEDS_STOCK, HAND_OVER_NOT_ALLOWED, BATCH_REQUIRED (and the loading codes of restock), IDEMPOTENCY_KEY_REUSED, "
             + "NOT_RECONCILABLE, EFFECT_NOT_POSSIBLE, WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, OPERATION_NOT_IN_TASKS; a missing workOrderId is 400 "
-            + "WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED. GATES_OPEN (issue #146): only one column at a time may have its lower gate open: the columns share the bowl-count sensor at the chute (hardware); upper gates of several columns may be open together; check-out stays blocked while any gate is open.";
+            + "WORK_ORDER_REQUIRED, REMOVE_ITEM 400 OPERATION_RETIRED. Issue #168 (SENSOR-1): each column has its own drop switch, used to confirm a sale; gates of several columns (lower ones too) may be open together and GATES_OPEN is no longer returned here; check-out stays blocked while any gate is open.";
     private static final String IDEMPOTENCY = "Idempotency-Key";
 
     private final MaintenanceCommandService service;
@@ -59,11 +59,13 @@ public class MaintenanceCommandController {
                     + "IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 "
                     + "WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished "
                     + "maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). "
-                    + "Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN: the columns share the bowl-count sensor at the chute), and an OPEN "
-                    + "task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 "
-                    + "OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always "
-                    + "allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock "
-                    + "line. The sensor count is only compared (countMismatch). "
+                    + "Opening: the gates it moves are closed, no bowl of the column is RESERVED, and the work order has an OPEN task (any type: issue #168, all six "
+                    + "controls) or a restock line on this slot, else 409 OPERATION_NOT_IN_TASKS; OPEN_UPPER and FEED_ONE are also accepted without a task while the "
+                    + "selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount 1 (the jammed bowl discarded) or 0 (issue "
+                    + "#168: the jammed bowl put back for sale: AVAILABLE, its allocation RELEASED, RETURN JAM_CLEARED, the order still waits for its refund) or "
+                    + "handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. Issue #168: the drop switch count (bowlCount) is kept for reference, "
+                    + "never compared; countMismatch only says the stock held fewer bowls than entered. CLOSE_UPPER / CLOSE_ALL leaving both gates closed bring the "
+                    + "stack down (headReady true); a bowl taken out with CLOSE_LOWER empties the selling position (headReady false). "
                     + "Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.",
             parameters = @Parameter(name = IDEMPOTENCY, in = ParameterIn.HEADER, required = true, description = "8 to 64 characters of A-Z, a-z, 0-9, _ or -.",
                     schema = @Schema(type = "string", pattern = "^[A-Za-z0-9_-]{8,64}$")))

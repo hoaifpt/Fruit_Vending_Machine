@@ -220,7 +220,11 @@ public class MaintenancePlanService {
             boolean toOpenWorkOrders) {
         UUID id = plan.getId();
         var seen = new java.util.HashSet<String>();
+        int index = 0;
         for (var input : tasks) {
+            // Issue #168 (FLOW-4e): plans make MAINTENANCE work orders.
+            com.fruitmachine.backend.workorder.task.service.TaskTypes.require(com.fruitmachine.backend.workorder.enums.WorkOrderType.MAINTENANCE, input.type(),
+                    "tasks[" + index++ + "].type");
             if (slots.findByIdAndMachineId(input.slotId(), plan.getMachineId()).isEmpty())
                 throw new BadRequestException("slotId must be a slot of the plan's machine");
             com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.requireUsable(input);

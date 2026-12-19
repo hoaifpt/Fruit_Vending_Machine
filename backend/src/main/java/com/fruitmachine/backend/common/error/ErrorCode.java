@@ -84,7 +84,7 @@ public enum ErrorCode {
     CREDENTIAL_PREFIX_RETRY("No free kiosk credential prefix was found; try again."),
     SLOT_INACTIVE("The slot is INACTIVE."),
     SLOT_EMPTY("The column holds no bowl."),
-    HEAD_NOT_READY("A column has bowls but none in the selling position (params name the columns)."),
+    HEAD_NOT_READY("A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all)."),
     SLOT_HAS_RESERVED_ITEM("A bowl of the column is reserved for an order."),
     SLOT_HOLDS_ANOTHER_PRODUCT("The column still holds bowls of another product."),
     SLOT_CAPACITY_EXCEEDED("More bowls than the slot holds (params.capacity, params.physical, params.requested)."),
@@ -123,6 +123,7 @@ public enum ErrorCode {
     TASKS_INCOMPLETE("Finish or skip every task first."),
     TASK_CONDITION_NOT_MET("The task cannot be finished yet (e.g. gates open)."),
     TASK_DUPLICATE("The work order already has a task of that type on that slot."),
+    TASK_TYPE_NOT_ALLOWED("Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed)."),
     TASK_IN_USE("Bowls were removed or commands sent for the task; skip it instead."),
     TASK_NOT_OPEN("The task is not OPEN."),
     TASK_NOT_REOPENABLE("Only a SKIPPED task or one marked DONE by hand can be reopened."),
@@ -149,10 +150,12 @@ public enum ErrorCode {
     // ---- Maintenance commands and gates ----
     OPERATION_NOT_IN_TASKS("The column has no open task or restock line in the work order for the operation."),
     OPERATION_RETIRED("The operation was replaced by newer ones."),
-    GATES_OPEN("Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time."),
+    GATES_OPEN("Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open)."),
     GATE_ALREADY_OPEN("The operation needs the gates it moves closed."),
     COLUMN_OPEN("Close the gates of the column first."),
-    JAM_LOWER_GATE_ONLY("The column only has a jammed-bowl task; use the lower gate."),
+    /** Issue #168: never returned (all six controls are allowed on every task column); kept so the contract does not break. */
+    @Deprecated
+    JAM_LOWER_GATE_ONLY("Deprecated (issue #168): never returned; all six controls are allowed on every task column."),
     REMOVED_COUNT_EXCEEDS_STOCK("More bowls than the column holds."),
     EFFECT_NOT_POSSIBLE("The command's effect can no longer be applied."),
     NOT_RECONCILABLE("Only a NEEDS_RECONCILIATION command can be reconciled."),

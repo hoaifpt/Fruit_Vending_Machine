@@ -96,7 +96,7 @@ public class RestockViewService implements WorkOrderSummaryProvider {
             RestockRemovalPlanner.removalTask(ofSlot.getOrDefault(slotId, List.of())).ifPresent(t -> removal.put(slotId, new RestockLineResponse.RemovalTask(
                     t.getId(), t.getType().name(), t.getStatus().name(),
                     t.getStatus() == com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskStatus.OPEN
-                            ? com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.expected(t, bowls, now, null) : null)));
+                            ? com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.expected(t, bowls, now) : null)));
         }
         return planned.stream().map(l -> {
             var chosen = l.getBatch();

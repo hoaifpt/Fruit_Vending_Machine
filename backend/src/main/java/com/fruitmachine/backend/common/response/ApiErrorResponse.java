@@ -18,8 +18,8 @@ public record ApiErrorResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED) Instant timestamp,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "409") int status,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "Conflict") String error,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "JAM_LOWER_GATE_ONLY") ErrorCode code,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "JAM_LOWER_GATE_ONLY: column A1 only has a jammed-bowl task; use the lower gate",
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "COLUMN_OPEN") ErrorCode code,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, example = "COLUMN_OPEN: close the gates of column A1 first",
                 description = "English, for logs and developers; may change. A code prefix stays in front where it was.") String message,
         @JsonInclude(JsonInclude.Include.NON_EMPTY)
         @Schema(types = {"object", "null"}, example = "{\"slotCode\": \"A1\"}",

@@ -294,6 +294,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         WorkOrderTaskType type = alert.getType() == AlertType.PRODUCT_EXPIRED ? WorkOrderTaskType.REMOVE_EXPIRED
                 : alert.getType() == AlertType.DISPENSE_FAILED ? WorkOrderTaskType.REMOVE_JAMMED : null;
         if (type == null) return;
+        if (!fits(order, type, slotCode(alert.getSlotId()))) return;
         if (!strict && !assigneeCanOperate(order)) {
             log.warn("Work order {}: default tasks for alert {} left out, the assignee cannot operate the machine", order.getCode(), alert.getId());
             return;
@@ -305,7 +306,9 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void recallBatch(WorkOrder order, Collection<UUID> slotIds, String instructions) {
-        for (UUID slotId : slotIds) addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE_DAMAGED, MaintenanceReason.BATCH_BLOCKED, instructions), null);
+        for (UUID slotId : slotIds)
+            if (fits(order, WorkOrderTaskType.REMOVE_DAMAGED, slotCode(slotId)))
+                addTask(order, new WorkOrderTaskInput(slotId, WorkOrderTaskType.REMOVE_DAMAGED, MaintenanceReason.BATCH_BLOCKED, instructions), null);
     }
 
     @Override
@@ -348,6 +351,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean addSystemTask(WorkOrder order, UUID slotId, WorkOrderTaskType type, String instructions, boolean strict) {
         if (tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), slotId, type)) return false;
+        if (!fits(order, type, slotCode(slotId))) return false;
         if (!strict && !assigneeCanOperate(order)) {
             log.warn("Work order {}: {} task left out, the assignee cannot operate the machine", order.getCode(), type);
             return false;
@@ -361,8 +365,14 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     @Transactional(propagation = Propagation.MANDATORY)
     public int copyFromPlan(UUID planId, WorkOrder order) {
         List<MaintenancePlanTaskTemplate> template = templates.findByPlan(planId);
-        for (MaintenancePlanTaskTemplate t : template) addTask(order, new WorkOrderTaskInput(t.getSlotId(), t.getType(), t.getReasonHint(), t.getInstructions()), null);
-        return template.size();
+        int copied = 0;
+        for (MaintenancePlanTaskTemplate t : template) {
+            // Issue #168: an older template of a type the work order no longer takes is left out (note + WARN).
+            if (!t.getType().retired() && !fits(order, t.getType(), slotCode(t.getSlotId()))) continue;
+            addTask(order, new WorkOrderTaskInput(t.getSlotId(), t.getType(), t.getReasonHint(), t.getInstructions()), null);
+            copied++;
+        }
+        return copied;
     }
 
     @Override
@@ -390,6 +400,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             throw new BadRequestException(ASSIGNEE_CANNOT_OPERATE + ": the assignee cannot operate machine columns (MAINTENANCE_COMMAND_EXECUTE); "
                     + "assign a user who holds it before adding tasks");
         requireUsable(input);
+        TaskTypes.require(order.getType(), input.type(), "type");
         if (tasks.existsByWorkOrderIdAndSlotIdAndType(order.getId(), input.slotId(), input.type()))
             throw conflict(TASK_DUPLICATE, "this work order already has a " + input.type() + " task on that slot");
         var task = new WorkOrderTask();
@@ -405,6 +416,19 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         entityManager.refresh(task);
         workOrderService.recordTaskEvent(order, WorkOrderEventType.TASK_ADDED, actor, null, details(task, slotCode(input.slotId())));
         return task;
+    }
+
+    /**
+     * Issue #168 (FLOW-4e): whether a task the system wants to add fits the work order's type; if not, it is left out with a system note on the
+     * work order and a WARN.
+     */
+    private boolean fits(WorkOrder order, WorkOrderTaskType type, String slotCode) {
+        if (TaskTypes.allowed(order.getType(), type)) return true;
+        log.warn("Work order {}: {} task on column {} left out, a {} work order does not take it", order.getCode(), type, slotCode, order.getType());
+        workOrderService.recordSystemNote(order, "Không thêm việc " + type + " ở ngăn " + slotCode + ": phiếu " + order.getType() + " không nhận loại việc này",
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("taskType", type.name()).put("slotCode", slotCode)
+                        .put("reason", "TASK_TYPE_NOT_ALLOWED"));
+        return false;
     }
 
     /** Also for the templates of a plan. */
@@ -444,15 +468,10 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         Instant now = now();
         Machine machine = machines.findById(order.getMachineId()).orElseThrow();
         String machineBlock = machineBlock(order, machine);
-        List<MachineSlot> open = slots.findWithOpenGates(machine.getId());
         Map<UUID, List<MaintenanceCommand>> byTask = commands.findByTaskIds(list.stream().map(WorkOrderTask::getId).toList()).stream()
                 .collect(Collectors.groupingBy(MaintenanceCommand::getTaskId));
         Map<UUID, List<InventoryItem>> physicalBySlot = new HashMap<>();
         Map<UUID, WorkOrderTaskRepository.SlotCounts> countsBySlot = new HashMap<>();
-        // Issue #134 (X7): columns whose only work is a jammed bowl (all their OPEN tasks, not only the listed ones).
-        Map<UUID, List<WorkOrderTask>> openBySlot = tasks.findByWorkOrder(order.getId()).stream()
-                .filter(t -> t.getStatus() == WorkOrderTaskStatus.OPEN && !t.getType().retired()).collect(Collectors.groupingBy(WorkOrderTask::getSlotId));
-        Map<UUID, Boolean> jamOnlyBySlot = new HashMap<>();
         List<WorkOrderTaskResponse> out = new ArrayList<>();
         for (WorkOrderTask task : list) {
             MachineSlot slot = task.getSlot();
@@ -462,14 +481,12 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             InventoryStatus headStatus = head == null ? null : head.getStatus() == InventoryStatus.AVAILABLE && !head.getBatch().getExpiresAt().isAfter(now)
                     ? InventoryStatus.EXPIRED : head.getStatus();
             List<MaintenanceOperation> allowed = new ArrayList<>();
-            boolean jamOnly = jamOnlyBySlot.computeIfAbsent(slot.getId(), id -> TaskScope.jamOnly(openBySlot.getOrDefault(id, List.of()),
-                    order.getType() == WorkOrderType.RESTOCK && tasks.hasRestockLine(order.getId(), id)));
             String blocked = task.getStatus() != WorkOrderTaskStatus.OPEN ? "TASK_CLOSED" : machineBlock;
-            if (blocked == null) blocked = allowed(task, slot, counts, open, machine.getFirmwareVersion(), jamOnly, allowed);
+            if (blocked == null) blocked = allowed(task, slot, counts, machine.getFirmwareVersion(), allowed);
             var commandViews = byTask.getOrDefault(task.getId(), List.of()).stream().map(c -> new WorkOrderTaskResponse.TaskCommand(c.getId(),
                     c.getCommandCode(), c.getOperation(), c.getStatus(), c.getRemovedCount(), c.getFinishedAt())).toList();
             Integer expected = task.getStatus() != WorkOrderTaskStatus.OPEN ? task.getExpectedCount()
-                    : expected(task, physical, now, task.damagedBowls() ? commands.sumSensorCount(slot.getId(), order.getId()) : null);
+                    : expected(task, physical, now);
             // Issue #158: emptying also takes the jammed bowls and the reservations of finished orders.
             if (expected != null && task.getStatus() == WorkOrderTaskStatus.OPEN && task.getType() == WorkOrderTaskType.EMPTY_COLUMN)
                 expected += clearedFirst(slot.getId(), now).size();
@@ -496,33 +513,33 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     }
 
     /** Fills {@code allowed} with the controls of the task that make sense for the gates as they are, or returns why none. */
-    private static String allowed(WorkOrderTask task, MachineSlot slot, WorkOrderTaskRepository.SlotCounts counts, List<MachineSlot> open, String firmware,
-            boolean jamOnly, List<MaintenanceOperation> allowed) {
-        boolean elsewhere = open.stream().anyMatch(s -> s.isLowerOpen() && !s.getId().equals(slot.getId()));
+    /**
+     * Issue #168 (GATE-6, SENSOR-1): the six controls, whatever the task type: opens for the gates that are closed, closes for those open; other
+     * columns' gates do not matter. FEED_ONE is still accepted by the endpoint but no longer offered.
+     */
+    private static String allowed(WorkOrderTask task, MachineSlot slot, WorkOrderTaskRepository.SlotCounts counts, String firmware,
+            List<MaintenanceOperation> allowed) {
         boolean old = false;
         if (task.getType().retired()) return "TASK_CLOSED";
         for (MaintenanceOperation operation : List.of(MaintenanceOperation.OPEN_LOWER, MaintenanceOperation.CLOSE_LOWER, MaintenanceOperation.OPEN_UPPER,
-                MaintenanceOperation.CLOSE_UPPER, MaintenanceOperation.OPEN_ALL, MaintenanceOperation.CLOSE_ALL, MaintenanceOperation.FEED_ONE)) {
-            // Issue #134 (X7): a jam-only column uses the lower gate (FEED_ONE stays: it drops the next bowl down).
-            if (jamOnly && operation.opens() && operation.upper()) continue;
+                MaintenanceOperation.CLOSE_UPPER, MaintenanceOperation.OPEN_ALL, MaintenanceOperation.CLOSE_ALL)) {
             boolean fits = operation.closes() ? (!operation.lower() || slot.isLowerOpen()) && (!operation.upper() || slot.isUpperOpen())
-                    : operation == MaintenanceOperation.FEED_ONE ? !slot.anyGateOpen() && counts.getPhysical() > 0
                     : !(operation.lower() && slot.isLowerOpen()) && !(operation.upper() && slot.isUpperOpen());
-            if (!fits || (!operation.closes() && (elsewhere || counts.getReserved() > 0))) continue;
+            if (!fits || (!operation.closes() && counts.getReserved() > 0)) continue;
             if (operation.needsColumnControls() && !FirmwareVersion.hasColumnControls(firmware)) old = true;
             else allowed.add(operation);
         }
         if (!allowed.isEmpty()) return null;
-        return old ? "FIRMWARE_UNSUPPORTED" : elsewhere ? "GATES_OPEN" : "SLOT_HAS_RESERVED_ITEM";
+        return old ? "FIRMWARE_UNSUPPORTED" : "SLOT_HAS_RESERVED_ITEM";
     }
 
     /**
-     * Issue #125: what the result of an OPEN task is compared with; null when there is nothing to compare. Issue #158: damaged bowls are compared
-     * with the inspection when there is one, else with {@code sensed} (the sensor count of the column's lower-gate closes under the work order).
+     * Issue #125: what the result of an OPEN task is compared with; null when there is nothing to compare. Issue #168 (SENSOR-1): from stock
+     * only, never from the drop switch; damaged bowls are counted by the person (null: no comparison, note optional).
      */
-    public static Integer expected(WorkOrderTask task, List<InventoryItem> physical, Instant now, Integer sensed) {
+    public static Integer expected(WorkOrderTask task, List<InventoryItem> physical, Instant now) {
         if (!task.getType().needsResult()) return null;
-        if (task.damagedBowls()) return task.getInspectedCount() != null ? task.getInspectedCount() : sensed;
+        if (task.damagedBowls()) return null;
         return (int) physical.stream().filter(i -> REMOVABLE_BY_RESULT.contains(i.getStatus()) && TaskScope.covers(task, i, now)).count();
     }
 
@@ -582,8 +599,7 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         if (request.count() > removable.size() + first.size())
             throw new BadRequestException("count is more than the bowls that can be taken out", Map.of("count", "at most " + (removable.size() + first.size())));
         List<InventoryItem> all = items.findHeadCandidates(slot.getId(), PHYSICAL, Pageable.unpaged());
-        Integer sensed = commands.sumSensorCount(slot.getId(), order.getId());
-        Integer expected = expected(task, all, now, sensed);
+        Integer expected = expected(task, all, now);
         if (expected != null && task.getType() == WorkOrderTaskType.EMPTY_COLUMN) expected += first.size();
         if (expected != null && request.count() != expected && request.note() == null)
             throw BadRequestException.field("note", com.fruitmachine.backend.common.error.ErrorCode.REQUIRED, Map.of("expected", expected),
@@ -609,20 +625,24 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         task.setStatus(WorkOrderTaskStatus.DONE);
         task.setDoneAt(now);
         task.setDoneBy(actor);
-        task.setExpectedCount(expected);
+        // Issue #168: damaged bowls have nothing to compare; the stored expected count is the person's own (ck_work_order_tasks_result).
+        task.setExpectedCount(expected != null ? expected : request.count());
         task.setReportedCount(request.count());
         task.setResultNote(request.note());
         task.setRemovedCount(task.getRemovedCount() + request.count());
-        task.setCountMismatch(sensed != null && sensed != request.count());
+        // Issue #168 (SENSOR-1): the drop switch is not compared any more.
+        task.setCountMismatch(false);
         tasks.flush();
-        // Decision 3: bowls left on the upper gate after the lower one was the last to close: the selling position is empty.
+        // Issue #168 (FLOW-4a): bowls left after the last close was CLOSE_LOWER (the upper gate stayed closed): the selling position is empty.
+        // A CLOSE_ALL or CLOSE_UPPER let the stack come down onto the lower gate.
         if (request.count() > 0 && items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) > 0
-                && commands.lastBookedClose(slot.getId(), order.getId(), PageRequest.of(0, 1)).stream().findFirst().map(MaintenanceOperation::lower).orElse(false)) {
+                && commands.lastBookedClose(slot.getId(), order.getId(), PageRequest.of(0, 1)).stream().findFirst()
+                        .map(op -> op == MaintenanceOperation.CLOSE_LOWER).orElse(false)) {
             slot.setHeadReady(false);
             slots.flush();
         }
         workOrderService.recordTaskEvent(order, WorkOrderEventType.TASK_RESULT, actor, request.note(), details(task).put("expected", expected)
-                .put("reported", request.count()).put("sensorCount", sensed).put("countMismatch", task.isCountMismatch()));
+                .put("reported", request.count()).put("countMismatch", false));
         taskProgress.slotChanged(slot.getId(), now);
         return single(order, task.getId());
     }

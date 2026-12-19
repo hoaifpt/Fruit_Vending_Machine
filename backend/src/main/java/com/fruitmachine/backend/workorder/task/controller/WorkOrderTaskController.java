@@ -58,7 +58,8 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "addWorkOrderTask", summary = "Add a task to a work order",
             description = "WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine "
-                    + "(400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 "
+                    + "(400); issue #168: a type the work order type takes (RESTOCK: REMOVE_EXPIRED, EMPTY_COLUMN, REFILL; MAINTENANCE: GATE_SERVICE, EMPTY_COLUMN; "
+                    + "INCIDENT: REMOVE_JAMMED, REMOVE_DAMAGED), else 400 TASK_TYPE_NOT_ALLOWED with params workOrderType, taskType, allowed and fieldErrors.type; one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 "
                     + "ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE "
                     + "(optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, "
                     + "REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED.")
@@ -162,13 +163,14 @@ public class WorkOrderTaskController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "resultWorkOrderTask", summary = "Enter the bowls taken out for a task (once)",
             description = "Issue #125. WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404); IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 "
-                    + "RESULT_NOT_NEEDED). Issue #158: no inspection needed; expectedCount of REMOVE_DAMAGED (damaged bowls) = the inspection when there is one, else the "
-                    + "sensor count of the column's CLOSE_LOWER / CLOSE_ALL under this work order, else null (no comparison). Every gate of the column closed (409 COLUMN_OPEN), "
+                    + "RESULT_NOT_NEEDED). Issue #168 (SENSOR-1): expectedCount from stock only (REMOVE_EXPIRED: expired bowls; EMPTY_COLUMN and BATCH_BLOCKED: removable "
+                    + "bowls); damaged bowls (REMOVE_DAMAGED) are counted by the person: no comparison, note optional, the stored expectedCount is the count. Every gate of the column closed (409 COLUMN_OPEN), "
                     + "no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column, for EMPTY_COLUMN "
                     + "and BATCH_BLOCKED also its DISPENSE_FAILED bowls and the RESERVED bowls of finished orders, taken first (issue #158; a live order's bowl never) "
                     + "(400 fieldErrors.count); a count other than expectedCount needs a note (400 fieldErrors.note, code REQUIRED). Effect: count bowls REMOVED (the task's own first, then from the head), the task "
-                    + "DONE with expectedCount, reportedCount and countMismatch (sensor count of the lower-gate closes, information only); bowls left after the lower gate "
-                    + "was the last to close: headReady false (drop one bowl).")
+                    + "DONE with expectedCount, reportedCount and countMismatch false; bowls left after CLOSE_LOWER was the column's last close: headReady false (open and "
+                    + "close the upper gate). Issue #168 (FLOW-4e): task types per work order type: RESTOCK REMOVE_EXPIRED, EMPTY_COLUMN, REFILL; MAINTENANCE "
+                    + "GATE_SERVICE, EMPTY_COLUMN; INCIDENT REMOVE_JAMMED, REMOVE_DAMAGED (else 400 TASK_TYPE_NOT_ALLOWED on adding).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Task DONE"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "TASK_NOT_OPEN, RESULT_NOT_NEEDED, COLUMN_OPEN, MACHINE_COMMAND_IN_PROGRESS or WORK_ORDER_NOT_IN_PROGRESS (code at the start of the message)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

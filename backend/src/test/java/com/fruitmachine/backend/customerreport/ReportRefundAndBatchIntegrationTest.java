@@ -376,7 +376,7 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
             boolean here = order.path("machineId").asText().equals(shop.machineId().toString());
             assertThat(order.path("slotCodes")).extracting(JsonNode::asText).containsExactlyElementsOf(here ? List.of("A", "B") : List.of("B"));
             UUID id = UUID.fromString(order.path("id").asText());
-            assertThat(jdbc.queryForMap("SELECT type, source, priority, status, machine_id FROM work_orders WHERE id = ?", id)).containsEntry("type", "MAINTENANCE")
+            assertThat(jdbc.queryForMap("SELECT type, source, priority, status, machine_id FROM work_orders WHERE id = ?", id)).containsEntry("type", "INCIDENT")
                     .containsEntry("source", "CUSTOMER_REPORT").containsEntry("priority", "HIGH").containsEntry("status", "OPEN")
                     .containsEntry("machine_id", here ? shop.machineId() : other.machineId());
             assertThat(jdbc.queryForList("SELECT slot_id FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE_DAMAGED' AND reason_hint = 'BATCH_BLOCKED' AND status = 'OPEN'", UUID.class, id))

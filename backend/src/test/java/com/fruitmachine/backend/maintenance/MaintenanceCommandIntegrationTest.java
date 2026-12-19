@@ -326,7 +326,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void openingNeedsItsGatesClosedNoReservedBowlAndNoOtherColumnOpenBelow() throws Exception {
+    void openingNeedsItsGatesClosedAndNoReservedBowlWhateverTheOtherColumns() throws Exception {
         var rig = rig(2, 2);
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", head(rig.a()));
         for (String operation : List.of("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL", "FEED_ONE"))
@@ -343,10 +343,10 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         run(rig, rig.b(), body("CLOSE_UPPER", null));
         run(rig, rig.a(), body("OPEN_LOWER", null));
         assertThat(gates(rig.a())).containsExactly(true, true, true);
-        // The lower gate of A open: the shared sensor allows nothing new on B, but a close is never refused.
-        for (String operation : List.of("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL", "FEED_ONE"))
-            assertThat(conflictCode(create(rig, rig.b(), body(operation, null), "other-" + operation, 409))).as(operation).isEqualTo("GATES_OPEN");
-        assertThat(run(rig, rig.b(), closing("CLOSE_ALL", 0, null)).path("parentCommandId").isNull()).isTrue();
+        // Issue #168 (SENSOR-1): each column has its own drop switch: the lower gate of A open, B opens below too.
+        run(rig, rig.b(), body("OPEN_LOWER", null));
+        assertThat(gates(rig.b())).startsWith(true);
+        run(rig, rig.b(), closing("CLOSE_ALL", 0, null));
 
         // More bowls than the column holds.
         assertThat(conflictCode(create(rig, rig.a(), closing("CLOSE_ALL", 3, "DAMAGED"), "too-many-01", 409))).isEqualTo("REMOVED_COUNT_EXCEEDS_STOCK");
@@ -581,7 +581,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 3));
         assertThat(read.path("removedCount").asInt()).isEqualTo(3);
         assertThat(read.path("bowlCount").asInt()).isEqualTo(2);
-        assertThat(read.path("countMismatch").asBoolean()).isTrue();
+        // Issue #168 (SENSOR-1): the drop switch count is kept, never compared.
+        assertThat(read.path("countMismatch").asBoolean()).isFalse();
         assertThat(jdbc.queryForList("SELECT inventory_item_id FROM inventory_transactions WHERE type = 'REMOVE' AND reference_id = ?", UUID.class, id(close)))
                 .containsExactlyInAnyOrderElementsOf(bowls.subList(0, 3));
         assertThat(jdbc.queryForList("SELECT DISTINCT reason FROM inventory_transactions WHERE type = 'REMOVE' AND reference_id = ?", String.class, id(close)))
@@ -589,12 +590,12 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(present(rig.a())).isEqualTo(2);
         assertThat(present(rig.b())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id = ?", String.class, bowls.get(5))).isEqualTo("SOLD");
-        // Both gates closed; the bowls left lie on the upper gate, none in the selling position.
-        assertThat(gates(rig.a())).containsExactly(false, false, false);
+        // Both gates closed; issue #168 (FLOW-4a): Close all let the stack come down into the selling position.
+        assertThat(gates(rig.a())).containsExactly(false, false, true);
         UUID done = com.fruitmachine.backend.support.WorkOrderFixtures.withStatus(jdbc, rig.machine(), staff.id(), "DONE");
         jdbc.update("UPDATE maintenance_commands SET work_order_id = ? WHERE machine_id = ?", done, rig.machine());
         var log = fixtures.api("GET", "/api/v1/work-orders/" + done + "/work-log", null, admin.token(), 200).path("commands");
-        assertThat(log.get(1).path("countMismatch").asBoolean()).isTrue();
+        assertThat(log.get(1).path("countMismatch").asBoolean()).isFalse();
         assertThat(log.get(1).path("removedCount").asInt()).isEqualTo(3);
         assertThat(log.get(1).path("bowlCount").asInt()).isEqualTo(2);
 
@@ -663,7 +664,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(read.path("status").asText()).isEqualTo("COMPLETED");
             assertThat(read.path("removedCount").asInt()).isEqualTo(2);
             assertThat(read.path("bowlCount").isNull()).isEqualTo(counted == null);
-            assertThat(read.path("countMismatch").asBoolean()).as("counted %s", counted).isEqualTo(counted != null && counted != 2);
+            // Issue #168 (SENSOR-1): kept for reference, never compared.
+            assertThat(read.path("countMismatch").asBoolean()).as("counted %s", counted).isFalse();
         }
     }
 

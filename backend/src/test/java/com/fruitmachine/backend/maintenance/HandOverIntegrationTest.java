@@ -54,6 +54,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         dispense.handleMachineEvent(machineCode(order), DispenseService.EVENT_ABORTED, dispenseCommand(order));
         assertThat(orderStatus(order.orderId())).isEqualTo("DISPENSE_FAILED");
         UUID workOrder = WorkOrderFixtures.scoped(jdbc, order.shop().machineId(), staff.id());
+        WorkOrderFixtures.fitType(jdbc, workOrder, "REMOVE_JAMMED");
         UUID task = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/tasks", Map.of("slotId", order.shop().slotId(), "type", "REMOVE_JAMMED"),
                 admin.token(), 201).path("task").path("id").asText());
         online(order.shop().machineId());
@@ -299,6 +300,61 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         }
         // Still open (issue #164: IN_REVIEW, handled by the work order): it waits for the refund.
         assertThat(jdbc.queryForObject("SELECT status FROM customer_reports WHERE id = ?", String.class, report)).isEqualTo("IN_REVIEW");
+    }
+
+    /** Runs a column control of the jam's work order to COMPLETED. */
+    void run(Jam jam, String operation, Map<String, Object> more) throws Exception {
+        online(jam.machine());
+        JsonNode created = command(jam, operation, more, "run-" + UUID.randomUUID().toString().substring(0, 12), 201);
+        String prefix = com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(operation).commandType() + "_";
+        for (String phase : List.of("ACCEPTED", "COMPLETED"))
+            maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport(prefix + phase, created.path("data").path("commandCode").asText(), null, null));
+        online(jam.machine());
+    }
+
+    long liveAllocations(UUID bowl) {
+        return jdbc.queryForObject("SELECT count(*) FROM order_item_allocations WHERE inventory_item_id = ? AND status IN ('RESERVED', 'DISPENSED')", Long.class, bowl);
+    }
+
+    @Test
+    void aJammedBowlPutBackCanBeSoldAgainAndItsOrderStillWaitsForTheRefund() throws Exception {
+        // Issue #168 (FLOW-4b): CLOSE_LOWER with removedCount 0.
+        Jam jam = jam();
+        run(jam, "OPEN_LOWER", Map.of());
+        run(jam, "CLOSE_LOWER", Map.of("removedCount", 0));
+        assertThat(bowlStatus(jam.bowl())).isEqualTo("AVAILABLE");
+        assertThat(liveAllocations(jam.bowl())).as("free for a new order").isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_item_allocations WHERE inventory_item_id = ? AND status = 'RELEASED' AND released_at IS NOT NULL",
+                Long.class, jam.bowl())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT reason FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'RETURN'", String.class, jam.bowl()))
+                .isEqualTo("JAM_CLEARED");
+        assertThat(orderStatus(jam.order().orderId())).isEqualTo("DISPENSE_FAILED");
+        assertThat(refundCandidate(jam)).isTrue();
+        assertThat(headReady(jam)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, jam.task())).isEqualTo("DONE");
+        // The bowl is the next one sold from the column.
+        assertThat(jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' ORDER BY loaded_at, id LIMIT 1", UUID.class,
+                jam.order().shop().slotId())).isEqualTo(jam.bowl());
+    }
+
+    @Test
+    void aDiscardedJamWithBowlsLeftNeedsTheUpperGateBeforeCheckOut() throws Exception {
+        // Issue #168 (FLOW-4a, FLOW-4b).
+        Jam jam = jam();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE'", Long.class, jam.order().shop().slotId()))
+                .isPositive();
+        run(jam, "OPEN_LOWER", Map.of());
+        run(jam, "CLOSE_LOWER", Map.of("removedCount", 1));
+        assertThat(bowlStatus(jam.bowl())).isEqualTo("REMOVED");
+        assertThat(headReady(jam)).isFalse();
+        JsonNode refused = fixtures.checkOut(jam.workOrder(), Map.of("resultNote", "Xong"), staff.token(), 409);
+        assertThat(refused.path("code").asText()).isIn("HEAD_NOT_READY", "TASKS_INCOMPLETE");
+        assertThat(refused.path("message").asText()).contains("Mở rồi đóng ngăn trên (hoặc Đóng tất cả)");
+        run(jam, "OPEN_UPPER", Map.of());
+        run(jam, "CLOSE_UPPER", Map.of());
+        assertThat(headReady(jam)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, jam.task())).isEqualTo("DONE");
+        assertThat(fixtures.finishWork(jam.workOrder(), "Xong", staff.token()).path("status").asText()).isEqualTo("DONE");
     }
 
     // ---- refusals ----

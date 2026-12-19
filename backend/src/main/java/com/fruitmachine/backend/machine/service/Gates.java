@@ -37,13 +37,18 @@ public class Gates {
     public void requireReadyToSell(UUID machineId) {
         List<MachineSlot> open = slots.findWithOpenGates(machineId);
         List<String> empty = slots.findHeadNotReadyCodes(machineId);
-        Map<String, String> problems = new LinkedHashMap<>();
+        Map<String, Object> problems = new LinkedHashMap<>();
         if (!open.isEmpty()) problems.put(COLUMN_OPEN, describe(open));
-        if (!empty.isEmpty()) problems.put(HEAD_NOT_READY, String.join(", ", empty));
+        if (!empty.isEmpty()) {
+            problems.put(HEAD_NOT_READY, String.join(", ", empty));
+            // Issue #168 (FLOW-4a): the columns, for the frontend's text.
+            problems.put("slotCodes", List.copyOf(empty));
+        }
         if (problems.isEmpty()) return;
         String message = (open.isEmpty() ? "" : "close the gates of column " + describe(open)) + (open.isEmpty() || empty.isEmpty() ? "" : "; ")
-                + (empty.isEmpty() ? "" : "no bowl in the selling position of column " + String.join(", ", empty) + ": drop one bowl (FEED_ONE)");
-        throw new ConflictException(problems.keySet().iterator().next() + ": " + message, problems);
+                + (empty.isEmpty() ? "" : "Mở rồi đóng ngăn trên (hoặc Đóng tất cả) để đưa hộp xuống vị trí bán ở ngăn " + String.join(", ", empty));
+        String code = problems.keySet().iterator().next();
+        throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.valueOf(code), problems, code + ": " + message);
     }
 
     public static String describe(List<MachineSlot> open) {

@@ -343,12 +343,13 @@ public class MaintenanceCommandService {
             throw conflict(WORK_ORDER_NOT_IN_PROGRESS, "the work order is " + order.getStatus() + "; reconcile while it is IN_PROGRESS");
     }
 
-    /** What an opening or FEED_ONE needs of the column and of its neighbours (they share the bowl sensor). */
+    /**
+     * What an opening or FEED_ONE needs of the column. Issue #168 (SENSOR-1): each column has its own drop switch, so other columns' open gates
+     * do not matter (GATES_OPEN is no longer returned here).
+     */
     private void requireMayOpen(MachineSlot slot, MaintenanceOperation operation) {
         if (items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.RESERVED)) > 0)
             throw conflict(SLOT_HAS_RESERVED_ITEM, "a bowl of this column is reserved for an order");
-        List<MachineSlot> elsewhere = slots.findWithOpenGates(slot.getMachineId()).stream().filter(s -> s.isLowerOpen() && !s.getId().equals(slot.getId())).toList();
-        if (!elsewhere.isEmpty()) throw conflict(Gates.GATES_OPEN, "close the gates of column " + Gates.describe(elsewhere) + " first");
         boolean blocked = operation == MaintenanceOperation.FEED_ONE ? slot.anyGateOpen()
                 : (operation.lower() && slot.isLowerOpen()) || (operation.upper() && slot.isUpperOpen());
         if (blocked) throw conflict(Gates.GATE_ALREADY_OPEN, operation + " needs the gates it moves closed; open now: column " + slot.describeGates());
