@@ -278,13 +278,22 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
     public void check(WorkOrder order, CheckOutRequest request) {
         Instant now = now();
         List<String> open = new ArrayList<>();
+        List<Map<String, Object>> details = new ArrayList<>();
         for (WorkOrderTask task : tasks.findByWorkOrder(order.getId())) {
             if (task.getStatus() != WorkOrderTaskStatus.OPEN) continue;
             Long remaining = TaskConditions.remaining(task, tasks.countSlot(task.getSlotId(), now));
             open.add(task.getSlot().getSlotCode() + " " + task.getType() + (remaining == null ? "" : " (" + remaining + " remaining)"));
+            // Issue #170: the tasks left as data.
+            Map<String, Object> left = new java.util.LinkedHashMap<>();
+            left.put("taskId", task.getId());
+            left.put("slotCode", task.getSlot().getSlotCode());
+            left.put("type", task.getType().name());
+            left.put("remaining", remaining);
+            details.add(left);
         }
         if (!open.isEmpty())
-            throw conflict(TASKS_INCOMPLETE, "finish or skip (with a reason) every task first: " + String.join(", ", open));
+            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.TASKS_INCOMPLETE, Map.of("tasks", details),
+                    TASKS_INCOMPLETE + ": finish or skip (with a reason) every task first: " + String.join(", ", open));
     }
 
     @Override

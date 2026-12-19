@@ -21,6 +21,11 @@ public class ConflictException extends ApiException {
         super(code, params, message, List.of());
     }
 
+    /** Issue #170: an explicit code with field errors (each with its own code and params). */
+    public ConflictException(ErrorCode code, Map<String, ?> params, String message, List<com.fruitmachine.backend.common.error.FieldErrorItem> fieldErrors) {
+        super(code, params, message, fieldErrors);
+    }
+
     @Override
     public HttpStatus status() {
         return HttpStatus.CONFLICT;

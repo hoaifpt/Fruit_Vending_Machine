@@ -1,3 +1,14 @@
+# Chat handoff - Issue #170, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/170. Branch feature/170-check-out-guards from origin/dev 830290d. Git delivery: see git log;
+no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1138 tests, 0 failures, BUILD SUCCESS. api.yaml synced.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #168, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

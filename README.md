@@ -279,6 +279,13 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Chặn check-out cho mọi loại phiếu, kèm chi tiết — Issue #170
+
+- Phiếu RESTOCK, MAINTENANCE, INCIDENT đều bị chặn check-out khi: còn task cột OPEN (409 `TASKS_INCOMPLETE`, `params.tasks`
+  `[{taskId, slotCode, type, remaining}]`), còn cửa mở (409 `COLUMN_OPEN`), vị trí bán trống (409 `HEAD_NOT_READY`, `params.slotCodes`), mục
+  checklist bắt buộc chưa tick hoặc thiếu ảnh bắt buộc (409 `EVIDENCE_INCOMPLETE`, `fieldErrors` `checklist` với code `CHECKLIST_INCOMPLETE` /
+  `CHECKLIST_PHOTO_REQUIRED` và `params.items` là nhãn các mục). Checklist áp dụng cho mọi phiếu có checklist, không chỉ phiếu từ lịch bảo trì.
+
 ## Sáu nút trên mọi ngăn có việc, không chung cảm biến, quy trình bốn bước — Issue #168
 
 - Ngăn có task OPEN dùng được cả sáu nút (Mở / Đóng ngăn dưới, ngăn trên, tất cả) bất kể loại việc; nhiều cửa dưới mở cùng lúc được

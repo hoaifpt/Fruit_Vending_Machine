@@ -326,7 +326,7 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
     // ---- checklist of planned work ----
 
     @Test
-    void plansCopyTheirChecklistAndOnlyTheirWorkOrdersNeedItToCheckOut() throws Exception {
+    void plansCopyTheirChecklistAndEveryWorkOrderNeedsItsChecklistToCheckOut() throws Exception {
         UUID machine = machine();
         var plan = fixtures.api("POST", "/api/v1/maintenance-plans", Map.of("machineId", machine, "title", "Vệ sinh tuần", "intervalDays", 7,
                 "defaultAssigneeId", staff.id()), admin.token(), 201);
@@ -363,10 +363,13 @@ class WorkOrderEvidenceIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT next_due_date > current_date + 5 AND last_completed_at IS NOT NULL FROM maintenance_plans WHERE id = ?", Boolean.class,
                 UUID.fromString(plan.path("id").asText()))).isTrue();
 
-        // A work order an Admin made by hand may carry a checklist; it does not hold back the check-out.
+        // Issue #170: a work order an Admin made by hand is held back by its checklist too.
         var manual = create("MAINTENANCE", machine, staff.id());
         checklist(manual, List.of(Map.of("label", "Kiểm tra servo", "photoRequired", true)));
         start(manual, staff.token());
-        assertThat(checkOut(manual, staff.token(), 200).at("/data/status").asText()).isEqualTo("DONE");
+        var held = checkOut(manual, staff.token(), 409);
+        assertThat(code(held)).isEqualTo("EVIDENCE_INCOMPLETE");
+        assertThat(held.path("fieldErrors").findValuesAsText("code")).containsExactly("CHECKLIST_INCOMPLETE", "CHECKLIST_PHOTO_REQUIRED");
+        assertThat(held.at("/fieldErrors/0/params/items/0").asText()).isEqualTo("Kiểm tra servo");
     }
 }

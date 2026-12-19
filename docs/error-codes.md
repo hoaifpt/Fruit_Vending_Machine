@@ -54,4 +54,7 @@ Trùng giá trị duy nhất (sku, batchCode, email, mã máy, mã ngăn): 409 `
 - `fieldErrors` đổi từ object `{field: message}` sang danh sách.
 - Chi tiết của 409 (ví dụ `KIOSK_ORDER_IN_PROGRESS` → `orderId`, `status`; `REMOVAL_RESULT_REQUIRED` → `taskId`; `GATES_OPEN`,
   `COLUMN_OPEN`, `HEAD_NOT_READY`, `EVIDENCE_INCOMPLETE` → mô tả từng vấn đề) nay nằm trong `params`, không còn trong `fieldErrors`.
+- Issue #170: `EVIDENCE_INCOMPLETE` còn có `fieldErrors` dạng item: `{field: "checklist", code: CHECKLIST_INCOMPLETE | CHECKLIST_PHOTO_REQUIRED,
+  params: {items: [nhãn…]}}`, cho mọi phiếu có checklist (mọi nguồn, mọi loại). `TASKS_INCOMPLETE` có `params.tasks`
+  `[{taskId, slotCode, type, remaining}]`.
 - Mã là hợp đồng: đổi tên / bỏ một mã là breaking change và phải ghi trong issue.
