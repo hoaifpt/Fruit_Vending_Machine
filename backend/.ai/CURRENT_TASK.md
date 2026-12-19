@@ -1,16 +1,15 @@
-# Issue #170 — [BE] Check-out Guards for Every Work Order Type, with Details
+# Issue #172 — [BE] Put a Jammed Bowl Back Also with Other Result Tasks on the Column and with "Close All"
 
-Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/170
-Branch: feature/170-check-out-guards (from origin/dev 830290d), in the backend folder. Backend only. No migration.
+Source: https://github.com/hoaifpt/Fruit_Vending_Machine/issues/172
+Branch: feature/172-jam-put-back-close-all (from origin/dev a7ee390), in the backend folder. Backend only. No migration.
 
 ## Scope delivered
-- EvidenceRules.check: every work order with checklist items (any source, any type); 409 EVIDENCE_INCOMPLETE with fieldErrors
-  {field checklist, code CHECKLIST_INCOMPLETE / CHECKLIST_PHOTO_REQUIRED, params.items labels}; params keep the texts by code. ErrorCode adds
-  CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED; ConflictException gains a constructor with field errors.
-- WorkOrderTaskService.check: 409 TASKS_INCOMPLETE with params.tasks [{taskId, slotCode, type, remaining}] (message unchanged).
-- Check-out description lists the cases for all three types; docs/error-codes.md, README.
-- Tests: workorder/CheckOutGuardsIntegrationTest (manual MAINTENANCE checklist, INCIDENT / RESTOCK photos, tasks per type, gates / head per type,
-  no checklist); WorkOrderEvidenceIntegrationTest: a manual work order is now held back by its checklist.
+- MaintenanceCommandService: jamClose replaces jamDiscard: CLOSE_LOWER or CLOSE_ALL, removedCount 0 or (1 with DISPENSE_FAILED), a DISPENSE_FAILED
+  bowl in the column and an OPEN REMOVE_JAMMED task of the work order on it (TaskScope.hasOpenJam) → no USE_TASK_RESULT.
+- MaintenanceEffectApplier: put back on CLOSE_LOWER or CLOSE_ALL with 0 (no jammed bowl: gates only); takeOut takes the jammed bowl first also for
+  a CLOSE_ALL with reason DISPENSE_FAILED.
+- Tests: HandOverIntegrationTest (put back beside REMOVE_DAMAGED, other counts USE_TASK_RESULT, CLOSE_ALL put back / discard),
+  WorkOrderTaskIntegrationTest (CLOSE_ALL 0 without a jam only closes).
 
 ## Status and verification
 See HANDOFF.md.

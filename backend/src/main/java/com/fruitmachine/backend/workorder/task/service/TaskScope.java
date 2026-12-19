@@ -73,6 +73,13 @@ public class TaskScope {
         return operation.closes() ? ofSlot.stream().filter(t -> t.getId().equals(openedFor)).findFirst().orElse(null) : null;
     }
 
+    /** Issue #172: the work order has an OPEN REMOVE_JAMMED task on the column. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean hasOpenJam(WorkOrder order, MachineSlot slot) {
+        return tasks.existsByWorkOrderIdAndSlotIdAndTypeAndStatusIn(order.getId(), slot.getId(), WorkOrderTaskType.REMOVE_JAMMED,
+                java.util.EnumSet.of(WorkOrderTaskStatus.OPEN));
+    }
+
     /** Issue #125: an OPEN task of the column finishes through its result, so counts sent with a close would count the bowls twice. */
     @Transactional(propagation = Propagation.MANDATORY)
     public boolean awaitsResult(WorkOrder order, MachineSlot slot) {

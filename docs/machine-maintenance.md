@@ -38,7 +38,8 @@ Ngăn có task OPEN dùng được cả sáu nút (Mở / Đóng ngăn dưới, 
 Quy trình mọi phiếu: Check-in → nút điều khiển cột → kết quả → check-out.
 
 - Hộp kẹt: Đóng ngăn dưới với `removedCount: 1` (bỏ hộp: REMOVED, đơn vẫn chờ hoàn tiền) hoặc `removedCount: 0` (đặt lại: hộp AVAILABLE ở vị
-  trí bán, phân bổ của đơn RELEASED, giao dịch RETURN `JAM_CLEARED`, đơn vẫn DISPENSE_FAILED chờ hoàn tiền). Task tự xong.
+  trí bán, phân bổ của đơn RELEASED, giao dịch RETURN `JAM_CLEARED`, đơn vẫn DISPENSE_FAILED chờ hoàn tiền). Task tự xong. Issue #172: cũng dùng
+  được với Đóng tất cả (`removedCount: 0` đặt lại; `1` + `DISPENSE_FAILED` bỏ hộp kẹt trước), kể cả khi ngăn có việc khác cần nhập kết quả.
 - Hộp hư: Mở tất cả → lấy hết ra → để hộp tốt lại → Đóng tất cả → kết quả = số hộp hư (không so số mong đợi, không cần ghi chú).
 - Loại việc theo loại phiếu: RESTOCK `REMOVE_EXPIRED`, `EMPTY_COLUMN`, `REFILL`; MAINTENANCE `GATE_SERVICE`, `EMPTY_COLUMN`; INCIDENT
   `REMOVE_JAMMED`, `REMOVE_DAMAGED`. Sai → 400 `TASK_TYPE_NOT_ALLOWED`. Khoá lô tạo phiếu INCIDENT.

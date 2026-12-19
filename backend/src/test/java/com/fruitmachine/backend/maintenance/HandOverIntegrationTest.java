@@ -357,6 +357,55 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(fixtures.finishWork(jam.workOrder(), "Xong", staff.token()).path("status").asText()).isEqualTo("DONE");
     }
 
+    String taskStatus(UUID task) {
+        return jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, task);
+    }
+
+    UUID nextToSell(Jam jam) {
+        return jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' ORDER BY loaded_at, id LIMIT 1", UUID.class,
+                jam.order().shop().slotId());
+    }
+
+    @Test
+    void aJammedBowlIsPutBackAlsoWhenTheColumnHasAResultTask() throws Exception {
+        // Issue #172 (1).
+        Jam jam = jam();
+        UUID damaged = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders/" + jam.workOrder() + "/tasks",
+                Map.of("slotId", jam.order().shop().slotId(), "type", "REMOVE_DAMAGED"), admin.token(), 201).path("task").path("id").asText());
+        run(jam, "OPEN_LOWER", Map.of());
+        // Other counts still go through the result.
+        assertThat(code(command(jam, "CLOSE_LOWER", Map.of("removedCount", 1, "reason", "DAMAGED"), "use-res-1", 409))).isEqualTo("USE_TASK_RESULT");
+        command(jam, "CLOSE_LOWER", Map.of("removedCount", 2), "use-res-2", 400);
+        run(jam, "CLOSE_LOWER", Map.of("removedCount", 0));
+        assertThat(bowlStatus(jam.bowl())).isEqualTo("AVAILABLE");
+        assertThat(taskStatus(jam.task())).isEqualTo("DONE");
+        assertThat(taskStatus(damaged)).isEqualTo("OPEN");
+        assertThat(refundCandidate(jam)).isTrue();
+        assertThat(orderStatus(jam.order().orderId())).isEqualTo("DISPENSE_FAILED");
+    }
+
+    @Test
+    void closeAllPutsTheJammedBowlBackOrDiscardsIt() throws Exception {
+        // Issue #172 (2): put back.
+        Jam back = jam();
+        run(back, "OPEN_ALL", Map.of());
+        run(back, "CLOSE_ALL", Map.of("removedCount", 0));
+        assertThat(bowlStatus(back.bowl())).isEqualTo("AVAILABLE");
+        assertThat(liveAllocations(back.bowl())).isZero();
+        assertThat(taskStatus(back.task())).isEqualTo("DONE");
+        assertThat(headReady(back)).isTrue();
+        assertThat(nextToSell(back)).as("the bowl sells again first").isEqualTo(back.bowl());
+        assertThat(refundCandidate(back)).isTrue();
+        // Discard with CLOSE_ALL: the jammed bowl goes first, whatever the column order.
+        Jam away = jam();
+        run(away, "OPEN_ALL", Map.of());
+        run(away, "CLOSE_ALL", Map.of("removedCount", 1, "reason", "DISPENSE_FAILED"));
+        assertThat(bowlStatus(away.bowl())).isEqualTo("REMOVED");
+        assertThat(taskStatus(away.task())).isEqualTo("DONE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", Long.class, away.order().shop().slotId()))
+                .isEqualTo(1);
+    }
+
     // ---- refusals ----
 
     @Test

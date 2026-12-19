@@ -24,7 +24,9 @@ public record CreateMaintenanceCommandRequest(
                 example = "CLOSE_ALL") MaintenanceOperation operation,
         @Min(0) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(types = {"integer", "null"}, minimum = "0", maximum = "1000", example = "3", description = "CLOSE_ALL: required, the bowls taken out (the head first). "
-                + "CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise.") Integer removedCount,
+                + "CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise. "
+                + "Issue #172: on a column with a jammed bowl and an OPEN REMOVE_JAMMED task, CLOSE_LOWER or CLOSE_ALL with 0 puts the bowl back for sale and 1 "
+                + "(reason DISPENSE_FAILED) discards it first, also when another task of the column finishes through its result (else 409 USE_TASK_RESULT).") Integer removedCount,
         @Schema(description = "Why the bowls were taken out; only with removedCount > 0. Left out: the hint of the task, DISPENSE_FAILED for CLEAR_JAM, else RESTOCK "
                 + "in a RESTOCK work order and INSPECTION otherwise. Required under a work order started before tasks existed.", types = {"string", "null"}, example = "EXPIRED")
         MaintenanceReason reason,

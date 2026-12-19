@@ -280,10 +280,13 @@ public class MaintenanceCommandService {
             if (legacy && wanted.taskId() != null) throw new BadRequestException("taskId is not used by a work order started before tasks existed");
             WorkOrderTask used = legacy ? null : taskScope.forCommand(workOrder, slot, operation, parent == null ? null : parent.getTaskId(), wanted.taskId());
             task = used == null ? null : used.getId();
-            // Issue #125: the bowls of a column with a result task are counted once, through the result; a jammed bowl still leaves with the close.
-            boolean jamDiscard = wanted.removedCount() != null && wanted.removedCount() == 1 && wanted.reason() == MaintenanceReason.DISPENSE_FAILED
-                    && items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.DISPENSE_FAILED)) > 0;
-            if (!legacy && (wanted.removedCount() != null || !wanted.loads().isEmpty()) && !jamDiscard && taskScope.awaitsResult(workOrder, slot))
+            // Issue #125: the bowls of a column with a result task are counted once, through the result. Issue #172: the jammed bowl is still
+            // put back (0) or discarded (1, DISPENSE_FAILED) with CLOSE_LOWER or CLOSE_ALL while the work order has its REMOVE_JAMMED task open.
+            boolean jamClose = (operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL) && wanted.removedCount() != null
+                    && (wanted.removedCount() == 0 || (wanted.removedCount() == 1 && wanted.reason() == MaintenanceReason.DISPENSE_FAILED))
+                    && items.countBySlotIdAndStatusIn(slot.getId(), Set.of(InventoryStatus.DISPENSE_FAILED)) > 0
+                    && !legacy && taskScope.hasOpenJam(workOrder, slot);
+            if (!legacy && (wanted.removedCount() != null || !wanted.loads().isEmpty()) && !jamClose && taskScope.awaitsResult(workOrder, slot))
                 throw conflict(TaskScope.USE_TASK_RESULT, "column " + slot.getSlotCode() + " has a task finished through its result: close the gate without counts "
                         + "and enter the bowls with POST /work-orders/" + workOrder.getId() + "/tasks/{taskId}/result");
             if (wanted.handedToOrderId() != null) {

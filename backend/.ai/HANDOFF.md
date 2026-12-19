@@ -1,3 +1,16 @@
+# Chat handoff - Issue #172, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/172. Branch feature/172-jam-put-back-close-all from origin/dev a7ee390. Git delivery: see git
+log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1141 tests, 1 failure: MachineEventLoggingIntegrationTest.auditLogShowsUserAndSystemChanges... (a LOGIN audit row sorted first; untouched code), which passed 9 of 9 when its class ran alone; every other test passed. api.yaml synced.
+Note: CLOSE_LOWER removedCount 2 stays 400 (validation: 0 or 1 with CLOSE_LOWER) before the USE_TASK_RESULT check; a count of 1 with another reason
+gets 409 USE_TASK_RESULT.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #170, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

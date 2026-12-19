@@ -118,8 +118,10 @@ public class MaintenanceEffectApplier {
             handOver.deliver(order, jammed, command.getMachineId(), command.getId(), command.getRequestedBy(), now);
             taken = 1;
             compare(command, 1, 1);
-        } else if (operation == MaintenanceOperation.CLOSE_LOWER && command.getRemovedCount() != null && command.getRemovedCount() == 0) {
-            // Issue #168 (FLOW-4b): 0 on the lower gate of a column with a jammed bowl: the bowl went back into the selling position.
+        } else if ((operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL) && command.getRemovedCount() != null
+                && command.getRemovedCount() == 0) {
+            // Issue #168 (FLOW-4b), #172 (also CLOSE_ALL): 0 on a column with a jammed bowl: the bowl went back into the selling position; without
+            // one, only the gates close.
             putBack = putBack(command, slot, now);
             command.setCountMismatch(false);
         } else if (operation.lower() && command.getRemovedCount() != null) {
@@ -151,7 +153,8 @@ public class MaintenanceEffectApplier {
         items.findForUpdateBySlotIdAndStatusInOrderById(slot.getId(), REMOVABLE);
         // Locked above; the order of the column is the database's (the head rule), never a comparison of UUIDs in Java.
         List<InventoryItem> bowls = new ArrayList<>(items.findHeadCandidates(slot.getId(), REMOVABLE, Pageable.unpaged()));
-        if (command.getOperation() == MaintenanceOperation.CLOSE_LOWER) bowls.sort(JAMMED_FIRST);
+        // Issue #172: a CLOSE_ALL that discards a jammed bowl (reason DISPENSE_FAILED) takes it first, as CLOSE_LOWER does.
+        if (command.getOperation() == MaintenanceOperation.CLOSE_LOWER || command.getReason() == com.fruitmachine.backend.maintenance.enums.MaintenanceReason.DISPENSE_FAILED) bowls.sort(JAMMED_FIRST);
         int taken = Math.min(entered, bowls.size());
         bowls.subList(0, taken).forEach(bowl -> remove(command, slot, bowl, now));
         command.setRemovedCount(taken);
