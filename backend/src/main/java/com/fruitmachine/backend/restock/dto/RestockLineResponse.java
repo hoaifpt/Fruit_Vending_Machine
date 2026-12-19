@@ -18,7 +18,9 @@ public record RestockLineResponse(UUID id, UUID workOrderId, UUID slotId, String
         @Schema(description = "Issue #130: the column's bowls now and its free space.") SlotStock slotStock,
         @Schema(nullable = true, description = "Issue #130: the column's removal task in this work order (EMPTY_COLUMN, REMOVE_EXPIRED or REMOVE_DAMAGED; OPEN "
                 + "first). A column that must be emptied always has one; while it is OPEN, loading is 409 REMOVAL_RESULT_REQUIRED. Null when the work order "
-                + "has none.") RemovalTask removalTask) {
+                + "has none.") RemovalTask removalTask,
+        @Schema(description = "Issue #164 (L6): the line's batch (chosen or default) has fewer bowls left than the line still needs (planned − loaded); "
+                + "the default is the first batch to expire with enough bowls, else the first to expire.") boolean batchShort) {
 
     @Schema(description = "Issue #130: bowls in the column now (AVAILABLE, RESERVED, EXPIRED, DISPENSE_FAILED); freeSpace = capacity - physical, at least 0.")
     public record SlotStock(long physical, int capacity, long freeSpace) { }

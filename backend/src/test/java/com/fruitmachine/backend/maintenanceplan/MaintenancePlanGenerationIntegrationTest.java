@@ -41,7 +41,11 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
     }
 
     JsonNode create(UUID machine, int interval, int lead, LocalDate first, UUID assignee) throws Exception {
-        return fixtures.api("POST", BASE, body(machine, interval, lead, first, assignee), admin.token(), 201);
+        return create(body(machine, interval, lead, first, assignee));
+    }
+
+    JsonNode create(Map<String, Object> body) throws Exception {
+        return fixtures.api("POST", BASE, body, admin.token(), 201);
     }
 
     String path(JsonNode plan, String action) {
@@ -252,5 +256,117 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> jdbc.update(
                 "UPDATE maintenance_plans SET last_generation_note = 'GENERATED', last_generation_at = NULL, last_generation_for = NULL WHERE id = ?", plan))
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+    }
+
+    // ---- issue #164 ----
+
+    Map<String, Object> repeating(UUID machine, String unit, LocalDate first) {
+        var body = body(machine, 1, 0, first, staff.id());
+        body.remove("intervalDays");
+        body.put("repeatUnit", unit);
+        return body;
+    }
+
+    LocalDate nextDue(JsonNode plan) {
+        return jdbc.queryForObject("SELECT next_due_date FROM maintenance_plans WHERE id = ?", LocalDate.class, id(plan));
+    }
+
+    /** The generated work order now holds an occurrence {@code days} ago (the plan's date with it), then the assignee does it today. */
+    void doneToday(JsonNode plan, int daysAgo) throws Exception {
+        UUID order = (UUID) workOrders(plan).getFirst().get("id");
+        jdbc.update("UPDATE work_orders SET scheduled_for = ? WHERE id = ?", today().minusDays(daysAgo), order);
+        jdbc.update("UPDATE maintenance_plans SET next_due_date = ? WHERE id = ?", today().minusDays(daysAgo), id(plan));
+        fixtures.startWork(order, staff.token());
+        fixtures.finishWork(order, "Đã làm", staff.token());
+    }
+
+    @Test
+    void theNextDueDateIsTheOccurrenceDonePlusOnePeriodNeverBeforeToday() throws Exception {
+        // RUN-7: daily, done on its day -> tomorrow.
+        var onItsDay = fixtures.api("POST", BASE, repeating(fixtures.machine(admin.token()), "DAILY", today()), admin.token(), 201);
+        doneToday(onItsDay, 0);
+        assertThat(nextDue(onItsDay)).isEqualTo(today().plusDays(1));
+        // Daily, the occurrence of two days ago done today -> today (not yesterday).
+        var late = fixtures.api("POST", BASE, repeating(fixtures.machine(admin.token()), "DAILY", today()), admin.token(), 201);
+        doneToday(late, 2);
+        assertThat(nextDue(late)).isEqualTo(today());
+        // Weekly, the occurrence of three days ago done today -> its weekday next week, not a week from today.
+        var weekly = fixtures.api("POST", BASE, repeating(fixtures.machine(admin.token()), "WEEKLY", today()), admin.token(), 201);
+        doneToday(weekly, 3);
+        assertThat(nextDue(weekly)).isEqualTo(today().plusDays(4));
+    }
+
+    @Test
+    void reactivatingAPlanMovesItToItsNextDateWithoutAnOverdueWorkOrder() throws Exception {
+        // RUN-6.
+        var plan = fixtures.api("POST", BASE, repeating(fixtures.machine(admin.token()), "WEEKLY", today().plusDays(3)), admin.token(), 201);
+        fixtures.api("POST", path(plan, "deactivate"), null, admin.token(), 200);
+        jdbc.update("UPDATE maintenance_plans SET next_due_date = ? WHERE id = ?", today().minusDays(10), id(plan));
+        var active = fixtures.api("POST", path(plan, "activate"), null, admin.token(), 200);
+        assertThat(active.path("nextDueDate").asText()).isEqualTo(today().plusDays(4).toString());
+        assertThat(active.path("generatedWorkOrder").isMissingNode() || active.path("generatedWorkOrder").isNull()).isTrue();
+        scheduler.runOnce(clock.instant());
+        assertThat(workOrders(plan)).isEmpty();
+        // Not overdue: kept.
+        fixtures.api("POST", path(plan, "deactivate"), null, admin.token(), 200);
+        assertThat(fixtures.api("POST", path(plan, "activate"), null, admin.token(), 200).path("nextDueDate").asText()).isEqualTo(today().plusDays(4).toString());
+    }
+
+    @Test
+    void aPlanCreatedWithItsChecklistAndTasksGeneratesAWorkOrderThatHasThem() throws Exception {
+        // PLAN-1.
+        UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 6);
+        var body = body(machine, 7, 0, today(), staff.id());
+        body.put("checklist", List.of(Map.of("label", "Lau khay"), Map.of("label", "Kiểm tra gioăng")));
+        body.put("tasks", List.of(Map.of("slotId", slot, "type", "REFILL")));
+        var plan = create(body);
+        UUID order = UUID.fromString(plan.path("generatedWorkOrder").path("id").asText());
+        assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ? ORDER BY position", String.class, order))
+                .containsExactly("Lau khay", "Kiểm tra gioăng");
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, order)).containsExactly("REFILL");
+        // Invalid templates refuse the whole create.
+        var bad = body(machine, 7, 0, today(), staff.id());
+        bad.put("tasks", List.of(Map.of("slotId", UUID.randomUUID(), "type", "REFILL")));
+        long plans = jdbc.queryForObject("SELECT count(*) FROM maintenance_plans", Long.class);
+        fixtures.response("POST", BASE, bad, admin.token(), 400);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plans", Long.class)).isEqualTo(plans);
+
+        // Edit: null = unchanged, [] = clears; a template set later reaches the work order still waiting for its check-in.
+        var later = create(machine, 7, 0, today(), staff.id());
+        UUID waiting = UUID.fromString(later.path("generatedWorkOrder").path("id").asText());
+        var updated = fixtures.api("PATCH", path(later, null), Map.of("version", get(later).path("version").asLong(), "checklist", List.of(Map.of("label", "Lau kính")),
+                "tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))), admin.token(), 200);
+        assertThat(updated.path("checklist").findValuesAsText("label")).containsExactly("Lau kính");
+        assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ?", String.class, waiting)).containsExactly("Lau kính");
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, waiting)).containsExactly("REFILL");
+        // The work order has its own now: a new template is not added to it again.
+        fixtures.api("PUT", path(later, "checklist"), Map.of("items", List.of(Map.of("label", "Khác"))), admin.token(), 200);
+        assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ?", String.class, waiting)).containsExactly("Lau kính");
+        fixtures.api("PATCH", path(later, null), Map.of("version", get(later).path("version").asLong(), "checklist", List.of()), admin.token(), 200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plan_checklist_items WHERE plan_id = ?", Long.class, id(later))).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plan_task_templates WHERE plan_id = ?", Long.class, id(later))).isEqualTo(1);
+    }
+
+    @Test
+    void aWorkOrderCheckedInKeepsItsOwnChecklist() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        var plan = create(machine, 7, 0, today(), staff.id());
+        UUID started = UUID.fromString(plan.path("generatedWorkOrder").path("id").asText());
+        fixtures.startWork(started, staff.token());
+        fixtures.api("PUT", path(plan, "checklist"), Map.of("items", List.of(Map.of("label", "Lau khay"))), admin.token(), 200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_checklist_items WHERE work_order_id = ?", Long.class, started)).isZero();
+    }
+
+    @Test
+    void activePlansComeFirstInTheList() throws Exception {
+        // BE-7.
+        UUID machine = fixtures.machine(admin.token());
+        var paused = create(machine, 7, 0, today().plusDays(1), staff.id());
+        fixtures.api("POST", path(paused, "deactivate"), null, admin.token(), 200);
+        var active = create(machine, 7, 0, today().plusDays(5), staff.id());
+        var list = fixtures.api("GET", BASE + "?machineId=" + machine, null, admin.token(), 200).path("content");
+        var ids = new java.util.ArrayList<String>();
+        list.forEach(plan -> ids.add(plan.path("id").asText()));
+        assertThat(ids).containsExactly(active.path("id").asText(), paused.path("id").asText());
     }
 }

@@ -223,7 +223,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void theResponseIsTheSameWhateverTheOrder() throws Exception {
         PlacedOrder order = failedOrder();
         JsonNode real = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201);
-        JsonNode fake = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201);
+        JsonNode fake = submitForOrder(orderToken(failedOrder()), orderReport("PAID_NOT_RECEIVED", null), 201);
         assertThat(real.path("data").path("message")).isEqualTo(fake.path("data").path("message"));
         assertThat(real.path("message")).isEqualTo(fake.path("message"));
         assertThat(fieldNames(real)).isEqualTo(fieldNames(fake));
@@ -300,8 +300,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     void everyVerdictOfTheOrderTable() throws Exception {
         PlacedOrder failed = failedOrder();
         assertThat(verdictOf(failed)).isEqualTo("REFUND_ELIGIBLE");
+        assertThat(verdictOf(paidOrder())).isEqualTo("DISPENSE_PENDING");
+        // Issue #164: one report per order, so the accepted case is another order.
         PlacedOrder paid = paidOrder();
-        assertThat(verdictOf(paid)).isEqualTo("DISPENSE_PENDING");
         dispense.handleMachineEvent(machineCode(paid), DispenseService.EVENT_ACCEPTED, commandCode(paid));
         assertThat(verdictOf(paid)).isEqualTo("DISPENSE_PENDING");
         assertThat(verdictOf(completedOrder())).isEqualTo("DELIVERED_PER_MACHINE");
@@ -375,18 +376,13 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String orderCode = jdbc.queryForObject("SELECT order_code FROM orders WHERE id=?", String.class, order.orderId());
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note=?", workOrder,
                 "Phản ánh " + first + " của đơn " + orderCode)).isEqualTo(1);
-        assertThat(column(first, "status")).isEqualTo("NEW");
+        // Issue #164 (RUN-4): handled by a work order: in progress.
+        assertThat(column(first, "status")).isEqualTo("IN_REVIEW");
         // The report itself is told (the work order is not new).
         assertThat(notifications(first)).isEqualTo(1);
-
-        String second = submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
-        assertThat(column(second, "work_order_id")).isEqualTo(workOrder);
-        // Issue #113: added to the open report of the order; nobody is told again.
-        assertThat(column(second, "parent_report_id")).isEqualTo(reportId(first));
-        assertThat(column(second, "status")).isEqualTo("NEW");
-        assertThat(notifications(second)).isZero();
+        // Issue #164 (RUN-2): one report per order.
+        submitForOrder(orderToken(order), orderReport("PAID_NOT_RECEIVED", null), 409);
         assertThat(notifications(first)).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND note LIKE ?", workOrder, "%" + second + "%")).isEqualTo(1);
 
         // Priorities of the other types.
         assertThat(priority(submitForOrder(orderToken(completedOrder()), orderReport("SPOILED_FRUIT", "x"), 201, photo()))).isEqualTo("NORMAL");
@@ -488,7 +484,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(masked.path("masked").asBoolean()).isTrue();
         assertThat(page.toString()).doesNotContain(PHONE, EMAIL);
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&type=MACHINE_FAULT", null, admin.token(), 200))).containsExactly(fault);
-        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&status=NEW&verdict=NOT_APPLICABLE&hasOrder=false", null, admin.token(), 200)))
+        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&status=IN_REVIEW&verdict=NOT_APPLICABLE&hasOrder=false", null, admin.token(), 200)))
                 .containsExactly(fault);
         assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&hasOrder=true", null, admin.token(), 200))).containsExactly(quality);
         java.time.LocalDate today = java.time.LocalDate.ofInstant(clock.instant(), java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
@@ -536,8 +532,9 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String token = token(fixtures.machine(admin.token()));
         String first = submit(token, report("MACHINE_FAULT", null, "Dập"), 201).path("data").path("reportCode").asText();
         UUID id = reportId(first);
-        JsonNode reviewed = fixtures.api("POST", "/api/v1/customer-reports/" + id + "/review", null, admin.token(), 200);
-        assertThat(reviewed.path("status").asText()).isEqualTo("IN_REVIEW");
+        // Issue #164 (RUN-4): the report has a work order, so it is IN_REVIEW already (taken by the system, no reviewer).
+        assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200).path("status").asText()).isEqualTo("IN_REVIEW");
+        assertThat(count("SELECT count(*) FROM audit_logs WHERE action = 'CUSTOMER_REPORT_REVIEWED' AND entity_id = ? AND user_id IS NULL", id)).isEqualTo(1);
         assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + id + "/review", null, admin.token(), 409).path("message").asText()).startsWith("REPORT_NOT_NEW");
         fixtures.response("POST", "/api/v1/customer-reports/" + id + "/resolve", Map.of("resolution", "SPAM"), admin.token(), 400);
         fixtures.response("POST", "/api/v1/customer-reports/" + id + "/resolve", Map.of("resolution", "FIXED", "extra", 1), admin.token(), 400);
@@ -560,7 +557,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
         fixtures.response("POST", "/api/v1/customer-reports/" + UUID.randomUUID() + "/review", null, admin.token(), 404);
 
-        assertThat(count("SELECT count(*) FROM audit_logs WHERE entity_type='CustomerReport' AND entity_id=? AND user_id=?", id, admin.id())).isEqualTo(2);
+        // Issue #164: reviewed by the system (its work order), resolved by the Admin.
+        assertThat(count("SELECT count(*) FROM audit_logs WHERE entity_type='CustomerReport' AND entity_id=? AND user_id=?", id, admin.id())).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM audit_logs WHERE action='CUSTOMER_REPORT_REVIEWED' AND entity_id=?", id)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM audit_logs WHERE action='CUSTOMER_REPORT_RESOLVED' AND entity_id=?", id)).isEqualTo(1);
         assertThat(count("SELECT count(*) FROM audit_logs WHERE action='CUSTOMER_REPORT_REJECTED' AND entity_id=?", reportId(second))).isEqualTo(1);
@@ -655,7 +653,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(kioskJson("GET", first.order(), first.shop().key(), null, 200).toString()).doesNotContain(token);
         assertThat(fixtures.api("GET", "/api/v1/orders/" + first.orderId(), null, admin.token(), 200).toString()).doesNotContain(token);
         submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201);
-        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Thêm"), 201);
+        submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Thêm"), 409);
         assertThat(jdbc.queryForList("SELECT old_value::text, new_value::text FROM audit_logs").toString()).doesNotContain(token);
         assertThat(output.getAll()).doesNotContain(token);
     }
@@ -666,7 +664,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         String path = ORDER_FORM + orderToken(order);
         JsonNode form = publicJson(get(path), 200).path("data");
         assertThat(fieldNames(form)).containsExactlyInAnyOrder("kind", "machineName", "machineCode", "orderCode", "productName", "amount", "purchasedAt", "expiresAt",
-                "types", "requiredFields", "consentText", "maxPhotos", "maxPhotoBytes");
+                "types", "requiredFields", "consentText", "maxPhotos", "maxPhotoBytes", "existingReportCode");
         assertThat(form.path("kind").asText()).isEqualTo("ORDER");
         assertThat(form.path("machineCode").asText()).isEqualTo(machineCode(order));
         assertThat(form.path("orderCode").asText()).isEqualTo(order.orderCode());
@@ -736,71 +734,78 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void laterSubmissionsJoinTheOpenReportOfTheOrderAndAreDecidedWithIt() throws Exception {
-        PlacedOrder order = failedOrder();
-        String token = orderToken(order);
-        String first = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Không ra hàng"), 201).path("data").path("reportCode").asText();
-        UUID parent = reportId(first), workOrder = (UUID) column(first, "work_order_id");
-        fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
-                jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
-        long notices = count("SELECT count(*) FROM notifications"), workOrders = count("SELECT count(*) FROM work_orders");
-        Instant touched = ((java.sql.Timestamp) column(first, "updated_at")).toInstant();
-        clock.advance(Duration.ofMinutes(5));
-        limiter.reset();
-        JsonNode again = submitForOrder(token, orderReport("WRONG_ITEM", "Gửi thêm ảnh"), 201, photo());
-        String second = again.path("data").path("reportCode").asText();
-        String third = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
-        assertThat(count("SELECT count(*) FROM notifications")).isEqualTo(notices);
-        assertThat(count("SELECT count(*) FROM work_orders")).isEqualTo(workOrders);
-        assertThat(((java.sql.Timestamp) column(first, "updated_at")).toInstant()).isAfter(touched);
-        var audit = jdbc.queryForList("SELECT user_id, ip_address, new_value ->> 'followUpCode' AS code FROM audit_logs WHERE action = 'CUSTOMER_REPORT_FOLLOW_UP' AND entity_id = ? ORDER BY created_at, code", parent);
-        assertThat(audit).extracting(row -> row.get("code")).containsExactlyInAnyOrder(second, third);
-        assertThat(audit).allSatisfy(row -> assertThat(row).containsEntry("user_id", null).containsEntry("ip_address", null));
-
-        JsonNode list = fixtures.api("GET", "/api/v1/customer-reports?machineId=" + order.shop().machineId(), null, admin.token(), 200);
-        assertThat(codes(list)).containsExactly(first);
-        assertThat(list.at("/content/0/followUpCount").asLong()).isEqualTo(2);
-        JsonNode detail = fixtures.api("GET", "/api/v1/customer-reports/" + parent, null, admin.token(), 200);
-        assertThat(detail.path("parentReportId").isNull()).isTrue();
-        assertThat(detail.path("followUps").findValuesAsText("code")).containsExactlyInAnyOrder(second, third);
-        JsonNode added = null;
-        for (JsonNode f : detail.path("followUps")) if (f.path("code").asText().equals(second)) added = f;
-        assertThat(added.path("description").asText()).isEqualTo("Gửi thêm ảnh");
-        assertThat(added.path("contact").path("phone").asText()).isEqualTo(PHONE);
-        assertThat(added.path("photos").get(0).path("url").asText()).contains("sig=");
-        // Issue #124: the worker no longer reads customer reports.
-        fixtures.response("GET", "/api/v1/customer-reports/" + parent, null, staff.token(), 403);
-        assertThat(fixtures.api("GET", "/api/v1/work-orders/" + workOrder, null, admin.token(), 200).path("linkedReports")).hasSize(1);
-
-        // One decision for all of them, taken on the report itself.
-        assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + reportId(second), null, admin.token(), 200).path("parentReportId").asText()).isEqualTo(parent.toString());
-        for (var action : Map.of("review", Map.of(), "resolve", Map.of("resolution", "FIXED"), "reject", Map.of("resolution", "SPAM", "note", "x")).entrySet())
-            assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + reportId(second) + "/" + action.getKey(), action.getValue(), admin.token(), 409)
-                    .path("message").asText()).startsWith("REPORT_IS_FOLLOW_UP");
-        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/review", null, admin.token(), 200);
-        assertThat(column(second, "status")).isEqualTo("IN_REVIEW");
-        // Issue #134 (X6c): the order failed to dispense and is paid: closing it as fixed waits for the refund; rejecting decides all of them.
-        assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + parent + "/resolve", Map.of("resolution", "FIXED", "note", "Đã đổi"), admin.token(), 409)
-                .path("message").asText()).startsWith("REFUND_REQUIRED");
-        fixtures.api("POST", "/api/v1/customer-reports/" + parent + "/reject", Map.of("resolution", "DUPLICATE", "note", "Đã xử lý ở kênh khác"), admin.token(), 200);
-        for (String code : List.of(first, second, third)) {
-            assertThat(column(code, "status")).isEqualTo("REJECTED");
-            assertThat(column(code, "resolution")).isEqualTo("DUPLICATE");
-        }
-        // Closed: the next submission is a report of its own, and a refund closes it with its follow-up.
-        limiter.reset();
-        String fourth = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
-        assertThat(column(fourth, "parent_report_id")).isNull();
-        assertThat(column(fourth, "status")).isEqualTo("NEW");
-        assertThat(notifications(fourth)).isPositive();
-        String fifth = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
-        fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(order.orderId())) + "/refund",
-                Map.of("reason", "DISPENSE_FAILED", "transferReference", "FT-FOLLOW-1"), admin.token(), 200);
-        for (String code : List.of(fourth, fifth)) assertThat(column(code, "resolution")).isEqualTo("REFUNDED");
+    void notValidIsARejectReasonThatNeedsANote() throws Exception {
+        // Issue #164 (L1).
+        UUID machine = fixtures.machine(admin.token());
+        UUID id = reportId(submit(token(machine), report("MACHINE_FAULT", null, "Máy kêu"), 201).path("data").path("reportCode").asText());
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(fixtures.response("POST", "/api/v1/customer-reports/" + id + "/reject", Map.of("resolution", "NOT_VALID"), admin.token(), 400))
+                .has("note")).isTrue();
+        fixtures.response("POST", "/api/v1/customer-reports/" + id + "/resolve", Map.of("resolution", "NOT_VALID", "note", "x"), admin.token(), 400);
+        JsonNode rejected = fixtures.api("POST", "/api/v1/customer-reports/" + id + "/reject", Map.of("resolution", "NOT_VALID", "note", "Máy chạy bình thường"),
+                admin.token(), 200);
+        assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
+        assertThat(rejected.path("resolution").asText()).isEqualTo("NOT_VALID");
+        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&resolution=NOT_VALID", null, admin.token(), 200))).hasSize(1);
+        assertThat(codes(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine + "&resolution=SPAM", null, admin.token(), 200))).isEmpty();
     }
 
     @Test
-    void submissionsForOneOrderAtTheSameTimeBecomeOneReport() throws Exception {
+    void theAdminsLearnFromTheWorkOrderNoticeThatItsReportAwaitsADecision() throws Exception {
+        // Issue #164 (RUN-4).
+        UUID machine = fixtures.machine(admin.token());
+        String code = submit(token(machine), report("MACHINE_FAULT", null, "Máy kêu"), 201).path("data").path("reportCode").asText();
+        UUID workOrder = (UUID) column(code, "work_order_id");
+        assertThat(column(code, "status")).isEqualTo("IN_REVIEW");
+        fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
+                jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
+        fixtures.startWork(workOrder, staff.token());
+        fixtures.finishWork(workOrder, "Đã sửa", staff.token());
+        var done = jdbc.queryForList("SELECT message, target_type, target_id FROM notifications WHERE user_id = ? AND type = 'WORK_ORDER_DONE' AND work_order_id = ?",
+                admin.id(), workOrder);
+        assertThat(done).hasSize(1);
+        assertThat((String) done.getFirst().get("message")).endsWith(" Phản ánh " + code + " chờ giải quyết.");
+        assertThat(done.getFirst()).containsEntry("target_type", "CUSTOMER_REPORT").containsEntry("target_id", reportId(code));
+        // Not closed by the work order.
+        assertThat(column(code, "status")).isEqualTo("IN_REVIEW");
+
+        // A work order without report: unchanged.
+        var plain = fixtures.api("POST", "/api/v1/work-orders", Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Lau máy", "assigneeId", staff.id()),
+                admin.token(), 201);
+        UUID other = UUID.fromString(plain.path("id").asText());
+        fixtures.startWork(other, staff.token());
+        fixtures.finishWork(other, "Xong", staff.token());
+        assertThat(jdbc.queryForObject("SELECT message FROM notifications WHERE user_id = ? AND type = 'WORK_ORDER_DONE' AND work_order_id = ?", String.class,
+                admin.id(), other)).doesNotContain("Phản ánh");
+    }
+
+    @Test
+    void oneReportPerOrderASecondSubmissionIsRefusedBeforeAnythingIsStored() throws Exception {
+        // Issue #164 (RUN-2): one report per order, whatever its status.
+        PlacedOrder order = failedOrder();
+        String token = orderToken(order);
+        String first = submitForOrder(token, orderReport("PAID_NOT_RECEIVED", "Không ra hàng"), 201).path("data").path("reportCode").asText();
+        long reports = count("SELECT count(*) FROM customer_reports"), photos = count("SELECT count(*) FROM customer_report_photos"),
+                media = count("SELECT count(*) FROM media_files"), notices = count("SELECT count(*) FROM notifications");
+        limiter.reset();
+        JsonNode refused = submitForOrder(token, orderReport("WRONG_ITEM", "Gửi thêm ảnh"), 409, photo());
+        assertThat(refused.path("code").asText()).isEqualTo("REPORT_ALREADY_EXISTS");
+        assertThat(refused.path("params").path("reportCode").asText()).isEqualTo(first);
+        assertThat(count("SELECT count(*) FROM customer_reports")).isEqualTo(reports);
+        assertThat(count("SELECT count(*) FROM customer_report_photos")).isEqualTo(photos);
+        assertThat(count("SELECT count(*) FROM media_files")).isEqualTo(media);
+        assertThat(count("SELECT count(*) FROM notifications")).isEqualTo(notices);
+        // The page says so before the customer types.
+        assertThat(publicJson(get(ORDER_FORM + token), 200).path("data").path("existingReportCode").asText()).isEqualTo(first);
+        // Also once the report is closed.
+        fixtures.api("POST", "/api/v1/customer-reports/" + reportId(first) + "/reject", Map.of("resolution", "NOT_VALID", "note", "Máy đã nhả hàng"), admin.token(), 200);
+        limiter.reset();
+        assertThat(submitForOrder(token, orderReport("PAID_NOT_RECEIVED", null), 409).path("code").asText()).isEqualTo("REPORT_ALREADY_EXISTS");
+        // Another order has no report yet.
+        assertThat(publicJson(get(ORDER_FORM + orderToken(completedOrder())), 200).path("data").path("existingReportCode").isNull()).isTrue();
+    }
+
+    @Test
+    void submissionsForOneOrderAtTheSameTimeStoreOneReport() throws Exception {
         PlacedOrder order = failedOrder();
         String token = orderToken(order);
         int parallel = 4;
@@ -818,10 +823,12 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
                 }));
             }
             start.countDown();
-            for (var result : results) assertThat(result.get()).isEqualTo(201);
+            // Issue #164 (RUN-2): one is stored, the others are refused.
+            List<Integer> statuses = new ArrayList<>();
+            for (var result : results) statuses.add(result.get());
+            assertThat(statuses).containsOnly(201, 409).filteredOn(code -> code == 201).hasSize(1);
         }
-        assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ? AND parent_report_id IS NULL", order.orderId())).isEqualTo(1);
-        assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ?", order.orderId())).isEqualTo(parallel);
+        assertThat(count("SELECT count(*) FROM customer_reports WHERE order_id = ?", order.orderId())).isEqualTo(1);
         // Issue #158: they joined the work order of the dispense failure.
         assertThat(count("SELECT count(*) FROM work_orders WHERE machine_id = ?", order.shop().machineId())).isEqualTo(1);
     }

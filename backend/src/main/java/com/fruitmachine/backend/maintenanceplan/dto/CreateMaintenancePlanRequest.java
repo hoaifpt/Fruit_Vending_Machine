@@ -30,7 +30,13 @@ public record CreateMaintenancePlanRequest(
                 + "The Staff member who receives every generated work order: an ACTIVE user holding WORK_ORDER_EXECUTE (400 DEFAULT_ASSIGNEE_NOT_VALID).") UUID defaultAssigneeId,
         @Schema(types = {"string", "null"}, format = "date", description = "Today or later; default today + intervalDays (a 7-day plan then creates "
                 + "its first work order in 7 - leadDays days). A plan that is due at once (firstDueDate - leadDays <= today) creates its work order in "
-                + "this request.", example = "2026-11-20") LocalDate firstDueDate) {
+                + "this request.", example = "2026-11-20") LocalDate firstDueDate,
+        @jakarta.validation.constraints.Size(max = 30) @jakarta.validation.Valid
+        @Schema(types = {"array", "null"}, description = "Issue #164 (PLAN-1): the checklist template (0..30 items, the rules of PUT …/checklist); saved before the work order generated in this request.")
+        java.util.List<com.fruitmachine.backend.workorder.evidence.dto.ChecklistItemInput> checklist,
+        @jakarta.validation.constraints.Size(max = 20) @jakarta.validation.Valid
+        @Schema(types = {"array", "null"}, description = "Issue #164 (PLAN-1): the column task templates (the rules of PUT …/tasks); saved before the work order generated in this request.")
+        java.util.List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks) {
     public CreateMaintenancePlanRequest {
         title = title == null ? null : title.strip();
         instructions = instructions == null || instructions.isBlank() ? null : instructions.strip();

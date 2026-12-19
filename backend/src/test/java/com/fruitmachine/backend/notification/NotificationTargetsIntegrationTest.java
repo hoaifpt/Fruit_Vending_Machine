@@ -175,12 +175,16 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
 
     /** Through the link of the order (issue #113), with everything the form needs (issue #114). */
     String submitReport(PlacedOrder order, String description) throws Exception {
+        return submitReport(order, description, 201);
+    }
+
+    String submitReport(PlacedOrder order, String description, int expected) throws Exception {
         String token = jdbc.queryForObject("SELECT report_token FROM orders WHERE id = ?", String.class, order.orderId());
         var body = Map.of("type", "PAID_NOT_RECEIVED", "description", description, "contactName", "An Nguyen", "contactPhone", "0901234567",
                 "contactEmail", "an.nguyen@example.com", "bankName", "Vietcombank", "bankAccountNumber", "0123456789", "bankAccountHolder", "Nguyen Van An", "consent", true);
         var response = mvc.perform(multipart("/api/v1/public/order-reports/" + token + "/reports")
                 .file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(body)))).andReturn().getResponse();
-        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(201);
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(expected);
         return json.readTree(response.getContentAsString()).path("data").path("reportCode").asText();
     }
 
@@ -243,9 +247,8 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(n.path("message").asText()).contains("Phản ánh " + first, order.orderCode(), "có thể hoàn", "Phiếu sự cố WO-");
         assertThat(n.path("workOrderCode").asText()).startsWith("WO-");
         assertThat(mine(staff, NotificationType.CUSTOMER_REPORT)).isEmpty();
-        String second = submitReport(order, "Vẫn chưa nhận được");
-        assertThat(count("SELECT count(DISTINCT work_order_id) FROM customer_reports WHERE code IN (?, ?)", first, second)).isEqualTo(1);
-        // Issue #113: added to the open report of the order, which the managers know already.
+        // Issue #164 (RUN-2): one report per order; the second submission is refused and nobody is told again.
+        submitReport(order, "Vẫn chưa nhận được", 409);
         assertThat(mine(admin, NotificationType.CUSTOMER_REPORT)).hasSize(1);
         assertThat(jdbc.queryForList("SELECT title, message FROM notifications WHERE type = 'CUSTOMER_REPORT'").toString())
                 .doesNotContain("0901234567", "An Nguyen", "Vietcombank", "0123456789");

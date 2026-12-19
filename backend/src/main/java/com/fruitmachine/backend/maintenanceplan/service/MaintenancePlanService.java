@@ -102,6 +102,9 @@ public class MaintenancePlanService {
         plans.saveAndFlush(plan);
         entityManager.refresh(plan);
         audit(actor, plan, "MAINTENANCE_PLAN_CREATED", null, snapshot(plan));
+        // Issue #164 (PLAN-1): the templates are saved before the immediate generation (after this transaction).
+        if (request.checklist() != null) applyChecklist(actor, plan, request.checklist(), false);
+        if (request.tasks() != null) applyTasks(actor, plan, request.tasks(), false);
         return response(plan.getId());
     }
 
@@ -138,9 +141,13 @@ public class MaintenancePlanService {
             plan.setNextDueDate(request.nextDueDate());
         }
         ObjectNode after = snapshot(plan);
-        if (after.equals(before)) return response(id);
-        plans.flush();
-        audit(actor, plan, "MAINTENANCE_PLAN_UPDATED", before, after);
+        if (!after.equals(before)) {
+            plans.flush();
+            audit(actor, plan, "MAINTENANCE_PLAN_UPDATED", before, after);
+        }
+        // Issue #164 (PLAN-1): null = unchanged, [] = clear.
+        if (request.checklist() != null) applyChecklist(actor, plan, request.checklist(), true);
+        if (request.tasks() != null) applyTasks(actor, plan, request.tasks(), true);
         return response(id);
     }
 
@@ -152,6 +159,9 @@ public class MaintenancePlanService {
         if (plan.isActive() == active) return response(id);
         ObjectNode before = snapshot(plan);
         plan.setActive(active);
+        // Issue #164 (RUN-6): re-activated after its due date: the next date of its cadence from today on; no past occurrence is generated.
+        if (active && plan.getNextDueDate().isBefore(calendar.today()))
+            plan.setNextDueDate(PlanSchedule.firstOnOrAfter(plan, plan.getNextDueDate(), calendar.today()));
         plans.flush();
         audit(actor, plan, active ? "MAINTENANCE_PLAN_ACTIVATED" : "MAINTENANCE_PLAN_DEACTIVATED", before, snapshot(plan));
         return response(id);
@@ -163,10 +173,21 @@ public class MaintenancePlanService {
     public MaintenancePlanResponse replaceChecklist(UUID id, @Valid com.fruitmachine.backend.workorder.evidence.dto.ReplacePlanChecklistRequest request) {
         User actor = actor();
         MaintenancePlan plan = lock(id);
+        applyChecklist(actor, plan, request.items(), true);
+        return response(id);
+    }
+
+    /**
+     * Replaces the checklist template, audited when it changes. Issue #164 (PLAN-1): with {@code toOpenWorkOrders}, also copied into this plan's
+     * generated work orders not checked in yet (OPEN, ASSIGNED, ACCEPTED) that have no checklist item yet.
+     */
+    private void applyChecklist(User actor, MaintenancePlan plan, java.util.List<com.fruitmachine.backend.workorder.evidence.dto.ChecklistItemInput> items,
+            boolean toOpenWorkOrders) {
+        UUID id = plan.getId();
         var before = checklistSnapshot(id);
         checklistTemplates.deleteByPlan(id);
         int position = 1;
-        for (var input : request.items()) {
+        for (var input : items) {
             var item = new com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanChecklistItem();
             item.setPlanId(id);
             item.setPosition(position++);
@@ -178,7 +199,7 @@ public class MaintenancePlanService {
         checklistTemplates.flush();
         var after = checklistSnapshot(id);
         if (!after.equals(before)) audit(actor, plan, "MAINTENANCE_PLAN_CHECKLIST_UPDATED", before, after);
-        return response(id);
+        if (toOpenWorkOrders && !items.isEmpty()) generator.copyChecklistToWaiting(id);
     }
 
     /**
@@ -190,20 +211,28 @@ public class MaintenancePlanService {
     public MaintenancePlanResponse replaceTasks(UUID id, @Valid com.fruitmachine.backend.workorder.task.dto.ReplacePlanTasksRequest request) {
         User actor = actor();
         MaintenancePlan plan = lock(id);
+        applyTasks(actor, plan, request.tasks(), true);
+        return response(id);
+    }
+
+    /** Replaces the task templates (PUT …/tasks rules), audited; issue #164 (PLAN-1): like {@link #applyChecklist} for waiting work orders. */
+    private void applyTasks(User actor, MaintenancePlan plan, java.util.List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks,
+            boolean toOpenWorkOrders) {
+        UUID id = plan.getId();
         var seen = new java.util.HashSet<String>();
-        for (var input : request.tasks()) {
+        for (var input : tasks) {
             if (slots.findByIdAndMachineId(input.slotId(), plan.getMachineId()).isEmpty())
                 throw new BadRequestException("slotId must be a slot of the plan's machine");
             com.fruitmachine.backend.workorder.task.service.WorkOrderTaskService.requireUsable(input);
             if (!seen.add(input.slotId() + "/" + input.type())) throw new BadRequestException("one task per slot and type");
         }
         // Issue #101: column work needs a default assignee who may operate the columns.
-        if (!request.tasks().isEmpty() && plan.getDefaultAssignee() != null && !generator.canReceive(plan.getDefaultAssignee().getId(), true))
+        if (!tasks.isEmpty() && plan.getDefaultAssignee() != null && !generator.canReceive(plan.getDefaultAssignee().getId(), true))
             throw new BadRequestException(DEFAULT_ASSIGNEE_NOT_VALID + ": a plan with tasks needs a default assignee holding MAINTENANCE_COMMAND_EXECUTE; "
                     + "change the default assignee first");
         var before = tasksSnapshot(id);
         taskTemplates.deleteByPlan(id);
-        for (var input : request.tasks()) {
+        for (var input : tasks) {
             var template = new com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlanTaskTemplate();
             template.setPlanId(id);
             template.setMachineId(plan.getMachineId());
@@ -216,7 +245,7 @@ public class MaintenancePlanService {
         taskTemplates.flush();
         var after = tasksSnapshot(id);
         if (!after.equals(before)) audit(actor, plan, "MAINTENANCE_PLAN_TASKS_UPDATED", before, after);
-        return response(id);
+        if (toOpenWorkOrders && !tasks.isEmpty()) generator.copyTasksToWaiting(id);
     }
 
     private ObjectNode tasksSnapshot(UUID planId) {

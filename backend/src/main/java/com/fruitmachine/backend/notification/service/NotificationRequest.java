@@ -17,7 +17,7 @@ public final class NotificationRequest {
 
     private final NotificationType type;
     private final String title;
-    private final String message;
+    private String message;
     private final Set<UUID> users = new LinkedHashSet<>();
     private final Set<String> permissions = new LinkedHashSet<>();
     private AlertSeverity severity = AlertSeverity.INFO;
@@ -80,6 +80,12 @@ public final class NotificationRequest {
     public NotificationRequest dedupe(String key) {
         if (key.length() > DEDUPE_MAX) throw new IllegalArgumentException("Dedupe key longer than " + DEDUPE_MAX + " characters");
         this.dedupeKey = key;
+        return this;
+    }
+
+    /** Issue #164: one more sentence at the end of the message. */
+    public NotificationRequest appendMessage(String more) {
+        this.message = message == null ? more.strip() : message + more;
         return this;
     }
 

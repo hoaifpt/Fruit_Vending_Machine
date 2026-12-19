@@ -725,4 +725,73 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(fixtures.response("POST", wo(other, "restock-lines"), Map.of("slotId", otherRig, "productId", rig.product(), "plannedQuantity", 1, "emptyColumn", true),
                 admin.token(), 400).path("message").asText()).startsWith("ASSIGNEE_CANNOT_OPERATE");
     }
+
+    // ---- issue #164 ----
+
+    @Autowired com.fruitmachine.backend.inventory.job.InventoryExpiryJob expiryJob;
+
+    @Test
+    void anEmptyColumnWithASuggestionGetsItsLineFromSuggestions() throws Exception {
+        // RUN-12: column A sold out (its last product is known), B never loaded.
+        var rig = rig(6, 6);
+        load(batch(rig.product(), 10, 5), rig.a(), 2);
+        jdbc.update("UPDATE inventory_items SET status = 'SOLD', sold_at = loaded_at WHERE slot_id = ?", rig.a());
+        JsonNode suggested = suggestion(rig.machine(), "A");
+        assertThat(suggested.path("suggestedProduct").path("id").asText()).isEqualTo(rig.product().toString());
+        var order = fixtures.api("POST", "/api/v1/machines/" + rig.machine() + "/restock-work-orders", Map.of("fromSuggestions", true, "assigneeId", staff.id()),
+                admin.token(), 201);
+        var planned = lines(order);
+        assertThat(planned).hasSize(1);
+        assertThat(planned.getFirst().path("slotCode").asText()).isEqualTo("A");
+        assertThat(planned.getFirst().path("productId").asText()).isEqualTo(rig.product().toString());
+        assertThat(planned.getFirst().path("plannedQuantity").asInt()).isEqualTo(suggested.path("suggestedLoadQuantity").asInt());
+    }
+
+    @Test
+    void theDefaultBatchHasEnoughBowlsAndAShortBatchIsFlagged() throws Exception {
+        // L6.
+        var rig = rig(10, 10);
+        UUID small = batch(rig.product(), 3, 2), enough = batch(rig.product(), 10, 5);
+        var order = restockOrder(rig, staff.id(), List.of(line(rig.a(), rig.product(), 6), line(rig.b(), rig.product(), 2)));
+        var a = lineOn(order, rig.a());
+        assertThat(a.path("batchId").asText()).as("the first to expire has 3 bowls, 6 are needed").isEqualTo(enough.toString());
+        assertThat(a.path("batchShort").asBoolean()).isFalse();
+        assertThat(lineOn(order, rig.b()).path("batchId").asText()).as("3 bowls are enough for 2").isEqualTo(small.toString());
+        // A chosen batch is kept, even short.
+        String path = wo(order, "restock-lines/" + a.path("id").asText());
+        var chosen = fixtures.api("PATCH", path, Map.of("batchId", small), admin.token(), 200);
+        assertThat(chosen.path("batchId").asText()).isEqualTo(small.toString());
+        assertThat(chosen.path("batchChosen").asBoolean()).isTrue();
+        assertThat(chosen.path("batchShort").asBoolean()).isTrue();
+        assertThat(lineOn(order, rig.a()).path("batchId").asText()).isEqualTo(small.toString());
+        // No batch has enough: the first to expire, short.
+        var other = rig(10, 10);
+        UUID first = batch(other.product(), 3, 2);
+        batch(other.product(), 4, 5);
+        var line = lineOn(restockOrder(other, staff.id(), List.of(line(other.a(), other.product(), 6))), other.a());
+        assertThat(line.path("batchId").asText()).isEqualTo(first.toString());
+        assertThat(line.path("batchShort").asBoolean()).isTrue();
+    }
+
+    @Test
+    void bowlsOfAnExpiredBatchBecomeExpiredInOneRunAndAReservedBowlWaits() throws Exception {
+        // RUN-5.
+        var rig = rig(6, 6);
+        UUID batch = batch(rig.product(), 10, 3);
+        load(batch, rig.a(), 3);
+        UUID reserved = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, rig.a());
+        jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", reserved);
+        jdbc.update("UPDATE product_batches SET expires_at = ? WHERE id = ?", Timestamp.from(clock.instant().minusSeconds(60)), batch);
+        assertThat(expiryJob.sweep(clock.instant())).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT status FROM inventory_items WHERE slot_id = ? ORDER BY status", String.class, rig.a()))
+                .containsExactly("EXPIRED", "EXPIRED", "RESERVED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE type = 'EXPIRE' AND slot_id = ? AND performed_by IS NULL", Long.class, rig.a()))
+                .isEqualTo(2);
+        assertThat(expiryJob.sweep(clock.instant())).as("once").isZero();
+        JsonNode slot = null;
+        for (JsonNode s : fixtures.api("GET", "/api/v1/machines/" + rig.machine() + "/stock-map", null, admin.token(), 200).path("slots"))
+            if (s.path("slotId").asText().equals(rig.a().toString())) slot = s;
+        assertThat(slot.path("counts").path("expired").asLong()).isEqualTo(2);
+        assertThat(suggestion(rig.machine(), "A").path("suggestedAction").asText()).isEqualTo("EMPTY_THEN_LOAD");
+    }
 }

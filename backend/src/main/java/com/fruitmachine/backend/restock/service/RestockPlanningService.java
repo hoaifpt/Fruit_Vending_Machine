@@ -109,12 +109,13 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         List<UUID> slotIds = new ArrayList<>();
         List<com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput> tasks = new ArrayList<>();
         for (var slot : suggested.slots()) {
-            if (slot.suggestedAction() == RestockSuggestionResponse.Action.NONE || slot.currentProduct() == null || slot.suggestedLoadQuantity() <= 0) continue;
+            // Issue #164 (RUN-12): the rule of GET restock-suggestions: the suggested product, also for an empty column.
+            if (slot.suggestedAction() == RestockSuggestionResponse.Action.NONE || slot.suggestedProduct() == null || slot.suggestedLoadQuantity() <= 0) continue;
             // Issue #93: a column to empty before loading gets its EMPTY_COLUMN task (issue #125).
             if (slot.suggestedAction() == RestockSuggestionResponse.Action.EMPTY_THEN_LOAD)
                 tasks.add(new com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput(slot.slotId(),
                         com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.EMPTY_COLUMN, null, null));
-            planned.add(new RestockLineInput(slot.slotId(), slot.currentProduct().id(), slot.suggestedLoadQuantity(), null));
+            planned.add(new RestockLineInput(slot.slotId(), slot.suggestedProduct().id(), slot.suggestedLoadQuantity(), null));
             slotIds.add(slot.slotId());
         }
         if (planned.isEmpty()) throw conflict(NOTHING_TO_RESTOCK, "no slot of this machine needs restocking (or no product is known for it)");

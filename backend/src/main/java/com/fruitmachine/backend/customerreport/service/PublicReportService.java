@@ -121,7 +121,9 @@ public class PublicReportService {
         String product = order.getItems().stream().map(item -> item.getProduct().getName()).sorted().findFirst().orElse(null);
         return new OrderReportFormResponse(ReportForm.ORDER.name(), order.getMachine().getName(), order.getMachine().getCode(), order.getOrderCode(), product,
                 order.getTotalAmount().longValueExact(), order.getCreatedAt(), OrderReportLinks.expiresAt(order), ReportType.of(ReportForm.ORDER),
-                requiredFields(ReportForm.ORDER), CONSENT_ORDER, MAX_PHOTOS, MAX_PHOTO_BYTES);
+                requiredFields(ReportForm.ORDER), CONSENT_ORDER, MAX_PHOTOS, MAX_PHOTO_BYTES,
+                jdbc.query("SELECT code FROM customer_reports WHERE order_id = ? ORDER BY created_at, id LIMIT 1", (rs, row) -> rs.getString(1), order.getId())
+                        .stream().findFirst().orElse(null));
     }
 
     /** Issue #113: order and machine come from the link; the verdict is computed from that order whatever the type. */
@@ -171,11 +173,15 @@ public class PublicReportService {
             log.info("Customer report honeypot triggered for machine {}", machine.getCode());
             return new ReportSubmittedResponse(support.randomCode(), ACCEPTED_MESSAGE);
         }
+        // Issue #164 (RUN-2): one report per order (any status), refused before anything is stored.
+        if (order != null) existingReport(order.getId()).ifPresent(existing -> {
+            throw new com.fruitmachine.backend.common.exception.ConflictException(com.fruitmachine.backend.common.error.ErrorCode.REPORT_ALREADY_EXISTS,
+                    Map.of("reportCode", existing), "REPORT_ALREADY_EXISTS: the order already has report " + existing);
+        });
         Input input = validate(form, request, files);
 
         ReportOrderVerifier.Result check = order == null ? new ReportOrderVerifier.Result(ReportVerdict.NOT_APPLICABLE, null, null)
                 : verifier.known(input.type(), order.getId(), order.getStatus());
-        Optional<CustomerReport> open = check.orderId() == null ? Optional.empty() : openReport(check.orderId());
         var report = new CustomerReport();
         report.setCode(support.newCode());
         report.setMachineId(machine.getId());
@@ -199,11 +205,6 @@ public class PublicReportService {
             report.setBankAccountHolderEnc(bank.encrypt(input.bankAccountHolder()));
         }
         report.setSourceIpHash(support.hashIp(clientIp));
-        open.ifPresent(parent -> {
-            report.setParentReportId(parent.getId());
-            report.setStatus(parent.getStatus());
-            report.setWorkOrderId(parent.getWorkOrderId());
-        });
         reports.saveAndFlush(report);
         // Issue #80: private container; a later failure rolls back and deletes the uploaded blobs.
         for (ImageProcessor.ProcessedImage photo : input.photos()) {
@@ -216,14 +217,13 @@ public class PublicReportService {
             photos.save(row);
         }
         photos.flush();
-        if (open.isPresent()) {
-            followUp(open.get(), report);
-            warnAboutBatch(report, check.bowl());
-            log.info("Customer report {} ({}, {}) added to the open report {} of the same order", report.getCode(), report.getType(), report.getVerdict(),
-                    open.get().getCode());
-            return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);
-        }
         attachWorkOrder(report, machine, check.bowl());
+        // Issue #164 (RUN-4): a report handled by a work order is in progress: IN_REVIEW, taken by the system (as a review, no reviewer).
+        if (report.getWorkOrderId() != null && report.getStatus() == com.fruitmachine.backend.customerreport.enums.ReportStatus.NEW) {
+            report.setStatus(com.fruitmachine.backend.customerreport.enums.ReportStatus.IN_REVIEW);
+            audit.writePublic(CustomerReportAdminService.AUDIT_REVIEWED, "CustomerReport", report.getId(), JsonNodeFactory.instance.objectNode()
+                    .put("status", "IN_REVIEW").put("workOrderId", report.getWorkOrderId().toString()));
+        }
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
                 machine.getCode(), report.getWorkOrderId());
@@ -233,27 +233,13 @@ public class PublicReportService {
     }
 
     /**
-     * Issue #113: the open report of the order, locked until this submission is stored. The advisory lock serialises the submissions of
-     * one order (there may be no row to lock yet) without holding the order row while photos are uploaded.
+     * Issue #164 (RUN-2): the report of the order, any status (one report per order). The advisory lock serialises the submissions of one
+     * order (there may be no row to lock yet) until this one is stored.
      */
-    private Optional<CustomerReport> openReport(UUID orderId) {
+    private Optional<String> existingReport(UUID orderId) {
         jdbc.query("SELECT pg_advisory_xact_lock(?, hashtext(?))", (rs, row) -> Boolean.TRUE, ORDER_REPORTS, orderId.toString());
-        return reports.findForUpdateByOrderIdAndStatusIn(orderId, ReportStatus.OPEN).stream().findFirst();
-    }
-
-    /**
-     * A later submission for an order whose report is still open: stored under that report, noted on its work order while that is
-     * unfinished. No new work order and no new report notification.
-     */
-    private void followUp(CustomerReport parent, CustomerReport report) {
-        reports.touch(parent.getId(), clock.instant().truncatedTo(ChronoUnit.MICROS));
-        audit.writePublic(AUDIT_FOLLOW_UP, "CustomerReport", parent.getId(), JsonNodeFactory.instance.objectNode().put("followUpId", report.getId().toString())
-                .put("followUpCode", report.getCode()).put("type", report.getType().name()).put("verdict", report.getVerdict().name()));
-        if (parent.getWorkOrderId() != null)
-            workOrders.findForUpdateById(parent.getWorkOrderId()).filter(w -> WorkOrderStatus.UNFINISHED.contains(w.getStatus()))
-                    .ifPresent(w -> join(report, w, "Phản ánh thêm " + report.getCode() + " cho cùng đơn"));
-        // What the order is owed may have changed since the first submission; a candidate is told once per order.
-        events.publishEvent(new RefundCandidateCheckEvent(report.getOrderId()));
+        return jdbc.query("SELECT code FROM customer_reports WHERE order_id = ? ORDER BY created_at, id LIMIT 1", (rs, row) -> rs.getString(1), orderId)
+                .stream().findFirst();
     }
 
     /**

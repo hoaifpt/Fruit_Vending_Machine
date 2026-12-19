@@ -11323,6 +11323,21 @@ paths:
               - "ALREADY_REFUNDED"
               - "NOT_PAID"
         -
+          "name": "resolution"
+          "in": "query"
+          "description": "Issue #164: resolution filter (closed reports), e.g. NOT_VALID."
+          "required": false
+          "schema":
+            "type": "string"
+            "enum":
+              - "REFUNDED"
+              - "FIXED"
+              - "NO_ACTION_NEEDED"
+              - "SPAM"
+              - "DUPLICATE"
+              - "NOT_VALID"
+              - "DELIVERED_MANUALLY"
+        -
           "name": "machineId"
           "in": "query"
           "description": "Machine UUID filter."
@@ -11718,7 +11733,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Reject a report"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM or DUPLICATE; note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited."
       "operationId": "rejectCustomerReport"
       "parameters":
         -
@@ -20617,6 +20632,9 @@ components:
           "type": "null"
           "$ref": "#/components/schemas/RemovalTask"
           "description": "Issue #130: the column's removal task in this work order (EMPTY_COLUMN, REMOVE_EXPIRED or REMOVE_DAMAGED; OPEN first). A column that must be emptied always has one; while it is OPEN, loading is 409 REMOVAL_RESULT_REQUIRED. Null when the work order has none."
+        "batchShort":
+          "type": "boolean"
+          "description": "Issue #164 (L6): the line's batch (chosen or default) has fewer bowls left than the line still needs (planned − loaded); the default is the first batch to expire with enough bowls, else the first to expire."
     "RestockLoad":
       "type": "object"
       "properties":
@@ -21039,6 +21057,24 @@ components:
           "format": "date"
           "description": "Today or later; default today + intervalDays (a 7-day plan then creates its first work order in 7 - leadDays days). A plan that is due at once (firstDueDate - leadDays <= today) creates its work order in this request."
           "example": "2026-11-20"
+        "checklist":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #164 (PLAN-1): the checklist template (0..30 items, the rules of PUT …/checklist); saved before the work order generated in this request."
+          "items":
+            "$ref": "#/components/schemas/ChecklistItemInput"
+          "maxItems": 30
+          "minItems": 0
+        "tasks":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #164 (PLAN-1): the column task templates (the rules of PUT …/tasks); saved before the work order generated in this request."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskInput"
+          "maxItems": 20
+          "minItems": 0
       "required":
         - "defaultAssigneeId"
         - "machineId"
@@ -21144,6 +21180,24 @@ components:
             - "null"
           "format": "date"
           "description": "Today or later."
+        "checklist":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #164 (PLAN-1): the checklist template (0..30 items, the rules of PUT …/checklist); null = unchanged, [] = clear."
+          "items":
+            "$ref": "#/components/schemas/ChecklistItemInput"
+          "maxItems": 30
+          "minItems": 0
+        "tasks":
+          "type":
+            - "array"
+            - "null"
+          "description": "Issue #164 (PLAN-1): the column task templates (the rules of PUT …/tasks); null = unchanged, [] = clear."
+          "items":
+            "$ref": "#/components/schemas/WorkOrderTaskInput"
+          "maxItems": 20
+          "minItems": 0
       "required":
         - "version"
     "PlanWorkOrderResponse":
@@ -21719,6 +21773,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "NOT_VALID"
             - "DELIVERED_MANUALLY"
         "createdAt":
           "type": "string"
@@ -21842,6 +21897,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "NOT_VALID"
             - "DELIVERED_MANUALLY"
         "resolutionNote":
           "type": "string"
@@ -21971,6 +22027,7 @@ components:
             - "NO_ACTION_NEEDED"
             - "SPAM"
             - "DUPLICATE"
+            - "NOT_VALID"
             - "DELIVERED_MANUALLY"
         "note":
           "type":
@@ -24113,6 +24170,12 @@ components:
         "maxPhotoBytes":
           "type": "integer"
           "format": "int32"
+        "existingReportCode":
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #164: the report already sent for this order (one report per order); null when none. A new submission answers 409 REPORT_ALREADY_EXISTS."
+          "example": "RPT-20261216-K7QF"
     "UnblockBatchSaleRequest":
       "type": "object"
       "additionalProperties": false
@@ -24748,7 +24811,7 @@ components:
         - "email"
     "ErrorCode":
       "type": "string"
-      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params name the columns).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing.\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time.\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: The column only has a jammed-bowl task; use the lower gate.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
+      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params name the columns).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing.\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time.\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: The column only has a jammed-bowl task; use the lower gate.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_ALREADY_EXISTS`: The order already has a report: one report per order (params.reportCode).\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
       "enum":
         - "BAD_REQUEST"
         - "UNAUTHORIZED"
@@ -24891,6 +24954,7 @@ components:
         - "REFUND_REASON_MISMATCH"
         - "REFUND_TRANSFER_REF_USED"
         - "REPORT_ALREADY_CLOSED"
+        - "REPORT_ALREADY_EXISTS"
         - "REPORT_HAS_NO_BATCH"
         - "REPORT_HAS_NO_ORDER"
         - "REPORT_IS_FOLLOW_UP"
@@ -25039,6 +25103,7 @@ components:
         - "The refund reason does not match the case."
         - "The bank transfer reference was already used."
         - "The report is already closed."
+        - "The order already has a report: one report per order (params.reportCode)."
         - "The report has no batch."
         - "The report has no order."
         - "The report is a follow-up of another report."

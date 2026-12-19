@@ -29,6 +29,10 @@ public interface WorkOrderRepository extends JpaRepository<WorkOrder, UUID> {
             left join fetch w.submittedBy left join fetch w.reviewedBy where w.id = :id""")
     Optional<WorkOrder> findDetailsById(@Param("id") UUID id);
 
+    /** Issue #164: work orders of a plan in these states. */
+    @Query("select w from WorkOrder w where w.maintenancePlanId = :planId and w.status in :statuses order by w.createdAt, w.id")
+    List<WorkOrder> findByPlanAndStatusIn(@Param("planId") UUID planId, @Param("statuses") Collection<WorkOrderStatus> statuses);
+
     /** Issue #162: work orders named on a page of notifications, with their assignee (one query). */
     @Query("select w from WorkOrder w left join fetch w.assignee where w.id in :ids")
     List<WorkOrder> findDetailsByIdIn(@Param("ids") java.util.Collection<UUID> ids);
