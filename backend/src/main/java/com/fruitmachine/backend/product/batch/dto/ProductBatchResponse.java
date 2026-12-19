@@ -13,4 +13,6 @@ public record ProductBatchResponse(
         Instant createdAt,
         @Schema(description = "Issue #114: taken off sale by an Admin: its bowls are not sold and it cannot be loaded.") boolean saleBlocked,
         @Schema(types = {"string", "null"}, format = "date-time") Instant saleBlockedAt,
-        @Schema(types = {"string", "null"}) String saleBlockReason) {}
+        @Schema(types = {"string", "null"}) String saleBlockReason,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED, description = "Issue #166: "
+                + "send it back with an edit (stale -> 409 STALE_VERSION).") long version) {}

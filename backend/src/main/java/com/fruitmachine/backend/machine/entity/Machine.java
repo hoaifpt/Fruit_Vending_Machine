@@ -85,4 +85,11 @@ public class Machine extends UpdatedEntity {
     @OneToMany(mappedBy = "machine", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<MachineSlot> slots = new HashSet<>();
+
+    /**
+     * Issue #166: bumped only by edits through the API ({@code bumpEditVersion} under the row lock); presence, gate, head and firmware writes
+     * never touch it (not insertable or updatable, so a stale entity cannot write it back).
+     */
+    @jakarta.persistence.Column(name = "edit_version", nullable = false, insertable = false, updatable = false)
+    private long editVersion;
 }

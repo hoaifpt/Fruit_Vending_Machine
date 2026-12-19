@@ -123,9 +123,11 @@ public class MachineService {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse updateMachine(UUID id, @Valid UpdateMachineRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), machine.getEditVersion());
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setLowStockThreshold(request.lowStockThreshold());
         machines.flush();
+        edited(machine);
         return mapper.toResponse(machine);
     }
 
@@ -133,6 +135,7 @@ public class MachineService {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse updateStatus(UUID id, @Valid UpdateMachineStatusRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), machine.getEditVersion());
         // Issue #66: the machine is being worked on; the check-out reactivates it (issue #109), or the Admin after a cancellation.
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE
                 && workOrders.existsByMachineIdAndStatusIn(id, java.util.EnumSet.of(com.fruitmachine.backend.workorder.enums.WorkOrderStatus.IN_PROGRESS)))
@@ -141,20 +144,36 @@ public class MachineService {
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE) gates.requireClosed(id);
         machine.setStatus(request.status());
         machines.flush();
+        edited(machine);
         return mapper.toResponse(machine);
+    }
+
+    /** Issue #166: an edit through the API bumps the edit version (the row is locked); system writes never do. */
+    private void edited(Machine machine) {
+        machines.bumpEditVersion(machine.getId());
+        machine.setEditVersion(machine.getEditVersion() + 1);
     }
 
     /** Issue #80: stores a new machine image (validated before the row lock); the previous one is soft-deleted. */
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse replaceImage(UUID id, MultipartFile file) {
+        return replaceImage(id, file, null);
+    }
+
+    /** Issue #166: {@code version} from the form (null: no check), checked under the row lock before the image is stored. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    public MachineResponse replaceImage(UUID id, MultipartFile file, Long version) {
         var image = media.prepare(file, "file");
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(version, machine.getEditVersion());
         MediaFile previous = machine.getImageMedia();
         MediaFile stored = media.store(MediaKind.MACHINE_IMAGE, image, id, MediaAudit.actorId());
         machine.setImageMedia(stored);
         media.softDelete(previous);
         machines.flush();
+        edited(machine);
         mediaAudit.write(AUDIT_IMAGE_UPDATED, "Machine", id, MediaAudit.describe(previous), MediaAudit.describe(stored));
         return mapper.toResponse(machine);
     }
@@ -163,12 +182,20 @@ public class MachineService {
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse removeImage(UUID id) {
+        return removeImage(id, null);
+    }
+
+    @Transactional
+    @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
+    public MachineResponse removeImage(UUID id, Long version) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(version, machine.getEditVersion());
         MediaFile previous = machine.getImageMedia();
         if (previous != null) {
             machine.setImageMedia(null);
             media.softDelete(previous);
             machines.flush();
+            edited(machine);
             mediaAudit.write(AUDIT_IMAGE_REMOVED, "Machine", id, MediaAudit.describe(previous), null);
         }
         return mapper.toResponse(machine);

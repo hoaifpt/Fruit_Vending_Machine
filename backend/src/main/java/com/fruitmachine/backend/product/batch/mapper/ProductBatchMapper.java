@@ -11,6 +11,6 @@ public class ProductBatchMapper {
         return new ProductBatchResponse(batch.getId(), batch.getBatchCode(), product.getId(), product.getSku(), product.getName(),
                 batch.getManufacturedAt(), batch.getExpiresAt(), batch.getQuantity(),
                 batch.getCreatedBy() == null ? null : batch.getCreatedBy().getId(), batch.getCreatedAt(),
-                batch.isSaleBlocked(), batch.getSaleBlockedAt(), batch.getSaleBlockReason());
+                batch.isSaleBlocked(), batch.getSaleBlockedAt(), batch.getSaleBlockReason(), com.fruitmachine.backend.common.error.Versions.of(batch.getVersion()));
     }
 }

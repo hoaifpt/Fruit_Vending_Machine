@@ -131,4 +131,10 @@ public class CustomerReport extends BaseEntity {
     /** HMAC-SHA256 (hex) of the client IP under a server secret; the raw IP is never stored. */
     @Column(name = "source_ip_hash", length = 64, nullable = false)
     private String sourceIpHash;
+
+    /** Issue #166: optimistic version the forms send back (stale -> 409 STALE_VERSION); every change bumps it. */
+    @jakarta.persistence.Version
+    @jakarta.persistence.Column(name = "version", nullable = false)
+    @lombok.Setter(lombok.AccessLevel.NONE)
+    private Long version;
 }

@@ -99,6 +99,7 @@ public class ProductBatchService {
     @Transactional @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductBatchResponse unblockSale(UUID id, @Valid com.fruitmachine.backend.product.batch.dto.UnblockBatchSaleRequest request) {
         var batch = batches.findForUpdateById(id).orElseThrow(() -> new ResourceNotFoundException("Product batch not found"));
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(batch.getVersion()));
         if (!batch.isSaleBlocked()) throw new ConflictException(NOT_BLOCKED + ": the batch is on sale");
         var before = node(batch, batch.getSaleBlockReason());
         batch.setSaleBlocked(false);

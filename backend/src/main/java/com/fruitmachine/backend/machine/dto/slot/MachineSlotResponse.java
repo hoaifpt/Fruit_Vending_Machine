@@ -23,4 +23,6 @@ public record MachineSlotResponse(
                 + "does not sell until FEED_ONE.") boolean headReady,
         @Schema(nullable = true, description = "Issue #124: when the first gate that is open now was opened; null while all are closed.") java.time.Instant gateOpenedAt,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant, UTC.") Instant createdAt,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt) {}
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED, description = "Issue #166: "
+                + "the edit version (system updates do not change it); send it back with an edit (stale -> 409 STALE_VERSION).") long version) {}

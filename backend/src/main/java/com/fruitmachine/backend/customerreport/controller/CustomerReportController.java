@@ -122,8 +122,9 @@ public class CustomerReportController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "REPORT_NOT_NEW, REPORT_ALREADY_CLOSED or REPORT_IS_FOLLOW_UP", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> review(@PathVariable @Parameter(description = "Report UUID.") UUID id) {
-        return ok("Customer report in review", reports.review(id));
+    public ResponseEntity<ApiResponse<CustomerReportDetailResponse>> review(@PathVariable @Parameter(description = "Report UUID.") UUID id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) @Parameter(description = "Issue #166: version from the last read (query or form field); stale -> 409 STALE_VERSION. Omitted: no check.") Long version) {
+        return ok("Customer report in review", reports.review(id, version));
     }
 
     @PostMapping(path = "/api/v1/customer-reports/{id}/confirm-refund", consumes = "application/json", produces = "application/json")

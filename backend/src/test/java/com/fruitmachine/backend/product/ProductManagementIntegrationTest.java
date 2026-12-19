@@ -441,9 +441,9 @@ class ProductManagementIntegrationTest {
     void serviceValidatesPositivePriceAndStrictMoneyPrecisionOutsideMvc() {
         assertThatThrownBy(() -> service.createProduct(new CreateProductRequest("BAD", "Name", null, BigDecimal.ZERO, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateProduct(mango.getId(), new UpdateProductRequest("Name", null, new BigDecimal("1.001"), null)))
+        assertThatThrownBy(() -> service.updateProduct(mango.getId(), new UpdateProductRequest("Name", null, new BigDecimal("1.001"), null, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
-        assertThatThrownBy(() -> service.updateStatus(mango.getId(), new UpdateProductStatusRequest(null)))
+        assertThatThrownBy(() -> service.updateStatus(mango.getId(), new UpdateProductStatusRequest(null, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         assertThat(products.count()).isEqualTo(1);
     }
@@ -453,9 +453,9 @@ class ProductManagementIntegrationTest {
     void serviceWriteBoundaryAlsoEnforcesAdminWhenNotInvokedThroughController() {
         assertThatThrownBy(() -> service.createProduct(new CreateProductRequest("DENIED", "Name", null, BigDecimal.ONE, null)))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.updateProduct(mango.getId(), new UpdateProductRequest("Name", null, BigDecimal.ONE, null)))
+        assertThatThrownBy(() -> service.updateProduct(mango.getId(), new UpdateProductRequest("Name", null, BigDecimal.ONE, null, null)))
                 .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.updateStatus(mango.getId(), new UpdateProductStatusRequest(ProductStatus.INACTIVE)))
+        assertThatThrownBy(() -> service.updateStatus(mango.getId(), new UpdateProductStatusRequest(ProductStatus.INACTIVE, null)))
                 .isInstanceOf(AccessDeniedException.class);
     }
 

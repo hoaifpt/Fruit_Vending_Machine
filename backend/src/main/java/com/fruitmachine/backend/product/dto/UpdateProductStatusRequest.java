@@ -9,7 +9,9 @@ import jakarta.validation.constraints.NotNull;
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record UpdateProductStatusRequest(
         @NotNull @Schema(description = "ACTIVE permits future use; INACTIVE disables new use without deletion.", example = "INACTIVE")
-        ProductStatus status) {
+        ProductStatus status,
+        @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64", description = "Issue #166: version from the last read; "
+                + "stale -> 409 STALE_VERSION (params.currentVersion). Omitted: no check.") Long version) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);

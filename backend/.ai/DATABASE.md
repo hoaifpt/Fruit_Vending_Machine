@@ -734,6 +734,12 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
 
+## 58. Issue #166 — V55 edit versions
+
+- `products.version`, `product_batches.version`, `customer_reports.version` BIGINT NOT NULL DEFAULT 0: JPA @Version (every change bumps it).
+- `machines.edit_version`, `machine_slots.edit_version` BIGINT NOT NULL DEFAULT 0: bumped only by API edits (native UPDATE under the row lock);
+  the entity field is not insertable / updatable, so presence, gate and head writes never touch it. Responses call both `version`.
+
 ## 57. Issue #164 — V54 reports, plans, expiry
 
 - `ck_customer_reports_resolution_value` adds NOT_VALID (every value V40 lists kept).

@@ -56,4 +56,10 @@ public class ProductBatch extends CreatedEntity {
     @OneToMany(mappedBy = "batch", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<InventoryItem> inventoryItems = new HashSet<>();
+
+    /** Issue #166: optimistic version the forms send back (stale -> 409 STALE_VERSION); every change bumps it. */
+    @jakarta.persistence.Version
+    @jakarta.persistence.Column(name = "version", nullable = false)
+    @lombok.Setter(lombok.AccessLevel.NONE)
+    private Long version;
 }

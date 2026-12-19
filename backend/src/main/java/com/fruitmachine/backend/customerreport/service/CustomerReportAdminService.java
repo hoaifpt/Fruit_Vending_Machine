@@ -104,7 +104,8 @@ public class CustomerReportAdminService {
         boolean full = false; // lists always mask contact data
         var content = result.getContent().stream().map(r -> new CustomerReportSummaryResponse(r.getId(), r.getCode(), r.getType(), r.getStatus(),
                 r.getVerdict(), r.getMachineId(), r.getMachine().getCode(), r.getOrderCodeInput(), r.getOrderId(), ReportSupport.contact(r, full),
-                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt(), followUps.getOrDefault(r.getId(), 0L), bank(r, false))).toList();
+                workOrder(r), r.getResolution(), r.getCreatedAt(), r.getResolvedAt(), followUps.getOrDefault(r.getId(), 0L), bank(r, false),
+                com.fruitmachine.backend.common.error.Versions.of(r.getVersion()))).toList();
         return new CustomerReportPageResponse(content, page, size, result.getTotalElements(), result.getTotalPages());
     }
 
@@ -134,7 +135,15 @@ public class CustomerReportAdminService {
     @Transactional
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     public CustomerReportDetailResponse review(UUID id) {
+        return review(id, null);
+    }
+
+    /** Issue #166: {@code version} from ?version= (null: no check). */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
+    public CustomerReportDetailResponse review(UUID id, Long version) {
         CustomerReport report = lock(id);
+        com.fruitmachine.backend.common.error.Versions.require(version, com.fruitmachine.backend.common.error.Versions.of(report.getVersion()));
         requireOpen(report);
         if (report.getStatus() != ReportStatus.NEW) throw conflict(NOT_NEW, "only a NEW report can be taken into review");
         ReportStatus before = report.getStatus();
@@ -198,6 +207,7 @@ public class CustomerReportAdminService {
         if (!allowed.contains(request.resolution()))
             throw new BadRequestException("resolution must be one of " + allowed.stream().map(Enum::name).sorted().toList());
         CustomerReport report = lock(id);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(report.getVersion()));
         requireOpen(report);
         if (target == ReportStatus.RESOLVED && awaitsRefund(report.getOrderId()))
             throw new com.fruitmachine.backend.common.exception.ConflictException(REFUND_REQUIRED + ": the order failed to dispense and is paid; record the "
@@ -279,7 +289,8 @@ public class CustomerReportAdminService {
                 by == null ? null : new ReportActorResponse(by.getId(), by.getFullName()), report.getResolvedAt(), report.getCreatedAt(), report.getUpdatedAt(),
                 report.getParentReportId(), followUps.stream().map(f -> new ReportFollowUpResponse(f.getId(), f.getCode(), f.getType(), f.getVerdict(), f.getDescription(),
                         ReportSupport.contact(f, manager()), photoLists.getOrDefault(f.getId(), List.of()), f.getCreatedAt(), bank(f, has(Permissions.PAYMENT_REFUND)))).toList(),
-                report.getForm(), slot(report.getSlotId()), bank(report, has(Permissions.PAYMENT_REFUND)), report.getBankPurgedAt(), sameBatch(report));
+                report.getForm(), slot(report.getSlotId()), bank(report, has(Permissions.PAYMENT_REFUND)), report.getBankPurgedAt(), sameBatch(report),
+                com.fruitmachine.backend.common.error.Versions.of(report.getVersion()));
     }
 
     /** Issue #114: for actions on a report that live in another service (ReportActionService). */

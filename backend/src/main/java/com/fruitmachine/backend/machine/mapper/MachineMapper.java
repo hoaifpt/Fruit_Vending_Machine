@@ -27,6 +27,6 @@ public class MachineMapper {
                 connectivity.evaluate(machine), machine.getLastSeenAt(),
                 machine.getLastHeartbeatAt(), machine.getFirmwareVersion(), machine.getUptimeSeconds(),
                 machine.getWifiRssi() == null ? null : machine.getWifiRssi().intValue(), machine.getFreeHeapBytes(),
-                media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()), machine.getCreatedAt(), machine.getUpdatedAt());
+                media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()), machine.getCreatedAt(), machine.getUpdatedAt(), machine.getEditVersion());
     }
 }

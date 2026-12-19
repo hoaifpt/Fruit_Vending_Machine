@@ -27,6 +27,11 @@ public interface MachineSlotRepository extends JpaRepository<MachineSlot, UUID> 
     @Query("select s from MachineSlot s where s.id = :id and s.machineId = :machineId")
     Optional<MachineSlot> findForUpdateByIdAndMachineId(@Param("id") UUID id, @Param("machineId") UUID machineId);
 
+    /** Issue #166: an edit through the API; the caller holds the row lock. System writes never call it. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE machine_slots SET edit_version = edit_version + 1 WHERE id = :id", nativeQuery = true)
+    int bumpEditVersion(@Param("id") UUID id);
+
     /** Locks slots in id order so concurrent orders on overlapping slots never deadlock. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select s from MachineSlot s where s.id in :ids and s.machineId = :machineId order by s.id")

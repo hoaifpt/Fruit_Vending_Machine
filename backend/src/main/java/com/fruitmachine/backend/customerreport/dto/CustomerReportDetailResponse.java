@@ -24,5 +24,7 @@ public record CustomerReportDetailResponse(UUID id, String code, ReportType type
         @Schema(nullable = true, description = "Issue #114: in full for PAYMENT_REFUND holders; null without one or once deleted.") ReportBankResponse bank,
         @Schema(types = {"string", "null"}, format = "date-time", description = "Issue #114: when the bank details were deleted (30 days after the report was closed or the order refunded).")
         Instant bankPurgedAt,
-        @Schema(nullable = true, description = "Issue #114: null when the report has no batch.") SameBatchReportsResponse sameBatchReports) {
+        @Schema(nullable = true, description = "Issue #114: null when the report has no batch.") SameBatchReportsResponse sameBatchReports,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED, description = "Issue #166: "
+                + "send it back with an edit (stale -> 409 STALE_VERSION).") long version) {
 }

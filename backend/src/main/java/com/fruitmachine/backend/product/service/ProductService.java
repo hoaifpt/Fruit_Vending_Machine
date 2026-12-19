@@ -112,6 +112,7 @@ public class ProductService {
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse updateProduct(UUID id, @Valid UpdateProductRequest request) {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(product.getVersion()));
         // Issue #137: the changed fields only (the image address is not audited).
         var before = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
         var after = com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
@@ -137,6 +138,7 @@ public class ProductService {
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse updateStatus(UUID id, @Valid UpdateProductStatusRequest request) {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(product.getVersion()));
         ProductStatus before = product.getStatus();
         product.setStatus(request.status());
         products.flush();
@@ -150,8 +152,16 @@ public class ProductService {
     @Transactional
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse replaceImage(UUID id, MultipartFile file) {
+        return replaceImage(id, file, null);
+    }
+
+    /** Issue #166: {@code version} from the form (null: no check), checked under the row lock before the image is stored. */
+    @Transactional
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    public ProductResponse replaceImage(UUID id, MultipartFile file, Long version) {
         var image = media.prepare(file, "file");
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(version, com.fruitmachine.backend.common.error.Versions.of(product.getVersion()));
         MediaFile previous = product.getImageMedia();
         MediaFile stored = media.store(MediaKind.PRODUCT_IMAGE, image, id, MediaAudit.actorId());
         product.setImageMedia(stored);
@@ -165,7 +175,14 @@ public class ProductService {
     @Transactional
     @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
     public ProductResponse removeImage(UUID id) {
+        return removeImage(id, null);
+    }
+
+    @Transactional
+    @PreAuthorize(Permissions.HAS_PRODUCT_WRITE)
+    public ProductResponse removeImage(UUID id, Long version) {
         Product product = products.findForUpdateById(id).orElseThrow(this::notFound);
+        com.fruitmachine.backend.common.error.Versions.require(version, com.fruitmachine.backend.common.error.Versions.of(product.getVersion()));
         MediaFile previous = product.getImageMedia();
         if (previous != null) {
             product.setImageMedia(null);
