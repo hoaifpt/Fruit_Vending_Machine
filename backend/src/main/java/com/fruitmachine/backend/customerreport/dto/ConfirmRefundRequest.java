@@ -11,7 +11,9 @@ import jakarta.validation.constraints.Size;
 public record ConfirmRefundRequest(
         @NotBlank @Pattern(regexp = RefundPaymentRequest.TRANSFER_REF) @Schema(requiredMode = Schema.RequiredMode.REQUIRED, pattern = RefundPaymentRequest.TRANSFER_REF,
                 minLength = 4, maxLength = 64, example = "FT26317123456789") String transferReference,
-        @Size(max = 500) @Schema(types = {"string", "null"}, maxLength = 500) String note) {
+        @Size(max = 500) @Schema(types = {"string", "null"}, maxLength = 500) String note,
+        @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64", description = "Issue #166: version from the last read; "
+                + "stale -> 409 STALE_VERSION (params.currentVersion). Omitted: no check.") Long version) {
     public ConfirmRefundRequest {
         transferReference = transferReference == null ? null : transferReference.strip();
         note = note == null || note.isBlank() ? null : note.strip();

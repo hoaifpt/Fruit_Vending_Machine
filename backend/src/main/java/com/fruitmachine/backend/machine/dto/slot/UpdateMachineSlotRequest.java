@@ -17,7 +17,9 @@ public record UpdateMachineSlotRequest(
                 types = {"integer", "null"}, format = "int32", minimum = "0", example = "3") Integer lowStockThreshold,
         @Min(1) @JsonDeserialize(using = SlotRequestDeserializers.Capacity.class)
         @Schema(description = "Issue #110: bowls the column should hold after a refill, 1 to capacity. null: capacity.",
-                types = {"integer", "null"}, format = "int32", minimum = "1", example = "8") Integer refillTarget) {
+                types = {"integer", "null"}, format = "int32", minimum = "1", example = "8") Integer refillTarget,
+        @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64", description = "Issue #166: version from the last read; "
+                + "stale -> 409 STALE_VERSION (params.currentVersion). Omitted: no check.") Long version) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);

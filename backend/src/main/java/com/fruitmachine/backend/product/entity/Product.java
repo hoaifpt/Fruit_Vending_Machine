@@ -49,4 +49,10 @@ public class Product extends UpdatedEntity {
     @OneToMany(mappedBy = "product", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<ProductBatch> batches = new HashSet<>();
+
+    /** Issue #166: optimistic version the forms send back (stale -> 409 STALE_VERSION); every change bumps it. */
+    @jakarta.persistence.Version
+    @jakarta.persistence.Column(name = "version", nullable = false)
+    @lombok.Setter(lombok.AccessLevel.NONE)
+    private Long version;
 }

@@ -17,4 +17,6 @@ public record ProductResponse(
         @Schema(description = "Issue #80: public URL of the 400 px thumbnail of the uploaded image; null without an uploaded image.", types = {"string", "null"}) String thumbnailUrl,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Current catalog availability.") ProductStatus status,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant in UTC.") Instant createdAt,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Last modification instant in UTC.") Instant updatedAt) { }
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Last modification instant in UTC.") Instant updatedAt,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED, description = "Issue #166: "
+                + "send it back with an edit (stale -> 409 STALE_VERSION).") long version) { }

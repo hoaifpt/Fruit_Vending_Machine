@@ -139,8 +139,9 @@ public class MachineController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "503", description = "MEDIA_STORAGE_UNAVAILABLE: blob storage unreachable; nothing changed", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MachineResponse>> uploadImage(@PathVariable @Parameter(description = "Machine UUID.") UUID id,
-            @RequestPart("file") @Parameter(description = "JPEG or PNG image, at most 10 MB.") org.springframework.web.multipart.MultipartFile file) {
-        return success("Machine image updated", machines.replaceImage(id, file));
+            @RequestPart("file") @Parameter(description = "JPEG or PNG image, at most 10 MB.") org.springframework.web.multipart.MultipartFile file,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) @Parameter(description = "Issue #166: version from the last read (query or form field); stale -> 409 STALE_VERSION. Omitted: no check.") Long version) {
+        return success("Machine image updated", machines.replaceImage(id, file, version));
     }
 
     @DeleteMapping("/{id}/image")
@@ -152,8 +153,9 @@ public class MachineController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Machine without the uploaded image"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public ResponseEntity<ApiResponse<MachineResponse>> deleteImage(@PathVariable @Parameter(description = "Machine UUID.") UUID id) {
-        return success("Machine image removed", machines.removeImage(id));
+    public ResponseEntity<ApiResponse<MachineResponse>> deleteImage(@PathVariable @Parameter(description = "Machine UUID.") UUID id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) @Parameter(description = "Issue #166: version from the last read (query or form field); stale -> 409 STALE_VERSION. Omitted: no check.") Long version) {
+        return success("Machine image removed", machines.removeImage(id, version));
     }
 
     private ResponseEntity<ApiResponse<MachineResponse>> success(String message, MachineResponse machine) {

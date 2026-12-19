@@ -62,6 +62,8 @@ public class ReportActionService {
     @PreAuthorize(Permissions.HAS_PAYMENT_REFUND)
     public CustomerReportDetailResponse confirmRefund(UUID id, @Valid ConfirmRefundRequest request) {
         CustomerReport report = reports.findById(id).orElseThrow(ReportActionService::missing);
+        // Issue #166: a later change still fails the refund's own write of the report (409 CONCURRENT_UPDATE).
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(report.getVersion()));
         if (report.getParentReportId() != null)
             throw conflict(CustomerReportAdminService.FOLLOW_UP, "the report was added to another report of the same order; refund that one (parentReportId "
                     + report.getParentReportId() + ")");
@@ -99,6 +101,7 @@ public class ReportActionService {
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     public BatchCheckResponse checkBatch(UUID id, @Valid CheckBatchRequest request) {
         CustomerReport report = reports.findById(id).orElseThrow(ReportActionService::missing);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), com.fruitmachine.backend.common.error.Versions.of(report.getVersion()));
         if (report.getBatchId() == null) throw conflict(NO_BATCH, "the report is not tied to a batch");
         var batch = batches.blockSale(report.getBatchId(), request.reason());
         List<Object[]> holding = entityManager.createQuery("select distinct m.id, m.code, s.id, s.slotCode from InventoryItem i join i.slot s join s.machine m"

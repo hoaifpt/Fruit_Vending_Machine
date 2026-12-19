@@ -1,3 +1,15 @@
+# Chat handoff - Issue #166, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/166. Branch feature/166-edit-versions from origin/dev c2c352e. Git delivery: see git
+log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1129 tests, 2 failures (Machine / MachineSlot documentation tests still listing the request fields without version), fixed and passing alone afterwards; every other test passed. api.yaml synced.
+Note: a system write through a stale Machine entity still writes the other columns back (existing behaviour); only edit_version is protected.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #164, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

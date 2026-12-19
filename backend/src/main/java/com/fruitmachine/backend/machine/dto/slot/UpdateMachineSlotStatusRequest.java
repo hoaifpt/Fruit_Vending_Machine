@@ -10,7 +10,9 @@ import jakarta.validation.constraints.NotNull;
         additionalProperties = Schema.AdditionalPropertiesValue.FALSE)
 public record UpdateMachineSlotStatusRequest(
         @NotNull @Schema(description = "ACTIVE, INACTIVE or ERROR. ADMIN sets ERROR manually; no automatic hardware detection.", example = "INACTIVE")
-        @JsonDeserialize(using = SlotRequestDeserializers.Status.class) SlotStatus status) {
+        @JsonDeserialize(using = SlotRequestDeserializers.Status.class) SlotStatus status,
+        @io.swagger.v3.oas.annotations.media.Schema(types = {"integer", "null"}, format = "int64", description = "Issue #166: version from the last read; "
+                + "stale -> 409 STALE_VERSION (params.currentVersion). Omitted: no check.") Long version) {
     @JsonAnySetter
     public void rejectUnknownField(String field, Object value) {
         throw new com.fruitmachine.backend.common.error.UnknownRequestFieldException(field);

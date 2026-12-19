@@ -920,6 +920,12 @@ public class OpenApiConfig {
                                 + "or issued by an ADMIN. Store it on the device; never embed it in a build. Not a user JWT.")));
     }
 
+    /** Issue #166: 409 STALE_VERSION on every edit that takes a version; before the error contract. */
+    @Bean
+    public OpenApiCustomizer editVersions() {
+        return EditVersionOpenApi.customizer();
+    }
+
     /** Issue #147: last bean of the class, so it runs after the example customizers above (springdoc applies them in registration order). */
     @Bean
     public OpenApiCustomizer errorContract() {

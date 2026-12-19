@@ -279,6 +279,14 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Kiểm tra version khi sửa — Issue #166
+
+- Sản phẩm, lô, máy, ngăn và phản ánh trả `version`. Form sửa gửi lại `version` (tuỳ chọn): khác version hiện tại → 409 `STALE_VERSION`
+  (`params.currentVersion`), không thay đổi gì; không gửi → không kiểm tra (form cũ vẫn chạy). Upload / xoá ảnh và review nhận `?version=`
+  (hoặc trường form `version`).
+- Máy và ngăn dùng version sửa riêng: chỉ tăng khi Admin sửa qua API; heartbeat, trạng thái cửa, đầu cột, firmware không làm form bị cũ.
+  Sản phẩm, lô, phản ánh: mọi thay đổi (cả của hệ thống, ví dụ phản ánh chuyển IN_REVIEW) đều tăng version.
+
 ## Phản ánh, nạp hàng, hộp hết hạn, lịch bảo trì — Issue #164
 
 - Mỗi đơn chỉ một phản ánh: gửi lần hai → 409 `REPORT_ALREADY_EXISTS` (`params.reportCode`), không lưu gì (cả ảnh). Trang phản ánh của đơn có

@@ -71,13 +71,13 @@ class MachineManagementDocumentationTest {
             assertThat(threshold.path("multipleOf").decimalValue()).isEqualByComparingTo("0.01");
         }
         assertThat(actual.at("/components/schemas/UpdateMachineRequest/properties").fieldNames()).toIterable()
-                .containsExactlyInAnyOrder("name", "location", "minTemperature", "maxTemperature", "lowStockThreshold");
+                .containsExactlyInAnyOrder("name", "location", "minTemperature", "maxTemperature", "lowStockThreshold", "version");
         assertThat(actual.at("/components/schemas/UpdateMachineStatusRequest/properties/status/enum")).contains(
                 mapper.getNodeFactory().textNode("ACTIVE"), mapper.getNodeFactory().textNode("INACTIVE"), mapper.getNodeFactory().textNode("MAINTENANCE"));
         assertThat(actual.at("/components/schemas/MachineResponse/properties").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("id", "code", "name", "location", "status", "minTemperature", "maxTemperature",
                         "lowStockThreshold", "effectiveLowStockThreshold", "connectivity", "lastSeenAt", "lastHeartbeatAt", "firmwareVersion", "uptimeSeconds",
-                        "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt");
+                        "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt", "version");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");
     }

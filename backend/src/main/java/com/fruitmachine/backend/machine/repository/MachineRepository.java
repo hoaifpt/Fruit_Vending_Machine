@@ -23,6 +23,11 @@ public interface MachineRepository extends JpaRepository<Machine, UUID>, JpaSpec
     @Query("select m from Machine m where m.id = :id")
     Optional<Machine> findForUpdateById(@Param("id") UUID id);
 
+    /** Issue #166: an edit through the API; the caller holds the row lock. System writes never call it. */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE machines SET edit_version = edit_version + 1 WHERE id = :id", nativeQuery = true)
+    int bumpEditVersion(@Param("id") UUID id);
+
     /** Shared lock: serializes with status/configuration writes (PESSIMISTIC_WRITE) without blocking other orders. */
     @Lock(LockModeType.PESSIMISTIC_READ)
     @Query("select m from Machine m where m.id = :id")

@@ -69,12 +69,14 @@ public class MachineSlotService {
     public MachineSlotResponse updateSlot(UUID machineId, UUID slotId, @Valid UpdateMachineSlotRequest request) {
         requireMachine(machineId);
         var slot = slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), slot.getEditVersion());
         atMostCapacity("lowStockThreshold", request.lowStockThreshold(), request.capacity());
         atMostCapacity("refillTarget", request.refillTarget(), request.capacity());
         slot.setCapacity(request.capacity());
         slot.setLowStockThreshold(request.lowStockThreshold());
         slot.setRefillTarget(request.refillTarget());
         slots.flush();
+        edited(slot);
         return response(slot);
     }
 
@@ -83,11 +85,19 @@ public class MachineSlotService {
     public MachineSlotResponse updateStatus(UUID machineId, UUID slotId, @Valid UpdateMachineSlotStatusRequest request) {
         requireMachine(machineId);
         var slot = slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound);
+        com.fruitmachine.backend.common.error.Versions.require(request.version(), slot.getEditVersion());
         // Issues #91, #118: any open gate of the machine blocks activation (the columns share the bowl sensor).
         if (request.status() == SlotStatus.ACTIVE) gates.requireClosed(machineId);
         slot.setStatus(request.status());
         slots.flush();
+        edited(slot);
         return response(slot);
+    }
+
+    /** Issue #166: an edit through the API bumps the edit version (the row is locked); system writes never do. */
+    private void edited(com.fruitmachine.backend.machine.entity.MachineSlot slot) {
+        slots.bumpEditVersion(slot.getId());
+        slot.setEditVersion(slot.getEditVersion() + 1);
     }
 
     private MachineSlotResponse response(MachineSlot slot) {

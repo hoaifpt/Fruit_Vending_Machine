@@ -28,4 +28,6 @@ public record MachineResponse(
         @Schema(description = "Issue #80: public URL of the uploaded machine image (PUT /machines/{id}/image); null without one.", types = {"string", "null"}) String imageUrl,
         @Schema(description = "Issue #80: public URL of the 400 px thumbnail of the machine image; null without one.", types = {"string", "null"}) String thumbnailUrl,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Creation instant, UTC.") Instant createdAt,
-        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt) { }
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Modification instant, UTC.") Instant updatedAt,
+        @io.swagger.v3.oas.annotations.media.Schema(requiredMode = io.swagger.v3.oas.annotations.media.Schema.RequiredMode.REQUIRED, description = "Issue #166: "
+                + "the edit version (system updates do not change it); send it back with an edit (stale -> 409 STALE_VERSION).") long version) { }

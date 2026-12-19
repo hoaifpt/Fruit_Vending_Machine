@@ -734,6 +734,31 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void aDecisionWithTheVersionReadBeforeTheSystemTookTheReportIsRefused() throws Exception {
+        // Issue #166: the Admin opened the report while it was NEW; the system then moved it to IN_REVIEW (its work order).
+        UUID machine = fixtures.machine(admin.token());
+        String code = submit(token(machine), report("MACHINE_FAULT", null, "Máy kêu"), 201).path("data").path("reportCode").asText();
+        UUID id = reportId(code);
+        JsonNode detail = fixtures.api("GET", "/api/v1/customer-reports/" + id, null, admin.token(), 200);
+        long current = detail.path("version").asLong();
+        assertThat(current).isPositive();
+        JsonNode refused = fixtures.response("POST", "/api/v1/customer-reports/" + id + "/resolve", Map.of("resolution", "FIXED", "version", current - 1), admin.token(), 409);
+        assertThat(refused.path("code").asText()).isEqualTo("STALE_VERSION");
+        assertThat(refused.path("params").path("currentVersion").asLong()).isEqualTo(current);
+        assertThat(column(code, "status")).isEqualTo("IN_REVIEW");
+        assertThat(fixtures.api("GET", "/api/v1/customer-reports?machineId=" + machine, null, admin.token(), 200).at("/content/0/version").asLong()).isEqualTo(current);
+        // Review takes ?version=.
+        jdbc.update("UPDATE customer_reports SET status = 'NEW' WHERE id = ?", id);
+        assertThat(fixtures.response("POST", "/api/v1/customer-reports/" + id + "/review?version=" + (current + 5), null, admin.token(), 409).path("code").asText())
+                .isEqualTo("STALE_VERSION");
+        JsonNode reviewed = fixtures.api("POST", "/api/v1/customer-reports/" + id + "/review?version=" + current, null, admin.token(), 200);
+        assertThat(reviewed.path("status").asText()).isEqualTo("IN_REVIEW");
+        assertThat(reviewed.path("version").asLong()).isEqualTo(current + 1);
+        assertThat(fixtures.api("POST", "/api/v1/customer-reports/" + id + "/reject", Map.of("resolution", "NOT_VALID", "note", "x", "version", current + 1),
+                admin.token(), 200).path("status").asText()).isEqualTo("REJECTED");
+    }
+
+    @Test
     void notValidIsARejectReasonThatNeedsANote() throws Exception {
         // Issue #164 (L1).
         UUID machine = fixtures.machine(admin.token());

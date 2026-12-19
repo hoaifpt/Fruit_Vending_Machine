@@ -16,6 +16,6 @@ public class ProductMapper {
         String uploaded = media.publicUrl(product.getImageMedia());
         return new ProductResponse(product.getId(), product.getSku(), product.getName(), product.getDescription(),
                 product.getPrice(), uploaded != null ? uploaded : product.getImageUrl(), media.thumbnailUrl(product.getImageMedia()),
-                product.getStatus(), product.getCreatedAt(), product.getUpdatedAt());
+                product.getStatus(), product.getCreatedAt(), product.getUpdatedAt(), com.fruitmachine.backend.common.error.Versions.of(product.getVersion()));
     }
 }
