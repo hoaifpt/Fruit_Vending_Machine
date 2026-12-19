@@ -357,7 +357,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(accepted.path("message").asText()).startsWith("Máy " + machineCode(machine) + ", hạn ").endsWith(": Bảo trì");
         assertThat(mine(boss, NotificationType.WORK_ORDER_ACCEPTED)).as("the creator only").isEmpty();
         fixtures.checkIn(id, staff.token(), 200);
-        fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "REFILL"), admin.token(), 201);
+        fixtures.api("POST", WORK_ORDERS + "/" + id + "/tasks", Map.of("slotId", slot, "type", "GATE_SERVICE"), admin.token(), 201);
         assertNotification(only(staff, NotificationType.WORK_ORDER_TASK_ADDED), NotificationTargetType.WORK_ORDER, id, staffPath);
         jdbc.update("UPDATE work_order_tasks SET status = 'DONE', done_at = now() WHERE work_order_id = ?", id);
         fixtures.finishWork(id, "Xong", staff.token());

@@ -32,7 +32,9 @@ public final class TestDataFactory {
         var req = request(HttpMethod.valueOf(method), path).contentType("application/json");
         if (token != null) req.header("Authorization", "Bearer " + token);
         if (body != null) req.content(json.writeValueAsString(body));
-        String response = mvc.perform(req).andExpect(status().is(expected)).andReturn().getResponse().getContentAsString();
+        var result = mvc.perform(req).andReturn().getResponse();
+        String response = result.getContentAsString();
+        org.assertj.core.api.Assertions.assertThat(result.getStatus()).as("%s %s: %s", method, path, response).isEqualTo(expected);
         return json.readTree(response);
     }
 

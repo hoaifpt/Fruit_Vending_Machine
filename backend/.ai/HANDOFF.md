@@ -1,3 +1,16 @@
+# Chat handoff - Issue #168, 2026-12-19
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/168 (GATE-6, SENSOR-1, FLOW-4a..e). Branch feature/168-column-controls-flow from origin/dev
+cdbac78. Git delivery: see git log; no PR opened.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-19: 1134 tests, 2 failures (ErrorCodeContractTest scan list, MQTT contract version constant), both fixed and passing alone afterwards; every other test passed. api.yaml synced.
+Decisions: no migration, so a damaged-bowl result stores expectedCount = the count (the schema requires one); OPEN_UPPER is accepted without an open
+task while the selling position is empty (the check-out message tells Staff to do it); the put back takes the head DISPENSE_FAILED bowl.
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #166, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

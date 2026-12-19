@@ -149,6 +149,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     JsonNode addTask(UUID workOrder, UUID slot, String type) throws Exception {
+        WorkOrderFixtures.fitType(jdbc, workOrder, type);
         return fixtures.api("POST", wo(workOrder, "tasks"), Map.of("slotId", slot, "type", type), admin.token(), 201);
     }
 
@@ -157,6 +158,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     UUID blockedBatchTask(UUID workOrder, UUID slot) throws Exception {
+        WorkOrderFixtures.fitType(jdbc, workOrder, "REMOVE_DAMAGED");
         return UUID.fromString(fixtures.api("POST", wo(workOrder, "tasks"), Map.of("slotId", slot, "type", "REMOVE_DAMAGED", "reasonHint", "BATCH_BLOCKED"),
                 admin.token(), 201).path("task").path("id").asText());
     }
@@ -203,7 +205,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         complete(rig, command(rig, rig.a(), op("CLOSE_ALL"), 201));
         UUID gate = taskOf(rig.workOrder(), rig.a(), "GATE_SERVICE");
         var view = task(rig, gate);
-        assertThat(allowed(view)).containsExactly("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL", "FEED_ONE");
+        // Issue #168: the six controls; FEED_ONE is still accepted but no longer offered.
+        assertThat(allowed(view)).containsExactly("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL");
         assertThat(view.path("needsResult").asBoolean()).isFalse();
         for (String step : List.of("OPEN_LOWER", "CLOSE_LOWER", "OPEN_UPPER", "CLOSE_UPPER", "OPEN_ALL", "CLOSE_ALL", "FEED_ONE")) {
             var command = command(rig, rig.a(), op(step), 201);
@@ -255,18 +258,17 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(done.path("expectedCount").asInt()).isEqualTo(2);
         assertThat(done.path("reportedCount").asInt()).isEqualTo(2);
         assertThat(done.path("removedCount").asInt()).isEqualTo(2);
-        assertThat(done.path("countMismatch").asBoolean()).as("the sensor counted 3").isTrue();
+        // Issue #168 (SENSOR-1): the drop switch counted 3, never compared.
+        assertThat(done.path("countMismatch").asBoolean()).as("the sensor counted 3").isFalse();
         assertThat(done.path("doneBy").path("id").asText()).isEqualTo(staff.id().toString());
         assertThat(List.of(bowlStatus(bowls.get(2)), bowlStatus(bowls.get(3)))).containsOnly("REMOVED");
         assertThat(List.of(bowlStatus(bowls.get(0)), bowlStatus(bowls.get(1)))).containsOnly("AVAILABLE");
         assertThat(jdbc.queryForList("SELECT reason FROM inventory_transactions WHERE reference_id = ? AND type = 'REMOVE'", String.class, taskId)).containsOnly("EXPIRED");
         assertThat(events(rig.workOrder(), "TASK_RESULT")).isEqualTo(1);
-        // The last close was of both gates and bowls are left: the selling position is empty until a bowl is dropped.
-        assertThat(headReady(rig.a())).isFalse();
+        // Issue #168 (FLOW-4a): the last close was of both gates: the stack came down, the selling position is filled.
+        assertThat(headReady(rig.a())).isTrue();
         assertThat(code(result(rig, taskId, Map.of("count", 0, "note", "x"), 409))).isEqualTo("TASK_NOT_OPEN");
         assertThat(code(fixtures.response("POST", wo(rig.workOrder(), "tasks/" + taskId + "/reopen"), null, staff.token(), 409))).isEqualTo("TASK_NOT_REOPENABLE");
-        complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
-        assertThat(headReady(rig.a())).isTrue();
         // The work log counts the result.
         fixtures.finishWork(rig.workOrder(), "Xong", staff.token());
         var log = fixtures.api("GET", wo(rig.workOrder(), "work-log"), null, admin.token(), 200);
@@ -290,13 +292,13 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         var inspected = inspect(rig, taskId, Map.of("count", 2, "note", "2 tô nứt nắp"), 200);
         assertThat(inspected.path("inspectedCount").asInt()).isEqualTo(2);
         assertThat(inspected.path("inspectionNote").asText()).isEqualTo("2 tô nứt nắp");
-        assertThat(inspected.path("expectedCount").asInt()).isEqualTo(2);
+        // Issue #168 (SENSOR-1): damaged bowls are counted by the person, nothing to compare.
+        assertThat(inspected.path("expectedCount").isNull()).isTrue();
         assertThat(inspected.path("blockedReason").isNull()).isTrue();
         assertThat(events(rig.workOrder(), "TASK_INSPECTED")).isEqualTo(2);
         complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
         complete(rig, command(rig, rig.a(), op("CLOSE_LOWER"), 201));
-        // Compared with the inspection (2); issue #147: field code REQUIRED.
-        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(result(rig, taskId, Map.of("count", 1), 400), "note").path("code").asText()).isEqualTo("REQUIRED");
+        // Issue #168: no comparison any more, the note stays optional (sent here for the history).
         var done = result(rig, taskId, Map.of("count", 1, "note", "Một tô còn dùng được"), 200);
         assertThat(done.path("reportedCount").asInt()).isEqualTo(1);
         assertThat(done.path("resultNote").asText()).isEqualTo("Một tô còn dùng được");
@@ -307,11 +309,12 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
                 .isEqualTo("REMOVED");
         assertThat(headReady(rig.a())).as("the lower gate was the last to close").isFalse();
         assertThat(code(inspect(rig, taskId, Map.of("count", 1, "note", "x"), 409))).isEqualTo("TASK_NOT_OPEN");
-        // Only damaged-bowl tasks are inspected; only result tasks take a result.
-        UUID expired = taskOf(rig.workOrder(), rig.a(), "REMOVE_EXPIRED");
-        assertThat(code(inspect(rig, expired, Map.of("count", 1, "note", "x"), 409))).isEqualTo("INSPECTION_NOT_NEEDED");
-        UUID refill = taskOf(rig.workOrder(), rig.a(), "REFILL");
-        assertThat(code(result(rig, refill, Map.of("count", 0), 409))).isEqualTo("RESULT_NOT_NEEDED");
+        // Only damaged-bowl tasks are inspected; only result tasks take a result (a RESTOCK work order, issue #168).
+        var other = rig(1, 0);
+        UUID expired = taskOf(other.workOrder(), other.a(), "REMOVE_EXPIRED");
+        assertThat(code(inspect(other, expired, Map.of("count", 1, "note", "x"), 409))).isEqualTo("INSPECTION_NOT_NEEDED");
+        UUID refill = taskOf(other.workOrder(), other.a(), "REFILL");
+        assertThat(code(result(other, refill, Map.of("count", 0), 409))).isEqualTo("RESULT_NOT_NEEDED");
     }
 
     @Test
@@ -334,77 +337,70 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void emptyingTakesOnlyRemovableBowlsAndAJamStillLeavesWithTheClose() throws Exception {
+    void emptyingTakesOnlyRemovableBowlsTheJammedOneToo() throws Exception {
         var rig = rig(4, 0);
         List<UUID> bowls = bowls(rig.a());
         status(bowls.get(0), "DISPENSE_FAILED");
         UUID taskId = taskOf(rig.workOrder(), rig.a(), "EMPTY_COLUMN");
-        UUID jam = taskOf(rig.workOrder(), rig.a(), "REMOVE_JAMMED");
         assertThat(task(rig, taskId).path("expectedCount").asInt()).as("issue #158: the jammed bowl too").isEqualTo(4);
-        complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
-        // The jammed bowl is discarded with the close although the column also has a result task.
-        var discard = command(rig, rig.a(), op("CLOSE_LOWER", "removed", Map.of("count", 1, "reason", "DISPENSE_FAILED")), 201);
-        complete(rig, discard);
-        assertThat(bowlStatus(bowls.get(0))).isEqualTo("REMOVED");
-        assertThat(task(rig, jam).path("status").asText()).as("waits for a bowl in the selling position").isEqualTo("OPEN");
-        complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
-        assertThat(task(rig, jam).path("status").asText()).isEqualTo("DONE");
+        complete(rig, command(rig, rig.a(), op("OPEN_ALL"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_ALL"), 201));
         // Issue #158 (BE-3): a reservation of no live order (here: of no order at all) goes with the column, first.
         jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = ?", bowls.get(1));
-        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 4, "note", "x"), 400)).has("count")).isTrue();
-        var done = result(rig, taskId, Map.of("count", 3), 200);
-        assertThat(done.path("expectedCount").asInt()).isEqualTo(3);
-        assertThat(List.of(bowlStatus(bowls.get(1)), bowlStatus(bowls.get(2)), bowlStatus(bowls.get(3)))).containsOnly("REMOVED");
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(result(rig, taskId, Map.of("count", 5, "note", "x"), 400)).has("count")).isTrue();
+        var done = result(rig, taskId, Map.of("count", 4), 200);
+        assertThat(done.path("expectedCount").asInt()).isEqualTo(4);
+        assertThat(bowls.stream().map(this::bowlStatus).toList()).containsOnly("REMOVED");
         assertThat(jdbc.queryForList("SELECT DISTINCT reason FROM inventory_transactions WHERE reference_id = ?", String.class, taskId))
-                .containsExactlyInAnyOrder("RESTOCK", "ORPHAN_RESERVATION");
+                .containsExactlyInAnyOrder("RESTOCK", "ORPHAN_RESERVATION", "DISPENSE_FAILED");
         assertThat(bowls(rig.a())).as("the column is empty").isEmpty();
     }
 
     @Test
-    void aJamOnlyColumnUsesTheLowerGate() throws Exception {
-        // Issue #134 (X7).
+    void everyControlIsAllowedOnAJamColumnAndSeveralLowerGatesOpenTogether() throws Exception {
+        // Issue #168 (GATE-6, SENSOR-1): X7 and the shared-sensor rule are gone.
         var rig = rig(3, 3);
-        List<UUID> bowls = bowls(rig.a());
-        status(bowls.get(0), "DISPENSE_FAILED");
+        status(bowls(rig.a()).get(0), "DISPENSE_FAILED");
         UUID jam = UUID.fromString(addTask(rig.workOrder(), rig.a(), "REMOVE_JAMMED").path("task").path("id").asText());
-        List<String> allowed = new java.util.ArrayList<>();
-        task(rig, jam).path("allowedOperations").forEach(o -> allowed.add(o.asText()));
-        assertThat(allowed).contains("OPEN_LOWER", "FEED_ONE").doesNotContain("OPEN_UPPER", "OPEN_ALL");
-        for (String upper : List.of("OPEN_UPPER", "OPEN_ALL")) {
-            var refused = command(rig, rig.a(), op(upper), 409);
-            assertThat(code(refused)).as(upper).isEqualTo("JAM_LOWER_GATE_ONLY");
-            assertThat(refused.path("message").asText()).contains("chỉ có việc rút hộp kẹt");
-        }
+        addTask(rig.workOrder(), rig.b(), "REMOVE_DAMAGED");
+        assertThat(allowed(task(rig, jam))).containsExactly("OPEN_LOWER", "OPEN_UPPER", "OPEN_ALL");
+        complete(rig, command(rig, rig.a(), op("OPEN_UPPER"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_UPPER"), 201));
         complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
-        complete(rig, command(rig, rig.a(), op("CLOSE_LOWER", "removed", Map.of("count", 1, "reason", "DISPENSE_FAILED")), 201));
-        complete(rig, command(rig, rig.a(), op("FEED_ONE"), 201));
-        assertThat(task(rig, jam).path("status").asText()).as("finished by FEED_ONE").isEqualTo("DONE");
-
-        // A jam column with other work opens its upper gate.
-        status(bowls(rig.b()).get(0), "DISPENSE_FAILED");
-        UUID jamB = UUID.fromString(addTask(rig.workOrder(), rig.b(), "REMOVE_JAMMED").path("task").path("id").asText());
-        addTask(rig.workOrder(), rig.b(), "REMOVE_EXPIRED");
-        List<String> withOther = new java.util.ArrayList<>();
-        task(rig, jamB).path("allowedOperations").forEach(o -> withOther.add(o.asText()));
-        assertThat(withOther).contains("OPEN_UPPER", "OPEN_ALL");
-        complete(rig, command(rig, rig.b(), op("OPEN_UPPER"), 201));
+        // The lower gate of A is open: B opens below too.
+        complete(rig, command(rig, rig.b(), op("OPEN_LOWER"), 201));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM machine_slots WHERE machine_id = ? AND lower_open", Long.class, rig.machine())).isEqualTo(2);
+        complete(rig, command(rig, rig.b(), op("CLOSE_LOWER"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_LOWER", "removedCount", 1), 201));
+        assertThat(task(rig, jam).path("status").asText()).as("waits for a bowl in the selling position").isEqualTo("OPEN");
+        assertThat(headReady(rig.a())).isFalse();
+        // Open / close the upper gate: the stack comes down, no FEED_ONE.
+        complete(rig, command(rig, rig.a(), op("OPEN_UPPER"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_UPPER"), 201));
+        assertThat(headReady(rig.a())).isTrue();
+        assertThat(task(rig, jam).path("status").asText()).isEqualTo("DONE");
     }
 
     @Test
-    void aJamColumnWithARestockLineOpensItsUpperGate() throws Exception {
-        var rig = rig(2, 0);
-        status(bowls(rig.a()).get(0), "DISPENSE_FAILED");
-        var body = new HashMap<String, Object>(Map.of("type", "RESTOCK", "machineId", rig.machine(), "title", "Nạp A", "assigneeId", staff.id(),
-                "restockLines", List.of(Map.of("slotId", rig.a(), "productId", rig.product(), "plannedQuantity", 2))));
-        UUID restock = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
-        // DISPENSE_FAILED needs emptying (issue #130): the line came with an EMPTY_COLUMN task; the jam task alone would be jam-only.
-        jdbc.update("DELETE FROM work_order_tasks WHERE work_order_id = ?", restock);
-        addTask(restock, rig.a(), "REMOVE_JAMMED");
-        fixtures.startWork(restock, staff.token());
-        jdbc.update("DELETE FROM work_order_tasks WHERE work_order_id = ? AND type <> 'REMOVE_JAMMED'", restock);
-        online(rig.machine());
-        var restockRig = new Rig(rig.machine(), rig.code(), rig.a(), rig.b(), rig.product(), restock);
-        complete(restockRig, command(restockRig, rig.a(), op("OPEN_UPPER"), 201));
+    void aWrongTaskTypeForTheWorkOrderIsRefused() throws Exception {
+        // Issue #168 (FLOW-4e).
+        var rig = rig(1, 1);
+        addTask(rig.workOrder(), rig.a(), "GATE_SERVICE");
+        for (String wrong : List.of("REMOVE_JAMMED", "REMOVE_DAMAGED", "REFILL", "REMOVE_EXPIRED")) {
+            JsonNode refused = fixtures.response("POST", wo(rig.workOrder(), "tasks"), Map.of("slotId", rig.b(), "type", wrong), admin.token(), 400);
+            assertThat(refused.path("code").asText()).as(wrong).isEqualTo("TASK_TYPE_NOT_ALLOWED");
+            assertThat(refused.path("params").path("workOrderType").asText()).isEqualTo("MAINTENANCE");
+            assertThat(refused.path("params").path("allowed").toString()).contains("GATE_SERVICE", "EMPTY_COLUMN");
+            assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(refused).has("type")).isTrue();
+        }
+        fixtures.api("POST", wo(rig.workOrder(), "tasks"), Map.of("slotId", rig.b(), "type", "EMPTY_COLUMN"), admin.token(), 201);
+        for (var pair : Map.of("INCIDENT", "GATE_SERVICE", "RESTOCK", "REMOVE_JAMMED").entrySet()) {
+            var body = new HashMap<String, Object>(Map.of("type", pair.getKey(), "machineId", rig.machine(), "title", "Sai việc",
+                    "tasks", List.of(Map.of("slotId", rig.a(), "type", pair.getValue()))));
+            if (pair.getKey().equals("RESTOCK")) body.put("restockLines", List.of(Map.of("slotId", rig.a(), "productId", rig.product(), "plannedQuantity", 1)));
+            assertThat(fixtures.response("POST", "/api/v1/work-orders", body, admin.token(), 400).path("code").asText()).as(pair.toString())
+                    .isEqualTo("TASK_TYPE_NOT_ALLOWED");
+        }
     }
 
     @Test
@@ -415,7 +411,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         for (var wrong : List.of(Map.of("slotId", rig.a(), "type", "REMOVE_DAMAGED", "reasonHint", "EXPIRED"),
                 Map.of("slotId", rig.a(), "type", "REMOVE_EXPIRED", "reasonHint", "BATCH_BLOCKED")))
             fixtures.response("POST", wo(rig.workOrder(), "tasks"), wrong, admin.token(), 400);
-        for (String type : List.of("REFILL", "REMOVE_EXPIRED", "REMOVE_DAMAGED", "EMPTY_COLUMN", "REMOVE_JAMMED", "GATE_SERVICE"))
+        for (String type : List.of("REMOVE_DAMAGED", "REMOVE_JAMMED"))
             assertThat(addTask(rig.workOrder(), rig.a(), type).path("task").path("type").asText()).isEqualTo(type);
     }
 
@@ -462,7 +458,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
                 .isEqualTo("OPERATION_NOT_IN_TASKS");
 
         addTask(rig.workOrder(), rig.a(), "GATE_SERVICE");
-        addTask(rig.workOrder(), rig.a(), "REFILL");
+        addTask(rig.workOrder(), rig.a(), "EMPTY_COLUMN");
         addTask(rig.workOrder(), rig.b(), "EMPTY_COLUMN");
         // A Staff member who is not the assignee still sees nothing.
         command(rig, rig.a(), op("OPEN_UPPER"), 404, other.token());
@@ -479,13 +475,15 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(sent).containsExactly("OPEN_LOWER", "CLOSE_LOWER", "FEED_ONE", "OPEN_UPPER", "CLOSE_UPPER", "OPEN_ALL", "CLOSE_ALL");
         // Issue #125: the bowls leave through the result, entered by the Admin.
         UUID emptyB = UUID.fromString(fixtures.api("GET", wo(rig.workOrder(), "tasks"), null, admin.token(), 200).findParents("type").stream()
-                .filter(t -> t.path("type").asText().equals("EMPTY_COLUMN")).findFirst().orElseThrow().path("id").asText());
+                .filter(t -> t.path("type").asText().equals("EMPTY_COLUMN") && t.path("slotId").asText().equals(rig.b().toString())).findFirst().orElseThrow().path("id").asText());
         fixtures.api("POST", wo(rig.workOrder(), "tasks/" + emptyB + "/result"), Map.of("count", 2), token, 200);
         assertThat(bowls(rig.b())).isEmpty();
 
         // By hand.
         UUID byHand = bowls(rig.a()).getFirst();
-        UUID emptyA = taskOf(rig.workOrder(), rig.a(), "EMPTY_COLUMN");
+        UUID emptyA = UUID.fromString(fixtures.api("GET", wo(rig.workOrder(), "tasks"), null, admin.token(), 200).findParents("type").stream()
+                .filter(t -> t.path("type").asText().equals("EMPTY_COLUMN") && t.path("slotId").asText().equals(rig.a().toString())).findFirst().orElseThrow()
+                .path("id").asText());
         fixtures.api("POST", "/api/v1/inventory/" + byHand + "/remove", Map.of("workOrderId", rig.workOrder(), "taskId", emptyA, "note", "Nứt nắp"), token, 200);
         assertThat(jdbc.queryForObject("SELECT performed_by FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", UUID.class, byHand))
                 .isEqualTo(admin.id());
@@ -520,7 +518,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void tasksGoOnlyToSomeoneWhoMayOperateTheColumns() throws Exception {
         var rig = rig(1, 1);
-        var body = new HashMap<String, Object>(Map.of("type", "MAINTENANCE", "machineId", rig.machine(), "title", "Bỏ tô hỏng",
+        var body = new HashMap<String, Object>(Map.of("type", "INCIDENT", "machineId", rig.machine(), "title", "Bỏ tô hỏng",
                 "tasks", List.of(Map.of("slotId", rig.a(), "type", "REMOVE_DAMAGED", "instructions", "Tô nứt nắp"))));
         var created = fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201);
         UUID order = UUID.fromString(created.path("id").asText());
@@ -540,14 +538,14 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(code(fixtures.response("POST", "/api/v1/work-orders", body, admin.token(), 400))).isEqualTo("ASSIGNEE_CANNOT_OPERATE");
         body.remove("tasks");
         UUID limitedOrder = UUID.fromString(fixtures.api("POST", "/api/v1/work-orders", body, admin.token(), 201).path("id").asText());
-        assertThat(code(fixtures.response("POST", wo(limitedOrder, "tasks"), Map.of("slotId", rig.a(), "type", "REFILL"), admin.token(), 400)))
+        assertThat(code(fixtures.response("POST", wo(limitedOrder, "tasks"), Map.of("slotId", rig.a(), "type", "REMOVE_JAMMED"), admin.token(), 400)))
                 .isEqualTo("ASSIGNEE_CANNOT_OPERATE");
         // Planning rules: slot of another machine, duplicate, edit with version, delete while unused.
         var other = rig(0, 0);
         fixtures.response("POST", wo(order, "tasks"), Map.of("slotId", other.a(), "type", "REFILL"), admin.token(), 400);
         assertThat(code(fixtures.response("POST", wo(order, "tasks"), Map.of("slotId", rig.a(), "type", "REMOVE_DAMAGED"), admin.token(), 409)))
                 .isEqualTo("TASK_DUPLICATE");
-        var gate = addTask(order, rig.b(), "REFILL").path("task");
+        var gate = addTask(order, rig.b(), "REMOVE_JAMMED").path("task");
         String path = wo(order, "tasks/" + gate.path("id").asText());
         assertThat(code(fixtures.response("PATCH", path, Map.of("instructions", "Kiểm tra servo", "version", gate.path("version").asLong() + 5), admin.token(), 409)))
                 .isEqualTo("STALE_VERSION");
@@ -608,15 +606,14 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
                 "firstDueDate", java.time.LocalDate.now(clock).plusDays(5).toString(), "defaultAssigneeId", staff.id());
         UUID plan = UUID.fromString(fixtures.api("POST", "/api/v1/maintenance-plans", planBody, admin.token(), 201).path("id").asText());
         var withTasks = fixtures.api("PUT", "/api/v1/maintenance-plans/" + plan + "/tasks",
-                Map.of("tasks", List.of(Map.of("slotId", rig.b(), "type", "REMOVE_DAMAGED", "reasonHint", "BATCH_BLOCKED", "instructions", "Lô bị khóa"),
+                Map.of("tasks", List.of(Map.of("slotId", rig.b(), "type", "EMPTY_COLUMN", "instructions", "Xả cột"),
                         Map.of("slotId", rig.b(), "type", "GATE_SERVICE"))), admin.token(), 200);
         assertThat(withTasks.path("tasks")).hasSize(2);
         assertThat(withTasks.path("tasks").get(0).path("slotCode").asText()).isEqualTo("B");
         fixtures.response("PUT", "/api/v1/maintenance-plans/" + plan + "/tasks",
                 Map.of("tasks", List.of(Map.of("slotId", shop.a(), "type", "REFILL"))), admin.token(), 400);
         UUID generated = UUID.fromString(fixtures.api("POST", "/api/v1/maintenance-plans/" + plan + "/generate-now", null, admin.token(), 201).path("id").asText());
-        assertThat(taskTypes(generated)).containsExactlyInAnyOrder("B REMOVE_DAMAGED", "B GATE_SERVICE");
-        assertThat(jdbc.queryForObject("SELECT reason_hint FROM work_order_tasks WHERE work_order_id = ? AND type = 'REMOVE_DAMAGED'", String.class, generated)).isEqualTo("BATCH_BLOCKED");
+        assertThat(taskTypes(generated)).containsExactlyInAnyOrder("B EMPTY_COLUMN", "B GATE_SERVICE");
         fixtures.response("PUT", "/api/v1/maintenance-plans/" + plan + "/tasks", Map.of("tasks", List.of(Map.of("slotId", rig.b(), "type", "CLEAR_JAM"))), admin.token(), 400);
         assertThat(jdbc.queryForList("SELECT created_by IS NULL FROM work_order_tasks WHERE work_order_id = ?", Boolean.class, generated)).containsOnly(true);
     }
@@ -643,21 +640,49 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
     // ---- issue #158 ----
 
     @Test
-    void damagedBowlsAreCountedAfterOpeningAndComparedWithTheSensor() throws Exception {
-        var rig = rig(3, 0);
+    void damagedBowlsAreCountedByThePersonNeverByTheSensor() throws Exception {
+        // Issue #168 (SENSOR-1, FLOW-4c): 6 bowls, Open all, the good ones back, Close all, result 2.
+        var rig = rig(6, 0);
         UUID taskId = taskOf(rig.workOrder(), rig.a(), "REMOVE_DAMAGED");
-        complete(rig, command(rig, rig.a(), op("OPEN_LOWER"), 201));
-        var close = command(rig, rig.a(), op("CLOSE_LOWER"), 201);
-        event(rig, "MAINTENANCE_CLOSE_LOWER_ACCEPTED", close.path("commandCode").asText(), Map.of());
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 2));
+        complete(rig, command(rig, rig.a(), op("OPEN_ALL"), 201));
+        var close = command(rig, rig.a(), op("CLOSE_ALL"), 201);
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", close.path("commandCode").asText(), Map.of());
+        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 5));
         online(rig.machine());
-        assertThat(task(rig, taskId).path("expectedCount").asInt()).as("the sensor count of the close").isEqualTo(2);
-        var refused = result(rig, taskId, Map.of("count", 3), 400);
-        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(refused, "note").path("code").asText()).isEqualTo("REQUIRED");
+        assertThat(task(rig, taskId).path("expectedCount").isNull()).as("the sensor is not used").isTrue();
         var done = result(rig, taskId, Map.of("count", 2), 200);
         assertThat(done.path("status").asText()).isEqualTo("DONE");
-        assertThat(done.path("expectedCount").asInt()).isEqualTo(2);
+        assertThat(done.path("expectedCount").asInt()).as("the person's count, nothing compared").isEqualTo(2);
         assertThat(done.path("countMismatch").asBoolean()).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", Long.class, rig.a())).isEqualTo(2);
+        assertThat(bowls(rig.a())).hasSize(4);
+        assertThat(headReady(rig.a())).as("Close all brought the stack down").isTrue();
+        fixtures.finishWork(rig.workOrder(), "Xong", staff.token());
+        assertThat(jdbc.queryForObject("SELECT status FROM work_orders WHERE id = ?", String.class, rig.workOrder())).isEqualTo("DONE");
+    }
+
+    @Test
+    void expiredBowlsTakenBelowLeaveTheSellingPositionEmptyAndCloseAllFillsIt() throws Exception {
+        // Issue #168 (FLOW-4a).
+        for (boolean closeAll : List.of(false, true)) {
+            var rig = rig(3, 0);
+            status(bowls(rig.a()).get(0), "EXPIRED");
+            UUID taskId = taskOf(rig.workOrder(), rig.a(), "REMOVE_EXPIRED");
+            complete(rig, command(rig, rig.a(), op(closeAll ? "OPEN_ALL" : "OPEN_LOWER"), 201));
+            complete(rig, command(rig, rig.a(), op(closeAll ? "CLOSE_ALL" : "CLOSE_LOWER"), 201));
+            result(rig, taskId, Map.of("count", 1), 200);
+            assertThat(headReady(rig.a())).as(closeAll ? "Close all" : "lower gate only").isEqualTo(closeAll);
+            if (!closeAll) {
+                JsonNode refused = fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "x"), staff.token(), 409);
+                assertThat(refused.path("code").asText()).isEqualTo("HEAD_NOT_READY");
+                assertThat(refused.path("params").path("slotCodes").toString()).contains("A");
+                assertThat(refused.path("message").asText()).contains("Mở rồi đóng ngăn trên (hoặc Đóng tất cả)");
+                complete(rig, command(rig, rig.a(), op("OPEN_UPPER"), 201));
+                complete(rig, command(rig, rig.a(), op("CLOSE_UPPER"), 201));
+                assertThat(headReady(rig.a())).isTrue();
+            }
+            fixtures.finishWork(rig.workOrder(), "Xong", staff.token());
+        }
     }
 
     @Test
@@ -672,5 +697,23 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(jdbc.queryForObject("SELECT reason FROM inventory_transactions WHERE inventory_item_id = ? AND type = 'REMOVE'", String.class, bowls.get(0)))
                 .isEqualTo("DISPENSE_FAILED");
         assertThat(done.path("removedCount").asInt()).isEqualTo(3);
+    }
+
+    @Test
+    void checkOutWaitsForEveryTaskAndClosedGatesWhateverTheWorkOrderType() throws Exception {
+        // Issue #168 (FLOW-4d).
+        for (var pair : Map.of("RESTOCK", "REMOVE_EXPIRED", "MAINTENANCE", "GATE_SERVICE", "INCIDENT", "REMOVE_DAMAGED").entrySet()) {
+            var rig = rig(2, 0);
+            UUID taskId = taskOf(rig.workOrder(), rig.a(), pair.getValue());
+            assertThat(jdbc.queryForObject("SELECT type FROM work_orders WHERE id = ?", String.class, rig.workOrder())).isEqualTo(pair.getKey());
+            assertThat(fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "x"), staff.token(), 409).path("code").asText()).as(pair.getKey())
+                    .isEqualTo("TASKS_INCOMPLETE");
+            complete(rig, command(rig, rig.a(), op("OPEN_UPPER"), 201));
+            fixtures.api("POST", wo(rig.workOrder(), "tasks/" + taskId + "/skip"), Map.of("reason", "Không cần"), staff.token(), 200);
+            assertThat(fixtures.checkOut(rig.workOrder(), Map.of("resultNote", "x"), staff.token(), 409).path("code").asText()).as(pair.getKey())
+                    .isEqualTo("COLUMN_OPEN");
+            complete(rig, command(rig, rig.a(), op("CLOSE_UPPER"), 201));
+            assertThat(fixtures.finishWork(rig.workOrder(), "Xong", staff.token()).path("status").asText()).as(pair.getKey()).isEqualTo("DONE");
+        }
     }
 }

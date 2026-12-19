@@ -62,7 +62,7 @@ class ErrorCodeContractTest {
             }
         });
         Set<String> documented = Arrays.stream(ErrorCode.values()).map(Enum::name).collect(Collectors.toSet());
-        assertThat(used).as("the scan finds the codes in use").contains("GATES_OPEN", "JAM_LOWER_GATE_ONLY", "CHECK_IN_PHOTO_REQUIRED", "BATCH_NOT_BLOCKED");
+        assertThat(used).as("the scan finds the codes in use").contains("GATES_OPEN", "SLOT_HAS_RESERVED_ITEM", "CHECK_IN_PHOTO_REQUIRED", "BATCH_NOT_BLOCKED");
         assertThat(used.stream().filter(c -> !documented.contains(c)).toList()).as("codes missing from ErrorCode").isEmpty();
     }
 

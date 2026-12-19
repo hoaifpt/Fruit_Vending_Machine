@@ -157,9 +157,11 @@ class AuditTrailIntegrationTest extends AbstractWebhookIntegrationTest {
         long taskVersion = fixtures.api("GET", path(order, "tasks"), null, admin.token(), 200).get(0).path("version").asLong();
         fixtures.api("PATCH", path(order, "tasks/" + gate), Map.of("instructions", "Kiểm tra cửa", "version", taskVersion), admin.token(), 200);
         assertThat(last(gate, AuditActions.WORK_ORDER_TASK_UPDATED).after().path("instructions").asText()).isEqualTo("Kiểm tra cửa");
-        UUID removed = UUID.fromString(fixtures.api("POST", path(order, "tasks"), Map.of("slotId", slot, "type", "REFILL"), admin.token(), 201).path("task").path("id").asText());
+        UUID removed = UUID.fromString(fixtures.api("POST", path(order, "tasks"), Map.of("slotId", slot, "type", "EMPTY_COLUMN"), admin.token(), 201).path("task").path("id").asText());
         fixtures.response("DELETE", path(order, "tasks/" + removed), null, admin.token(), 204);
         assertThat(last(removed, AuditActions.WORK_ORDER_TASK_DELETED).after()).isNull();
+        // Issue #168: damaged bowls belong to an INCIDENT work order; this one is changed in the database to audit both kinds of task.
+        jdbc.update("UPDATE work_orders SET type = 'INCIDENT' WHERE id = ?", id);
         UUID damaged = UUID.fromString(fixtures.api("POST", path(order, "tasks"), Map.of("slotId", slot, "type", "REMOVE_DAMAGED"), admin.token(), 201).path("task").path("id").asText());
 
         // The assignee works.

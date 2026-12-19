@@ -85,7 +85,7 @@ class WorkOrderAssigneeOnlyIntegrationTest extends AbstractWebhookIntegrationTes
                 "restockLines", List.of(Map.of("slotId", rig.a(), "productId", rig.product(), "plannedQuantity", 3))), admin.token(), 201);
         String id = order.path("id").asText(), path = BASE + "/" + id;
         // Management before check-in: tasks, checklist, edit.
-        fixtures.api("POST", path + "/tasks", Map.of("slotId", rig.b(), "type", "REMOVE_DAMAGED"), admin.token(), 201);
+        fixtures.api("POST", path + "/tasks", Map.of("slotId", rig.b(), "type", "REMOVE_EXPIRED"), admin.token(), 201);
         fixtures.api("POST", path + "/tasks", Map.of("slotId", rig.b(), "type", "REFILL"), admin.token(), 201);
         var checklist = fixtures.api("PUT", path + "/checklist", Map.of("version", version(path), "items", List.of(Map.of("label", "Lau khay"))), admin.token(), 200);
         String item = checklist.path("checklist").get(0).path("id").asText();
@@ -98,9 +98,10 @@ class WorkOrderAssigneeOnlyIntegrationTest extends AbstractWebhookIntegrationTes
         fixtures.checkIn(id, worker.token(), 200);
         jdbc.update("UPDATE machines SET firmware_version = '0.5.0', last_seen_at = ?, last_offline_at = NULL WHERE id = ?", Timestamp.from(clock.instant()), rig.machine());
         var photo = upload(path, worker.token(), 201).path("data");
-        UUID damaged = task(path, rig.b(), "REMOVE_DAMAGED"), refill = task(path, rig.b(), "REFILL"), empty = task(path, rig.a(), "EMPTY_COLUMN");
+        UUID damaged = task(path, rig.b(), "REMOVE_EXPIRED"), refill = task(path, rig.b(), "REFILL"), empty = task(path, rig.a(), "EMPTY_COLUMN");
         String line = fixtures.api("GET", path + "/restock", null, admin.token(), 200).path("lines").get(0).path("id").asText();
-        UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' ORDER BY loaded_at, id LIMIT 1", UUID.class, rig.b());
+        // Issue #168: a bowl of A, whose EMPTY_COLUMN task covers it (B's tasks are of a RESTOCK work order: expired bowls, refill).
+        UUID bowl = jdbc.queryForObject("SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1", UUID.class, rig.a());
         UUID stuck = needsReconciliation(rig, rig.a(), UUID.fromString(id), worker.id());
         UUID fresh = batch(rig.product(), 10, 5);
 
@@ -109,7 +110,7 @@ class WorkOrderAssigneeOnlyIntegrationTest extends AbstractWebhookIntegrationTes
         notAssignee(fixtures.response("POST", path + "/checklist/" + item + "/check", Map.of("checked", true), admin.token(), 403));
         notAssignee(upload(path, admin.token(), 403));
         notAssignee(fixtures.response("DELETE", path + "/attachments/" + photo.path("id").asText(), null, admin.token(), 403));
-        notAssignee(fixtures.response("POST", path + "/tasks/" + damaged + "/inspection", Map.of("count", 1, "note", "Nứt"), admin.token(), 403));
+        notAssignee(fixtures.response("POST", path + "/tasks/" + damaged + "/result", Map.of("count", 0), admin.token(), 403));
         notAssignee(fixtures.response("POST", path + "/tasks/" + empty + "/result", Map.of("count", 3), admin.token(), 403));
         notAssignee(fixtures.response("POST", path + "/tasks/" + refill + "/done", null, admin.token(), 403));
         notAssignee(fixtures.response("POST", path + "/tasks/" + refill + "/skip", Map.of("reason", "x"), admin.token(), 403));
@@ -150,10 +151,9 @@ class WorkOrderAssigneeOnlyIntegrationTest extends AbstractWebhookIntegrationTes
         var own = upload(path, admin.token(), 201).path("data");
         fixtures.response("DELETE", path + "/attachments/" + own.path("id").asText(), null, admin.token(), 204);
         fixtures.api("POST", "/api/v1/maintenance-commands/" + stuck + "/reconcile", Map.of("outcome", "NOT_DONE"), admin.token(), 200);
-        fixtures.api("POST", path + "/tasks/" + damaged + "/inspection", Map.of("count", 1, "note", "Nứt"), admin.token(), 200);
         fixtures.api("POST", "/api/v1/inventory/" + bowl + "/remove", Map.of("workOrderId", id, "reason", "DAMAGED", "note", "Nứt"), admin.token(), 200);
         fixtures.api("POST", path + "/tasks/" + damaged + "/result", Map.of("count", 0, "note", "Đã gỡ tay"), admin.token(), 200);
-        fixtures.api("POST", path + "/tasks/" + empty + "/result", Map.of("count", 3), admin.token(), 200);
+        fixtures.api("POST", path + "/tasks/" + empty + "/result", Map.of("count", 2), admin.token(), 200);
         fixtures.api("POST", path + "/tasks/" + refill + "/skip", Map.of("reason", "Không cần"), admin.token(), 200);
         fixtures.api("POST", path + "/tasks/" + refill + "/reopen", null, admin.token(), 200);
         fixtures.api("POST", path + "/tasks/" + refill + "/skip", Map.of("reason", "Không cần"), admin.token(), 200);

@@ -19,7 +19,8 @@ làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhậ
 - `OPEN_LOWER`, `CLOSE_LOWER`, `OPEN_ALL`, `CLOSE_ALL`, `FEED_ONE` cần firmware từ **0.5.0**, thấp hơn: `409 FIRMWARE_UNSUPPORTED`.
 - `reason` bỏ trống thì lấy theo công việc. `OTHER` phải có `note`. `loads` cần quyền `RESTOCK_EXECUTE`.
 - `batchId` bỏ trống: lô còn bán được, hết hạn sớm nhất và còn tô; lô đó không đủ số thì `409 BATCH_REQUIRED`.
-- Cửa dưới của một cột đang mở thì không mở hay thả tô ở cột khác (chung cảm biến). Đóng cửa không bao giờ bị từ chối vì công việc.
+- Issue #168 (SENSOR-1): mỗi cột có công tắc rơi riêng, chỉ dùng để xác nhận bán. Nhiều cửa dưới có thể mở cùng lúc; số hộp khi bảo trì
+  do người làm nhập, không so với cảm biến. Đóng cửa không bao giờ bị từ chối vì công việc.
 - `REMOVE_ITEM` đã bỏ: `400 OPERATION_RETIRED`. Gỡ tô để sửa tồn kho mà không động tới cửa: `POST /api/v1/inventory/{id}/remove`.
 
 ## Chỉ người được giao mới làm (issue #132)
@@ -29,16 +30,24 @@ IN_PROGRESS, gỡ tô bằng tay) chỉ dành cho người được giao. Admin 
 công việc IN_PROGRESS giữ nguyên trạng thái) rồi làm như Staff. Người thấy được công việc nhưng không được giao nhận 403 `NOT_ASSIGNEE`;
 người không thấy nhận 404. Ghi chú, giao việc, huỷ, sửa và sửa checklist trước check-in vẫn là việc quản lý của Admin.
 
-## Ngăn chỉ có hộp kẹt dùng cửa dưới (issue #134, X7)
+## Sáu nút trên mọi ngăn có việc (issue #168, GATE-6)
 
-Ngăn mà mọi task OPEN đều là `REMOVE_JAMMED` (và với phiếu nạp hàng: ngăn không có dòng nạp) chỉ dùng cửa dưới: `allowedOperations` không có
-`OPEN_UPPER`, `OPEN_ALL`; gửi hai lệnh đó → 409 `JAM_LOWER_GATE_ONLY`. Vẫn dùng được Mở / Đóng ngăn dưới, các lệnh đóng và `FEED_ONE`
-(đưa hộp xuống vị trí bán, task tự xong). Ngăn có thêm việc khác (REMOVE_EXPIRED, REMOVE_DAMAGED, EMPTY_COLUMN, GATE_SERVICE, REFILL) hoặc dòng nạp: như cũ.
+Ngăn có task OPEN dùng được cả sáu nút (Mở / Đóng ngăn dưới, ngăn trên, tất cả) bất kể loại việc; quy tắc X7 (hộp kẹt chỉ dùng cửa dưới) bỏ,
+`JAM_LOWER_GATE_ONLY` không còn trả về. `allowedOperations` không còn `FEED_ONE` (API vẫn nhận).
+
+Quy trình mọi phiếu: Check-in → nút điều khiển cột → kết quả → check-out.
+
+- Hộp kẹt: Đóng ngăn dưới với `removedCount: 1` (bỏ hộp: REMOVED, đơn vẫn chờ hoàn tiền) hoặc `removedCount: 0` (đặt lại: hộp AVAILABLE ở vị
+  trí bán, phân bổ của đơn RELEASED, giao dịch RETURN `JAM_CLEARED`, đơn vẫn DISPENSE_FAILED chờ hoàn tiền). Task tự xong.
+- Hộp hư: Mở tất cả → lấy hết ra → để hộp tốt lại → Đóng tất cả → kết quả = số hộp hư (không so số mong đợi, không cần ghi chú).
+- Loại việc theo loại phiếu: RESTOCK `REMOVE_EXPIRED`, `EMPTY_COLUMN`, `REFILL`; MAINTENANCE `GATE_SERVICE`, `EMPTY_COLUMN`; INCIDENT
+  `REMOVE_JAMMED`, `REMOVE_DAMAGED`. Sai → 400 `TASK_TYPE_NOT_ALLOWED`. Khoá lô tạo phiếu INCIDENT.
 
 ## Vị trí bán trống (`headReady`)
 
-Đóng cửa dưới sau khi lấy tô thì vị trí bán trống, cột còn tô cũng không bán được (`headReady = false`) cho tới khi **Thả một tô** hoặc nạp hàng rồi đóng cửa
-trên. Check-out trả `409` với `fieldErrors.GATES_OPEN` (cửa đang mở) và / hoặc `fieldErrors.HEAD_NOT_READY` (cột có vị trí bán trống). Khi còn cửa mở,
+Issue #168 (FLOW-4a): hộp ra qua cửa dưới khi cửa trên vẫn đóng (Đóng ngăn dưới bỏ hộp kẹt, hoặc kết quả > 0 mà lần đóng cuối là Đóng ngăn dưới)
+thì vị trí bán trống (`headReady = false`). Đóng ngăn trên hoặc Đóng tất cả khi cả hai cửa đã đóng và cột còn hộp: chồng hộp xuống cửa dưới,
+`headReady = true`; không cần nút Thả một tô. Check-out còn trống: 409 `HEAD_NOT_READY` (`params.slotCodes`). Check-out trả `409` với `fieldErrors.GATES_OPEN` (cửa đang mở) và / hoặc `fieldErrors.HEAD_NOT_READY` (cột có vị trí bán trống). Khi còn cửa mở,
 cả máy không bán, không nhả hàng, không kích hoạt lại được.
 
 ## Công việc theo cột (issue #125)

@@ -27,6 +27,23 @@ public final class WorkOrderFixtures {
         return insert(jdbc, machineId, assigneeId, "IN_PROGRESS");
     }
 
+    /**
+     * Issue #168 (FLOW-4e): a work order without tasks (and not of a plan) gets the type that takes {@code taskType}, so tests about column work can
+     * keep their scoped work order. A work order that has tasks already keeps its type.
+     */
+    public static void fitType(JdbcTemplate jdbc, UUID workOrderId, String taskType) {
+        var type = com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.valueOf(taskType);
+        String current = jdbc.queryForObject("SELECT type FROM work_orders WHERE id = ?", String.class, workOrderId);
+        if (com.fruitmachine.backend.workorder.task.service.TaskTypes.allowed(com.fruitmachine.backend.workorder.enums.WorkOrderType.valueOf(current), type)) return;
+        boolean empty = jdbc.queryForObject("SELECT count(*) FROM work_order_tasks WHERE work_order_id = ?", Long.class, workOrderId) == 0;
+        if (!empty) return;
+        for (var candidate : com.fruitmachine.backend.workorder.enums.WorkOrderType.values())
+            if (com.fruitmachine.backend.workorder.task.service.TaskTypes.allowed(candidate, type)) {
+                jdbc.update("UPDATE work_orders SET type = ? WHERE id = ? AND maintenance_plan_id IS NULL", candidate.name(), workOrderId);
+                return;
+            }
+    }
+
     /** Issue #93: an OPEN task of the work order on a slot. */
     public static UUID task(JdbcTemplate jdbc, UUID workOrderId, UUID slotId, String type) {
         return jdbc.queryForObject("INSERT INTO work_order_tasks (work_order_id, machine_id, slot_id, type) "

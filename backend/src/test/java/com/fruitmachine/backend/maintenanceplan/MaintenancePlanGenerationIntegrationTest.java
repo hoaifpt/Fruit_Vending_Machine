@@ -157,10 +157,10 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         com.fruitmachine.backend.support.WorkOrderFixtures.cannotOperateColumns(jdbc, limited.id());
         UUID slot = createSlot(machine, "A", 6);
         var limitedPlan = create(machine, 7, 0, today().plusDays(5), limited.id());
-        assertThat(code(fixtures.response("PUT", path(limitedPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))),
+        assertThat(code(fixtures.response("PUT", path(limitedPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         var staffPlan = create(machine, 7, 0, today().plusDays(5), staff.id());
-        var withTasks = fixtures.api("PUT", path(staffPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))), admin.token(), 200);
+        var withTasks = fixtures.api("PUT", path(staffPlan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))), admin.token(), 200);
         assertThat(code(fixtures.response("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", limited.id()),
                 admin.token(), 400))).isEqualTo("DEFAULT_ASSIGNEE_NOT_VALID");
         withTasks = fixtures.api("PATCH", path(staffPlan, null), Map.of("version", withTasks.path("version").asLong(), "defaultAssigneeId", admin.id()),
@@ -318,15 +318,15 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 6);
         var body = body(machine, 7, 0, today(), staff.id());
         body.put("checklist", List.of(Map.of("label", "Lau khay"), Map.of("label", "Kiểm tra gioăng")));
-        body.put("tasks", List.of(Map.of("slotId", slot, "type", "REFILL")));
+        body.put("tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE")));
         var plan = create(body);
         UUID order = UUID.fromString(plan.path("generatedWorkOrder").path("id").asText());
         assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ? ORDER BY position", String.class, order))
                 .containsExactly("Lau khay", "Kiểm tra gioăng");
-        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, order)).containsExactly("REFILL");
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, order)).containsExactly("GATE_SERVICE");
         // Invalid templates refuse the whole create.
         var bad = body(machine, 7, 0, today(), staff.id());
-        bad.put("tasks", List.of(Map.of("slotId", UUID.randomUUID(), "type", "REFILL")));
+        bad.put("tasks", List.of(Map.of("slotId", UUID.randomUUID(), "type", "GATE_SERVICE")));
         long plans = jdbc.queryForObject("SELECT count(*) FROM maintenance_plans", Long.class);
         fixtures.response("POST", BASE, bad, admin.token(), 400);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM maintenance_plans", Long.class)).isEqualTo(plans);
@@ -335,10 +335,10 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         var later = create(machine, 7, 0, today(), staff.id());
         UUID waiting = UUID.fromString(later.path("generatedWorkOrder").path("id").asText());
         var updated = fixtures.api("PATCH", path(later, null), Map.of("version", get(later).path("version").asLong(), "checklist", List.of(Map.of("label", "Lau kính")),
-                "tasks", List.of(Map.of("slotId", slot, "type", "REFILL"))), admin.token(), 200);
+                "tasks", List.of(Map.of("slotId", slot, "type", "GATE_SERVICE"))), admin.token(), 200);
         assertThat(updated.path("checklist").findValuesAsText("label")).containsExactly("Lau kính");
         assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ?", String.class, waiting)).containsExactly("Lau kính");
-        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, waiting)).containsExactly("REFILL");
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, waiting)).containsExactly("GATE_SERVICE");
         // The work order has its own now: a new template is not added to it again.
         fixtures.api("PUT", path(later, "checklist"), Map.of("items", List.of(Map.of("label", "Khác"))), admin.token(), 200);
         assertThat(jdbc.queryForList("SELECT label FROM work_order_checklist_items WHERE work_order_id = ?", String.class, waiting)).containsExactly("Lau kính");
@@ -368,5 +368,25 @@ class MaintenancePlanGenerationIntegrationTest extends AbstractOrderIntegrationT
         var ids = new java.util.ArrayList<String>();
         list.forEach(plan -> ids.add(plan.path("id").asText()));
         assertThat(ids).containsExactly(active.path("id").asText(), paused.path("id").asText());
+    }
+
+    @Test
+    void anOldTemplateOfATypeMaintenanceNoLongerTakesIsLeftOutWithANote() throws Exception {
+        // Issue #168 (FLOW-4e): plan templates from before keep their rows; generation skips them.
+        UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 6);
+        var plan = create(machine, 7, 0, today().plusDays(3), staff.id());
+        jdbc.update("INSERT INTO maintenance_plan_task_templates (plan_id, machine_id, slot_id, type) VALUES (?, ?, ?, 'REMOVE_EXPIRED')", id(plan), machine, slot);
+        jdbc.update("INSERT INTO maintenance_plan_task_templates (plan_id, machine_id, slot_id, type) VALUES (?, ?, ?, 'GATE_SERVICE')", id(plan), machine, slot);
+        var generated = fixtures.api("POST", path(plan, "generate-now"), null, admin.token(), 201);
+        UUID order = UUID.fromString(generated.path("id").asText());
+        assertThat(jdbc.queryForList("SELECT type FROM work_order_tasks WHERE work_order_id = ?", String.class, order)).containsExactly("GATE_SERVICE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE work_order_id = ? AND type = 'NOTE' AND note LIKE ?", Long.class, order,
+                "%REMOVE_EXPIRED%")).isEqualTo(1);
+        // The next PUT of the plan's tasks follows the table.
+        var refused = fixtures.response("PUT", path(plan, "tasks"), Map.of("tasks", List.of(Map.of("slotId", slot, "type", "REMOVE_EXPIRED"))), admin.token(), 400);
+        assertThat(refused.path("code").asText()).isEqualTo("TASK_TYPE_NOT_ALLOWED");
+        var body = body(machine, 7, 0, today().plusDays(3), staff.id());
+        body.put("tasks", List.of(Map.of("slotId", slot, "type", "REMOVE_JAMMED")));
+        assertThat(fixtures.response("POST", BASE, body, admin.token(), 400).path("code").asText()).isEqualTo("TASK_TYPE_NOT_ALLOWED");
     }
 }

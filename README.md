@@ -279,6 +279,17 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Sáu nút trên mọi ngăn có việc, không chung cảm biến, quy trình bốn bước — Issue #168
+
+- Ngăn có task OPEN dùng được cả sáu nút (Mở / Đóng ngăn dưới, ngăn trên, tất cả) bất kể loại việc; nhiều cửa dưới mở cùng lúc được
+  (mỗi cột có công tắc rơi riêng, chỉ dùng cho bán). Số hộp khi bảo trì do người làm nhập; cảm biến chỉ lưu để tham khảo.
+- Vị trí bán: Đóng ngăn trên / Đóng tất cả (cả hai cửa đóng, cột còn hộp) → có hộp ở vị trí bán; hộp ra qua cửa dưới khi cửa trên đóng →
+  trống. Check-out còn trống: 409 `HEAD_NOT_READY` (`params.slotCodes`, "Mở rồi đóng ngăn trên…"). Không cần nút Thả một tô.
+- Hộp kẹt: Đóng ngăn dưới `removedCount: 1` bỏ hộp; `removedCount: 0` đặt lại hộp để bán (đơn vẫn chờ hoàn tiền).
+- Hộp hư: Mở tất cả → lấy hết → để hộp tốt lại → Đóng tất cả → kết quả = số hộp hư (không so, không cần ghi chú).
+- Loại việc theo loại phiếu: RESTOCK `REMOVE_EXPIRED`/`EMPTY_COLUMN`/`REFILL`; MAINTENANCE `GATE_SERVICE`/`EMPTY_COLUMN`; INCIDENT
+  `REMOVE_JAMMED`/`REMOVE_DAMAGED`; sai → 400 `TASK_TYPE_NOT_ALLOWED`. Khoá lô tạo phiếu INCIDENT.
+
 ## Kiểm tra version khi sửa — Issue #166
 
 - Sản phẩm, lô, máy, ngăn và phản ánh trả `version`. Form sửa gửi lại `version` (tuỳ chọn): khác version hiện tại → 409 `STALE_VERSION`

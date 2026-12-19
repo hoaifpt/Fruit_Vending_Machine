@@ -38,8 +38,6 @@ public class TaskScope {
     public static final String INSPECTION_REQUIRED = "INSPECTION_REQUIRED";
     /** Issue #125: the bowls of a column with a result task are counted through the result, not with the close. */
     public static final String USE_TASK_RESULT = "USE_TASK_RESULT";
-    /** Issue #134 (X7): a column whose only work is a jammed bowl uses the lower gate. */
-    public static final String JAM_LOWER_GATE_ONLY = "JAM_LOWER_GATE_ONLY";
     /** Preference when several tasks of the column fit and no taskId was sent: the one the history should name. */
     private static final List<WorkOrderTaskType> PREFERENCE = List.of(WorkOrderTaskType.REMOVE_JAMMED, WorkOrderTaskType.REMOVE_EXPIRED,
             WorkOrderTaskType.REMOVE_DAMAGED, WorkOrderTaskType.EMPTY_COLUMN, WorkOrderTaskType.GATE_SERVICE, WorkOrderTaskType.REFILL);
@@ -57,13 +55,12 @@ public class TaskScope {
         List<WorkOrderTask> open = ofSlot.stream().filter(t -> t.getStatus() == WorkOrderTaskStatus.OPEN && !t.getType().retired()).toList();
         if (!operation.closes()) {
             boolean line = order.getType() == WorkOrderType.RESTOCK && tasks.hasRestockLine(order.getId(), slot.getId());
-            boolean feed = operation == MaintenanceOperation.FEED_ONE && !slot.isHeadReady();
+            // Issue #168 (FLOW-4a): an empty selling position is filled by opening and closing the upper gate (FEED_ONE still accepted),
+            // even after the column's tasks are finished.
+            boolean feed = (operation == MaintenanceOperation.FEED_ONE || operation == MaintenanceOperation.OPEN_UPPER) && !slot.isHeadReady();
             if (open.isEmpty() && !line && !feed)
                 throw new ConflictException(OPERATION_NOT_IN_TASKS + ": column " + slot.getSlotCode() + " has no open task or restock line in this work order ("
                         + describe(ofSlot) + ")");
-            if (operation.opens() && operation.upper() && jamOnly(open, line))
-                throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.JAM_LOWER_GATE_ONLY, java.util.Map.of("slotCode", slot.getSlotCode()),
-                        JAM_LOWER_GATE_ONLY + ": ngăn " + slot.getSlotCode() + " chỉ có việc rút hộp kẹt: dùng Mở / Đóng ngăn dưới");
         }
         if (taskId != null) {
             var named = open.stream().filter(t -> t.getId().equals(taskId)).findFirst();
@@ -74,11 +71,6 @@ public class TaskScope {
         var preferred = open.stream().min(Comparator.comparingInt((WorkOrderTask t) -> t.getId().equals(openedFor) ? -1 : PREFERENCE.indexOf(t.getType())));
         if (preferred.isPresent()) return preferred.get();
         return operation.closes() ? ofSlot.stream().filter(t -> t.getId().equals(openedFor)).findFirst().orElse(null) : null;
-    }
-
-    /** Issue #134 (X7): the column's OPEN tasks are all REMOVE_JAMMED and it has no restock line: no upper gate (OPEN_UPPER, OPEN_ALL). */
-    public static boolean jamOnly(List<WorkOrderTask> openOfSlot, boolean restockLine) {
-        return !restockLine && !openOfSlot.isEmpty() && openOfSlot.stream().allMatch(t -> t.getType() == WorkOrderTaskType.REMOVE_JAMMED);
     }
 
     /** Issue #125: an OPEN task of the column finishes through its result, so counts sent with a close would count the bowls twice. */

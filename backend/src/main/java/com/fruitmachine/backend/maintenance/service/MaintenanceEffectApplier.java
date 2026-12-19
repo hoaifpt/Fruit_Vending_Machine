@@ -69,6 +69,10 @@ public class MaintenanceEffectApplier {
     private final TaskProgress taskProgress;
     private final ManualDeliveryService handOver;
     private final RestockLoads restockLoads;
+    private final com.fruitmachine.backend.order.repository.OrderItemAllocationRepository allocations;
+
+    /** Issue #168 (FLOW-4b): history reason of a jammed bowl put back into the selling position. */
+    public static final String JAM_CLEARED = "JAM_CLEARED";
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Effect apply(MaintenanceCommand command, Instant now) {
@@ -107,12 +111,17 @@ public class MaintenanceEffectApplier {
         MachineSlot slot = lockSlot(command);
 
         int taken = 0;
+        boolean putBack = false;
         if (order != null) {
             InventoryItem jammed = jammedBowl(slot.getId(), order, true).orElse(null);
             if (jammed == null) return new Effect(Result.HAND_OVER_REFUSED, ManualDeliveryService.HAND_OVER_NOT_ALLOWED);
             handOver.deliver(order, jammed, command.getMachineId(), command.getId(), command.getRequestedBy(), now);
             taken = 1;
             compare(command, 1, 1);
+        } else if (operation == MaintenanceOperation.CLOSE_LOWER && command.getRemovedCount() != null && command.getRemovedCount() == 0) {
+            // Issue #168 (FLOW-4b): 0 on the lower gate of a column with a jammed bowl: the bowl went back into the selling position.
+            putBack = putBack(command, slot, now);
+            command.setCountMismatch(false);
         } else if (operation.lower() && command.getRemovedCount() != null) {
             // Issue #125: a close without a count only closes the gates.
             taken = takeOut(command, slot, now);
@@ -124,9 +133,12 @@ public class MaintenanceEffectApplier {
         }
 
         slot.setGates(slot.isLowerOpen() && !operation.lower(), slot.isUpperOpen() && !operation.upper(), now);
+        // Issue #168 (FLOW-4a): a bowl left through the lower gate with the upper one closed empties the selling position; closing the upper
+        // gate (CLOSE_UPPER, CLOSE_ALL) with both gates closed lets the stack come down onto the lower gate; a bowl put back fills it.
         if (items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) == 0) slot.setHeadReady(true);
-        else if (taken > 0) slot.setHeadReady(false);
-        else if (operation == MaintenanceOperation.CLOSE_UPPER && !slot.isLowerOpen()) slot.setHeadReady(true);
+        else if (taken > 0 && operation == MaintenanceOperation.CLOSE_LOWER) slot.setHeadReady(false);
+        else if (putBack) slot.setHeadReady(true);
+        else if (operation.upper() && !slot.isLowerOpen() && !slot.isUpperOpen()) slot.setHeadReady(true);
         slots.flush();
         items.flush();
         history.flush();
@@ -147,12 +159,41 @@ public class MaintenanceEffectApplier {
         return taken;
     }
 
-    /** The sensor and the stock are compared with what the person entered; a difference is kept and logged, never blocking. */
+    /**
+     * The stock is compared with what the person entered; a difference is kept and logged, never blocking. Issue #168 (SENSOR-1): the drop switch
+     * count (bowlCount) is kept for reference only, never compared.
+     */
     private static void compare(MaintenanceCommand command, int entered, int taken) {
-        boolean mismatch = entered != taken || (command.getBowlCount() != null && command.getBowlCount() != entered);
+        boolean mismatch = entered != taken;
         command.setCountMismatch(mismatch);
-        if (mismatch) log.warn("Maintenance command {} {}: {} bowl(s) entered, {} booked, sensor counted {}", command.getCommandCode(), command.getOperation(),
-                entered, taken, command.getBowlCount());
+        if (mismatch) log.warn("Maintenance command {} {}: {} bowl(s) entered, {} booked", command.getCommandCode(), command.getOperation(), entered, taken);
+    }
+
+    /**
+     * Issue #168 (FLOW-4b): the jammed bowl (DISPENSE_FAILED, head first) is AVAILABLE again in the selling position; its order allocation is
+     * released (the order stays DISPENSE_FAILED, waiting for its refund) and a RETURN transaction (JAM_CLEARED) is written. false: no jammed bowl.
+     */
+    private boolean putBack(MaintenanceCommand command, MachineSlot slot, Instant now) {
+        Set<InventoryStatus> jammed = EnumSet.of(InventoryStatus.DISPENSE_FAILED);
+        items.findForUpdateBySlotIdAndStatusInOrderById(slot.getId(), jammed);
+        InventoryItem bowl = items.findHeadCandidates(slot.getId(), jammed, Pageable.unpaged()).stream().findFirst().orElse(null);
+        if (bowl == null) return false;
+        allocations.releaseLiveOf(bowl.getId(), now);
+        bowl.setStatus(InventoryStatus.AVAILABLE);
+        bowl.setReservedAt(null);
+        var event = new InventoryTransaction();
+        event.setInventoryItem(bowl);
+        event.setMachineId(slot.getMachineId() != null ? slot.getMachineId() : command.getMachineId());
+        event.setSlotId(slot.getId());
+        event.setType(InventoryTransactionType.RETURN);
+        event.setReferenceId(command.getId());
+        event.setPerformedBy(command.getRequestedBy());
+        event.setReason(JAM_CLEARED);
+        event.setStatusBefore(InventoryStatus.DISPENSE_FAILED);
+        event.setStatusAfter(InventoryStatus.AVAILABLE);
+        history.save(event);
+        log.info("Maintenance command {}: jammed bowl {} of column {} put back for sale", command.getCommandCode(), bowl.getId(), slot.getSlotCode());
+        return true;
     }
 
     /** Issue #116: the jammed bowl of the column that can be handed to this order. */

@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.10.1
+Contract version:        1.11.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -43,6 +43,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.9.0 | 2026-12-07 | Issue #91, two-step column emptying: `MAINTENANCE_EMPTY_COLUMN` opens the lower then the upper gate and leaves both open; new command `MAINTENANCE_CLOSE_COLUMN` (upper then lower closes, `COMPLETED` carries `details.bowlCount`); while a column is open the firmware rejects everything but `MAINTENANCE_CLOSE_COLUMN` and `RESET` with reason `COLUMN_OPEN` (§6.1); `BOOT` carries `details.openColumns`. Backend IMPLEMENTED, firmware FIRMWARE_PENDING ("[FW] Two-step Empty Column"). |
 | 1.10.0 | 2026-12-13 | Issue #118, six column controls: new commands `MAINTENANCE_OPEN_LOWER`, `MAINTENANCE_CLOSE_LOWER` and `MAINTENANCE_FEED_ONE`; `MAINTENANCE_CLOSE_LOWER_COMPLETED` carries `bowlCount`; `BOOT` carries `details.openGates` (replaces `openColumns`); `MAINTENANCE_REMOVE_ITEM` is no longer sent. The backend sends the new commands and the two-step open / close only to firmware 0.5.0 or newer. Backend IMPLEMENTED, firmware FIRMWARE_PENDING (0.5.0). |
 | 1.10.1 | 2026-12-13 | Issue #120: `MAINTENANCE_FEED_ONE` is rejected with the new reason `GATE_OPEN` (§6.1), `DISPENSE` with `COLUMN_OPEN` as before; the firmware does not lock the other column (§3.2). |
+| 1.11.0 | 2026-12-19 | Issue #168: each column has its own drop switch (sales only); the backend no longer refuses opening a column while another lower gate is open, and `details.bowlCount` of maintenance closes is kept for reference, never compared. No message shape changed. |
 
 ## Versioning rules
 
@@ -165,10 +166,11 @@ operation   OPEN_LOWER, CLOSE_LOWER → MAINTENANCE_OPEN_LOWER, MAINTENANCE_CLOS
 firmware    below 0.5.0 (or unknown) only OPEN_UPPER and CLOSE_UPPER are sent (409 FIRMWARE_UNSUPPORTED)
 open        sets the flags of its gates, no inventory change
 close       clears them and books what the person entered: bowls taken out (head first), the jammed bowl handed to its customer, or the
-            loads of restock lines. bowlCount is stored and compared (countMismatch), never used as the stock change
+            loads of restock lines. bowlCount is stored for reference only (issue #168): never compared, never used as the stock change
 FEED_ONE    marks the selling position as filled (head_ready); no inventory change
 gate open   any gate of the machine: nothing is sold or dispensed, no slot or machine is activated, no check-out (409 GATES_OPEN).
-            lower gate open: no other column is opened or fed (shared bowl sensor). Closing is never refused
+            each column has its own drop switch, used to confirm a sale; maintenance counts come from the person, and
+            several lower gates may be open together (issue #168). Closing is never refused
 inventory changes only after *_COMPLETED (or Staff reconciliation DONE), never after *_ACCEPTED, exactly once
 maintenance commands only while the machine is MAINTENANCE and online; one unfinished command per machine; dispense and
             maintenance never overlap (shared per-machine command lock)

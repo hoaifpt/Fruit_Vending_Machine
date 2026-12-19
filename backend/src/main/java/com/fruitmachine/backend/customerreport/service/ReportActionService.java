@@ -112,7 +112,8 @@ public class ReportActionService {
         List<BatchCheckResponse.RecallWorkOrder> created = new ArrayList<>();
         byMachine.forEach((machineId, slots) -> {
             List<String> codes = slots.stream().map(row -> (String) row[3]).toList();
-            var order = workOrders.createBySystem(WorkOrderType.MAINTENANCE, WorkOrderSource.CUSTOMER_REPORT, machineId, "Thu hồi lô " + batch.getBatchCode(),
+            // Issue #168 (FLOW-4e): taking bowls of a blocked batch out is an incident (REMOVE_DAMAGED, BATCH_BLOCKED).
+            var order = workOrders.createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.CUSTOMER_REPORT, machineId, "Thu hồi lô " + batch.getBatchCode(),
                     "Tạm ngừng bán lô " + batch.getBatchCode() + " (" + report.getCode() + "): lấy hết hộp của lô này ở ngăn " + String.join(", ", codes)
                             + ". Lý do: " + request.reason(), WorkOrderPriority.HIGH, null, List.of());
             tasks.recallBatch(order, slots.stream().map(row -> (UUID) row[2]).toList(), "Lấy hộp của lô " + batch.getBatchCode());
