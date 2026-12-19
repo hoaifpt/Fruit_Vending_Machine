@@ -716,4 +716,16 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(fixtures.finishWork(rig.workOrder(), "Xong", staff.token()).path("status").asText()).as(pair.getKey()).isEqualTo("DONE");
         }
     }
+
+    @Test
+    void closeAllWithZeroOnAColumnWithoutAJamOnlyClosesTheGates() throws Exception {
+        // Issue #172.
+        var rig = rig(3, 0);
+        taskOf(rig.workOrder(), rig.a(), "GATE_SERVICE");
+        complete(rig, command(rig, rig.a(), op("OPEN_ALL"), 201));
+        complete(rig, command(rig, rig.a(), op("CLOSE_ALL", "removedCount", 0), 201));
+        assertThat(bowls(rig.a())).hasSize(3);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE slot_id = ? AND type IN ('REMOVE', 'RETURN')", Long.class, rig.a())).isZero();
+        assertThat(jdbc.queryForObject("SELECT lower_open OR upper_open FROM machine_slots WHERE id = ?", Boolean.class, rig.a())).isFalse();
+    }
 }

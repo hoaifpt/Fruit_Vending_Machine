@@ -279,6 +279,12 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Cấu hình mail: `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` (bí mật), `MAIL_FROM`, `MAIL_STARTTLS`, `MAIL_SMTP_AUTH`, `PASSWORD_RESET_URL`.
   **Profile prod (cả staging) không khởi động nếu thiếu `MAIL_HOST` hoặc `PASSWORD_RESET_URL`.** Thử local: `docker compose --profile mail up mailpit`.
 
+## Đặt lại hộp kẹt bằng Đóng tất cả, kể cả khi ngăn có việc khác — Issue #172
+
+- Ngăn có hộp kẹt và task REMOVE_JAMMED đang mở: Đóng ngăn dưới hoặc Đóng tất cả với `removedCount: 0` đặt hộp lại để bán, `1` + reason
+  `DISPENSE_FAILED` bỏ hộp kẹt (lấy hộp kẹt trước). Được phép cả khi ngăn có việc khác cần kết quả (REMOVE_DAMAGED…); số khác vẫn 409
+  `USE_TASK_RESULT`. Ngăn không có hộp kẹt: Đóng tất cả với 0 chỉ đóng cửa.
+
 ## Chặn check-out cho mọi loại phiếu, kèm chi tiết — Issue #170
 
 - Phiếu RESTOCK, MAINTENANCE, INCIDENT đều bị chặn check-out khi: còn task cột OPEN (409 `TASKS_INCOMPLETE`, `params.tasks`
