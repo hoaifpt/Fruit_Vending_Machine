@@ -81,7 +81,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
                 public boolean sendDispense(String machineCode, String commandCode, String columnCode) { return true; }
 
                 @Override
-                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) { return true; }
+                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) { return true; }
 
                 @Override
                 public boolean sendReset(String machineCode, String commandCode) { return true; }
@@ -425,11 +425,17 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         return json.readTree(response.getContentAsString()).path("data");
     }
 
+    /** Issue #174: the first step's {@code outcome} (firmware 0.5.0); COMPLETED is reported for every step. */
     void event(UUID machine, JsonNode command, String outcome) throws Exception {
-        String prefix = com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(command.path("operation").asText()).commandType() + "_";
-        var envelope = Map.of("schemaVersion", 1, "messageId", "n-" + UUID.randomUUID().toString().substring(0, 12), "machineCode", machineCode(machine),
-                "payload", Map.of("eventType", prefix + outcome, "details", Map.of("commandId", command.path("commandCode").asText())));
-        messages.handle(machineCode(machine), "events", json.writeValueAsBytes(envelope));
+        String operation = command.path("operation").asText(), code = command.path("commandCode").asText();
+        var reports = outcome.equals("COMPLETED")
+                ? com.fruitmachine.backend.support.MachineSteps.completion(operation, code).stream().filter(r -> r.eventType().endsWith("_COMPLETED")).toList()
+                : List.of(com.fruitmachine.backend.support.MachineSteps.first(operation, code, outcome));
+        for (var report : reports) {
+            var envelope = Map.of("schemaVersion", 1, "messageId", "n-" + UUID.randomUUID().toString().substring(0, 12), "machineCode", machineCode(machine),
+                    "payload", Map.of("eventType", report.eventType(), "details", Map.of("commandId", report.commandId())));
+            messages.handle(machineCode(machine), "events", json.writeValueAsBytes(envelope));
+        }
     }
 
     @Test

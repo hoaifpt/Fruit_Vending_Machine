@@ -52,8 +52,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         }
 
         @Override
-        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
-            if (connected) sent.add(commandType + " " + machineCode + " " + commandCode + " " + columnCode);
+        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
+            if (connected) sent.add(commandType + " " + machineCode + " " + commandCode + " " + columnCode + " " + gate);
             return connected;
         }
 
@@ -144,14 +144,29 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         return body;
     }
 
-    String type(JsonNode command) {
-        return com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(command.path("operation").asText()).commandType();
+    /**
+     * Issue #174: what firmware 0.5.0 reports for {@code phase} of an operation: COMPLETED of every step in order (the details go with the last),
+     * any other phase for the first step.
+     */
+    void report(Rig rig, String operation, String phase, String code, Map<String, Object> details) throws Exception {
+        if (!phase.equals("COMPLETED")) {
+            var first = com.fruitmachine.backend.support.MachineSteps.first(operation, code, phase);
+            event(rig, first.eventType(), first.commandId(), details);
+            return;
+        }
+        var done = com.fruitmachine.backend.support.MachineSteps.completion(operation, code).stream().filter(r -> r.eventType().endsWith("_COMPLETED")).toList();
+        for (int i = 0; i < done.size(); i++) event(rig, done.get(i).eventType(), done.get(i).commandId(), i == done.size() - 1 ? details : Map.of());
     }
 
-    /** The machine accepts and completes the command and stays online. */
+    void report(Rig rig, String operation, String phase, String code) throws Exception {
+        report(rig, operation, phase, code, Map.of());
+    }
+
+    /** The machine accepts and completes every step of the command and stays online. */
     JsonNode complete(Rig rig, JsonNode command, Map<String, Object> details) throws Exception {
-        event(rig, type(command) + "_ACCEPTED", command.path("commandCode").asText());
-        event(rig, type(command) + "_COMPLETED", command.path("commandCode").asText(), details);
+        String operation = command.path("operation").asText(), code = command.path("commandCode").asText();
+        report(rig, operation, "ACCEPTED", code);
+        report(rig, operation, "COMPLETED", code, details);
         online(rig.machine());
         return fixtures.api("GET", "/api/v1/maintenance-commands/" + id(command), null, staff.token(), 200);
     }
@@ -271,7 +286,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(first.path("commandCode").asText()).matches("MC-[0-9a-f]{32}");
         assertThat(first.path("removedCount").asInt()).isEqualTo(1);
         assertThat(first.path("slotCode").asText()).isEqualTo("A");
-        assertThat(transport.sent).containsExactly("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + first.path("commandCode").asText() + " A");
+        assertThat(transport.sent).containsExactly("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + first.path("commandCode").asText() + "-1 A LOWER");
         assertThat(conflictCode(create(rig, rig.b(), body("OPEN_UPPER", null), "key-busy-0001", 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
 
         // Validation of the request and the Idempotency-Key header.
@@ -291,36 +306,72 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         create(free, free.a(), body("OPEN_UPPER", null), "has space here", 400);
     }
 
-    /** Issue #118 §2: the MQTT type of every control, and firmware 0.4.0 that only moves the upper gate on command. */
+    /**
+     * Issue #174: every control is a list of OPEN_LOWER / CLOSE_LOWER steps, one servo each, the next one sent when the machine completed the
+     * previous one; FEED_ONE closes after feed-hold. Firmware older than 0.5.0 gets none of them.
+     */
     @Test
-    void everyControlSendsItsMqttTypeAndOldFirmwareOnlyMovesTheUpperGate() throws Exception {
-        var types = new java.util.LinkedHashMap<String, String>();
-        types.put("OPEN_LOWER", "MAINTENANCE_OPEN_LOWER");
-        types.put("CLOSE_LOWER", "MAINTENANCE_CLOSE_LOWER");
-        types.put("OPEN_UPPER", "MAINTENANCE_OPEN_REFILL");
-        types.put("CLOSE_UPPER", "MAINTENANCE_CLOSE_REFILL");
-        types.put("OPEN_ALL", "MAINTENANCE_EMPTY_COLUMN");
-        types.put("CLOSE_ALL", "MAINTENANCE_CLOSE_COLUMN");
-        types.put("FEED_ONE", "MAINTENANCE_FEED_ONE");
+    void everyControlSendsItsStepsOneByOneAndOldFirmwareGetsNone() throws Exception {
+        var steps = new java.util.LinkedHashMap<String, List<String>>();
+        steps.put("OPEN_LOWER", List.of("MAINTENANCE_OPEN_LOWER -1 LOWER"));
+        steps.put("CLOSE_LOWER", List.of("MAINTENANCE_CLOSE_LOWER -1 LOWER"));
+        steps.put("OPEN_UPPER", List.of("MAINTENANCE_OPEN_LOWER -1 UPPER"));
+        steps.put("CLOSE_UPPER", List.of("MAINTENANCE_CLOSE_LOWER -1 UPPER"));
+        steps.put("OPEN_ALL", List.of("MAINTENANCE_OPEN_LOWER -1 LOWER", "MAINTENANCE_OPEN_LOWER -2 UPPER"));
+        steps.put("CLOSE_ALL", List.of("MAINTENANCE_CLOSE_LOWER -1 UPPER", "MAINTENANCE_CLOSE_LOWER -2 LOWER"));
         var rig = rig(2, 0);
-        for (var entry : types.entrySet()) {
+        for (var entry : steps.entrySet()) {
             transport.sent.clear();
             boolean takesOut = List.of("CLOSE_LOWER", "CLOSE_ALL").contains(entry.getKey());
             var command = created(rig, rig.a(), takesOut ? closing(entry.getKey(), 0, null) : body(entry.getKey(), null));
-            assertThat(transport.sent).containsExactly(entry.getValue() + " " + rig.code() + " " + command.path("commandCode").asText() + " A");
-            assertThat(complete(rig, command, Map.of()).path("status").asText()).as(entry.getKey()).isEqualTo("COMPLETED");
+            String code = command.path("commandCode").asText();
+            var expected = entry.getValue().stream().map(step -> {
+                String[] part = step.split(" ");
+                return part[0] + " " + rig.code() + " " + code + part[1] + " A " + part[2];
+            }).toList();
+            // Only the first step goes out; the next one after the machine completed it.
+            assertThat(transport.sent).as(entry.getKey()).containsExactly(expected.get(0));
+            event(rig, expected.get(0).split(" ")[0] + "_ACCEPTED", code + "-1");
+            event(rig, expected.get(0).split(" ")[0] + "_COMPLETED", code + "-1");
+            assertThat(transport.sent).as(entry.getKey()).containsExactlyElementsOf(expected);
+            if (expected.size() == 2) {
+                assertThat(status(code)).isEqualTo("ACCEPTED");
+                event(rig, expected.get(1).split(" ")[0] + "_COMPLETED", code + "-2");
+            }
+            online(rig.machine());
+            assertThat(status(code)).as(entry.getKey()).isEqualTo("COMPLETED");
         }
         assertThat(gates(rig.a())).containsExactly(false, false, true);
 
+        // FEED_ONE: upper opens; its close goes out feed-hold (0.7 s) after the machine completed the open, and is re-sent until answered.
+        transport.sent.clear();
+        var feed = created(rig, rig.a(), body("FEED_ONE", null));
+        String code = feed.path("commandCode").asText();
+        event(rig, "MAINTENANCE_OPEN_LOWER_COMPLETED", code + "-1");
+        assertThat(transport.sent).containsExactly("MAINTENANCE_OPEN_LOWER " + rig.code() + " " + code + "-1 A UPPER");
+        service.expireOrResend(id(feed));
+        assertThat(transport.sent).hasSize(1);
+        clock.advance(Duration.ofMillis(700));
+        service.expireOrResend(id(feed));
+        assertThat(transport.sent).last().isEqualTo("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + code + "-2 A UPPER");
+        clock.advance(Duration.ofSeconds(6));
+        service.expireOrResend(id(feed));
+        assertThat(transport.sent).hasSize(3);
+        // A repeated answer of the first step changes nothing; the second completes the command.
+        event(rig, "MAINTENANCE_OPEN_LOWER_COMPLETED", code + "-1");
+        assertThat(status(code)).isEqualTo("ACCEPTED");
+        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code + "-2");
+        assertThat(status(code)).isEqualTo("COMPLETED");
+        assertThat(gates(rig.a())).containsExactly(false, false, true);
+        online(rig.machine());
+
         for (String version : java.util.Arrays.asList("0.4.0", "0.4.9-rc1", "garbage", null)) {
             jdbc.update("UPDATE machines SET firmware_version = ? WHERE id = ?", version, rig.machine());
-            for (var old : List.of(body("OPEN_LOWER", null), closing("CLOSE_LOWER", 0, null), body("OPEN_ALL", null), closing("CLOSE_ALL", 0, null), body("FEED_ONE", null)))
+            for (var old : List.of(body("OPEN_LOWER", null), closing("CLOSE_LOWER", 0, null), body("OPEN_UPPER", null), body("OPEN_ALL", null),
+                    closing("CLOSE_ALL", 0, null), body("FEED_ONE", null)))
                 assertThat(conflictCode(create(rig, rig.a(), old, "fw-" + UUID.randomUUID().toString().substring(0, 8), 409))).as("%s %s", version, old)
                         .isEqualTo("FIRMWARE_UNSUPPORTED");
         }
-        jdbc.update("UPDATE machines SET firmware_version = '0.4.0' WHERE id = ?", rig.machine());
-        run(rig, rig.a(), body("OPEN_UPPER", null));
-        run(rig, rig.a(), body("CLOSE_UPPER", null));
         jdbc.update("UPDATE machines SET firmware_version = '1.0.0-sim' WHERE id = ?", rig.machine());
         run(rig, rig.a(), body("OPEN_LOWER", null));
     }
@@ -393,25 +444,27 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         var rig = rig(2, 0);
         var command = created(rig, rig.a(), closing("CLOSE_LOWER", 1, "DAMAGED"));
         String code = command.path("commandCode").asText();
-        event(rig, "MAINTENANCE_CLOSE_LOWER_REJECTED", code, Map.of("reason", "BUSY"));
-        event(rig, "MAINTENANCE_CLOSE_LOWER_REJECTED", code, Map.of("state", "HOLD_LOWER"));
+        report(rig, "CLOSE_LOWER", "REJECTED", code, Map.of("reason", "BUSY"));
+        report(rig, "CLOSE_LOWER", "REJECTED", code, Map.of("state", "HOLD_LOWER"));
         assertThat(status(code)).isEqualTo("SENT");
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(command));
-        assertThat(transport.sent).hasSize(2).allMatch(line -> line.endsWith(code + " A"));
+        assertThat(transport.sent).hasSize(2).allMatch(line -> line.endsWith(code + "-1 A LOWER"));
         assertThat(row(code).get("attempt_count")).isEqualTo(2);
 
-        // Ignored: wrong prefix, unknown code, another machine.
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", code);
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", "MC-unknown");
+        // Ignored: wrong type, the command code without its step, a step it does not have, unknown code, another machine.
+        event(rig, "MAINTENANCE_OPEN_LOWER_COMPLETED", code + "-1");
+        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
+        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code + "-2");
+        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", "MC-unknown-1");
         var other = rig(1, 0);
-        event(other, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
+        event(other, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code + "-1");
         assertThat(status(code)).isEqualTo("SENT");
         assertThat(present(rig.a())).isEqualTo(2);
 
-        event(rig, "MAINTENANCE_CLOSE_LOWER_ACCEPTED", code);
+        report(rig, "CLOSE_LOWER", "ACCEPTED", code);
         assertThat(status(code)).isEqualTo("ACCEPTED");
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
+        report(rig, "CLOSE_LOWER", "COMPLETED", code);
         assertThat(status(code)).isEqualTo("COMPLETED");
         assertThat(present(rig.a())).isEqualTo(1);
     }
@@ -428,11 +481,11 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         service.expireOrResend(id(pending));
         assertThat(row(code)).containsEntry("status", "FAILED").containsEntry("failure_reason", "ACCEPT_TIMEOUT");
         // Accepted after giving up: the machine may be moving.
-        event(rig, "MAINTENANCE_CLOSE_LOWER_ACCEPTED", code);
+        report(rig, "CLOSE_LOWER", "ACCEPTED", code);
         assertThat(row(code)).containsEntry("status", "NEEDS_RECONCILIATION").containsEntry("failure_reason", "ACCEPTED_AFTER_TIMEOUT");
         // Late success: applied once.
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
+        report(rig, "CLOSE_LOWER", "COMPLETED", code);
+        report(rig, "CLOSE_LOWER", "COMPLETED", code);
         assertThat(status(code)).isEqualTo("COMPLETED");
         assertThat(removals(id(pending))).isEqualTo(1);
 
@@ -441,25 +494,25 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         online(rig.machine());
         var slow = created(rig, rig.b(), body("OPEN_UPPER", null));
         String slowCode = slow.path("commandCode").asText();
-        event(rig, "MAINTENANCE_OPEN_REFILL_ACCEPTED", slowCode);
+        report(rig, "OPEN_UPPER", "ACCEPTED", slowCode);
         clock.advance(Duration.ofSeconds(91));
         service.expireOrResend(id(slow));
         assertThat(row(slowCode)).containsEntry("status", "NEEDS_RECONCILIATION").containsEntry("failure_reason", "COMPLETE_TIMEOUT");
-        event(rig, "MAINTENANCE_OPEN_REFILL_COMPLETED", slowCode);
+        report(rig, "OPEN_UPPER", "COMPLETED", slowCode);
         assertThat(status(slowCode)).isEqualTo("COMPLETED");
         assertThat(jdbc.queryForObject("SELECT upper_open FROM machine_slots WHERE id = ?", Boolean.class, rig.b())).isTrue();
 
         // ABORTED and controller faults.
         var aborted = rig(1, 0);
         String abortedCode = created(aborted, aborted.a(), body("OPEN_ALL", null)).path("commandCode").asText();
-        event(aborted, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", abortedCode);
-        event(aborted, "MAINTENANCE_EMPTY_COLUMN_ABORTED", abortedCode, Map.of("reason", "MANUAL_STOP"));
+        report(aborted, "OPEN_ALL", "ACCEPTED", abortedCode);
+        report(aborted, "OPEN_ALL", "ABORTED", abortedCode, Map.of("reason", "MANUAL_STOP"));
         assertThat(row(abortedCode)).containsEntry("status", "NEEDS_RECONCILIATION").containsEntry("failure_reason", "ABORTED_MANUAL_STOP");
         assertThat(present(aborted.a())).isEqualTo(1);
         for (Map<String, Object> fault : List.<Map<String, Object>>of(Map.of("reason", "CONTROLLER_FAULT"), Map.of("state", "FAULT"))) {
             var faulty = rig(1, 0);
             String faultCode = created(faulty, faulty.a(), body("CLOSE_UPPER", null)).path("commandCode").asText();
-            event(faulty, "MAINTENANCE_CLOSE_REFILL_REJECTED", faultCode, fault);
+            report(faulty, "CLOSE_UPPER", "REJECTED", faultCode, fault);
             assertThat(row(faultCode)).as(fault.toString()).containsEntry("status", "FAILED").containsEntry("failure_reason", "CONTROLLER_FAULT");
         }
     }
@@ -479,7 +532,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(command.path("parentCommandId").asText()).isEqualTo(open.path("id").asText());
         String code = command.path("commandCode").asText();
         complete(rig, command, Map.of("bowlCount", 1));
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code);
+        report(rig, "CLOSE_LOWER", "COMPLETED", code);
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id = ?", String.class, headBefore)).isEqualTo("REMOVED");
         assertThat(present(rig.a())).isEqualTo(2);
         var history = jdbc.queryForMap("SELECT * FROM inventory_transactions WHERE type = 'REMOVE' AND reference_id = ?", id(command));
@@ -532,7 +585,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         jdbc.update("UPDATE machines SET firmware_version = '0.5.0' WHERE id = ?", order.shop().machineId());
         var rig = new Rig(order.shop().machineId(), machineCode, order.shop().slotId(), null, order.shop().productId(), com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, order.shop().machineId(), staff.id()));
         var command = created(rig, rig.a(), closing("CLOSE_LOWER", 1, "DISPENSE_FAILED"));
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", command.path("commandCode").asText());
+        report(rig, "CLOSE_LOWER", "COMPLETED", command.path("commandCode").asText());
         assertThat(jdbc.queryForObject("SELECT status FROM inventory_items WHERE id = ?", String.class, failed)).isEqualTo("REMOVED");
         assertThat(orderStatus(order.orderId())).isEqualTo("DISPENSE_FAILED");
         assertThat(jdbc.queryForObject("SELECT status FROM payments WHERE order_id = ? ORDER BY created_at DESC LIMIT 1", String.class, order.orderId()))
@@ -578,7 +631,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(conflictCode(create(rig, rig.a(), other, "close-key-01", 409))).isEqualTo("IDEMPOTENCY_KEY_REUSED");
         assertThat(present(rig.a())).as("nothing before the machine confirms").isEqualTo(5);
         var read = complete(rig, close, Map.of("bowlCount", 2));
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 3));
+        report(rig, "CLOSE_ALL", "COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 3));
         assertThat(read.path("removedCount").asInt()).isEqualTo(3);
         assertThat(read.path("bowlCount").asInt()).isEqualTo(2);
         // Issue #168 (SENSOR-1): the drop switch count is kept, never compared.
@@ -601,7 +654,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // A late open report never opens a closed column again; closing a closed one is harmless.
         jdbc.update("UPDATE maintenance_commands SET status = 'NEEDS_RECONCILIATION' WHERE id = ?", id(open));
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_COMPLETED", open.path("commandCode").asText());
+        report(rig, "OPEN_ALL", "COMPLETED", open.path("commandCode").asText());
         assertThat(status(open.path("commandCode").asText())).isEqualTo("COMPLETED");
         assertThat(columnOpen(rig.a())).isFalse();
         assertThat(run(rig, rig.a(), closing("CLOSE_ALL", 0, null)).path("parentCommandId").isNull()).isTrue();
@@ -738,8 +791,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         // OPEN_ALL aborted: needs reconciliation, the gates do not count as open, but a close is always possible.
         var rig = rig(3, 0);
         var open = created(rig, rig.a(), body("OPEN_ALL", null));
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_ACCEPTED", open.path("commandCode").asText());
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_ABORTED", open.path("commandCode").asText(), Map.of("reason", "MANUAL_STOP"));
+        report(rig, "OPEN_ALL", "ACCEPTED", open.path("commandCode").asText());
+        report(rig, "OPEN_ALL", "ABORTED", open.path("commandCode").asText(), Map.of("reason", "MANUAL_STOP"));
         assertThat(status(open.path("commandCode").asText())).isEqualTo("NEEDS_RECONCILIATION");
         assertThat(reconcile(open, "NOT_DONE")).isEqualTo("RECONCILED");
         assertThat(gates(rig.a())).containsExactly(false, false, true);
@@ -747,35 +800,35 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         var close = created(rig, rig.a(), closing("CLOSE_ALL", 3, "INSPECTION"));
         assertThat(close.path("parentCommandId").asText()).isEqualTo(id(open).toString());
         // CLOSE_ALL aborted: stock unchanged; a retry is allowed; a retry timing out goes to Staff, DONE removes the stock once.
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", close.path("commandCode").asText());
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ABORTED", close.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "ACCEPTED", close.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "ABORTED", close.path("commandCode").asText());
         assertThat(status(close.path("commandCode").asText())).isEqualTo("NEEDS_RECONCILIATION");
         assertThat(present(rig.a())).isEqualTo(3);
         online(rig.machine());
         var retry = created(rig, rig.a(), closing("CLOSE_ALL", 3, "INSPECTION"));
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", retry.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "ACCEPTED", retry.path("commandCode").asText());
         clock.advance(Duration.ofSeconds(91));
         service.expireOrResend(id(retry));
         assertThat(row(retry.path("commandCode").asText())).containsEntry("status", "NEEDS_RECONCILIATION").containsEntry("failure_reason", "COMPLETE_TIMEOUT");
         assertThat(reconcile(retry, "DONE")).isEqualTo("RECONCILED");
         assertThat(present(rig.a())).isZero();
         assertThat(removals(id(retry))).isEqualTo(3);
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", retry.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "COMPLETED", retry.path("commandCode").asText());
         assertThat(removals(id(retry))).isEqualTo(3);
         assertThat(reconcile(close, "NOT_DONE")).isEqualTo("RECONCILED");
 
         // OPEN_LOWER reconciled DONE ("Đã mở"): open. A CLOSE_LOWER aborted and NOT_DONE keeps it open with the stock as it was; DONE closes it.
         var other = rig(2, 0);
         var opened = created(other, other.a(), body("OPEN_LOWER", null));
-        event(other, "MAINTENANCE_OPEN_LOWER_ACCEPTED", opened.path("commandCode").asText());
-        event(other, "MAINTENANCE_OPEN_LOWER_ABORTED", opened.path("commandCode").asText(), Map.of("reason", "INTERRUPTED_BY_REBOOT"));
+        report(other, "OPEN_LOWER", "ACCEPTED", opened.path("commandCode").asText());
+        report(other, "OPEN_LOWER", "ABORTED", opened.path("commandCode").asText(), Map.of("reason", "INTERRUPTED_BY_REBOOT"));
         assertThat(reconcile(opened, "DONE")).isEqualTo("RECONCILED");
         assertThat(gates(other.a())).containsExactly(true, false, true);
         for (String outcome : List.of("NOT_DONE", "DONE")) {
             online(other.machine());
             var stopped = created(other, other.a(), closing("CLOSE_LOWER", 1, "DAMAGED"));
-            event(other, "MAINTENANCE_CLOSE_LOWER_ACCEPTED", stopped.path("commandCode").asText());
-            event(other, "MAINTENANCE_CLOSE_LOWER_ABORTED", stopped.path("commandCode").asText(), Map.of("reason", "MANUAL_STOP"));
+            report(other, "CLOSE_LOWER", "ACCEPTED", stopped.path("commandCode").asText());
+            report(other, "CLOSE_LOWER", "ABORTED", stopped.path("commandCode").asText(), Map.of("reason", "MANUAL_STOP"));
             assertThat(gates(other.a())).containsExactly(true, false, true);
             assertThat(reconcile(stopped, outcome)).isEqualTo("RECONCILED");
             assertThat(present(other.a())).as(outcome).isEqualTo(outcome.equals("DONE") ? 1 : 2);
@@ -790,12 +843,12 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         var rig = rig(5, 0);
         openColumn(rig, rig.a());
         var first = created(rig, rig.a(), closing("CLOSE_ALL", 2, "EXPIRED"));
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", first.path("commandCode").asText());
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ABORTED", first.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "ACCEPTED", first.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "ABORTED", first.path("commandCode").asText());
         online(rig.machine());
         run(rig, rig.a(), closing("CLOSE_ALL", 2, "EXPIRED"));
         assertThat(present(rig.a())).isEqualTo(3);
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", first.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "COMPLETED", first.path("commandCode").asText());
         assertThat(status(first.path("commandCode").asText())).isEqualTo("NEEDS_RECONCILIATION");
         assertThat(conflictCode(fixtures.response("POST", "/api/v1/maintenance-commands/" + id(first) + "/reconcile", Map.of("outcome", "DONE"), staff.token(), 409)))
                 .isEqualTo("EFFECT_NOT_POSSIBLE");
@@ -824,7 +877,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         var rig = rig(1, 0);
         var command = created(rig, rig.a(), body("OPEN_UPPER", null));
         String code = command.path("commandCode").asText();
-        event(rig, "MAINTENANCE_OPEN_REFILL_REJECTED", code, Map.of("reason", "COLUMN_OPEN"));
+        report(rig, "OPEN_UPPER", "REJECTED", code, Map.of("reason", "COLUMN_OPEN"));
         assertThat(row(code)).containsEntry("status", "FAILED").containsEntry("failure_reason", "COLUMN_OPEN");
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(command));
@@ -832,7 +885,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // Issue #120: FEED_ONE with a gate of its column open on the machine (the flags here disagree): failed at once, never resent.
         var feed = created(rig, rig.a(), body("FEED_ONE", null));
-        event(rig, "MAINTENANCE_FEED_ONE_REJECTED", feed.path("commandCode").asText(), Map.of("reason", "GATE_OPEN"));
+        report(rig, "FEED_ONE", "REJECTED", feed.path("commandCode").asText(), Map.of("reason", "GATE_OPEN"));
         assertThat(row(feed.path("commandCode").asText())).containsEntry("status", "FAILED").containsEntry("failure_reason", "GATE_OPEN");
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(feed));
@@ -992,7 +1045,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         var other = fixtures.staff(admin.token(), PASSWORD);
 
         var aborted = created(rig, rig.a(), body("OPEN_UPPER", null));
-        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText());
+        report(rig, "OPEN_UPPER", "ABORTED", aborted.path("commandCode").asText());
         String path = "/api/v1/maintenance-commands/" + id(aborted) + "/reconcile";
         fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), other.token(), 404);
         // Not started (any more): 409 for the assignee; issue #132: the Admin is not the assignee (403 NOT_ASSIGNEE).
@@ -1006,13 +1059,13 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID running = com.fruitmachine.backend.support.WorkOrderFixtures.inProgress(jdbc, rig.machine(), staff.id());
         online(rig.machine());
         var legacy = created(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), running));
-        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", legacy.path("commandCode").asText());
+        report(rig, "OPEN_UPPER", "ABORTED", legacy.path("commandCode").asText());
         jdbc.update("UPDATE maintenance_commands SET work_order_id = NULL WHERE id = ?", id(legacy));
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(legacy) + "/reconcile", Map.of("outcome", "NOT_DONE"), other.token(), 200);
 
         online(rig.machine());
         var orphan = created(rig, rig.a(), withWorkOrder(body("OPEN_UPPER", null), running));
-        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", orphan.path("commandCode").asText());
+        report(rig, "OPEN_UPPER", "ABORTED", orphan.path("commandCode").asText());
         jdbc.update("UPDATE work_orders SET status = 'CANCELLED', cancelled_at = now(), cancel_reason = 'Not needed' WHERE id = ?", running);
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(orphan) + "/reconcile", Map.of("outcome", "NOT_DONE"), other.token(), 200);
     }
@@ -1023,7 +1076,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     void staffReconcilesUncertainCommandsOnceAndAdminResetsTheController() throws Exception {
         var rig = rig(3, 0);
         var done = created(rig, rig.a(), body("OPEN_ALL", null));
-        event(rig, "MAINTENANCE_EMPTY_COLUMN_ABORTED", done.path("commandCode").asText());
+        report(rig, "OPEN_ALL", "ABORTED", done.path("commandCode").asText());
         String path = "/api/v1/maintenance-commands/" + id(done) + "/reconcile";
         var reconciled = fixtures.api("POST", path, Map.of("outcome", "DONE", "note", "Column checked: empty"), staff.token(), 200);
         assertThat(reconciled.path("status").asText()).isEqualTo("RECONCILED");
@@ -1035,7 +1088,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(columnOpen(rig.a())).isTrue();
         online(rig.machine());
         var close = created(rig, rig.a(), closing("CLOSE_ALL", 3, "INSPECTION"));
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText());
+        report(rig, "CLOSE_ALL", "COMPLETED", close.path("commandCode").asText());
         assertThat(present(rig.a())).isZero();
         assertThat(conflictCode(fixtures.response("POST", path, Map.of("outcome", "NOT_DONE"), staff.token(), 409))).isEqualTo("NOT_RECONCILABLE");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action = 'MAINTENANCE_COMMAND_RECONCILED' AND entity_id = ?", Long.class, id(done)))
@@ -1043,7 +1096,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
 
         online(rig.machine());
         var notDone = created(rig, rig.b(), body("OPEN_UPPER", null));
-        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", notDone.path("commandCode").asText());
+        report(rig, "OPEN_UPPER", "ABORTED", notDone.path("commandCode").asText());
         fixtures.api("POST", "/api/v1/maintenance-commands/" + id(notDone) + "/reconcile", Map.of("outcome", "NOT_DONE"), staff.token(), 200);
         assertThat(jdbc.queryForObject("SELECT upper_open FROM machine_slots WHERE id = ?", Boolean.class, rig.b())).isFalse();
         fixtures.response("POST", "/api/v1/maintenance-commands/" + id(notDone) + "/reconcile", Map.of("outcome", "MAYBE"), staff.token(), 400);
@@ -1071,7 +1124,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void theContractExampleHasTheKeysTheBackendPublishes() throws Exception {
         JsonNode example = json.readTree(Files.readString(Path.of("../api-contract/mqtt/examples/command-maintenance-open-lower.json"), StandardCharsets.UTF_8));
-        JsonNode produced = json.valueToTree(MachineCommands.maintenance("FV-DEV-001", "MAINTENANCE_OPEN_LOWER", "MC-x", "A"));
+        JsonNode produced = json.valueToTree(MachineCommands.maintenance("FV-DEV-001", "MAINTENANCE_OPEN_LOWER", "MC-x-1", "A", "LOWER"));
         List<String> exampleKeys = new ArrayList<>(), producedKeys = new ArrayList<>();
         example.path("payload").fieldNames().forEachRemaining(exampleKeys::add);
         produced.path("payload").fieldNames().forEachRemaining(producedKeys::add);

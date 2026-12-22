@@ -328,9 +328,9 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     {
         // Contract §6.1: answer so the backend fails the command at once instead of re-sending it until its timeout.
         Logger::warn("MQTT command %s rejected: unsupported schemaVersion %u", commandId, schemaVersion);
+        MaintenanceOperation ignored;
         const bool known = strcmp(type, "DISPENSE") == 0 || strcmp(type, "RESET") == 0 ||
-                           strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 || strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
-                           strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 || strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0;
+                           (strncmp(type, "MAINTENANCE_", 12) == 0 && DispenseController::operationFromName(type + 12, ignored));
         if (known)
         {
             publishRejected(*this, type, commandId, "UNSUPPORTED_SCHEMA");
@@ -349,12 +349,13 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
         }
         dispenseHandler(commandId, col);
     }
-    else if ((strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 ||
-              strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
-              strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 ||
-              strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0) &&
+    else if (MaintenanceOperation operation;
+             strncmp(type, "MAINTENANCE_", 12) == 0 && DispenseController::operationFromName(type + 12, operation) &&
              maintenanceHandler != nullptr)
     {
+        // Contract 1.12.0: payload.gate names the servo, LOWER when missing.
+        const char *gateText = doc["payload"]["gate"] | "LOWER";
+        Gate gate = Gate::LOWER;
         if (column[0] == '\0' || column[1] != '\0' || (column[0] != 'A' && column[0] != 'B'))
         {
             Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT maintenance command ignored: invalid columnCode '%s'", column);
@@ -362,14 +363,14 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
             publishRejected(*this, type, commandId, "INVALID_COLUMN");
             return;
         }
-        const char *operation = strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0
-                                    ? "OPEN_REFILL"
-                                    : strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0
-                                          ? "CLOSE_REFILL"
-                                          : strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0
-                                                ? "EMPTY_COLUMN"
-                                                : "REMOVE_ITEM";
-        maintenanceHandler(commandId, column[0], operation);
+        if (!DispenseController::gateFromName(gateText, gate))
+        {
+            Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT gate command ignored: invalid gate '%s'", gateText);
+            setLastError(ErrorCode::ERR_INVALID_COLUMN);
+            publishRejected(*this, type, commandId, "INVALID_COLUMN");
+            return;
+        }
+        maintenanceHandler(commandId, column[0], operation, gate);
     }
     else if (strcmp(type, "RESET") == 0 && resetHandler != nullptr)
     {
@@ -391,58 +392,54 @@ bool MqttService::publishTemperatureTelemetry(float temperatureC)
 
 bool MqttService::publishEvent(const char *eventType, const char *detailsJson)
 {
-    if (eventType == nullptr || detailsJson == nullptr || eventType[0] == '\0')
+    using Queue = decltype(pendingEvents);
+    switch (pendingEvents.push(eventType, detailsJson))
     {
-        return false;
-    }
-
-    if (strlen(eventType) >= EVENT_TYPE_SIZE || strlen(detailsJson) >= EVENT_DETAILS_SIZE)
-    {
-        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT event too large: %s", eventType);
-        return false;
-    }
-
-    if (pendingEventCount >= EVENT_QUEUE_CAPACITY)
-    {
-        // Keep the oldest events: they preserve the physical order in which the
-        // sensors fired. Dropping the newest event is visible in the log and in
-        // the heartbeat's lastError field.
+    case Queue::Result::QUEUED:
+        Logger::info("Queued MQTT event %s (%u pending)", eventType, static_cast<unsigned>(pendingEvents.size()));
+        return true;
+    case Queue::Result::QUEUED_EVICTED_OLDER:
+        // The oldest bowl/limit contact edge made room: the loss is counted and reported as EVENTS_DROPPED after reconnecting.
         setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
-        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED,
-                      "MQTT event queue full; dropped newest event %s", eventType);
+        Logger::warn("MQTT event queue full; evicted the oldest contact event for %s", eventType);
+        return true;
+    case Queue::Result::DROPPED_FULL:
+        setLastError(ErrorCode::ERR_MQTT_DISCONNECTED);
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT event queue full of important events; dropped %s", eventType);
+        return false;
+    default:
+        Logger::error(ErrorCode::ERR_MQTT_DISCONNECTED, "MQTT event invalid or too large: %s", eventType ? eventType : "(null)");
         return false;
     }
-
-    const uint8_t index = static_cast<uint8_t>((pendingEventHead + pendingEventCount) % EVENT_QUEUE_CAPACITY);
-    strncpy(pendingEvents[index].eventType, eventType, EVENT_TYPE_SIZE - 1);
-    pendingEvents[index].eventType[EVENT_TYPE_SIZE - 1] = '\0';
-    strncpy(pendingEvents[index].details, detailsJson, EVENT_DETAILS_SIZE - 1);
-    pendingEvents[index].details[EVENT_DETAILS_SIZE - 1] = '\0';
-    ++pendingEventCount;
-    Logger::info("Queued MQTT event %s (%u pending)", eventType, pendingEventCount);
-    return true;
 }
 
 bool MqttService::flushPendingEvents()
 {
     if (!connected()) return false;
 
-    while (pendingEventCount > 0)
+    // Tell the backend how many events were lost while the queue was full (one small event, never silent loss).
+    if (pendingEvents.hasDropped() && !pendingEvents.full())
+    {
+        char details[64];
+        snprintf(details, sizeof(details), "{\"contactEvents\":%u,\"otherEvents\":%u}",
+                 static_cast<unsigned>(pendingEvents.droppedLow()), static_cast<unsigned>(pendingEvents.droppedHigh()));
+        if (pendingEvents.push("EVENTS_DROPPED", details) != decltype(pendingEvents)::Result::DROPPED_FULL)
+        {
+            pendingEvents.clearDropped();
+        }
+    }
+
+    while (!pendingEvents.empty())
     {
         char payload[EVENT_TYPE_SIZE + EVENT_DETAILS_SIZE + 32];
-        const PendingEvent &event = pendingEvents[pendingEventHead];
-        snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}",
-                 event.eventType, event.details);
+        const auto &event = pendingEvents.front();
+        snprintf(payload, sizeof(payload), "{\"eventType\":\"%s\",\"details\":%s}", event.eventType, event.details);
         if (!publish("events", payload))
         {
-            Logger::warn("MQTT event send paused; %u event(s) remain queued", pendingEventCount);
+            Logger::warn("MQTT event send paused; %u event(s) remain queued", static_cast<unsigned>(pendingEvents.size()));
             return false;
         }
-
-        pendingEvents[pendingEventHead] = PendingEvent{};
-        pendingEventHead = static_cast<uint8_t>((pendingEventHead + 1) % EVENT_QUEUE_CAPACITY);
-        --pendingEventCount;
-        Logger::info("MQTT event sent; %u pending", pendingEventCount);
+        pendingEvents.popFront();
     }
     return true;
 }

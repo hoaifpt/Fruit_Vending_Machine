@@ -335,7 +335,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
 
         var command = maintenanceCommand(rig, rig.a(), empty, 201).path("data");
         assertThat(command.path("workOrderId").asText()).isEqualTo(woId);
-        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_EMPTY_COLUMN_COMPLETED", command.path("commandCode").asText(), null, null));
+        completeSteps(rig, "OPEN_ALL", command.path("commandCode").asText(), null);
         // Issue #91: the column is open, nothing removed yet, and the work order cannot be checked out until it is closed.
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
         assertThat(conflictCode(fixtures.checkOut(woId, Map.of("resultNote", "Đã nạp"), staff.token(), 409))).isEqualTo("COLUMN_OPEN");
@@ -345,7 +345,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(close.path("parentCommandId").asText()).isEqualTo(command.path("id").asText());
         assertThat(close.path("reason").isNull()).isTrue();
         assertThat(close.path("taskId").asText()).isEqualTo(emptyTask.path("id").asText());
-        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport("MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), null, null, 2));
+        completeSteps(rig, "CLOSE_ALL", close.path("commandCode").asText(), 2);
         assertThat(fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200).path("removedByReason").path("RESTOCK").asInt()).isZero();
         var task = fixtures.api("POST", wo(order, "tasks/" + emptyTask.path("id").asText() + "/result"), Map.of("count", 2), staff.token(), 200);
         var view = fixtures.api("GET", wo(order, "restock"), null, staff.token(), 200);
@@ -395,9 +395,17 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         return Map.of("operation", "CLOSE_UPPER", "workOrderId", workOrder, "loads", loads);
     }
 
+    /** Issue #174: COMPLETED of every step of the operation, bowlCount with the last one (firmware 0.5.0). */
+    void completeSteps(Rig rig, String operation, String code, Integer bowlCount) {
+        var done = com.fruitmachine.backend.support.MachineSteps.completion(operation, code).stream().filter(r -> r.eventType().endsWith("_COMPLETED")).toList();
+        for (int i = 0; i < done.size(); i++)
+            maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(done.get(i).eventType(), done.get(i).commandId(), null, null, i == done.size() - 1 ? bowlCount : null));
+    }
+
     void complete(Rig rig, JsonNode command, String type) {
-        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(type + "_ACCEPTED", command.path("commandCode").asText(), null, null));
-        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(type + "_COMPLETED", command.path("commandCode").asText(), null, null));
+        var first = com.fruitmachine.backend.support.MachineSteps.first(command.path("operation").asText(), command.path("commandCode").asText(), "ACCEPTED");
+        maintenance.handleMachineEvent(rig.code(), new MaintenanceReport(first.eventType(), first.commandId(), null, null));
+        completeSteps(rig, command.path("operation").asText(), command.path("commandCode").asText(), null);
         online(rig.machine());
     }
 

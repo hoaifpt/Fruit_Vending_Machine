@@ -204,6 +204,8 @@ app:
     complete-timeout: ${MAINT_CMD_COMPLETE_TIMEOUT:PT90S}
     # Issue #91: a column left open longer than this is reminded once (assignee and work order managers); never closed automatically.
     column-open-reminder-after: ${COLUMN_OPEN_REMINDER_AFTER:PT15M}
+    # Issue #174: FEED_ONE keeps the upper gate open this long (from its OPEN step COMPLETED) before sending the close.
+    feed-hold: ${MAINT_CMD_FEED_HOLD:PT0.7S}
     dispatcher:
       enabled: ${MAINT_CMD_DISPATCHER_ENABLED:true}
       interval: ${MAINT_CMD_DISPATCHER_INTERVAL:PT1S}

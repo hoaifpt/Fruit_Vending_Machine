@@ -1,28 +1,16 @@
-
 #pragma once
 
-// One dispense = one full cycle (one bowl, backend rule "one purchase = one bowl").
+#include <stdint.h>
+
 // The bowl in dispensing position rests on the LOWER gate; the rest of the column rests on the UPPER gate.
-// The two gates are never open at the same time.
+// Every movement is a short sequence of steps (DispenseController); the state only says what kind of sequence runs.
 enum class DispenseState
 {
     IDLE,
-    OPENING_LOWER,   // lower gate opens: the bowl in position falls out to the customer
-    HOLD_LOWER,      // lower gate stays open while the bowl falls
-    CLOSING_LOWER,   // lower gate closes
-    OPENING_UPPER,   // upper gate opens: the next bowl falls into position
-    HOLD_UPPER,      // upper gate stays open while the next bowl falls
-    CLOSING_UPPER,   // upper gate closes; the machine is ready for the next order
-    CLEARING_COLUMN, // maintenance: open the configured column gate
-    HOLDING_COLUMN,  // maintenance: hold the column gate open
-    CLOSING_COLUMN,  // maintenance: close the lower gate
-    OPENING_COLUMN_UPPER,
-    HOLDING_COLUMN_UPPER,
-    CLOSING_COLUMN_UPPER,
-    OPENING_REFILL_UPPER,
-    CLOSING_REFILL_UPPER,
-    MANUAL_MOVE,     // calibration / manual gate movement (SERVO or GATE command)
-    FAULT            // interrupted mid-movement: gate positions unknown until an operator checks and sends RESET
+    DISPENSING,       // one paid bowl: lower opens, holds, closes; upper opens, holds, closes
+    RUNNING_SEQUENCE, // a column command of the backend (MAINTENANCE_*): see MaintenanceOperation
+    MANUAL_MOVE,      // calibration / manual gate movement (SERVO or GATE command)
+    FAULT             // interrupted mid-movement: gate positions unknown until an operator checks and sends RESET
 };
 
 enum class DispenseOutcome
@@ -35,4 +23,13 @@ enum class Gate
 {
     LOWER,
     UPPER
+};
+
+// Contract 1.12.0 §3.2 (issue #174): the only gate commands, the MQTT type without MAINTENANCE_. Each turns ONE servo, named by the
+// command's gate (LOWER or UPPER), and the gate stays where the command leaves it. The backend builds every operation (open all, close
+// all, feed one bowl, ...) from these steps, one at a time.
+enum class MaintenanceOperation : uint8_t
+{
+    OPEN_LOWER,  // the gate's servo turns open (gate LOWER: the bowl counter of the column is reset)
+    CLOSE_LOWER  // the gate's servo turns closed (gate LOWER: COMPLETED carries bowlCount)
 };

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "messageId": "4c2d7e1a-9b35-4e6f-8a01-2b3c4d5e6f70",
+  "machineCode": "FV-DEV-001",
+  "payload": {
+    "type": "MAINTENANCE_OPEN_LOWER",
+    "commandId": "MC-5d1e2f3a4b5c6d7e8f9a0b1c2d3e4f50-1",
+    "columnCode": "A",
+    "gate": "UPPER"
+  }
+}

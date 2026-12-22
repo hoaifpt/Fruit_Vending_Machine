@@ -40,13 +40,8 @@ public final class MachineEventType {
     public static final Map<String, List<String>> LIFECYCLE = Map.of(
             MachineCommandType.DISPENSE, PHASES,
             MachineCommandType.MAINTENANCE_REMOVE_ITEM, PHASES,
-            MachineCommandType.MAINTENANCE_EMPTY_COLUMN, PHASES,
-            MachineCommandType.MAINTENANCE_CLOSE_COLUMN, PHASES,
-            MachineCommandType.MAINTENANCE_OPEN_REFILL, PHASES,
-            MachineCommandType.MAINTENANCE_CLOSE_REFILL, PHASES,
             MachineCommandType.MAINTENANCE_OPEN_LOWER, PHASES,
             MachineCommandType.MAINTENANCE_CLOSE_LOWER, PHASES,
-            MachineCommandType.MAINTENANCE_FEED_ONE, PHASES,
             MachineCommandType.RESET, List.of(ACCEPTED, REJECTED));
 
     public static final List<String> OTHER = List.of(BOWL_SENSOR_TRIGGERED, LIMIT_SWITCH_TRIGGERED, FAULT, FAULT_CLEARED, BOOT);

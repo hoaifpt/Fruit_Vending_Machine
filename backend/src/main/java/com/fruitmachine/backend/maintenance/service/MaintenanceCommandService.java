@@ -123,6 +123,8 @@ public class MaintenanceCommandService {
     public static final String ACCEPTED_AFTER_TIMEOUT = "ACCEPTED_AFTER_TIMEOUT";
     public static final String MACHINE_LEFT_MAINTENANCE = "MACHINE_LEFT_MAINTENANCE";
     static final Pattern IDEMPOTENCY_KEY = Pattern.compile("^[A-Za-z0-9_-]{8,64}$");
+    /** Issue #174: machine command id of step n (1-based) of a command, {@code <commandCode>-<n>}. */
+    static final Pattern STEP_ID = Pattern.compile("^(MC-[0-9a-f]{32})-([1-9])$");
     static final String FAULT_STATE = "FAULT";
     private static final Set<MaintenanceCommandStatus> UNFINISHED = MaintenanceCommandStatus.UNFINISHED;
     private static final Set<MaintenanceCommandStatus> NOT_ACCEPTED = EnumSet.of(MaintenanceCommandStatus.PENDING, MaintenanceCommandStatus.SENT);
@@ -384,14 +386,24 @@ public class MaintenanceCommandService {
 
     // ---- delivery and timeouts ----
 
-    /** First delivery right after the creating transaction committed; skipped when the machine is busy (the dispatcher retries). */
+    /**
+     * First delivery right after the creating transaction committed, and (issue #174) each next step once the machine completed the previous
+     * one; skipped when the machine is busy or the step is not due yet (the dispatcher retries).
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void send(UUID commandId) {
         UUID machineId = commands.findMachineIdById(commandId).orElse(null);
         if (machineId == null || !machineLock.tryAcquire(machineId)) return;
         Machine machine = machines.findForShareById(machineId).orElseThrow();
         MaintenanceCommand command = commands.findForUpdateById(commandId).orElseThrow();
-        if (NOT_ACCEPTED.contains(command.getStatus())) publish(command, machine, now());
+        Instant now = now();
+        if (NOT_ACCEPTED.contains(command.getStatus()) || nextStepDue(command, now)) publish(command, machine, now);
+    }
+
+    /** Issue #174: an accepted command whose current step is a later one (sent after the previous step COMPLETED) and is due. */
+    private static boolean nextStepDue(MaintenanceCommand command, Instant now) {
+        return command.getStatus() == MaintenanceCommandStatus.ACCEPTED && command.getStepIndex() > 0
+                && (command.getStepDueAt() == null || !command.getStepDueAt().isAfter(now));
     }
 
     @Transactional(readOnly = true)
@@ -423,7 +435,11 @@ public class MaintenanceCommandService {
                     finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, COMPLETE_TIMEOUT, now);
                     log.warn("Maintenance command {} accepted but not completed within {}: needs reconciliation", command.getCommandCode(),
                             properties.completeTimeout());
+                    return;
                 }
+                // Issue #174: a later step is (re-)sent until the machine reports it; the firmware answers a repeated step id with its result.
+                Instant last = lastAttempt.get(commandId);
+                if (nextStepDue(command, now) && (last == null || !last.plus(properties.resendInterval()).isAfter(now))) publish(command, machine, now);
             }
             default -> lastAttempt.remove(commandId);
         }
@@ -437,9 +453,21 @@ public class MaintenanceCommandService {
         }
         if (dispenseCommands.existsByMachineIdAndStatusIn(machine.getId(), DISPENSE_IN_FLIGHT)) return;
         lastAttempt.put(command.getId(), now);
-        boolean delivered = command.getOperation() == MaintenanceOperation.RESET
-                ? gateway.sendReset(machine.getCode(), command.getCommandCode())
-                : gateway.sendMaintenance(machine.getCode(), command.getOperation().commandType(), command.getCommandCode(), command.getSlot().getSlotCode());
+        var steps = command.getOperation().steps();
+        boolean delivered;
+        if (command.getOperation() == MaintenanceOperation.RESET) {
+            delivered = gateway.sendReset(machine.getCode(), command.getCommandCode());
+        } else if (steps.isEmpty()) {
+            // REMOVE_ITEM (history): sent as it was before issue #118.
+            delivered = gateway.sendMaintenance(machine.getCode(), command.getOperation().commandType(), command.getCommandCode(),
+                    command.getSlot().getSlotCode(), null);
+        } else {
+            // Issue #174: one servo per machine command, OPEN_LOWER / CLOSE_LOWER with the gate.
+            int index = command.getStepIndex();
+            var step = steps.get(index);
+            delivered = gateway.sendMaintenance(machine.getCode(), step.commandType(), MaintenanceOperation.Step.commandId(command.getCommandCode(), index),
+                    command.getSlot().getSlotCode(), step.gate().name());
+        }
         if (!delivered) return;
         command.setAttemptCount(command.getAttemptCount() + 1);
         if (command.getStatus() == MaintenanceCommandStatus.PENDING) {
@@ -454,25 +482,43 @@ public class MaintenanceCommandService {
     /** Applies a machine report; unknown codes, other machines, wrong prefixes and repeats change nothing. Never throws for bad input. */
     @Transactional
     public Outcome handleMachineEvent(String machineCode, MaintenanceReport report) {
-        var route = report.commandCode() == null ? null : commands.findRouteByCommandCode(report.commandCode()).orElse(null);
+        if (report.commandCode() == null) return Outcome.UNKNOWN_COMMAND;
+        // Issue #174: a step of a gate operation reports <commandCode>-<n>.
+        var stepId = STEP_ID.matcher(report.commandCode());
+        boolean stepped = stepId.matches();
+        String code = stepped ? stepId.group(1) : report.commandCode();
+        int step = stepped ? Integer.parseInt(stepId.group(2)) - 1 : 0;
+        var route = commands.findRouteByCommandCode(code).orElse(null);
         if (route == null) return Outcome.UNKNOWN_COMMAND;
         if (!route.getMachineCode().equals(machineCode)) {
             log.warn("Machine {} reported {} for maintenance command {} of another machine; ignored", machineCode, report.eventType(), report.commandCode());
             return Outcome.WRONG_MACHINE;
         }
-        String prefix = route.getOperation().commandType() + "_";
+        var steps = route.getOperation().steps();
+        if (stepped != !steps.isEmpty() || step >= Math.max(1, steps.size())) {
+            log.warn("Machine {} reported {} for {} as {}; ignored", machineCode, report.eventType(), route.getOperation(), report.commandCode());
+            return Outcome.IGNORED;
+        }
+        String type = steps.isEmpty() ? route.getOperation().commandType() : steps.get(step).commandType();
+        String prefix = type + "_";
         if (report.eventType() == null || !report.eventType().startsWith(prefix)) {
             log.warn("Machine {} reported {} for {} command {}; ignored", machineCode, report.eventType(), route.getOperation(), report.commandCode());
             return Outcome.IGNORED;
         }
         String phase = report.eventType().substring(prefix.length());
-        if (!MachineEventType.LIFECYCLE.get(route.getOperation().commandType()).contains(phase)) return Outcome.IGNORED;
+        if (!MachineEventType.LIFECYCLE.get(type).contains(phase)) return Outcome.IGNORED;
         machineLock.acquire(route.getMachineId());
         MaintenanceCommand command = commands.findForUpdateById(route.getId()).orElseThrow();
         Instant now = now();
+        if (stepped && step != command.getStepIndex()) {
+            // An earlier step said again (a re-send answered twice), or a step the backend did not send yet.
+            boolean repeat = step < command.getStepIndex() && (MachineEventType.ACCEPTED.equals(phase) || MachineEventType.COMPLETED.equals(phase));
+            return repeat ? Outcome.DUPLICATE : Outcome.IGNORED;
+        }
+        boolean lastStep = step == steps.size() - 1 || steps.isEmpty();
         Outcome outcome = switch (phase) {
             case MachineEventType.ACCEPTED -> accepted(command, now);
-            case MachineEventType.COMPLETED -> completed(command, report, now);
+            case MachineEventType.COMPLETED -> lastStep ? completed(command, report, now) : stepCompleted(command, now);
             case MachineEventType.ABORTED -> aborted(command, report, now);
             default -> rejected(command, report, now);
         };
@@ -503,6 +549,24 @@ public class MaintenanceCommandService {
                 return Outcome.DUPLICATE;
             }
         }
+    }
+
+    /**
+     * Issue #174: a step before the last one is done; the next one is sent at once (or after FEED_ONE's feed-hold). Only an unfinished command
+     * goes on: a step completed after the command failed or timed out leaves it to the Staff (the gates are checked there).
+     */
+    private Outcome stepCompleted(MaintenanceCommand command, Instant now) {
+        if (!command.getStatus().unfinished()) return Outcome.IGNORED;
+        if (command.getSentAt() == null) command.setSentAt(notBefore(now, command.getCreatedAt()));
+        if (command.getAcceptedAt() == null) command.setAcceptedAt(notBefore(now, command.getSentAt()));
+        command.setStatus(MaintenanceCommandStatus.ACCEPTED);
+        int next = command.getStepIndex() + 1;
+        command.setStepIndex((short) next);
+        command.setStepDueAt(command.getOperation().steps().get(next).holdBefore() ? now.plus(properties.feedHold()) : now);
+        lastAttempt.remove(command.getId());
+        commands.flush();
+        events.publishEvent(new com.fruitmachine.backend.maintenance.event.MaintenanceStepReadyEvent(command.getId(), command.getStepDueAt()));
+        return Outcome.APPLIED;
     }
 
     /** The machine is the witness of the physical action: applied once, also late (after FAILED or NEEDS_RECONCILIATION). */

@@ -128,8 +128,8 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
     }
 
     @Override
-    public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
-        return publish(machineCode, commandCode, MachineCommands.maintenance(machineCode, commandType, commandCode, columnCode));
+    public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
+        return publish(machineCode, commandCode, MachineCommands.maintenance(machineCode, commandType, commandCode, columnCode, gate));
     }
 
     @Override

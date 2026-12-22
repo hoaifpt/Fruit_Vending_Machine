@@ -734,6 +734,13 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
   FK users ON DELETE CASCADE; partial index on open links per user. Rows created more than 7 days ago are deleted daily (with the refresh tokens).
 - `ck_refresh_tokens_reason` adds PASSWORD_RESET.
 
+## 59. Issue #174 — V56 maintenance command steps
+
+- `maintenance_commands.step_index` SMALLINT NOT NULL DEFAULT 0, CHECK 0..9: 0-based step of `MaintenanceOperation.steps()` the machine works on
+  (advanced on each step COMPLETED). `step_due_at` TIMESTAMPTZ NULL: the current step is not sent before it (FEED_ONE feed-hold 0.7 s).
+- The machine only gets MAINTENANCE_OPEN_LOWER / MAINTENANCE_CLOSE_LOWER with `gate` LOWER/UPPER; step n has command id `<command_code>-<n>`
+  (command_code itself unchanged, 35 characters). No data change: existing rows are at step 0.
+
 ## 58. Issue #166 — V55 edit versions
 
 - `products.version`, `product_batches.version`, `customer_reports.version` BIGINT NOT NULL DEFAULT 0: JPA @Version (every change bumps it).

@@ -44,7 +44,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         }
 
         @Override
-        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
+        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
             if (connected) sent.add(commandType + " " + commandCode + " " + columnCode);
             return connected;
         }
@@ -138,10 +138,21 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
 
     /** Runs a created command to COMPLETED (accepted, then completed) and puts the machine back online. */
     void complete(Rig rig, JsonNode command) throws Exception {
-        String prefix = com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(command.path("operation").asText()).commandType() + "_";
-        event(rig, prefix + "ACCEPTED", command.path("commandCode").asText(), Map.of());
-        event(rig, prefix + "COMPLETED", command.path("commandCode").asText(), Map.of());
+        String operation = command.path("operation").asText(), code = command.path("commandCode").asText();
+        report(rig, operation, "ACCEPTED", code, Map.of());
+        report(rig, operation, "COMPLETED", code, Map.of());
         online(rig.machine());
+    }
+
+    /** Issue #174: COMPLETED of every step (details with the last), any other phase for the first step (firmware 0.5.0). */
+    void report(Rig rig, String operation, String phase, String code, Map<String, Object> details) throws Exception {
+        if (!phase.equals("COMPLETED")) {
+            var first = com.fruitmachine.backend.support.MachineSteps.first(operation, code, phase);
+            event(rig, first.eventType(), first.commandId(), details);
+            return;
+        }
+        var done = com.fruitmachine.backend.support.MachineSteps.completion(operation, code).stream().filter(r -> r.eventType().endsWith("_COMPLETED")).toList();
+        for (int i = 0; i < done.size(); i++) event(rig, done.get(i).eventType(), done.get(i).commandId(), i == done.size() - 1 ? details : Map.of());
     }
 
     String wo(UUID workOrder, String action) {
@@ -242,8 +253,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(code(result(rig, taskId, Map.of("count", 2), 409))).isEqualTo("COLUMN_OPEN");
         var close = command(rig, rig.a(), op("CLOSE_ALL"), 201);
         assertThat(code(result(rig, taskId, Map.of("count", 2), 409))).as("the gates count as open until the machine confirms").isEqualTo("COLUMN_OPEN");
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", close.path("commandCode").asText(), Map.of());
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 3));
+        report(rig, "CLOSE_ALL", "ACCEPTED", close.path("commandCode").asText(), Map.of());
+        report(rig, "CLOSE_ALL", "COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 3));
         online(rig.machine());
         var feed = command(rig, rig.a(), op("FEED_ONE"), 201);
         assertThat(code(result(rig, taskId, Map.of("count", 2), 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
@@ -490,7 +501,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
 
         // Reconcile an uncertain command.
         var aborted = command(rig, rig.a(), op("OPEN_UPPER"), 201, token);
-        event(rig, "MAINTENANCE_OPEN_REFILL_ABORTED", aborted.path("commandCode").asText(), Map.of());
+        report(rig, "OPEN_UPPER", "ABORTED", aborted.path("commandCode").asText(), Map.of());
         String reconcile = "/api/v1/maintenance-commands/" + aborted.path("id").asText() + "/reconcile";
         fixtures.response("POST", reconcile, Map.of("outcome", "NOT_DONE"), other.token(), 404);
         assertThat(fixtures.api("POST", reconcile, Map.of("outcome", "NOT_DONE"), token, 200).path("reconciledBy").path("id").asText()).isEqualTo(admin.id().toString());
@@ -646,8 +657,8 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID taskId = taskOf(rig.workOrder(), rig.a(), "REMOVE_DAMAGED");
         complete(rig, command(rig, rig.a(), op("OPEN_ALL"), 201));
         var close = command(rig, rig.a(), op("CLOSE_ALL"), 201);
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_ACCEPTED", close.path("commandCode").asText(), Map.of());
-        event(rig, "MAINTENANCE_CLOSE_COLUMN_COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 5));
+        report(rig, "CLOSE_ALL", "ACCEPTED", close.path("commandCode").asText(), Map.of());
+        report(rig, "CLOSE_ALL", "COMPLETED", close.path("commandCode").asText(), Map.of("bowlCount", 5));
         online(rig.machine());
         assertThat(task(rig, taskId).path("expectedCount").isNull()).as("the sensor is not used").isTrue();
         var done = result(rig, taskId, Map.of("count", 2), 200);

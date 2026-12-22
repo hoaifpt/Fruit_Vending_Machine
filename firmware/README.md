@@ -23,14 +23,20 @@ Without Wi-Fi/MQTT settings the firmware runs Serial-only, which is enough to te
 | --- | --- | --- |
 | Column A lower / upper MG996R | J6 GPIO17 / J5 GPIO16 | FIFO dispense gate A |
 | Column B lower / upper MG996R | J8 GPIO14 / J7 GPIO18 | FIFO dispense gate B |
-| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | active LOW; exactly one pulse on the ordered column confirms one bowl |
+| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | travel switch, `+5V (pin 1) -> switch -> SENSE (pin 3)`, active HIGH; the first press on the ordered column confirms the sale |
 | Limit A top/bottom | J10 GPIO6 / GPIO7 | active LOW; reported to backend for diagnostics |
 | Limit B top/bottom | J10 GPIO8 / GPIO9 | active LOW; reported to backend for diagnostics |
 | DS18B20 | J9 SDA GPIO1 | 1-Wire temperature bus; J9's fitted 4.7k pull-up is used |
 
 J9 must be used either for this single DS18B20 or for I2C, never both. The firmware leaves shared ultrasonic TRIG GPIO21 unused because it cannot safely associate an echo with a column.
 
-For every paid dispense, the board counts DROP pulses only while that command is active. One pulse produces `DISPENSE_COMPLETED` with `bowlCount:1`; zero pulses publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED`; more than one publishes `DISPENSE_COMPLETED` plus `FAULT MULTIPLE_BOWLS_DETECTED`. Both abnormal cases put the controller in `FAULT`, stop the servos and require the backend ADMIN `RESET` command after physical inspection.
+A sale opens only the lower gate (the upper one holds the rest of the column), so one bowl can fall. The **first press** of the ordered
+column's switch during its dispense confirms the sale at once: `DISPENSE_COMPLETED` with `bowlCount:1` is sent at the press, while the
+gates keep closing and the next bowl drops into position. Later presses in the same cycle are that bowl bouncing on the lever and are
+ignored (no `MULTIPLE_BOWLS_DETECTED`). No press by the end of the cycle publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED` and puts
+the controller in `FAULT` (ADMIN `RESET` after inspection). A DISPENSE that arrives while the cycle still runs is answered `BUSY`
+(the backend re-sends it). Both gates of the column count as open in NVS until the cycle ends, so a reboot mid-cycle shows them in
+`BOOT openGates`.
 
 ### Classic ESP32 DevKit (test wiring)
 
@@ -76,14 +82,20 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | Request | Reply | Meaning |
 | --- | --- | --- |
 | `PING` | `PONG` | link check |
-| `STATUS` | `STATE <state> [<commandId>]` | IDLE, OPENING_LOWER, HOLD_LOWER, CLOSING_LOWER, OPENING_UPPER, HOLD_UPPER, CLOSING_UPPER, MANUAL_MOVE, FAULT |
+| `STATUS` | `STATE <state> [<commandId>]` | IDLE, DISPENSING, RUNNING_SEQUENCE (a column command), MANUAL_MOVE, FAULT |
+| `GATES` | `GATES A <lo> <up> B <lo> <up>` | the gate state remembered in NVS (1 = open) |
+| `SWITCHES` | `SWITCHES A <a> B <b>` | live J11/J12 travel switch state (1 = pressed, 0 = released, `-` = not wired); every press is also logged `# [INFO] Input DROP_A PRESS seq=…` |
 | `DISPENSE <commandId> [A\|B]` | `ACK <id>` then `DONE <id> OK` | one full cycle (about 3.9 s) on the selected column: lower opens → bowl falls out → lower closes → upper opens → next bowl falls into position → upper closes. Omitting the column keeps the Serial compatibility default `A`. |
 | | `BUSY <id> <state>` | another cycle/test is running or the controller is in FAULT |
-| | `DONE <id> OK\|ABORTED` (again) | the same commandId was already executed: nothing moves (idempotent, last 8 ids) |
+| | `ERR COLUMN_OPEN <id>` | a gate of the machine is open (see `GATES`): nothing moves |
+| | `DONE <id> OK\|ABORTED` (again) | the same commandId was already executed: nothing moves (idempotent, last 16 ids, kept in NVS) |
 | `STOP` | `STOPPED` (+ `DONE <id> ABORTED`) | stops every servo; an interrupted cycle puts the controller in FAULT |
 | `RESET` | `RESET OK` / `ERR NOT_IN_FAULT` | after a FAULT, once an operator has checked both gates are closed |
 | `GATE <LOWER\|UPPER> <OPEN\|CLOSE>` | `OK GATE` | moves one gate with the configured pulse and time (open and close use their own times; also allowed in FAULT, to bring a gate back) |
 | `SERVO <1-4> <pulseUs> <ms>` | `OK SERVO` | calibration: one servo, pulse 1000–2000 µs, 1–15000 ms, then it stops |
+| `OPEN_LOWER <A\|B> [LOWER\|UPPER]`, `CLOSE_LOWER <A\|B> [LOWER\|UPPER]` | `ACCEPTED <id> <col> <operation> <gate>` then `DONE <id> <col> OK\|ABORTED`, or `REJECTED <id> <col> <reason>` | the two gate commands of the backend for one servo (gate LOWER when left out; same code path as MQTT, id `SER-…`); the gate stays where the command left it |
+
+`GATE` and `SERVO` are calibration moves. `GATE … OPEN/CLOSE` updates the remembered gate state, `SERVO` does not.
 
 `commandId`: 1–39 characters `[A-Za-z0-9_-]`, unique per dispense (the kiosk should use the backend dispense command id later).
 
@@ -98,7 +110,10 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 5. Busy: `DISPENSE test-002` and immediately `DISPENSE test-003` → `BUSY test-003 ...`.
 6. Emergency stop: `DISPENSE test-004`, then `STOP` → `STOPPED`, `DONE test-004 ABORTED`, `STATUS` → `STATE FAULT`;
    `DISPENSE test-005` → `BUSY`; check the gates, `RESET` → `RESET OK`.
-7. Rev-S3: trigger the matching J11/J12 DROP input during an active dispense. A successful dispense needs exactly one active-LOW pulse; test each J10 limit and verify its `LIMIT_SWITCH_TRIGGERED` event.
+7. Rev-S3: press the matching J11/J12 switch during an active dispense (`SWITCHES` shows it live). The first press confirms the sale
+   (`# [INFO] Sale … confirmed by switch A`) (active HIGH: `+5V (pin 1) -> switch -> SENSE (pin 3)`); test each J10 limit and verify its `LIMIT_SWITCH_TRIGGERED` event.
+8. Scripts (pyserial): `python test/hw_servo_switch_test.py COM5` turns every servo both ways and checks both switches;
+   `python test/hw_serial_test.py COM5` runs the gate commands, gate state, sale lock and STOP / RESET.
 
 ## MQTT test (optional)
 
@@ -126,8 +141,8 @@ Plain MQTT (port 1883) is for a trusted LAN broker only.
 ## Machine settings (firmware/.env) — onboarding at flash time
 
 Flashing a board onboards it as one machine: the Wi-Fi, broker and machine credentials are **built into the firmware** from
-`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). There is no captive portal and nothing to type on the device;
-to change a setting, edit `.env` and flash again.
+`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). Staff can change only the **Wi-Fi** later in a browser (see
+"Staff Wi-Fi portal" below); every other setting is changed by editing `.env` and flashing again.
 
 ```bash
 cp .env.example .env      # then fill it in (Git ignores firmware/.env)
@@ -141,43 +156,102 @@ pio device monitor -b 115200
 | `FV_MQTT_HOST` | staging: `mqtt.<domain>` (a name, never an IP with TLS); LAN: the broker computer's IP |
 | `FV_MQTT_PORT`, `FV_MQTT_TLS` | staging: `8883`, `true`; LAN: `1883`, `false` (empty TLS = TLS exactly on 8883) |
 | `FV_MACHINE_CODE`, `FV_MQTT_PASSWORD` | the backend machine code (= broker username) and its broker password (`infra/mosquitto/add-user.sh`) |
+| `FV_PORTAL_PASSWORD` | optional, 8..63 characters: password of the staff Wi-Fi access point; empty = portal disabled |
 
 Environment variables with the same names override `.env` (one `.env` per workstation, or `FV_MACHINE_CODE=FV-02 pio run -t upload`
 for the next machine). The build stops with a clear message on an invalid value (port, IP with TLS, missing machine code or password,
 quotes / backslashes); passwords are never printed. The compiled firmware (`.pio/`, ignored by Git) contains the credentials: do not
 share the `.bin`.
 
-At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (fix `.env`
-and reflash). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
+At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (and opens the staff portal when enabled). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
 
-## Maintenance operations
+## Staff dashboard and Wi-Fi portal (browser, ESP32-S3)
 
-Maintenance is separate from `DISPENSE` and supports two operations on the
-selected column (`A` or `B`):
+With `FV_PORTAL_PASSWORD` set, the board can serve a page from its own access point: a **status dashboard** (Wi-Fi, MQTT, dispenser state,
+temperature, the two bowl contacts, events waiting to be sent, IP/RSSI, uptime, free memory; refreshed every 3 s) and the **Wi-Fi form**.
 
-- `MAINTENANCE_REMOVE_ITEM`: opens the lower gate briefly so staff can remove
-  one item, then opens and closes the upper gate to move the next item into
-  position.
-- `MAINTENANCE_EMPTY_COLUMN`: opens the lower gate for the configured
-  whole-column hold time so staff can remove all items. The upper gate is not
-  opened because the column is intentionally emptied.
+1. The portal opens when no Wi-Fi is configured, when the configured Wi-Fi has been unreachable for 3 minutes, when **BOOT (GPIO0) is held 3 s**,
+   or on Serial `WIFI_PORTAL`. It opens only while the controller is IDLE or FAULT and closes by itself after 10 minutes without a
+   click (the dashboard's own refresh does not count) or when a dispense starts. The servos are never moved by it.
+2. On a phone join the Wi-Fi **`FreshVend-<machine code>`** with the `FV_PORTAL_PASSWORD`; the page opens by itself (or browse to `http://192.168.4.1`).
+3. Pick the network (or type its name), enter the password, press *Kết nối & lưu*. The machine joins it for up to 20 s; only if that works
+   the settings are saved (NVS namespace `fvm_wifi`) and the board reboots and connects to the backend over that Wi-Fi. A wrong password saves nothing.
 
-Both commands use the same MQTT topic and require `commandId` and `columnCode`.
-The firmware publishes operation-specific `ACCEPTED`, `REJECTED`,
-`COMPLETED`, or `ABORTED` events. Repeating a completed commandId publishes
-the result again without moving the servos. A column operation is rejected
-while the controller is busy or faulted.
+**How firmware/.env and the browser work together (Wi-Fi only; broker, machine code and passwords always come from `.env`):**
 
-MQTT `DISPENSE` also requires `columnCode`:
+| Situation | Wi-Fi used |
+| --- | --- |
+| `.env` has `FV_WIFI_*`, nothing saved | the `.env` Wi-Fi |
+| `.env` has no `FV_WIFI_*` (portal-only build) | none until staff save one in the browser |
+| staff saved one in the browser | the saved one (the dashboard says so) |
+| a new firmware is flashed with a **different** `.env` Wi-Fi after a save | the new `.env` Wi-Fi: the saved one records which `.env` it was saved over, and is dropped when that changes |
+| staff press *Dùng lại Wi-Fi mặc định (.env)* on the dashboard, or Serial `WIFI_RESET` | the `.env` Wi-Fi again (button only when the build has one) |
 
-```json
-{
-  "type": "DISPENSE",
-  "commandId": "ORDER-001",
-  "columnCode": "B"
-}
-```
+The saved Wi-Fi password is stored in plain text in the chip's NVS (as the build-time one is in the firmware image). Only 2.4 GHz networks
+and WPA2/open networks are supported; text from the device (Wi-Fi names) is never inserted into the page as HTML. The page is HTTP inside a
+WPA2 access point; it is not served over the shop's Wi-Fi.
 
-Column A maps to the lower/upper servo masks `0b0001`/`0b0010`; column B maps
-to `0b0100`/`0b1000`. The firmware rejects a MQTT dispense command without a
-single-character column code.
+## Input contacts and temperature (FV-CTRL Rev-S3)
+
+- **Bowl contacts (J11/J12):** the board idles the line at 0 V (1k/2k divider), so wire a micro-switch `+5V (pin 1) -> NO -> SENSE (pin 3)` (both columns: J11 = A, J12 = B);
+  the firmware reads it **active HIGH** (`AppConfig::DROP_ACTIVE_LEVEL`). **Gate limit switches (J10, not fitted on this machine: `LIMIT_*` are `UNSET` in `pin_config.h`):** the header has no GND or
+  pull-up: wire `GPIOx -> NO -> GND` (GND from J9 pin 4); the firmware reads it **active LOW**.
+- A pin interrupt time-stamps every edge, so a bowl that only brushes the lever for a few milliseconds is not missed, even while
+  `loop()` is busy. A contact closed for at least 2 ms is real (shorter = noise, counted as a glitch). The press is sent **at once** as
+  `BOWL_SENSOR_TRIGGERED` / `LIMIT_SWITCH_TRIGGERED` with `seq` (presses since boot) and `uptimeMs` (when it closed); a bowl press during
+  the running dispense counts toward `bowlCount`.
+- A bowl contact closed with no dispense running sends `FAULT UNEXPECTED_BOWL_DETECTED` (at most once a minute per column); closed for
+  more than 2 minutes sends `FAULT IR_SENSOR_STUCK`, and `FAULT_CLEARED` when it opens.
+- **Temperature (DS18B20, J9):** read every 5 s; the backend gets the **median of the last 5 readings** once a minute, or earlier
+  (never closer than 15 s) when it moved by 1.0 °C since the last one sent. A disconnected sensor / the 85.0 power-on value is rejected;
+  3 failures in a row send `FAULT TEMP_SENSOR_ERROR`.
+
+## Data integrity and transfer cost
+
+- Every event has the envelope `messageId` `<boot id>-<sequence>`: the backend stores each once, so a re-sent event never duplicates.
+- Events wait in a 32-entry queue while the broker is unreachable, and are sent in order after reconnecting. When it is full, a bowl or
+  gate **contact** event (information) is evicted oldest-first; dispense results, `FAULT`, `BOOT`, maintenance answers are never evicted.
+  Every loss is counted and reported once as `EVENTS_DROPPED {contactEvents, otherEvents}` (contract 1.11.0), never silently.
+- With no dispense running, a bowl contact sends at most one event per 5 s and column; the skipped presses are added as `suppressed`,
+  so noise on a long cable cannot flood the broker or the machine history while the count stays exact. During a dispense nothing is skipped.
+- Only the press of a contact is sent (not its release); temperature is one median per minute, earlier only on a real change.
+
+## Tests
+
+Pure logic (`src/utils/*.h`: contact filter, temperature reporter, event queue, bowl policy, Wi-Fi rules) is unit-tested on a PC with
+only g++: `sh tests/host/run.sh`; `sh tests/host/coverage.sh` prints gcov line/branch coverage and fails below 95 % lines (currently 100 %).
+Not covered by host tests (needs the ESP32-S3 toolchain and a board): the interrupt/driver glue, the portal's web handlers, MQTT/TLS.
+
+## Gate commands (firmware 0.5.0, MQTT contract 1.12.0)
+
+The machine has two gate commands, each for **one servo** named by `payload.gate` (`LOWER` = servo of the lower gate, `UPPER` = servo
+of the upper gate, `LOWER` when left out). It answers `MAINTENANCE_<OPEN_LOWER|CLOSE_LOWER>_ACCEPTED | REJECTED | COMPLETED | ABORTED`
+with `details.operation` and `details.gate`.
+
+| Command | Physical action | Gate state after `COMPLETED` |
+| --- | --- | --- |
+| `MAINTENANCE_OPEN_LOWER` | the servo turns open (`SERVO_OPEN_TIME_MS`); gate LOWER resets the bowl counter of the column | that gate open |
+| `MAINTENANCE_CLOSE_LOWER` | the servo turns closed (`SERVO_CLOSE_TIME_MS`); gate LOWER: `details.bowlCount` = presses of the column's switch since it opened | that gate closed |
+
+The backend builds every operation from these steps and sends them one at a time (step n has `commandId` `<MC code>-<n>`, the next one
+only after the previous one `COMPLETED`): Open all = open LOWER, open UPPER; Close all = close UPPER, close LOWER; Feed one = open UPPER,
+0.7 s later close UPPER. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`, `_FEED_ONE` and `_REMOVE_ITEM` are not
+run (unknown command).
+
+- A gate already where a command leaves it does not move (a continuous-rotation servo turned further would pass its stop), so a close of
+  a closed gate is `COMPLETED` at once. The servos cannot report their position: the firmware never closes a gate by itself.
+- Gate lock: while any gate of the machine is open, `DISPENSE` is rejected with `COLUMN_OPEN`. Gate commands of the other column are not
+  locked. A controller in `FAULT` rejects every command with `CONTROLLER_FAULT` until `RESET`; another command running gives `BUSY`
+  (`details.state`).
+- `bowlCount` is for reference only (the backend books what Staff entered); a press through an open lower gate is never
+  `UNEXPECTED_BOWL_DETECTED`. After a reboot the count is unknown and `bowlCount` is left out.
+
+## Command memory and gate state (NVS)
+
+- The controller keeps the last 16 commands and the open gates in NVS (`fvm_cmd`), written before the first servo moves. A gate that
+  starts opening counts as open at once; it counts as closed only when its close command has `COMPLETED`.
+- `BOOT` carries `details.openGates` (`[{"column":"A","gate":"LOWER"}]`, or `[]`): the backend takes the gate state over from it.
+- A reboot during a command reports `*_ABORTED` with `INTERRUPTED_BY_REBOOT` and leaves the controller in `FAULT`: check the gates, then
+  `RESET`. The same `commandId` sent again gets the same answer and moves nothing.
+
+`pio run` needs access to the PlatformIO registry. The host tests (`sh tests/host/run.sh`) need only g++ and do not replace a real build.
