@@ -357,6 +357,7 @@ class AuthorizationIntegrationTest {
                 "/api/v1/dashboard/overview", "/api/v1/reports/sales/summary", "/api/v1/reports/sales/timeseries", "/api/v1/reports/sales/peak-hours",
                 "/api/v1/reports/sales/products", "/api/v1/reports/sales/machines", "/api/v1/reports/sales/export",
                 "/api/v1/machines/{machineId}/kiosk-pairing-codes", "/api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel",
+                "/api/v1/machines/{machineId}/mqtt-account", "/api/v1/machines/{machineId}/mqtt-account/reset-password",
                 "/api/v1/public/kiosk-pairings", "/api/v1/kiosk/orders/current", "/api/v1/kiosk/unpair");
         assertThat(result.getResponse().getContentAsString()).doesNotContain("test-only", KEY);
         mvc.perform(get("/api/v1/users")).andExpect(status().isUnauthorized());

@@ -6,6 +6,10 @@ set -euo pipefail
 user="${1:?usage: add-user.sh <user>}"
 [[ "$user" =~ ^[A-Za-z0-9_-]{1,64}$ ]] || { echo "User must be letters, digits, _ or - (machine code or backend)" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
+# After enable-dynsec.sh the broker no longer reads the passwd file.
+if [ -e "$dir/dynsec/dynamic-security.json" ]; then
+    echo "This broker's accounts are managed by the backend: create machine accounts on the web (see infra/mosquitto/README.md)" >&2; exit 1
+fi
 read -r -s -p "Password for $user: " password; echo
 read -r -s -p "Repeat: " again; echo
 [ "$password" = "$again" ] || { echo "Passwords differ" >&2; exit 1; }

@@ -50,6 +50,9 @@ còn trang cấu hình `FreshVend-Setup`. Trước khi lắp máy đầu tiên:
 
 ### B2. Tài khoản broker cho máy (trên server)
 
+> Broker đã bật quản lý tài khoản trên web (`infra/mosquitto/README.md`, mục 2) thì **không cần vào server**: admin gọi
+> `POST /api/v1/machines/{machineId}/mqtt-account` và nhận mật khẩu một lần duy nhất. Các lệnh dưới đây chỉ dùng khi chưa bật.
+
 ```bash
 cd /opt/afvm-server/Fruit_Vending_Machine
 ```

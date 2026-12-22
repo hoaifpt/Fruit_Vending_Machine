@@ -39,6 +39,9 @@ class AuthorizationMatrixIntegrationTest extends AbstractCoreIntegrationTest {
      * checklists (#82, WORK_ORDER_MANAGE / MAINTENANCE_PLAN_MANAGE).
      */
     static final Set<String> NEW_OPERATIONS = Set.of(
+            // The machine's account on the MQTT broker (MACHINE_WRITE, reading included).
+            "GET /api/v1/machines/{machineId}/mqtt-account", "POST /api/v1/machines/{machineId}/mqtt-account",
+            "POST /api/v1/machines/{machineId}/mqtt-account/reset-password", "DELETE /api/v1/machines/{machineId}/mqtt-account",
             // Issue #160: an Administrator resets another user's password (USER_WRITE).
             "POST /api/v1/users/{id}/reset-password",
             // Issue #124 (V43): the Administrator's coordination work; Staff gets 403.

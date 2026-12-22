@@ -92,6 +92,11 @@ public enum ErrorCode {
     PAIRING_CODE_CLOSED("The pairing code was used or revoked."),
     KIOSK_ORDER_IN_PROGRESS("The machine already has an order waiting for payment (params.orderId, params.status)."),
 
+    MQTT_ACCOUNT_EXISTS("The machine already has an account on the MQTT broker; reset its password instead (params.machineCode)."),
+    MQTT_ACCOUNT_NOT_FOUND("The machine has no account on the MQTT broker."),
+    MACHINE_CODE_NOT_USABLE("The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode)."),
+    MQTT_ACCOUNTS_UNAVAILABLE("Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later."),
+
     // ---- Images and media ----
     IMAGE_TOO_LARGE("The image file is too large (params.maxBytes)."),
     IMAGE_TOO_MANY_PIXELS("The image has too many pixels (params.maxPixels)."),

@@ -172,6 +172,18 @@ class MqttTlsIntegrationTest extends AbstractCoreIntegrationTest {
     }
 
     @Test
+    void withoutTheDynamicSecurityPluginAccountsAreUnavailableAndMachinesKeepWorking() throws Exception {
+        waitFor("connected", gateway::isConnected);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/machines/{id}/mqtt-account", machine)
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isServiceUnavailable())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code").value("MQTT_ACCOUNTS_UNAVAILABLE"));
+        assertThat(gateway.isConnected()).isTrue();
+        assertThat(gateway.sendDispense(MACHINE, "D-7F3A91C2E4B05D19", "A")).isTrue();
+        waitFor("commands still reach the machine", () -> !commands.isEmpty());
+    }
+
+    @Test
     void anUntrustedCaIsRefusedAndTheRetryLoopKeepsRunning(CapturedOutput output) throws Exception {
         var untrusted = gatewayTo(url("ssl://", 8883), UNTRUSTED);
         try {

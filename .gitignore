@@ -5,6 +5,7 @@
 
 # Local MQTT broker accounts and ESP32 Wi-Fi/broker secrets.
 /infra/mosquitto/passwd
+/infra/mosquitto/dynsec/
 /firmware/include/secrets.h
 /firmware/.env
 /firmware/.pio/

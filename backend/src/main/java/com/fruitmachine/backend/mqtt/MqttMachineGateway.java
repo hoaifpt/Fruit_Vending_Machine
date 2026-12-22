@@ -1,16 +1,24 @@
 package com.fruitmachine.backend.mqtt;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.config.properties.MqttProperties;
 import com.fruitmachine.backend.dispense.service.MachineCommandGateway;
 import com.fruitmachine.backend.mqtt.contract.MachineChannel;
 import com.fruitmachine.backend.mqtt.contract.MachineCommands;
 import com.fruitmachine.backend.mqtt.contract.MachineTopic;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken;
 import org.eclipse.paho.client.mqttv3.MqttCallbackExtended;
@@ -40,6 +48,9 @@ import org.springframework.stereotype.Component;
 public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackExtended {
     private static final int QOS = 1;
     private static final long RETRY_SECONDS = 5;
+    // Mosquitto Dynamic Security plugin (broker accounts); the broker answers on the response topic.
+    private static final String CONTROL_TOPIC = "$CONTROL/dynamic-security/v1", CONTROL_RESPONSE_TOPIC = CONTROL_TOPIC + "/response";
+    private static final long CONTROL_TIMEOUT_SECONDS = 5;
 
     private final MqttProperties properties;
     // Lazy: the handler needs DispenseService, which needs this gateway.
@@ -48,6 +59,7 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
     private final MqttClient client;
     // Null for tcp:// (local development only).
     private final MqttTlsSocketFactory tls;
+    private final Map<String, CompletableFuture<JsonNode>> controlRequests = new ConcurrentHashMap<>();
     private final ScheduledExecutorService retry = Executors.newSingleThreadScheduledExecutor(runnable -> {
         Thread thread = new Thread(runnable, "mqtt-connect");
         thread.setDaemon(true);
@@ -119,6 +131,53 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
             log.info("MQTT {} to {}", reconnect ? "reconnected" : "connected", serverUri);
         } catch (MqttException ex) {
             log.warn("MQTT subscribe failed (reason {})", ex.getReasonCode());
+            return;
+        }
+        // Apart: a broker without the plugin may refuse it, and machine messages must still arrive.
+        try {
+            client.subscribe(CONTROL_RESPONSE_TOPIC, QOS);
+        } catch (MqttException ex) {
+            log.info("MQTT broker accounts cannot be managed: the broker refused the control topic (reason {})", ex.getReasonCode());
+        }
+    }
+
+    /**
+     * Sends commands to the broker's Dynamic Security plugin and waits for its answers (one per command, in order). Commands can hold
+     * passwords: neither they nor the answers are logged.
+     */
+    JsonNode control(List<ObjectNode> commands) {
+        if (!client.isConnected()) throw new BrokerControlException("the backend is not connected to the broker");
+        String id = UUID.randomUUID().toString();
+        var answer = new CompletableFuture<JsonNode>();
+        controlRequests.put(id, answer);
+        try {
+            ObjectNode body = json.createObjectNode();
+            var list = body.putArray("commands");
+            commands.forEach(command -> list.add(command.put("correlationData", id)));
+            var message = new MqttMessage(json.writeValueAsBytes(body));
+            message.setQos(QOS);
+            client.getTopic(CONTROL_TOPIC).publish(message);
+            return answer.get(CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (TimeoutException ex) {
+            // Without the plugin the broker drops the message silently.
+            throw new BrokerControlException("no answer from the broker (is the Dynamic Security plugin on?)");
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BrokerControlException("interrupted while waiting for the broker");
+        } catch (MqttException | ExecutionException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+            throw new BrokerControlException("the command could not be sent (" + ex.getClass().getSimpleName() + ")");
+        } finally {
+            controlRequests.remove(id);
+        }
+    }
+
+    private void controlAnswer(MqttMessage message) {
+        try {
+            JsonNode responses = json.readTree(message.getPayload()).path("responses");
+            var waiting = controlRequests.get(responses.path(0).path("correlationData").asText(""));
+            if (waiting != null) waiting.complete(responses);
+        } catch (java.io.IOException ex) {
+            log.warn("Unreadable answer of the broker's Dynamic Security plugin");
         }
     }
 
@@ -153,6 +212,10 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
 
     @Override
     public void messageArrived(String topic, MqttMessage message) {
+        if (CONTROL_RESPONSE_TOPIC.equals(topic)) {
+            controlAnswer(message);
+            return;
+        }
         // <root>/<machineCode>/<channel>; never throw here, Paho would drop the connection.
         try {
             var parsed = MachineTopic.parse(topic);

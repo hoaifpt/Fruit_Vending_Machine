@@ -1,0 +1,8 @@
+# Local: broker accounts managed by the backend (Dynamic Security plugin). Add it as the LAST -f file, on every later `up` too.
+# Switched on by infra/mosquitto/enable-dynsec.sh, which first builds dynsec/dynamic-security.json from the passwd file.
+services:
+  mosquitto:
+    volumes:
+      - ./mosquitto/mosquitto.dynsec.conf:/mosquitto/config/mosquitto.conf:ro
+      # A directory: the plugin saves by writing a new file and renaming it.
+      - ./mosquitto/dynsec:/mosquitto/dynsec

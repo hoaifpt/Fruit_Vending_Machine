@@ -34,6 +34,8 @@ tags:
     description: "History of each machine for ADMIN/STAFF with MACHINE_READ: every valid MQTT event and status message it sent (source MACHINE, once per messageId) and the backend decisions about it (source BACKEND). Read-only evidence; heartbeats and telemetry are not part of it."
   - name: "Machine Health"
     description: "Temperature readings sent by the machines over MQTT (telemetry channel), for ADMIN/STAFF with MACHINE_READ. Machine connectivity and controller diagnostics are part of the Machines responses. Display only: no alerts."
+  - name: "Machine MQTT Account"
+    description: "The machine's account on the MQTT broker (username = machine code). An administrator creates it here and types the code and password in the machine's staff portal. The broker stores the account; the password is shown once and never stored, logged or audited by the backend."
   - name: "Machine Slots"
     description: "Machine-scoped slot configuration. ACTIVE ADMIN/STAFF can read; ADMIN only can write. No stock or hardware API."
   - name: "Machines"
@@ -16579,6 +16581,272 @@ paths:
         -
           "bearerAuth": []
       "x-required-permission": "USER_WRITE"
+  "/api/v1/machines/{machineId}/mqtt-account":
+    "get":
+      "tags":
+        - "Machine MQTT Account"
+      "summary": "Whether the machine has a broker account"
+      "description": "MACHINE_WRITE (ADMIN). Asks the broker; accounts created on the server with add-user are listed too. exists = false when there is none."
+      "operationId": "getMachineMqttAccount"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "400":
+          "description": "Invalid machine UUID or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine not found, or MQTT_ACCOUNT_NOT_FOUND"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "The account as the broker has it"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMqttAccountResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
+    "post":
+      "tags":
+        - "Machine MQTT Account"
+      "summary": "Create the machine's broker account"
+      "description": "MACHINE_WRITE (ADMIN). Usable at once, without a broker restart; the account only reaches the machine's own topics. Without a body the password is generated. The password is in this response only. 409 MQTT_ACCOUNT_EXISTS (reset the password instead) or MACHINE_CODE_NOT_USABLE. Audited without the password."
+      "operationId": "createMachineMqttAccount"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/MqttAccountPasswordRequest"
+      "responses":
+        "201":
+          "description": "The account with its password (shown once)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMqttAccountSecretResponse"
+        "409":
+          "description": "MQTT_ACCOUNT_EXISTS or MACHINE_CODE_NOT_USABLE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "400":
+          "description": "Invalid machine UUID or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine not found, or MQTT_ACCOUNT_NOT_FOUND"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
+    "delete":
+      "tags":
+        - "Machine MQTT Account"
+      "summary": "Remove the machine's broker account"
+      "description": "MACHINE_WRITE (ADMIN). The machine is disconnected at once and cannot connect any more. 404 MQTT_ACCOUNT_NOT_FOUND. Audited."
+      "operationId": "deleteMachineMqttAccount"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "responses":
+        "400":
+          "description": "Invalid machine UUID or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine not found, or MQTT_ACCOUNT_NOT_FOUND"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "The machine without an account (exists = false)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMqttAccountResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
+  "/api/v1/machines/{machineId}/mqtt-account/reset-password":
+    "post":
+      "tags":
+        - "Machine MQTT Account"
+      "summary": "Set a new broker password"
+      "description": "MACHINE_WRITE (ADMIN). The old password stops working at once and the machine is disconnected: it stays OFFLINE until the new password is typed in its staff portal. Without a body the password is generated. 404 MQTT_ACCOUNT_NOT_FOUND. Audited without the password."
+      "operationId": "resetMachineMqttPassword"
+      "parameters":
+        -
+          "name": "machineId"
+          "in": "path"
+          "description": "Machine UUID."
+          "required": true
+          "schema":
+            "type": "string"
+            "format": "uuid"
+      "requestBody":
+        "content":
+          "application/json":
+            "schema":
+              "$ref": "#/components/schemas/MqttAccountPasswordRequest"
+      "responses":
+        "400":
+          "description": "Invalid machine UUID or body"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "401":
+          "description": "Missing/invalid/expired Bearer token"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "403":
+          "description": "Missing MACHINE_WRITE"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "404":
+          "description": "Machine not found, or MQTT_ACCOUNT_NOT_FOUND"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "500":
+          "description": "Unexpected server error; no internal details"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "503":
+          "description": "MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiErrorResponse"
+        "200":
+          "description": "The account with its new password (shown once)"
+          "content":
+            "application/json":
+              "schema":
+                "$ref": "#/components/schemas/ApiResponseMqttAccountSecretResponse"
+      "security":
+        -
+          "bearerAuth": []
+      "x-required-permission": "MACHINE_WRITE"
 
 components:
   securitySchemes:
@@ -24876,7 +25144,7 @@ components:
           "format": "int64"
     "AuditAction":
       "type": "string"
-      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
+      "description": "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines, their broker accounts (MACHINE_MQTT_*) and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104)."
       "enum":
         - "PRODUCT_CREATED"
         - "PRODUCT_UPDATED"
@@ -24894,6 +25162,9 @@ components:
         - "KIOSK_PAIRING_CODE_CREATED"
         - "KIOSK_PAIRING_CODE_CANCELLED"
         - "KIOSK_PAIRED"
+        - "MACHINE_MQTT_ACCOUNT_CREATED"
+        - "MACHINE_MQTT_PASSWORD_RESET"
+        - "MACHINE_MQTT_ACCOUNT_DELETED"
         - "INVENTORY_SETTINGS_UPDATED"
         - "PRICING_NEAR_EXPIRY_UPDATED"
         - "MAINTENANCE_COMMAND_RECONCILED"
@@ -25079,7 +25350,7 @@ components:
         - "email"
     "ErrorCode":
       "type": "string"
-      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_TYPE_NOT_ALLOWED`: Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed).\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing (fieldErrors name them).\n- `CHECKLIST_INCOMPLETE`: Issue #170: required checklist items are not checked (params.items: their labels).\n- `CHECKLIST_PHOTO_REQUIRED`: Issue #170: checklist items that ask for a photo have none (params.items: their labels).\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open).\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: Deprecated (issue #168): never returned; all six controls are allowed on every task column.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_ALREADY_EXISTS`: The order already has a report: one report per order (params.reportCode).\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
+      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `MQTT_ACCOUNT_EXISTS`: The machine already has an account on the MQTT broker; reset its password instead (params.machineCode).\n- `MQTT_ACCOUNT_NOT_FOUND`: The machine has no account on the MQTT broker.\n- `MACHINE_CODE_NOT_USABLE`: The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode).\n- `MQTT_ACCOUNTS_UNAVAILABLE`: Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later.\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_TYPE_NOT_ALLOWED`: Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed).\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing (fieldErrors name them).\n- `CHECKLIST_INCOMPLETE`: Issue #170: required checklist items are not checked (params.items: their labels).\n- `CHECKLIST_PHOTO_REQUIRED`: Issue #170: checklist items that ask for a photo have none (params.items: their labels).\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open).\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: Deprecated (issue #168): never returned; all six controls are allowed on every task column.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_ALREADY_EXISTS`: The order already has a report: one report per order (params.reportCode).\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
       "enum":
         - "BAD_REQUEST"
         - "UNAUTHORIZED"
@@ -25155,6 +25426,10 @@ components:
         - "INVALID_PAIRING_CODE"
         - "PAIRING_CODE_CLOSED"
         - "KIOSK_ORDER_IN_PROGRESS"
+        - "MQTT_ACCOUNT_EXISTS"
+        - "MQTT_ACCOUNT_NOT_FOUND"
+        - "MACHINE_CODE_NOT_USABLE"
+        - "MQTT_ACCOUNTS_UNAVAILABLE"
         - "IMAGE_TOO_LARGE"
         - "IMAGE_TOO_MANY_PIXELS"
         - "IMAGE_TYPE_UNSUPPORTED"
@@ -25307,6 +25582,10 @@ components:
         - "The kiosk pairing code is wrong or expired."
         - "The pairing code was used or revoked."
         - "The machine already has an order waiting for payment (params.orderId, params.status)."
+        - "The machine already has an account on the MQTT broker; reset its password instead (params.machineCode)."
+        - "The machine has no account on the MQTT broker."
+        - "The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode)."
+        - "Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later."
         - "The image file is too large (params.maxBytes)."
         - "The image has too many pixels (params.maxPixels)."
         - "The file is not a supported image (params.allowed)."
@@ -25463,3 +25742,79 @@ components:
           "type": "string"
         "data":
           "$ref": "#/components/schemas/AdminPasswordResetResponse"
+    "MqttAccountPasswordRequest":
+      "type": "object"
+      "additionalProperties": false
+      "description": "Optional body: without a password the server generates one (recommended)."
+      "properties":
+        "password":
+          "type":
+            - "string"
+            - "null"
+          "description": "The password to set: 1..64 visible ASCII characters without spaces. Omit it or send null to get a generated one (12 characters)."
+          "example": "k7m2xq9tfw4a"
+          "maxLength": 64
+          "minLength": 1
+          "pattern": "[\\x21-\\x7E]*"
+          "writeOnly": true
+    "ApiResponseMqttAccountSecretResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/MqttAccountSecretResponse"
+    "MqttAccountSecretResponse":
+      "type": "object"
+      "description": "What to type in the machine's staff portal. The password is shown this once: the backend does not store it."
+      "properties":
+        "machineId":
+          "type": "string"
+          "format": "uuid"
+        "username":
+          "type": "string"
+          "description": "Broker username = machine code."
+          "example": "FV-HCM-001"
+        "password":
+          "type": "string"
+          "description": "MQTT password, shown once."
+          "example": "k7m2xq9tfw4a"
+      "required":
+        - "machineId"
+        - "password"
+        - "username"
+    "ApiResponseMqttAccountResponse":
+      "type": "object"
+      "properties":
+        "timestamp":
+          "type": "string"
+          "format": "date-time"
+        "message":
+          "type": "string"
+        "data":
+          "$ref": "#/components/schemas/MqttAccountResponse"
+    "MqttAccountResponse":
+      "type": "object"
+      "description": "The machine's account on the MQTT broker, as the broker has it now. Never holds the password."
+      "properties":
+        "machineId":
+          "type": "string"
+          "format": "uuid"
+        "username":
+          "type": "string"
+          "description": "Broker username = machine code (typed in the machine's staff portal)."
+          "example": "FV-HCM-001"
+        "exists":
+          "type": "boolean"
+          "description": "The broker has the account."
+        "enabled":
+          "type": "boolean"
+          "description": "The account exists and may connect."
+      "required":
+        - "enabled"
+        - "exists"
+        - "machineId"
+        - "username"

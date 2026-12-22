@@ -82,7 +82,9 @@ class PermissionDocumentationTest {
         Map<String, String> served = requiredPermissions(actual);
         assertThat(served).isEqualTo(requiredPermissions(expected));
         // Issue #160: + POST /api/v1/users/{id}/reset-password.
-        assertThat(served).hasSize(143);
+        // Machine broker accounts: + 4 operations of /api/v1/machines/{machineId}/mqtt-account, all ADMIN (reading included).
+        assertThat(served).hasSize(147);
+        assertThat(served.entrySet().stream().filter(e -> e.getKey().contains("/mqtt-account"))).hasSize(4).allMatch(e -> e.getValue().equals("MACHINE_WRITE"));
         assertThat(served.values()).allMatch(Permissions.ALL::contains);
         assertThat(served).containsEntry("POST /api/v1/products", "PRODUCT_WRITE").containsEntry("GET /api/v1/products", "PRODUCT_READ")
                 .containsEntry("POST /api/v1/inventory/load", "INVENTORY_LOAD_DIRECT").containsEntry("GET /api/v1/machines/{machineId}/inventory", "INVENTORY_READ")

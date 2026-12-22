@@ -1,3 +1,12 @@
+# Chat handoff - MQTT accounts API, 2026-12-22
+
+Branch feature/mqtt-account-api from origin/dev 459c55e, worked in place. Git delivery: see git log; no PR opened.
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-22: 1146 tests, 1 failure (PermissionDocumentationTest counted 143
+operations; now 147 with the four new ones), which passed after the update together with the related classes. api.yaml synced. enable-dynsec.sh
+(success, failure with rollback, second run, restart) tried on an isolated local copy. Not verified: staging.
+
+---
+
 # Chat handoff - Issue #174, 2026-12-22
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

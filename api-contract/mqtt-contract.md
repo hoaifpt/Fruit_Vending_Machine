@@ -427,8 +427,11 @@ TLS (8883) on staging (issue #59, §8.1); the local broker on 1883 is for a trus
 no credentials, real machine codes or secrets in examples, logs or Git (passwd and firmware/.env are ignored by Git)
 ```
 
-Accounts are created with `infra/mosquitto/add-user.ps1 <user>` (Windows) or `infra/mosquitto/add-user.sh <user>` (Linux host);
-see `infra/mosquitto/README.md`.
+Machine accounts are created by an administrator: `POST /api/v1/machines/{machineId}/mqtt-account` (also reset-password, DELETE, GET). The backend
+manages them with Mosquitto's Dynamic Security plugin over its own connection (`$CONTROL/dynamic-security/v1`, allowed for `backend` only); each
+machine has the same rights as in the ACL above. This needs the plugin switched on once per broker (`infra/mosquitto/enable-dynsec.sh`); until then
+the API answers 503 `MQTT_ACCOUNTS_UNAVAILABLE` and accounts are created with `infra/mosquitto/add-user.sh <user>` (Linux) or `add-user.ps1`
+(Windows). See `infra/mosquitto/README.md`.
 
 ### 8.1 Connection
 
