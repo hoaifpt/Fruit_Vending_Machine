@@ -23,8 +23,9 @@ namespace PinConfig
     // J11/J12 DROP inputs (bowl contact switches). After the on-board 1k/2k divider the line idles at 0 V: the contact is wired
     // +5 V (pin 1) -> NO -> SENSE (pin 3) and is active HIGH (AppConfig::DROP_ACTIVE_LEVEL). GPIO21 is their shared ultrasonic TRIG
     // and is deliberately not used by the production firmware: it cannot identify which column received an echo.
-    constexpr uint8_t DROP_SENSOR_A = 4;
-    constexpr uint8_t DROP_SENSOR_B = 5;
+    // Swapped on 2026-12-22: on this machine the switch under column A is wired to J12 (GPIO5), the one under column B to J11 (GPIO4).
+    constexpr uint8_t DROP_SENSOR_A = 5;
+    constexpr uint8_t DROP_SENSOR_B = 4;
     // J10 limit inputs (GPIO6..9, active LOW: NO contact to GND, internal pull-up). This machine has no gate limit switches built:
     // the only contacts are the two bowl switches on J11/J12. Set the pins below (6, 7, 8, 9) when limit switches are fitted.
     constexpr uint8_t LIMIT_A_TOP = UNSET;
