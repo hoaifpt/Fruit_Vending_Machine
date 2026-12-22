@@ -15,7 +15,52 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 /** One open socket. Times of the socket itself are monotonic; the token expiry follows the application clock. */
 public final class RealtimeConnection {
     /** Who the connection belongs to, as of the last AUTH; replaced as a whole. */
-    record Identity(UUID userId, Set<String> authorities, Instant expiresAt) { }
+    sealed interface Identity {
+        boolean expiredAt(Instant now);
+
+        /** The same user, or the same kiosk key. */
+        boolean sameHolder(Identity other);
+
+        RealtimeTopic.Detail detailOf(RealtimeTopic topic, UUID id, UUID machineId, Set<UUID> onlyUsers);
+    }
+
+    record User(UUID userId, Set<String> authorities, Instant expiresAt) implements Identity {
+        @Override
+        public boolean expiredAt(Instant now) {
+            return !expiresAt.isAfter(now);
+        }
+
+        @Override
+        public boolean sameHolder(Identity other) {
+            return other instanceof User user && user.userId.equals(userId);
+        }
+
+        @Override
+        public RealtimeTopic.Detail detailOf(RealtimeTopic topic, UUID id, UUID machineId, Set<UUID> onlyUsers) {
+            if (onlyUsers == null) return topic.detailFor(authorities);
+            return onlyUsers.contains(userId) ? RealtimeTopic.Detail.FULL : RealtimeTopic.Detail.NOTHING;
+        }
+    }
+
+    /** A kiosk key has no expiry: the connection ends when the key is revoked. */
+    record Kiosk(UUID credentialId, UUID machineId) implements Identity {
+        @Override
+        public boolean expiredAt(Instant now) {
+            return false;
+        }
+
+        @Override
+        public boolean sameHolder(Identity other) {
+            return other instanceof Kiosk kiosk && kiosk.credentialId.equals(credentialId);
+        }
+
+        /** Its own machine, or "reload" for everybody; a change that names something but no machine is not told. */
+        @Override
+        public RealtimeTopic.Detail detailOf(RealtimeTopic topic, UUID id, UUID changedMachine, Set<UUID> onlyUsers) {
+            boolean concerned = changedMachine == null ? id == null : changedMachine.equals(machineId);
+            return topic.forKiosks() && onlyUsers == null && concerned ? RealtimeTopic.Detail.FULL : RealtimeTopic.Detail.NOTHING;
+        }
+    }
 
     private final ConcurrentWebSocketSessionDecorator session;
     final String clientIp;
@@ -36,11 +81,9 @@ public final class RealtimeConnection {
         return session.getId();
     }
 
-    public RealtimeTopic.Detail detailOf(RealtimeTopic topic, Set<UUID> onlyUsers) {
+    public RealtimeTopic.Detail detailOf(RealtimeTopic topic, UUID id, UUID machineId, Set<UUID> onlyUsers) {
         Identity who = identity;
-        if (who == null) return RealtimeTopic.Detail.NOTHING;
-        if (onlyUsers == null) return topic.detailFor(who.authorities());
-        return onlyUsers.contains(who.userId()) ? RealtimeTopic.Detail.FULL : RealtimeTopic.Detail.NOTHING;
+        return who == null ? RealtimeTopic.Detail.NOTHING : who.detailOf(topic, id, machineId, onlyUsers);
     }
 
     /** The messages without details of one topic to this connection. Used by the timer thread only. */

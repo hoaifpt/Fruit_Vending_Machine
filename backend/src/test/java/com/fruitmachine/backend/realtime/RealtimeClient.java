@@ -42,6 +42,13 @@ final class RealtimeClient implements WebSocket.Listener, AutoCloseable {
         return client;
     }
 
+    /** Issue #187: the same as a kiosk. */
+    static RealtimeClient readyKiosk(int port, String key) {
+        var client = open(port).authKiosk(key);
+        client.await(m -> m.path("type").asText().equals("READY"));
+        return client;
+    }
+
     static int refusedStatus(int port, String origin) {
         try {
             HTTP.newWebSocketBuilder().header("Origin", origin).buildAsync(uri(port), new WebSocket.Listener() { }).join().abort();
@@ -57,6 +64,10 @@ final class RealtimeClient implements WebSocket.Listener, AutoCloseable {
 
     RealtimeClient auth(String token) {
         return send("{\"type\":\"AUTH\",\"accessToken\":\"" + token + "\"}");
+    }
+
+    RealtimeClient authKiosk(String key) {
+        return send("{\"type\":\"AUTH\",\"kioskKey\":\"" + key + "\"}");
     }
 
     RealtimeClient send(String text) {

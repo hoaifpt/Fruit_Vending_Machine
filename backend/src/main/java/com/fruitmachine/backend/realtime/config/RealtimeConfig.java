@@ -2,6 +2,8 @@ package com.fruitmachine.backend.realtime.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fruitmachine.backend.customerreport.ratelimit.ClientIpResolver;
+import com.fruitmachine.backend.machine.kiosk.service.KioskCredentialService;
+import com.fruitmachine.backend.machine.kiosk.service.KioskLastUsedRecorder;
 import com.fruitmachine.backend.realtime.service.RealtimeBroadcaster;
 import com.fruitmachine.backend.realtime.service.RealtimeEventListener;
 import com.fruitmachine.backend.realtime.service.RealtimeStats;
@@ -64,8 +66,8 @@ public class RealtimeConfig {
 
     @Bean
     HandlerMapping realtimeHandlerMapping(RealtimeProperties properties, RealtimeSessions sessions, RealtimeStats stats, ObjectMapper json,
-            JwtService tokens, CustomUserDetailsService users, ClientIpResolver clientIps) {
-        var handler = new RealtimeWebSocketHandler(properties, sessions, stats, new AccessTokenAuthenticator(tokens, users), json);
+            JwtService tokens, CustomUserDetailsService users, KioskCredentialService kiosks, KioskLastUsedRecorder lastUsed, ClientIpResolver clientIps) {
+        var handler = new RealtimeWebSocketHandler(properties, sessions, stats, new AccessTokenAuthenticator(tokens, users), kiosks, lastUsed, json);
         var endpoint = new WebSocketHttpRequestHandler(handler, new DefaultHandshakeHandler());
         endpoint.setHandshakeInterceptors(List.of(new OriginHandshakeInterceptor(properties.allowedOriginList()), new ClientIpHandshakeInterceptor(clientIps)));
         var mapping = new WebSocketHandlerMapping();

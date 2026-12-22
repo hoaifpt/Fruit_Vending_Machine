@@ -1,6 +1,6 @@
 # Realtime channel (WebSocket)
 
-Issues #183 (phase 1) and #185 (phase 2). The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
+Issues #183 (phase 1), #185 (phase 2) and #187 (phase 3, kiosks). The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
 REST API ([api.yaml](api.yaml)), which decides what the user may see. Nothing depends on the channel: when it is off or broken, REST and polling
 work as before, so **screens keep a slow polling as a fallback**.
 
@@ -19,6 +19,7 @@ The token goes into the first message, never into the URL.
 
 ```text
 client → { "type": "AUTH", "accessToken": "<JWT>" }      within 5 s, before anything else
+kiosk  → { "type": "AUTH", "kioskKey": "<key>" }         the key of X-Kiosk-Key; exactly one of the two fields
 server → { "type": "READY", "heartbeatSeconds": 25 }
 ```
 
@@ -26,13 +27,14 @@ server → { "type": "READY", "heartbeatSeconds": 25 }
 - After refreshing its access token the client sends `AUTH` again on the same connection and gets `READY` again. Without it the connection is
   closed with 4401 when the old token expires.
 - Permissions are read at every `AUTH`.
+- A kiosk key does not expire, so a kiosk sends `AUTH` once. `AUTH` again is accepted only for the same user or the same key.
 - Messages of the client: at most 8 KB. Once authenticated, unknown message types are ignored.
 
 | Close code | Meaning | What the client does |
 |---|---|---|
-| 4401 | not authenticated, invalid or expired token, or the session was ended (locked account, password changed or reset) | refresh the token **only if it has expired**, then connect again; otherwise go to the login page |
+| 4401 | not authenticated, invalid or expired token, or the session was ended (locked account, password changed or reset; kiosk key revoked, unpaired or replaced). Why is not told | refresh the token **only if it has expired**, then connect again; otherwise go to the login page. Kiosk: see §6 |
 | 4403 | the password has to be changed first | open the change password page; do not reconnect before |
-| 4429 | too many connections (10 per user, 10 unauthenticated per address) | stay on polling; try again after minutes |
+| 4429 | too many connections (10 per user, 3 per kiosk key, 10 unauthenticated per address) | stay on polling; try again after minutes |
 | 1001 / 1012 | server going away / restarting | reconnect with a back-off |
 | anything else | network, client too slow | reconnect with a back-off |
 
@@ -68,6 +70,7 @@ Repeats of one change within 300 ms become one message. Order between messages i
 | `MACHINE` | machine | created, edited, status, image; a column created, edited or its status; a gate or the selling position changed; went offline, first heard from or back online; firmware version changed | `MACHINE_READ` |
 | `INVENTORY` | **slot**; absent = any slot (a batch taken off sale or back on sale) | bowls loaded, reserved, released, sold, jammed, expired, removed | `INVENTORY_READ` and `WORK_ORDER_READ_ALL`: the whole message. `INVENTORY_READ` only (Staff): **without `id` and `machineId`**, see below |
 | `CUSTOMER_REPORT` | report | received, taken into review, resolved, rejected, closed by a refund or a hand-over | `CUSTOMER_REPORT_READ` (Staff is not told) |
+| `CATALOG` | machine; absent = every kiosk | what `GET /kiosk/catalog` shows may have changed: stock, a gate, the status or the connection of the machine; for every kiosk: a product edited, its status or image, a batch taken off or back on sale, the near-expiry discount setting | kiosks only, see §6 |
 
 **Staff and `WORK_ORDER`.** Staff hears only of its own work orders. A message about a work order that REST then answers with 404 means it is no longer
 theirs: remove it from the screen. A user who is both a reader and the assignee may get the same change twice.
@@ -86,9 +89,25 @@ reload the stock on the screen. At most one such message per connection every 5 
 1. After **every** `READY` reload what is on the screen: changes missed while disconnected are not sent again.
 2. Reload through REST, once per topic at a time; do not build data from messages.
 3. Reconnect with an exponential back-off and random jitter (for example 1 s, 2 s, 4 s … at most 60 s), one connection per tab.
-4. Never log the `AUTH` message or put the token in a URL.
+4. Never log the `AUTH` message or put the token or key in a URL.
 
-## 6. Configuration (backend)
+## 6. Kiosks
+
+A kiosk is told about `ORDER` (any change of an order of **its machine**) and `CATALOG`, and about nothing else. It never hears of another machine. A message
+without `id` means "reload" and goes to every kiosk.
+
+| Event | What the kiosk does |
+|---|---|
+| `READY` | reload the catalog, and `GET /kiosk/orders/current` when an order is on the screen |
+| `ORDER` | reload the order on the screen, only when `id` is that order or absent |
+| `CATALOG` | reload the catalog |
+| 4401 | `GET /kiosk/me`: 401 → pairing screen; 200 → reconnect with a back-off |
+
+**Polling stays.** Connected: the order polling may slow down (for example 10 s) but never stops. Disconnected: 2.5 s as before. The catalog polling stays at
+45 s, because time alone changes the catalog without an event: a discount starts or ends at midnight, a bowl gets too close to its expiry. A machine that
+goes offline by silence is announced up to 60 s late; creating an order still answers 409 `MACHINE_OFFLINE` by itself.
+
+## 7. Configuration (backend)
 
 | Variable | Default | |
 |---|---|---|

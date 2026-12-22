@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
@@ -50,8 +51,8 @@ public class RealtimeSessions implements SmartLifecycle {
 
     synchronized Bound bind(RealtimeConnection connection, RealtimeConnection.Identity identity) {
         if (!connections.containsKey(connection.id())) return Bound.GONE;
-        if (connection.identity == null
-                && connections.values().stream().filter(c -> c.identity != null && c.identity.userId().equals(identity.userId())).count() >= properties.connectionsPerUser())
+        int limit = identity instanceof RealtimeConnection.Kiosk ? properties.connectionsPerKiosk() : properties.connectionsPerUser();
+        if (connection.identity == null && connections.values().stream().filter(c -> c.identity != null && c.identity.sameHolder(identity)).count() >= limit)
             return Bound.TOO_MANY;
         connection.identity = identity;
         return Bound.OK;
@@ -66,7 +67,7 @@ public class RealtimeSessions implements SmartLifecycle {
         var now = clock.instant();
         return connections.values().stream().filter(c -> {
             var who = c.identity;
-            return who != null && who.expiresAt().isAfter(now);
+            return who != null && !who.expiredAt(now);
         }).toList();
     }
 
@@ -76,16 +77,24 @@ public class RealtimeSessions implements SmartLifecycle {
 
     // ---- ending ----
 
-    /** Changes with every {@link #endUser}: an AUTH that read the account before the change and is bound after it has to check again. */
+    /** Changes with every {@link #endUser} and {@link #endKiosk}: an AUTH that read the account or key before the change and is bound after it has to check again. */
     long endings() {
         return endings.get();
     }
 
     public void endUser(UUID userId) {
+        endAll(who -> who instanceof RealtimeConnection.User user && user.userId().equals(userId));
+    }
+
+    public void endKiosk(UUID credentialId) {
+        endAll(who -> who instanceof RealtimeConnection.Kiosk kiosk && kiosk.credentialId().equals(credentialId));
+    }
+
+    private void endAll(Predicate<RealtimeConnection.Identity> ended) {
         endings.incrementAndGet();
         for (var connection : connections.values()) {
             var who = connection.identity;
-            if (who != null && who.userId().equals(userId)) end(connection, RealtimeCloseStatus.UNAUTHENTICATED);
+            if (who != null && ended.test(who)) end(connection, RealtimeCloseStatus.UNAUTHENTICATED);
         }
     }
 
@@ -137,7 +146,7 @@ public class RealtimeSessions implements SmartLifecycle {
                     stats.failedAuth.increment();
                     end(connection, RealtimeCloseStatus.UNAUTHENTICATED);
                 }
-            } else if (!who.expiresAt().isAfter(time)) {
+            } else if (who.expiredAt(time)) {
                 end(connection, RealtimeCloseStatus.UNAUTHENTICATED);
             } else if (connection.blockedMillis() > properties.sendTimeout().toMillis()) {
                 end(connection, CloseStatus.SESSION_NOT_RELIABLE);

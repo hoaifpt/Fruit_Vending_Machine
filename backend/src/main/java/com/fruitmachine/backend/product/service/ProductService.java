@@ -13,6 +13,8 @@ import com.fruitmachine.backend.product.entity.Product;
 import com.fruitmachine.backend.product.enums.ProductStatus;
 import com.fruitmachine.backend.product.mapper.ProductMapper;
 import com.fruitmachine.backend.product.repository.ProductRepository;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import jakarta.persistence.criteria.Predicate;
 import jakarta.validation.Valid;
 import java.util.ArrayList;
@@ -20,6 +22,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import com.fruitmachine.backend.security.permission.Permissions;
@@ -42,6 +45,7 @@ public class ProductService {
     private final MediaService media;
     private final MediaAudit audit;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
+    private final ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_PRODUCT_READ)
@@ -131,6 +135,7 @@ public class ProductService {
         product.setImageUrl(request.imageUrl());
         products.flush();
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), before, after);
+        catalogChanged();
         return mapper.toResponse(product);
     }
 
@@ -145,6 +150,7 @@ public class ProductService {
         // Issue #137.
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
                 com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", product.getStatus().name()));
+        catalogChanged();
         return mapper.toResponse(product);
     }
 
@@ -168,6 +174,7 @@ public class ProductService {
         media.softDelete(previous);
         products.flush();
         audit.write(AUDIT_IMAGE_UPDATED, "Product", id, MediaAudit.describe(previous), MediaAudit.describe(stored));
+        catalogChanged();
         return mapper.toResponse(product);
     }
 
@@ -189,8 +196,14 @@ public class ProductService {
             media.softDelete(previous);
             products.flush();
             audit.write(AUDIT_IMAGE_REMOVED, "Product", id, MediaAudit.describe(previous), null);
+            catalogChanged();
         }
         return mapper.toResponse(product);
+    }
+
+    /** Issue #187: any machine may sell the product: every kiosk reloads its catalog. */
+    private void catalogChanged() {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.CATALOG, null, null));
     }
 
     private ResourceNotFoundException notFound() {

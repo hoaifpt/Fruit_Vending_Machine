@@ -12,6 +12,8 @@ import com.fruitmachine.backend.pricing.dto.UpdateNearExpiryDiscountRequest;
 import com.fruitmachine.backend.pricing.entity.PricingSettings;
 import com.fruitmachine.backend.pricing.model.DiscountSetting;
 import com.fruitmachine.backend.pricing.repository.PricingSettingsRepository;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
 import com.fruitmachine.backend.user.repository.UserRepository;
@@ -21,6 +23,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -46,6 +49,7 @@ public class PricingSettingsService {
     private final BusinessCalendar calendar;
     private final ObjectMapper json;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     /** The current setting for pricing decisions; the caller's transaction (if any) reads it once. */
     @Transactional(readOnly = true)
@@ -84,6 +88,8 @@ public class PricingSettingsService {
         settings.flush();
 
         auditWriter.writeAs(actor, AUDIT_ACTION, AUDIT_ENTITY, row.getId(), before, values(enabled, percent), true);
+        // Issue #187: the prices of every kiosk.
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.CATALOG, null, null));
         return response(settings.findCurrent().orElseThrow());
     }
 
