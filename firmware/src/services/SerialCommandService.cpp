@@ -8,8 +8,8 @@
 #include "error_codes.h"
 #include "utils/Logger.h"
 
-SerialCommandService::SerialCommandService(DispenseController &dispenser)
-    : dispenser(dispenser) {}
+SerialCommandService::SerialCommandService(DispenseController &dispenser, CommandLog &log)
+    : dispenser(dispenser), log(log) {}
 
 void SerialCommandService::begin()
 {
@@ -18,6 +18,13 @@ void SerialCommandService::begin()
 
 void SerialCommandService::loop()
 {
+    if (closingColumn != '\0' && dispenser.state() != DispenseState::MANUAL_MOVE)
+    {
+        log.journal.setGate(closingColumn, closingLower, false);
+        log.commit();
+        closingColumn = '\0';
+    }
+
     while (Serial.available() > 0)
     {
         const char c = static_cast<char>(Serial.read());
@@ -92,6 +99,7 @@ void SerialCommandService::handleLine(char *text)
     }
     else if (strcmp(command, "STOP") == 0)
     {
+        closingColumn = '\0'; // a stopped move leaves the gate where it is
         dispenser.abort();
         Serial.println("STOPPED");
     }
@@ -126,18 +134,31 @@ SerialCommandService::DispenseReply SerialCommandService::requestDispense(const 
         return DispenseReply::INVALID;
     }
     // Retry of a finished command: answer again, never dispense a second bowl.
-    if (const Completed *done = findCompleted(commandId, columnCode))
+    const CommandJournal::Record *known = log.journal.find(commandId, columnCode);
+    if (known != nullptr && known->state != CommandJournal::State::RUNNING)
     {
-        return done->outcome == DispenseOutcome::OK ? DispenseReply::DONE_OK : DispenseReply::DONE_ABORTED;
+        return known->state == CommandJournal::State::DONE_OK ? DispenseReply::DONE_OK : DispenseReply::DONE_ABORTED;
     }
-    // Retry of the command in progress.
-    if (dispenser.cycleActive() && strcmp(dispenser.activeCommandId(), commandId) == 0 &&
-        dispenser.dispenseColumnCode() == columnCode)
+    // Retry of the command in progress (or one that just finished and still waits for its verdict).
+    if (known != nullptr)
     {
         return DispenseReply::IN_PROGRESS;
     }
+    if (log.journal.anyGateOpen())
+    {
+        return DispenseReply::GATE_OPEN;
+    }
+    if (dispenser.state() != DispenseState::IDLE)
+    {
+        return DispenseReply::BUSY;
+    }
+    // Stored before the first servo moves, so a brownout during the cycle cannot make the re-sent command dispense again.
+    log.journal.begin(commandId, columnCode);
+    log.commit();
     if (!dispenser.start(commandId, columnCode))
     {
+        log.journal.forget(commandId, columnCode);
+        log.commit();
         return DispenseReply::BUSY;
     }
     Logger::info("Dispense %s (column %c) started", commandId, columnCode);
@@ -156,6 +177,9 @@ void SerialCommandService::handleDispense(const char *commandId, char columnCode
         break;
     case DispenseReply::BUSY:
         Serial.printf("BUSY %s %s\n", commandId, dispenser.stateName());
+        break;
+    case DispenseReply::GATE_OPEN:
+        Serial.println("ERR COLUMN_OPEN");
         break;
     case DispenseReply::INVALID:
         Serial.println("ERR INVALID_COMMAND_ID");
@@ -235,22 +259,36 @@ void SerialCommandService::handleGate(char *arguments)
         Serial.printf("ERR BUSY %s\n", dispenser.stateName());
         return;
     }
+    if (open)
+    {
+        log.journal.setGate(col == 2 ? 'B' : 'A', lower, true);
+        log.commit();
+        closingColumn = '\0';
+    }
+    else
+    {
+        closingColumn = col == 2 ? 'B' : 'A';
+        closingLower = lower;
+    }
     Serial.println("OK GATE");
 }
 
 void SerialCommandService::reportResult(const DispenseController::Result &result)
 {
-    Completed &slot = completed[nextSlot];
-    strncpy(slot.commandId, result.commandId, DispenseController::COMMAND_ID_SIZE - 1);
-    slot.commandId[DispenseController::COMMAND_ID_SIZE - 1] = '\0';
-    slot.outcome = result.outcome;
-    nextSlot = (nextSlot + 1) % REMEMBERED;
-    slot.columnCode = result.columnCode;
-    strncpy(slot.reason, result.outcome == DispenseOutcome::ABORTED ? "MANUAL_STOP" : "", sizeof(slot.reason) - 1);
-    slot.reason[sizeof(slot.reason) - 1] = '\0';
-    slot.bowlCount = -1;
+    const bool ok = result.outcome == DispenseOutcome::OK;
+    // A finished dispense stays RUNNING until recordVerdict() has checked the bowl sensor: a reboot in between is "unknown".
+    if (result.maintenanceClear || !ok)
+    {
+        const char *operation = result.maintenanceClear ? result.maintenanceOperation : "";
+        log.journal.finish(result.commandId, result.columnCode, operation, ok, ok ? "" : "MANUAL_STOP", -1);
+        if (ok && strcmp(operation, "CLOSE_REFILL") == 0)
+        {
+            log.journal.setGate(result.columnCode, false, false);
+        }
+        log.commit();
+    }
     Serial.printf("DONE %s %c %s\n", result.commandId, result.columnCode, outcomeName(result.outcome));
-    if (result.outcome == DispenseOutcome::ABORTED)
+    if (!ok)
     {
         Logger::info("Dispense %s aborted: check both gates, then send RESET", result.commandId);
     }
@@ -259,22 +297,15 @@ void SerialCommandService::reportResult(const DispenseController::Result &result
 void SerialCommandService::recordVerdict(const char *commandId, char columnCode, DispenseOutcome outcome, const char *reason,
                                          int bowlCount)
 {
-    for (Completed &entry : completed)
+    if (log.journal.finish(commandId, columnCode, "", outcome == DispenseOutcome::OK, reason, bowlCount))
     {
-        if (entry.commandId[0] != '\0' && strcmp(entry.commandId, commandId) == 0 && entry.columnCode == columnCode)
-        {
-            entry.outcome = outcome;
-            strncpy(entry.reason, reason != nullptr ? reason : "", sizeof(entry.reason) - 1);
-            entry.reason[sizeof(entry.reason) - 1] = '\0';
-            entry.bowlCount = bowlCount;
-            return;
-        }
+        log.commit();
     }
 }
 
 bool SerialCommandService::completedDetails(const char *commandId, char columnCode, const char *&reason, int &bowlCount) const
 {
-    const Completed *done = findCompleted(commandId, columnCode);
+    const CommandJournal::Record *done = log.journal.find(commandId, columnCode);
     if (done == nullptr)
     {
         return false;
@@ -282,19 +313,6 @@ bool SerialCommandService::completedDetails(const char *commandId, char columnCo
     reason = done->reason;
     bowlCount = done->bowlCount;
     return true;
-}
-
-const SerialCommandService::Completed *SerialCommandService::findCompleted(const char *commandId, char columnCode) const
-{
-    for (const Completed &entry : completed)
-    {
-        if (entry.commandId[0] != '\0' && strcmp(entry.commandId, commandId) == 0 &&
-            entry.columnCode == columnCode)
-        {
-            return &entry;
-        }
-    }
-    return nullptr;
 }
 
 bool SerialCommandService::validCommandId(const char *commandId)

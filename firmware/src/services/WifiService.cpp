@@ -40,6 +40,19 @@ bool WifiService::begin(DeviceConfig &config)
     return true;
 }
 
+void WifiService::pause(bool pause)
+{
+    const bool resume = paused && !pause;
+    paused = pause;
+    if (resume && configured)
+    {
+        // The staff portal may have tried another network: reconnect() would keep retrying that one, so begin() ours again.
+        WiFi.begin(deviceConfig->wifiSsid(), deviceConfig->wifiPassword());
+        lastAttemptAt = millis();
+        connectionLogged = false;
+    }
+}
+
 void WifiService::loop()
 {
     if (!configured || paused)

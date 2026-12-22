@@ -15,15 +15,11 @@ void DispenseController::begin()
     current = DispenseState::IDLE;
     commandId[0] = '\0';
     activeColumn = 1;
-    lastMaintenanceCommandId[0] = '\0';
-    lastMaintenanceColumn = '\0';
-    lastMaintenanceOperation[0] = '\0';
     maintenanceColumn = '\0';
     dispenseColumn = '\0';
     maintenanceClear = false;
     maintenanceEmptyColumn = false;
     maintenanceOperation[0] = '\0';
-    lastMaintenanceEmptyColumn = false;
     resultReady = false;
 }
 
@@ -57,13 +53,6 @@ bool DispenseController::maintenanceOperationActive(const char *operation) const
 {
     return maintenanceClear && operation != nullptr &&
            strcmp(maintenanceOperation, operation) == 0;
-}
-
-bool DispenseController::maintenanceAlreadyCompleted(const char *id, char columnCode, const char *operation) const
-{
-    return id != nullptr && lastMaintenanceCommandId[0] != '\0' &&
-           strcmp(lastMaintenanceCommandId, id) == 0 && lastMaintenanceColumn == columnCode &&
-           operation != nullptr && strcmp(lastMaintenanceOperation, operation) == 0;
 }
 
 bool DispenseController::start(const char *id, char columnCode)
@@ -387,17 +376,6 @@ void DispenseController::finish(DispenseOutcome outcome)
     else
     {
         result.errorCode[0] = '\0';
-    }
-    if (maintenanceClear)
-    {
-        strncpy(lastMaintenanceCommandId, commandId, COMMAND_ID_SIZE - 1);
-        lastMaintenanceCommandId[COMMAND_ID_SIZE - 1] = '\0';
-        lastMaintenanceOutcome = outcome;
-        lastMaintenanceColumn = maintenanceColumn;
-        lastMaintenanceEmptyColumn = maintenanceEmptyColumn;
-        strncpy(lastMaintenanceOperation, maintenanceOperation,
-                sizeof(lastMaintenanceOperation) - 1);
-        lastMaintenanceOperation[sizeof(lastMaintenanceOperation) - 1] = '\0';
     }
     resultReady = true;
     commandId[0] = '\0';

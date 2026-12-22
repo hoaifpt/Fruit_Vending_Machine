@@ -10,6 +10,7 @@
 #include "hal/SensorDriver.h"
 #include "hal/TemperatureSensorDriver.h"
 #include "hal/ServoDriver.h"
+#include "services/CommandLog.h"
 #include "services/MqttService.h"
 #include "services/DeviceConfig.h"
 #include "services/SerialCommandService.h"
@@ -25,7 +26,8 @@ ServoDriver servoDriver;
 SensorDriver sensorDriver;
 TemperatureSensorDriver temperatureSensor;
 DispenseController dispenser(servoDriver);
-SerialCommandService serialCommands(dispenser);
+CommandLog commandLog;
+SerialCommandService serialCommands(dispenser, commandLog);
 WifiService wifiService;
 WifiPortal wifiPortal;
 MqttService mqttService;
@@ -263,6 +265,12 @@ void onMqttDispense(const char *commandId, char columnCode)
         Logger::warn("MQTT dispense rejected for %s: state %s (%s)", commandId, dispenser.stateName(), err);
         break;
     }
+    case SerialCommandService::DispenseReply::GATE_OPEN:
+        snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"COLUMN_OPEN\"}",
+                 commandId, columnCode);
+        mqttService.publishEvent("DISPENSE_REJECTED", details);
+        Logger::warn("MQTT dispense %s rejected: a gate is still open", commandId);
+        break;
     case SerialCommandService::DispenseReply::INVALID:
         snprintf(details, sizeof(details),
                  "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"INVALID_COMMAND_ID\"}",
@@ -319,15 +327,43 @@ void onMqttMaintenance(const char *commandId, char columnCode, const char *opera
         return;
     }
 
-    if (dispenser.maintenanceAlreadyCompleted(commandId, columnCode, operation))
+    const CommandJournal::Record *known = commandLog.journal.find(commandId, columnCode, operation);
+    if (known != nullptr && known->state != CommandJournal::State::RUNNING)
     {
+        // A re-sent command that already ran (also before a reboot): repeat the answer, nothing moves.
         char eventType[48];
-        snprintf(eventType, sizeof(eventType), "%s%s", prefix,
-                 dispenser.lastMaintenanceOutcomeValue() == DispenseOutcome::OK
-                     ? "COMPLETED"
-                     : "ABORTED");
+        const bool ok = known->state == CommandJournal::State::DONE_OK;
+        snprintf(eventType, sizeof(eventType), "%s%s", prefix, ok ? "COMPLETED" : "ABORTED");
+        if (!ok)
+        {
+            snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"%s\"}",
+                     commandId, columnCode, operation, known->reason);
+        }
         mqttService.publishEvent(eventType, details);
         return;
+    }
+
+    // REMOVE_ITEM opens the lower gate: with an upper gate left open the whole column would fall.
+    if (strcmp(operation, "REMOVE_ITEM") == 0 && commandLog.journal.anyGateOpen())
+    {
+        snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"COLUMN_OPEN\"}",
+                 commandId, columnCode, operation);
+        char eventType[48];
+        snprintf(eventType, sizeof(eventType), "%sREJECTED", prefix);
+        mqttService.publishEvent(eventType, details);
+        return;
+    }
+
+    const bool idle = dispenser.state() == DispenseState::IDLE;
+    if (idle)
+    {
+        // Stored before the first servo moves (see SerialCommandService::requestDispense).
+        commandLog.journal.begin(commandId, columnCode, operation);
+        if (strcmp(operation, "OPEN_REFILL") == 0)
+        {
+            commandLog.journal.setGate(columnCode, false, true);
+        }
+        commandLog.commit();
     }
 
     bool started = false;
@@ -354,6 +390,16 @@ void onMqttMaintenance(const char *commandId, char columnCode, const char *opera
         snprintf(eventType, sizeof(eventType), "%sACCEPTED", prefix);
         mqttService.publishEvent(eventType, details);
         return;
+    }
+
+    if (idle)
+    {
+        commandLog.journal.forget(commandId, columnCode, operation);
+        if (strcmp(operation, "OPEN_REFILL") == 0)
+        {
+            commandLog.journal.setGate(columnCode, false, false);
+        }
+        commandLog.commit();
     }
 
     const char *err = (dispenser.state() == DispenseState::FAULT)
@@ -427,6 +473,39 @@ static bool onExtraSerialCommand(const char *command, const char *)
     return false;
 }
 
+// A command cut by a reboot (brownout, watchdog, power cut) is reported once as ABORTED INTERRUPTED_BY_REBOOT: the backend treats
+// the outcome as unknown and never sends it again. The gates may be half open, so the controller waits in FAULT for an operator.
+static bool reportInterruptedCommands()
+{
+    bool any = false;
+    CommandJournal::Record record;
+    while (commandLog.journal.takeInterrupted(record))
+    {
+        any = true;
+        char eventType[64];
+        char details[192];
+        if (record.operation[0] == '\0')
+        {
+            snprintf(eventType, sizeof(eventType), "DISPENSE_ABORTED");
+            snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"reason\":\"%s\"}",
+                     record.commandId, record.columnCode, record.reason);
+        }
+        else
+        {
+            snprintf(eventType, sizeof(eventType), "MAINTENANCE_%s_ABORTED", record.operation);
+            snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"%s\"}",
+                     record.commandId, record.columnCode, record.operation, record.reason);
+        }
+        mqttService.publishEvent(eventType, details);
+        Logger::warn("Command %s was interrupted by a reboot: check the gates, then send RESET", record.commandId);
+    }
+    if (any)
+    {
+        commandLog.commit();
+    }
+    return any;
+}
+
 void setup()
 {
     Serial.begin(AppConfig::SERIAL_BAUD);
@@ -441,6 +520,7 @@ void setup()
                        PinConfig::LIMIT_B_TOP, PinConfig::LIMIT_B_BOTTOM);
     temperatureSensor.begin(PinConfig::TEMPERATURE_SENSOR);
     dispenser.begin();
+    commandLog.begin();
     deviceConfig.begin();
     wifiService.begin(deviceConfig);
     wifiPortal.begin(deviceConfig, wifiService);
@@ -461,6 +541,11 @@ void setup()
         mqttService.publishEvent("FAULT", "{\"code\":\"SERVO_INIT_FAILED\"}");
     }
     controllerFaulted = dispenser.state() == DispenseState::FAULT;
+    // After the line above, so that loop() still reports FAULT CONTROLLER_FAULT for this one.
+    if (reportInterruptedCommands())
+    {
+        dispenser.forceFault();
+    }
 }
 
 void loop()

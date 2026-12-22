@@ -238,3 +238,14 @@ MQTT `DISPENSE` also requires `columnCode`:
 Column A maps to the lower/upper servo masks `0b0001`/`0b0010`; column B maps
 to `0b0100`/`0b1000`. The firmware rejects a MQTT dispense command without a
 single-character column code.
+
+## Command memory and gate lock (0.4.1)
+
+- The controller keeps the last 16 commands and the open gates in NVS (`fvm_cmd`), written before the first servo moves.
+- A reboot during a command reports `*_ABORTED` with `INTERRUPTED_BY_REBOOT` and leaves the controller in `FAULT`: check the gates, then
+  `RESET`. The same `commandId` sent again gets the same answer and moves nothing.
+- While a gate is left open (`MAINTENANCE_OPEN_REFILL`, Serial `GATE ... OPEN`), `DISPENSE` and `MAINTENANCE_REMOVE_ITEM` are rejected with
+  `COLUMN_OPEN`. Close it with `MAINTENANCE_CLOSE_REFILL` or `GATE <LOWER|UPPER> CLOSE <1|2>`; `RESET` alone does not clear it.
+  Raw `SERVO` calibration pulses are not tracked, and the `BOOT` event does not report `openGates` yet.
+
+`pio run` needs access to the PlatformIO registry. The host tests (`sh tests/host/run.sh`) need only g++ and do not replace a real build.

@@ -3,6 +3,7 @@
 #include <Arduino.h>
 
 #include "application/DispenseController.h"
+#include "services/CommandLog.h"
 
 // Line protocol on USB Serial (115200, '\n'), DRAFT until the kiosk/tablet dispense channel issue fixes it.
 // Requests:  PING | STATUS | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> | SERVO <1-4> <pulseUs> <ms>
@@ -20,12 +21,13 @@ public:
         DONE_OK,      // this commandId already finished OK: nothing moves
         DONE_ABORTED, // this commandId already finished ABORTED: nothing moves
         BUSY,         // another cycle/test is running, or FAULT
+        GATE_OPEN,    // a gate was left open: opening the lower gate could empty the column
         INVALID       // commandId is not 1-39 characters of [A-Za-z0-9_-]
     };
 
-    explicit SerialCommandService(DispenseController &dispenser);
+    SerialCommandService(DispenseController &dispenser, CommandLog &log);
 
-    // Idempotent: the same commandId never dispenses twice (the last REMEMBERED ids are kept).
+    // Idempotent: the same commandId never dispenses twice, also after a reboot (the last CommandJournal::CAPACITY ids are kept).
     DispenseReply requestDispense(const char *commandId, char columnCode = 'A');
 
     // Commands owned by other services (WIFI_PORTAL, WIFI_RESET): return true when handled. `rest` is the text after the command.
@@ -44,30 +46,18 @@ public:
 
 private:
     static constexpr size_t LINE_SIZE = 96;
-    static constexpr size_t REMEMBERED = 16;
-
-    struct Completed
-    {
-        char commandId[DispenseController::COMMAND_ID_SIZE];
-        DispenseOutcome outcome;
-        char columnCode = 'A';
-        char reason[24] = {};
-        int bowlCount = -1;
-    };
-
     DispenseController &dispenser;
+    CommandLog &log;
+    char closingColumn = '\0'; // manual GATE CLOSE in progress: the gate counts as closed once the move ends
+    bool closingLower = false;
     ExtraHandler extraHandler = nullptr;
     char line[LINE_SIZE] = {};
     size_t length = 0;
     bool overflow = false;
-    Completed completed[REMEMBERED] = {};
-    size_t nextSlot = 0;
-
     void handleLine(char *text);
     void handleDispense(const char *commandId, char columnCode);
     void handleServo(char *arguments);
     void handleGate(char *arguments);
-    const Completed *findCompleted(const char *commandId, char columnCode) const;
     static bool validCommandId(const char *commandId);
     static const char *outcomeName(DispenseOutcome outcome);
 };

@@ -9,6 +9,7 @@
 #define HIGH 0x1
 
 #include "../../src/utils/BowlEventPolicy.h"
+#include "../../src/utils/CommandJournal.h"
 #include "../../src/utils/EventQueue.h"
 #include "../../src/utils/SwitchFilter.h"
 #include "../../src/utils/TemperatureReporter.h"
@@ -325,8 +326,64 @@ static void bowlPolicyTests()
     CHECK(w.onPress(0, false, true, 0xFFFFFF00u + 6000u).publish);
 }
 
+static void journalTests()
+{
+    using J = CommandJournal;
+    J j;
+    CHECK(j.find("D-1", 'A') == nullptr && !j.anyGateOpen());
+    j.begin("D-1", 'A');
+    CHECK(j.find("D-1", 'A')->state == J::State::RUNNING);
+    CHECK(j.find("D-1", 'B') == nullptr && j.find("D-1", 'A', "OPEN_REFILL") == nullptr);
+
+    // Reboot in the middle of the cycle: the stored copy says ABORTED, once.
+    J after;
+    CHECK(after.restore(&j.data(), sizeof(J::Data)));
+    J::Record r;
+    CHECK(after.takeInterrupted(r));
+    CHECK(std::strcmp(r.commandId, "D-1") == 0 && std::strcmp(r.reason, "INTERRUPTED_BY_REBOOT") == 0);
+    CHECK(!after.takeInterrupted(r));
+    CHECK(after.find("D-1", 'A')->state == J::State::DONE_ABORTED);
+
+    // A finished command keeps its answer; a forgotten one can run.
+    CHECK(j.finish("D-1", 'A', "", true, "", 1));
+    CHECK(j.find("D-1", 'A')->state == J::State::DONE_OK && j.find("D-1", 'A')->bowlCount == 1);
+    CHECK(!j.finish("nope", 'A', "", true, "", 1));
+    j.begin("MC-1", 'B', "REMOVE_ITEM");
+    j.forget("MC-1", 'B', "REMOVE_ITEM");
+    CHECK(j.find("MC-1", 'B', "REMOVE_ITEM") == nullptr);
+
+    // Gates are independent and survive a restore.
+    j.setGate('A', false, true);
+    j.setGate('B', true, true);
+    J gates;
+    CHECK(gates.restore(&j.data(), sizeof(J::Data)));
+    CHECK(gates.gateOpen('A', false) && gates.gateOpen('B', true) && !gates.gateOpen('A', true) && !gates.gateOpen('B', false));
+    gates.setGate('A', false, false);
+    gates.setGate('B', true, false);
+    CHECK(!gates.anyGateOpen());
+
+    // The oldest of more than CAPACITY commands is the one forgotten.
+    J full;
+    char id[16];
+    for (unsigned i = 0; i <= J::CAPACITY; ++i)
+    {
+        std::snprintf(id, sizeof(id), "D-%u", i);
+        full.begin(id, 'A');
+        full.finish(id, 'A', "", true, "", 1);
+    }
+    CHECK(full.find("D-0", 'A') == nullptr && full.find("D-1", 'A') != nullptr && full.find(id, 'A') != nullptr);
+
+    // Garbage or another format is refused.
+    J bad;
+    J::Data other = j.data();
+    other.format = 99;
+    CHECK(!bad.restore(&other, sizeof(other)) && !bad.restore(&other, 3) && !bad.restore(nullptr, 0));
+    CHECK(!bad.anyGateOpen());
+}
+
 int main()
 {
+    journalTests();
     switchTests();
     temperatureTests();
     wifiTests();

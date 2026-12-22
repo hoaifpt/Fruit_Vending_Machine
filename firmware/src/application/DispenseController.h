@@ -55,10 +55,8 @@ public:
     bool cycleActive() const;
     bool maintenanceClearActive() const;
     bool maintenanceOperationActive(const char *operation) const;
-    bool maintenanceAlreadyCompleted(const char *id, char columnCode, const char *operation) const;
     char maintenanceColumnCode() const { return maintenanceColumn; }
     const char *maintenanceOperationName() const { return maintenanceOperation; }
-    DispenseOutcome lastMaintenanceOutcomeValue() const { return lastMaintenanceOutcome; }
 
 private:
     ServoDriver &servoDriver;
@@ -78,13 +76,8 @@ private:
     uint8_t dispenseLowerServos = 0;
     uint8_t dispenseUpperServos = 0;
     char maintenanceColumn = '\0';
-    char lastMaintenanceColumn = '\0';
     uint8_t maintenanceLowerServos = 0;
     uint8_t maintenanceUpperServos = 0;
-    char lastMaintenanceCommandId[COMMAND_ID_SIZE] = {};
-    DispenseOutcome lastMaintenanceOutcome = DispenseOutcome::ABORTED;
-    bool lastMaintenanceEmptyColumn = false;
-    char lastMaintenanceOperation[20] = {};
     Result result = {};
 
     void enter(DispenseState next, unsigned long durationMs);

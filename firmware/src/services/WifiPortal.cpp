@@ -228,6 +228,12 @@ void WifiPortal::handleScan()
 
 void WifiPortal::handleSave()
 {
+    // Changes only from the password-protected access point, not from the store network the machine may still be joined to.
+    if (server->client().localIP() != WiFi.softAPIP())
+    {
+        sendJson(403, "{\"error\":\"Chỉ cài đặt được qua Wi-Fi của máy.\"}");
+        return;
+    }
     lastRequestAt = millis();
     if (test == Test::CONNECTING)
     {
@@ -294,6 +300,12 @@ void WifiPortal::handleApiStatus()
 
 void WifiPortal::handleUseDefault()
 {
+    // Changes only from the password-protected access point, not from the store network the machine may still be joined to.
+    if (server->client().localIP() != WiFi.softAPIP())
+    {
+        sendJson(403, "{\"error\":\"Chỉ cài đặt được qua Wi-Fi của máy.\"}");
+        return;
+    }
     lastRequestAt = millis();
     if (!config->envWifiAvailable())
     {
@@ -362,6 +374,13 @@ void WifiPortal::loop(bool controllerSafe, bool staConnected)
         return;
     }
 
+    // Checked before serving a request: a slow phone can hold handleClient() long enough to miss a gate's stop time.
+    if (!controllerSafe && test != Test::OK)
+    {
+        stop("a dispense started"); // the servos always have priority over setup
+        return;
+    }
+
     server->handleClient();
     dns->processNextRequest();
 
@@ -392,9 +411,5 @@ void WifiPortal::loop(bool controllerSafe, bool staConnected)
     else if (test != Test::OK && now - lastRequestAt >= AppConfig::PORTAL_IDLE_CLOSE_MS)
     {
         stop("no activity");
-    }
-    else if (!controllerSafe && test != Test::OK)
-    {
-        stop("a dispense started"); // the servos always have priority over setup
     }
 }
