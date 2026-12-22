@@ -70,6 +70,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private final RestockRemovalPlanner removals;
     private final com.fruitmachine.backend.inventory.repository.InventoryItemRepository items;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
+    private final com.fruitmachine.backend.workorder.service.WorkOrderChanges changes;
 
     // ---- work order hooks ----
 
@@ -132,6 +133,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         WorkOrder order = workOrders.lockForPlanning(workOrderId);
         requireRestock(order);
         RestockLine line = add(order, input, removals.toEmpty(order.getMachineId()), Set.of());
+        changes.changed(order);
         return views.line(line.getId());
     }
 
@@ -164,6 +166,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         entityManager.refresh(line);
         // Issue #137.
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.RESTOCK_LINE, line.getId(), before, snapshot(line, slot.getSlotCode()));
+        changes.changed(order);
         return views.line(line.getId());
     }
 
@@ -179,6 +182,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
                 snapshot(line, slots.findById(line.getSlotId()).map(MachineSlot::getSlotCode).orElse(null)), null);
         lines.delete(line);
         lines.flush();
+        changes.changed(order);
     }
 
     // ---- helpers ----

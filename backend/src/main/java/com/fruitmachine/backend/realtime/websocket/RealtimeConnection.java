@@ -1,6 +1,8 @@
 package com.fruitmachine.backend.realtime.websocket;
 
 import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import java.util.Map;
+import java.util.EnumMap;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Set;
@@ -21,6 +23,7 @@ public final class RealtimeConnection {
     volatile long lastPingNanos = openedNanos;
     volatile long lastPongNanos = openedNanos;
     volatile Identity identity;
+    private final Map<RealtimeTopic, TopicOnly> topicOnly = new EnumMap<>(RealtimeTopic.class);
     /** Opened once READY was handed to the socket: a change of that very moment waits for it, so it is neither lost nor sent first. */
     private final CountDownLatch ready = new CountDownLatch(1);
 
@@ -33,9 +36,23 @@ public final class RealtimeConnection {
         return session.getId();
     }
 
-    public boolean receives(RealtimeTopic topic, Set<UUID> onlyUsers) {
+    public RealtimeTopic.Detail detailOf(RealtimeTopic topic, Set<UUID> onlyUsers) {
         Identity who = identity;
-        return who != null && (onlyUsers == null ? topic.readableWith(who.authorities()) : onlyUsers.contains(who.userId()));
+        if (who == null) return RealtimeTopic.Detail.NOTHING;
+        if (onlyUsers == null) return topic.detailFor(who.authorities());
+        return onlyUsers.contains(who.userId()) ? RealtimeTopic.Detail.FULL : RealtimeTopic.Detail.NOTHING;
+    }
+
+    /** The messages without details of one topic to this connection. Used by the timer thread only. */
+    public static final class TopicOnly {
+        public long lastSentNanos;
+        public boolean sentBefore;
+        /** The latest change not told yet; null = none is waiting. */
+        public Instant waiting;
+    }
+
+    public TopicOnly topicOnly(RealtimeTopic topic) {
+        return topicOnly.computeIfAbsent(topic, t -> new TopicOnly());
     }
 
     void markReady() {

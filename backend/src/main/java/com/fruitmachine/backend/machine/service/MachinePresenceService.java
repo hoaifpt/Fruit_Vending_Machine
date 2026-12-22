@@ -2,6 +2,8 @@ package com.fruitmachine.backend.machine.service;
 
 import com.fruitmachine.backend.machine.event.MachineOfflineReportedEvent;
 import com.fruitmachine.backend.machine.event.MachineRebootDetectedEvent;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,11 +30,12 @@ public class MachinePresenceService {
     /** Diagnostics of a valid heartbeat (contract §5.2); wifiRssi and freeHeap may be null, never defaulted to 0. */
     public record Heartbeat(long uptimeSeconds, String firmwareVersion, Short wifiRssi, Long freeHeapBytes) { }
 
-    private record Previous(Instant lastSeenAt, Instant lastOfflineAt, Long uptimeSeconds) { }
+    private record Previous(Instant lastSeenAt, Instant lastOfflineAt, Long uptimeSeconds, boolean firmwareChanged) { }
 
     private static final String RETURNING = """
              WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at <= ?)
-            RETURNING old.last_seen_at, old.last_offline_at, old.uptime_seconds""";
+            RETURNING old.last_seen_at, old.last_offline_at, old.uptime_seconds,
+                      old.firmware_version IS DISTINCT FROM new.firmware_version""";
 
     private final JdbcTemplate jdbc;
     private final ConnectivityEvaluator connectivity;
@@ -67,12 +70,15 @@ public class MachinePresenceService {
     public void offline(UUID machineId, String machineCode, Instant now) {
         int rows = jdbc.update("UPDATE machines SET last_offline_at = ? WHERE id = ? AND (last_offline_at IS NULL OR last_offline_at < ?)",
                 ts(now), machineId, ts(now));
-        if (rows == 1) events.publishEvent(new MachineOfflineReportedEvent(machineId, machineCode, now));
+        if (rows == 1) {
+            changed(machineId);
+            events.publishEvent(new MachineOfflineReportedEvent(machineId, machineCode, now));
+        }
     }
 
     private List<Previous> update(String sql, Object... args) {
         return jdbc.query(sql, (rs, row) -> new Previous(instant(rs.getTimestamp(1)), instant(rs.getTimestamp(2)),
-                rs.getObject(3) == null ? null : rs.getLong(3)), args);
+                rs.getObject(3) == null ? null : rs.getLong(3), rs.getBoolean(4)), args);
     }
 
     private void after(UUID machineId, String machineCode, Instant now, Long newUptime, List<Previous> result) {
@@ -81,13 +87,20 @@ public class MachinePresenceService {
             return;
         }
         Previous before = result.getFirst();
-        if (before.lastSeenAt() != null && (connectivity.silentLongerThanOfflineThreshold(before.lastSeenAt(), now)
-                || (before.lastOfflineAt() != null && !before.lastOfflineAt().isBefore(before.lastSeenAt())))) {
+        boolean back = before.lastSeenAt() != null && (connectivity.silentLongerThanOfflineThreshold(before.lastSeenAt(), now)
+                || (before.lastOfflineAt() != null && !before.lastOfflineAt().isBefore(before.lastSeenAt())));
+        if (back) {
             log.info("Machine {} back online after {}", machineCode, Duration.between(before.lastSeenAt(), now).withNanos(0));
         }
+        // Issue #185: only what a screen shows differently; an ordinary heartbeat announces nothing.
+        if (back || before.lastSeenAt() == null || before.firmwareChanged()) changed(machineId);
         if (newUptime != null && before.uptimeSeconds() != null && newUptime < before.uptimeSeconds()) {
             events.publishEvent(new MachineRebootDetectedEvent(machineId, machineCode, before.uptimeSeconds(), newUptime));
         }
+    }
+
+    private void changed(UUID machineId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
     }
 
     private static Timestamp ts(Instant instant) {

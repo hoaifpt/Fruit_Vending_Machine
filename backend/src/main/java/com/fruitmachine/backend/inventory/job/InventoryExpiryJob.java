@@ -1,5 +1,9 @@
 package com.fruitmachine.backend.inventory.job;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import org.springframework.context.ApplicationEventPublisher;
+import java.util.UUID;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -25,9 +29,11 @@ public class InventoryExpiryJob {
 
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
+    private final ApplicationEventPublisher events;
 
-    public InventoryExpiryJob(JdbcTemplate jdbc, PlatformTransactionManager transactions) {
+    public InventoryExpiryJob(JdbcTemplate jdbc, PlatformTransactionManager transactions, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.events = events;
         this.transaction = new TransactionTemplate(transactions);
     }
 
@@ -49,6 +55,9 @@ public class InventoryExpiryJob {
                             INSERT INTO inventory_transactions (inventory_item_id, machine_id, slot_id, type, reason, status_before, status_after)
                             VALUES (?, ?, ?, 'EXPIRE', 'Batch expired', 'AVAILABLE', 'EXPIRED')""", row.get("id"), row.get("machine_id"), row.get("slot_id"));
                 }
+                // Issue #185: one per column.
+                rows.stream().map(row -> DataChangedEvent.of(RealtimeTopic.INVENTORY, (UUID) row.get("slot_id"), (UUID) row.get("machine_id"))).distinct()
+                        .forEach(events::publishEvent);
                 return rows.size();
             });
             total += page == null ? 0 : page;

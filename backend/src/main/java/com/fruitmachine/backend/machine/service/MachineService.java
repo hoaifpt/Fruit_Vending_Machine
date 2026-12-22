@@ -2,6 +2,8 @@ package com.fruitmachine.backend.machine.service;
 
 import com.fruitmachine.backend.machine.event.MachineActivatedEvent;
 import com.fruitmachine.backend.common.request.OptionQuery;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.entity.AuditLog;
 import com.fruitmachine.backend.audit.repository.AuditLogRepository;
@@ -116,7 +118,9 @@ public class MachineService {
         machine.setCode(request.code());
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setStatus(MachineStatus.INACTIVE);
-        return mapper.toResponse(machines.saveAndFlush(machine));
+        machines.saveAndFlush(machine);
+        changed(machine.getId());
+        return mapper.toResponse(machine);
     }
 
     @Transactional
@@ -152,6 +156,12 @@ public class MachineService {
     private void edited(Machine machine) {
         machines.bumpEditVersion(machine.getId());
         machine.setEditVersion(machine.getEditVersion() + 1);
+        changed(machine.getId());
+    }
+
+    /** Issue #185: open screens reload the machine. */
+    private void changed(UUID machineId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
     }
 
     /** Issue #80: stores a new machine image (validated before the row lock); the previous one is soft-deleted. */
@@ -217,6 +227,7 @@ public class MachineService {
         machines.flush();
         // user stays NULL: the system made this change.
         auditWriter.writeAs(null, AUDIT_MAINTENANCE_AUTO, "Machine", machineId, JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()), JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()).put("reason", reason), false);
+        changed(machineId);
         events.publishEvent(new MachineMaintenanceEnteredEvent(machineId, machine.getCode(), reason));
         return true;
     }
@@ -235,6 +246,7 @@ public class MachineService {
         machines.flush();
         // user stays NULL: the system made this change.
         auditWriter.writeAs(null, AUDIT_ACTIVATED_AUTO, "Machine", machineId, JsonNodeFactory.instance.objectNode().put("status", MachineStatus.MAINTENANCE.name()), JsonNodeFactory.instance.objectNode().put("status", MachineStatus.ACTIVE.name()).put("reason", reason), false);
+        changed(machineId);
         events.publishEvent(new MachineActivatedEvent(machineId, machine.getCode(), reason));
         return true;
     }

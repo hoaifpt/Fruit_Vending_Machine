@@ -3,6 +3,8 @@ package com.fruitmachine.backend.customerreport.service;
 import com.fruitmachine.backend.customerreport.dto.ReportBankResponse;
 import com.fruitmachine.backend.customerreport.dto.ReportSlotResponse;
 import com.fruitmachine.backend.customerreport.dto.SameBatchReportsResponse;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -75,6 +77,7 @@ public class CustomerReportAdminService {
     private final ReportAudit audit;
     private final ReportBankCipher bankCipher;
     private final Clock clock;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
@@ -151,6 +154,7 @@ public class CustomerReportAdminService {
         for (CustomerReport followUp : openFollowUps(report)) followUp.setStatus(ReportStatus.IN_REVIEW);
         reports.flush();
         audit.write(AUDIT_REVIEWED, "CustomerReport", report.getId(), state(before, null), state(report.getStatus(), null));
+        changed(report);
         return reload(id);
     }
 
@@ -223,6 +227,14 @@ public class CustomerReportAdminService {
     private void applyToAll(CustomerReport report, ReportStatus target, ReportResolution resolution, String note, User actor) {
         apply(report, target, resolution, note, actor);
         for (CustomerReport followUp : openFollowUps(report)) apply(followUp, target, resolution, note, actor);
+        changed(report);
+        // Issue #185: a decided report no longer makes its order a refund candidate.
+        if (report.getOrderId() != null) events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, report.getOrderId(), report.getMachineId()));
+    }
+
+    /** Issue #185: open screens reload the report (its follow-ups are shown under it). */
+    private void changed(CustomerReport report) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.CUSTOMER_REPORT, report.getId(), report.getMachineId()));
     }
 
     /** Read after the report row is locked: a new follow-up needs that lock, so none can be missed. */

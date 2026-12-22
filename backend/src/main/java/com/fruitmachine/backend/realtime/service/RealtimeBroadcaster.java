@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.realtime.service;
 
+import java.util.EnumMap;
+import java.util.HashMap;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fruitmachine.backend.realtime.config.RealtimeProperties;
@@ -22,11 +24,20 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Changes wait {@code coalesceWindow} from their first occurrence, so repeats of the same change become one message. The queue is bounded: when
- * it is full, everything waiting for the topic of the new change is replaced by one message without id ("reload this topic").
+ * it is full, everything waiting for the topic of the new change is replaced by messages without id ("reload this topic"): one to those who may
+ * read the topic and one to the users named by the replaced changes. Whoever is told without details gets at most one message per
+ * {@code topicOnlyInterval}; the last change is told at the end of that time.
  */
 @RequiredArgsConstructor
 public class RealtimeBroadcaster {
     private record Key(RealtimeTopic topic, UUID id, Set<UUID> onlyUsers) { }
+
+    /** Those who may read the topic, or the users its events name: two audiences that are never merged. */
+    private record Audience(RealtimeTopic topic, boolean named) {
+        static Audience of(Key key) {
+            return new Audience(key.topic(), key.onlyUsers() != null);
+        }
+    }
 
     private static final class Pending {
         final UUID machineId;
@@ -48,18 +59,18 @@ public class RealtimeBroadcaster {
     private final Clock clock;
     /** Insertion order is due order. Guarded by this. */
     private final Map<Key, Pending> pending = new LinkedHashMap<>();
-    /** Topics reduced to one "reload" message that is still waiting. Guarded by this. */
-    private final Map<RealtimeTopic, Key> reduced = new java.util.EnumMap<>(RealtimeTopic.class);
+    /** "Reload" messages that are still waiting. Guarded by this. */
+    private final Map<Audience, Key> reduced = new HashMap<>();
     private boolean flushPlanned;
 
     /** Constant work: called on the thread that just committed. */
     public synchronized void enqueue(DataChangedEvent event) {
         Instant at = clock.instant().truncatedTo(ChronoUnit.MILLIS);
-        if (reduced.containsKey(event.topic())) {
-            reduce(event, at);
+        var key = new Key(event.topic(), event.id(), event.onlyUsers());
+        if (reduced.containsKey(new Audience(event.topic(), false)) || reduced.containsKey(new Audience(event.topic(), true))) {
+            reload(key, due(), at);
             return;
         }
-        var key = new Key(event.topic(), event.id(), event.onlyUsers());
         Pending waiting = pending.get(key);
         if (waiting != null) {
             waiting.at = at;
@@ -67,46 +78,43 @@ public class RealtimeBroadcaster {
             return;
         }
         if (pending.size() >= properties.queueCapacity()) {
-            reduce(event, at);
+            reduce(key, at);
         } else {
             pending.put(key, new Pending(event.machineId(), due(), at));
         }
         planFlush(properties.coalesceWindow());
     }
 
-    /** One message without id for the topic, to everybody who was going to receive one of the replaced messages. */
-    private void reduce(DataChangedEvent event, Instant at) {
-        stats.reduced.increment();
-        Key before = reduced.get(event.topic());
-        if (before != null) {
-            if (event.onlyUsers() == null || before.onlyUsers() == null || before.onlyUsers().containsAll(event.onlyUsers())) {
-                pending.get(before).at = at;
-                return;
-            }
-            // Named receivers: add them, keeping the due time.
-            Pending waiting = pending.remove(before);
-            var users = new HashSet<>(before.onlyUsers());
-            users.addAll(event.onlyUsers());
-            put(event.topic(), users, new Pending(null, waiting.dueNanos, at));
-            return;
-        }
-        Set<UUID> users = event.onlyUsers() == null ? null : new HashSet<>(event.onlyUsers());
-        var entries = pending.keySet().iterator();
-        while (entries.hasNext()) {
-            Key key = entries.next();
-            if (key.topic() != event.topic()) continue;
-            if (key.onlyUsers() == null) users = null;
-            else if (users != null) users.addAll(key.onlyUsers());
-            entries.remove();
-            stats.reduced.increment();
-        }
-        put(event.topic(), users, new Pending(null, due(), at));
+    /** Everything waiting for the topic becomes one message without id per audience, to everybody who was going to receive one of them. */
+    private void reduce(Key change, Instant at) {
+        var replaced = pending.keySet().stream().filter(key -> key.topic() == change.topic()).toList();
+        replaced.forEach(pending::remove);
+        long due = due();
+        replaced.forEach(key -> reload(key, due, at));
+        reload(change, due, at);
     }
 
-    private void put(RealtimeTopic topic, Set<UUID> users, Pending value) {
-        var key = new Key(topic, null, users == null ? null : Set.copyOf(users));
-        pending.put(key, value);
-        reduced.put(topic, key);
+    /** Adds the receivers of a change to the waiting "reload" message of its audience, or starts one. */
+    private void reload(Key change, long due, Instant at) {
+        stats.reduced.increment();
+        var audience = Audience.of(change);
+        Key before = reduced.get(audience);
+        if (before != null && (!audience.named() || before.onlyUsers().containsAll(change.onlyUsers()))) {
+            pending.get(before).at = at;
+            return;
+        }
+        Set<UUID> users = change.onlyUsers();
+        if (before != null) {
+            // More receivers, same due time.
+            due = pending.remove(before).dueNanos;
+            var all = new HashSet<>(before.onlyUsers());
+            all.addAll(users);
+            users = Set.copyOf(all);
+        }
+        var key = new Key(change.topic(), null, users);
+        pending.put(key, new Pending(null, due, at));
+        reduced.put(audience, key);
+        planFlush(properties.coalesceWindow());
     }
 
     private long due() {
@@ -139,7 +147,7 @@ public class RealtimeBroadcaster {
                 continue;
             }
             due.put(entry.getKey(), entry.getValue());
-            reduced.remove(entry.getKey().topic(), entry.getKey());
+            reduced.remove(Audience.of(entry.getKey()), entry.getKey());
             entries.remove();
         }
         if (next != Long.MAX_VALUE) planFlush(Duration.ofNanos(next));
@@ -152,23 +160,59 @@ public class RealtimeBroadcaster {
         var connections = sessions.authenticated();
         if (connections.isEmpty()) return;
         Map<RealtimeConnection, List<String>> outgoing = new LinkedHashMap<>();
+        Map<RealtimeConnection, Map<RealtimeTopic, Instant>> withoutDetails = new LinkedHashMap<>();
         changes.forEach((key, change) -> {
             String message = null;
             for (RealtimeConnection connection : connections) {
-                if (!connection.receives(key.topic(), key.onlyUsers())) continue;
-                if (message == null) message = message(key, change);
+                var detail = connection.detailOf(key.topic(), key.onlyUsers());
+                if (detail == RealtimeTopic.Detail.TOPIC_ONLY) {
+                    withoutDetails.computeIfAbsent(connection, c -> new EnumMap<>(RealtimeTopic.class))
+                            .merge(key.topic(), change.at, (one, other) -> one.isAfter(other) ? one : other);
+                }
+                if (detail != RealtimeTopic.Detail.FULL) continue;
+                if (message == null) message = message(key.topic(), key.id(), change.machineId, change.at);
                 outgoing.computeIfAbsent(connection, c -> new ArrayList<>()).add(message);
             }
         });
         outgoing.forEach((connection, messages) -> workers.run(() -> sessions.send(connection, messages)));
+        withoutDetails.forEach((connection, topics) -> topics.forEach((topic, at) -> tellWithoutDetails(connection, topic, at)));
+    }
+
+    /** Now, or together with later changes once the interval since the last such message is over. Timer thread only. */
+    private void tellWithoutDetails(RealtimeConnection connection, RealtimeTopic topic, Instant at) {
+        var state = connection.topicOnly(topic);
+        if (state.waiting != null) {
+            state.waiting = at;
+            return;
+        }
+        long wait = state.sentBefore ? state.lastSentNanos + properties.topicOnlyInterval().toNanos() - System.nanoTime() : 0;
+        if (wait > 0) {
+            state.waiting = at;
+            workers.later(Duration.ofNanos(wait), () -> {
+                Instant last = state.waiting;
+                state.waiting = null;
+                // The connection may have ended, or authenticated again with other permissions.
+                if (connection.detailOf(topic, null) != RealtimeTopic.Detail.NOTHING && sessions.authenticated().contains(connection))
+                    sendWithoutDetails(connection, topic, state, last);
+            });
+            return;
+        }
+        sendWithoutDetails(connection, topic, state, at);
+    }
+
+    private void sendWithoutDetails(RealtimeConnection connection, RealtimeTopic topic, RealtimeConnection.TopicOnly state, Instant at) {
+        state.lastSentNanos = System.nanoTime();
+        state.sentBefore = true;
+        String message = message(topic, null, null, at);
+        workers.run(() -> sessions.send(connection, List.of(message)));
     }
 
     /** Only these fields: never a status, an amount, a name or any other business data. */
-    private String message(Key key, Pending change) {
-        var body = json.createObjectNode().put("type", "CHANGED").put("eventId", UUID.randomUUID().toString()).put("topic", key.topic().name());
-        if (key.id() != null) body.put("id", key.id().toString());
-        if (change.machineId != null) body.put("machineId", change.machineId.toString());
-        body.put("at", change.at.toString());
+    private String message(RealtimeTopic topic, UUID id, UUID machineId, Instant at) {
+        var body = json.createObjectNode().put("type", "CHANGED").put("eventId", UUID.randomUUID().toString()).put("topic", topic.name());
+        if (id != null) body.put("id", id.toString());
+        if (machineId != null) body.put("machineId", machineId.toString());
+        body.put("at", at.toString());
         try {
             return json.writeValueAsString(body);
         } catch (JsonProcessingException ex) {

@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.workorder.task.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import org.springframework.data.domain.PageRequest;
 import java.util.Comparator;
 import com.fruitmachine.backend.machine.service.FirmwareVersion;
@@ -647,9 +649,11 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         if (request.count() > 0 && items.countBySlotIdAndStatusIn(slot.getId(), PHYSICAL) > 0
                 && commands.lastBookedClose(slot.getId(), order.getId(), PageRequest.of(0, 1)).stream().findFirst()
                         .map(op -> op == MaintenanceOperation.CLOSE_LOWER).orElse(false)) {
+            if (slot.isHeadReady()) events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
             slot.setHeadReady(false);
             slots.flush();
         }
+        if (request.count() > 0) events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slot.getId(), machineId));
         workOrderService.recordTaskEvent(order, WorkOrderEventType.TASK_RESULT, actor, request.note(), details(task).put("expected", expected)
                 .put("reported", request.count()).put("countMismatch", false));
         taskProgress.slotChanged(slot.getId(), now);

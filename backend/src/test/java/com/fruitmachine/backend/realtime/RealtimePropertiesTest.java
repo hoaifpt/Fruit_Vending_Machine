@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class RealtimePropertiesTest {
     private static RealtimeProperties with(boolean enabled, String origins) {
-        return new RealtimeProperties(enabled, origins, null, null, null, null, null, null, null, null);
+        return new RealtimeProperties(enabled, origins, null, null, null, null, null, null, null, null, null);
     }
 
     @ParameterizedTest
@@ -27,6 +27,7 @@ class RealtimePropertiesTest {
         assertThat(properties.authTimeout()).hasSeconds(5);
         assertThat(properties.heartbeat()).hasSeconds(25);
         assertThat(properties.coalesceWindow()).hasMillis(300);
+        assertThat(properties.topicOnlyInterval()).hasSeconds(5);
         assertThat(properties.queueCapacity()).isEqualTo(10_000);
     }
 }

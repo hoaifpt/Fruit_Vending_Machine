@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.inventory.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.util.Optional;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
@@ -41,6 +43,7 @@ public class InventoryLoader {
 
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /**
      * Why the slot cannot take the bowls, code first; empty when it can. Issue #114: the block takes the batch row lock too, so under it this is final.
@@ -103,6 +106,7 @@ public class InventoryLoader {
             history.save(event);
         }
         history.flush();
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slot.getId(), machineId));
         return loaded;
     }
 }

@@ -1,3 +1,11 @@
+# Chat handoff - issue #185 realtime channel phase 2, 2026-12-23
+
+Branch feature/185-realtime-phase-2 from origin/dev 9c1c2da, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-23 (3 forks): 1187 tests, 0 failures, BUILD SUCCESS.
+Not verified: staging, a browser, Caddy.
+
+---
+
 # Chat handoff - issue #183 realtime channel phase 1, 2026-12-23
 
 Branch feature/183-realtime-websocket from origin/dev d3fbfc0, worked in place. Git delivery: see git log; no PR opened.

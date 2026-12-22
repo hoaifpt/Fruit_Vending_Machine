@@ -4,6 +4,8 @@ import com.fruitmachine.backend.config.properties.OrderProperties;
 import com.fruitmachine.backend.order.entity.Order;
 import com.fruitmachine.backend.order.enums.OrderStatus;
 import com.fruitmachine.backend.order.repository.OrderRepository;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -28,15 +30,18 @@ public class OrderExpiryService {
     private final Clock clock;
     private final TransactionTemplate transaction;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public OrderExpiryService(OrderRepository orders, OrderReservationService reservations, OrderProperties properties,
-            Clock clock, PlatformTransactionManager transactionManager, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+            Clock clock, PlatformTransactionManager transactionManager, org.springframework.jdbc.core.JdbcTemplate jdbc,
+            org.springframework.context.ApplicationEventPublisher events) {
         this.orders = orders;
         this.reservations = reservations;
         this.properties = properties;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     /**
@@ -71,6 +76,9 @@ public class OrderExpiryService {
                 else log.warn("Reserved bowl {} of finished order {} ({}) set DISPENSE_FAILED: check the column", row.get("item_id"),
                         row.get("order_code"), row.get("order_status"));
             }
+            // Issue #185: one per column.
+            rows.stream().map(row -> DataChangedEvent.of(RealtimeTopic.INVENTORY, (UUID) row.get("slot_id"), (UUID) row.get("machine_id"))).distinct()
+                    .forEach(events::publishEvent);
             return rows.size();
         });
         return fixed == null ? 0 : fixed;
