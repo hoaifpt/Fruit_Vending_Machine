@@ -5,9 +5,9 @@ import java.util.List;
 
 /**
  * What the machine is asked to do (issue #118: six column controls and FEED_ONE). Issue #174 (contract 1.12.0, firmware 0.5.0): the machine
- * only knows two gate commands, {@code MAINTENANCE_OPEN_LOWER} and {@code MAINTENANCE_CLOSE_LOWER}, each for one servo named by
- * {@code payload.gate} (LOWER or UPPER). Every operation is a fixed list of such {@link #steps()}, sent one at a time: the next step only after
- * the machine reported the previous one COMPLETED. RESET stays one command; REMOVE_ITEM is history only.
+ * only knows one command per servo and direction: {@code MAINTENANCE_OPEN_LOWER} / {@code MAINTENANCE_CLOSE_LOWER} for the lower servo,
+ * {@code MAINTENANCE_OPEN_UPPER} / {@code MAINTENANCE_CLOSE_UPPER} for the upper one. Every operation is a fixed list of such {@link #steps()},
+ * sent one at a time: the next step only after the machine reported the previous one COMPLETED. RESET stays one command; REMOVE_ITEM is history.
  */
 public enum MaintenanceOperation {
     OPEN_LOWER(true, false, Step.open(Gate.LOWER)),
@@ -44,6 +44,7 @@ public enum MaintenanceOperation {
 
         /** The MQTT {@code payload.type}; its events are {@code <type>_<phase>}. */
         public String commandType() {
+            if (gate == Gate.UPPER) return open ? MachineCommandType.MAINTENANCE_OPEN_UPPER : MachineCommandType.MAINTENANCE_CLOSE_UPPER;
             return open ? MachineCommandType.MAINTENANCE_OPEN_LOWER : MachineCommandType.MAINTENANCE_CLOSE_LOWER;
         }
 
@@ -92,7 +93,7 @@ public enum MaintenanceOperation {
         return this == CLOSE_LOWER || this == CLOSE_UPPER || this == CLOSE_ALL;
     }
 
-    /** Issue #174: every gate operation is sent as OPEN_LOWER / CLOSE_LOWER steps, which only firmware 0.5.0 or newer runs. */
+    /** Issue #174: every gate operation is sent as OPEN_/CLOSE_ LOWER / UPPER steps, which only firmware 0.5.0 or newer runs. */
     public boolean needsColumnControls() {
         return !steps.isEmpty();
     }

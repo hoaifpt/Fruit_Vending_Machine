@@ -7,7 +7,8 @@ for this issue and asked for the backend part (servo steps) in the same branch.
 ## Scope delivered
 - Firmware 0.5.0 on the Rev-S3 code of fix/175: J11/J12 active HIGH; generic step sequencer; a sale confirmed at the first switch press
   (DISPENSE_COMPLETED bowlCount 1, later presses ignored, no MULTIPLE_BOWLS); DISPENSE BUSY before COLUMN_OPEN; gate states in NVS, BOOT openGates;
-  only MAINTENANCE_OPEN_LOWER / MAINTENANCE_CLOSE_LOWER for one servo (`gate` LOWER/UPPER); Serial OPEN_LOWER/CLOSE_LOWER <A|B> [gate], GATES,
+  one command per servo: MAINTENANCE_OPEN_/CLOSE_LOWER (lower servo) and MAINTENANCE_OPEN_/CLOSE_UPPER (upper servo); Serial
+  OPEN_LOWER/CLOSE_LOWER/OPEN_UPPER/CLOSE_UPPER <A|B>, GATES,
   SWITCHES; test/hw_serial_test.py, test/hw_servo_switch_test.py.
 - Backend: MaintenanceOperation.steps(); each operation is sent as steps `<MC code>-<n>`, the next after the previous COMPLETED (FEED_ONE close
   after app.maintenance-command.feed-hold PT0.7S); V56 step_index / step_due_at; every gate operation needs firmware 0.5.0; retired MQTT types

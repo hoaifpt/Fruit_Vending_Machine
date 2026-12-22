@@ -460,13 +460,13 @@ public class MaintenanceCommandService {
         } else if (steps.isEmpty()) {
             // REMOVE_ITEM (history): sent as it was before issue #118.
             delivered = gateway.sendMaintenance(machine.getCode(), command.getOperation().commandType(), command.getCommandCode(),
-                    command.getSlot().getSlotCode(), null);
+                    command.getSlot().getSlotCode());
         } else {
-            // Issue #174: one servo per machine command, OPEN_LOWER / CLOSE_LOWER with the gate.
+            // Issue #174: one servo per machine command, OPEN_/CLOSE_ LOWER / UPPER.
             int index = command.getStepIndex();
             var step = steps.get(index);
             delivered = gateway.sendMaintenance(machine.getCode(), step.commandType(), MaintenanceOperation.Step.commandId(command.getCommandCode(), index),
-                    command.getSlot().getSlotCode(), step.gate().name());
+                    command.getSlot().getSlotCode());
         }
         if (!delivered) return;
         command.setAttemptCount(command.getAttemptCount() + 1);

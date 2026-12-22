@@ -22,19 +22,12 @@ public final class MachineCommands {
 
     /** Issue #64: {@code MAINTENANCE_*} command for one column. */
     public static Map<String, Object> maintenance(String machineCode, String commandType, String commandId, String columnCode) {
-        return maintenance(machineCode, commandType, commandId, columnCode, null);
-    }
-
-    /** Issue #174: a gate command for one servo; {@code gate} LOWER or UPPER (null: left out, the firmware takes LOWER). */
-    public static Map<String, Object> maintenance(String machineCode, String commandType, String commandId, String columnCode, String gate) {
         if (!commandType.startsWith("MAINTENANCE_") || !MachineCommandType.ALL.contains(commandType))
             throw new IllegalArgumentException("Not a maintenance command type: " + commandType);
-        var payload = new java.util.LinkedHashMap<String, Object>();
-        payload.put(MachineCommandType.TYPE_FIELD, commandType);
-        payload.put(MachineCommandType.COMMAND_ID_FIELD, commandId);
-        payload.put(MachineCommandType.COLUMN_CODE_FIELD, columnCode);
-        if (gate != null) payload.put(MachineCommandType.GATE_FIELD, gate);
-        return envelope(machineCode, payload);
+        return envelope(machineCode, Map.of(
+                MachineCommandType.TYPE_FIELD, commandType,
+                MachineCommandType.COMMAND_ID_FIELD, commandId,
+                MachineCommandType.COLUMN_CODE_FIELD, columnCode));
     }
 
     /** Issue #64: RESET (no column). */

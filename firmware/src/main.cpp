@@ -50,8 +50,8 @@ static char measuredColumnCode = '\0';
 // of the column's switch during its dispense confirms the sale at once (DISPENSE_COMPLETED bowlCount 1); later presses in the same
 // cycle are that bowl bouncing on the lever and are ignored.
 static bool saleConfirmed = false;
-// Contract §3.2: bowls counted on a column since its lower gate was opened by OPEN_LOWER / EMPTY_COLUMN, sent with the
-// CLOSE_LOWER / CLOSE_COLUMN COMPLETED for reference (the backend books what Staff entered). Unknown after a reboot.
+// Contract §3.2: bowls counted on a column since its lower gate was opened by OPEN_LOWER, sent with the
+// CLOSE_LOWER COMPLETED for reference (the backend books what Staff entered). Unknown after a reboot.
 static uint16_t columnBowls[2] = {0, 0};
 static bool columnBowlsKnown[2] = {false, false};
 
@@ -302,17 +302,17 @@ void onMqttDispense(const char *commandId, char columnCode)
     }
 }
 
-// Contract 1.12.0 §3.2 / §4.1: MAINTENANCE_<OPEN_LOWER|CLOSE_LOWER>_ACCEPTED | REJECTED | COMPLETED | ABORTED, details commandId, columnCode,
-// operation, gate (+ reason; + bowlCount on a COMPLETED close of the lower gate).
-static void publishMaintenance(const char *phase, const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate,
+// Contract 1.12.0 §3.2 / §4.1: MAINTENANCE_<OPEN_LOWER|CLOSE_LOWER|OPEN_UPPER|CLOSE_UPPER>_ACCEPTED | REJECTED | COMPLETED | ABORTED,
+// details commandId, columnCode, operation (+ reason; + bowlCount on a COMPLETED CLOSE_LOWER).
+static void publishMaintenance(const char *phase, const char *commandId, char columnCode, MaintenanceOperation operation,
                                const char *reason = nullptr, const char *state = nullptr, int bowlCount = -1)
 {
     const char *name = DispenseController::operationName(operation);
     char eventType[MqttService::EVENT_TYPE_SIZE];
     snprintf(eventType, sizeof(eventType), "MAINTENANCE_%s_%s", name, phase);
     char details[192];
-    int n = snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"gate\":\"%s\"",
-                     commandId, columnCode, name, DispenseController::gateName(gate));
+    int n = snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\"",
+                     commandId, columnCode, name);
     if (state != nullptr && n > 0 && static_cast<size_t>(n) < sizeof(details))
     {
         n += snprintf(details + n, sizeof(details) - static_cast<size_t>(n), ",\"state\":\"%s\"", state);
@@ -333,9 +333,9 @@ static void publishMaintenance(const char *phase, const char *commandId, char co
     mqttService.publishEvent(eventType, details);
 }
 
-static void onColumnCommandStarted(char columnCode, MaintenanceOperation operation, Gate gate)
+static void onColumnCommandStarted(char columnCode, MaintenanceOperation operation)
 {
-    if (operation == MaintenanceOperation::OPEN_LOWER && gate == Gate::LOWER)
+    if (operation == MaintenanceOperation::OPEN_LOWER)
     {
         const uint8_t col = columnCode == 'B' ? 1 : 0;
         columnBowls[col] = 0;
@@ -344,45 +344,45 @@ static void onColumnCommandStarted(char columnCode, MaintenanceOperation operati
 }
 
 // Contract §3.2: the close of the lower gate carries the presses counted since it opened.
-static bool reportsBowlCount(MaintenanceOperation operation, Gate gate)
+static bool reportsBowlCount(MaintenanceOperation operation)
 {
-    return operation == MaintenanceOperation::CLOSE_LOWER && gate == Gate::LOWER;
+    return operation == MaintenanceOperation::CLOSE_LOWER;
 }
 
-void onMqttMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate)
+void onMqttMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation)
 {
     const char *rememberedReason = "";
     int rememberedBowls = -1;
-    switch (serialCommands.requestMaintenance(commandId, columnCode, operation, gate))
+    switch (serialCommands.requestMaintenance(commandId, columnCode, operation))
     {
     case SerialCommandService::Reply::STARTED:
         mqttService.clearLastError();
-        publishMaintenance("ACCEPTED", commandId, columnCode, operation, gate);
+        publishMaintenance("ACCEPTED", commandId, columnCode, operation);
         break;
     case SerialCommandService::Reply::IN_PROGRESS:
-        publishMaintenance("ACCEPTED", commandId, columnCode, operation, gate);
+        publishMaintenance("ACCEPTED", commandId, columnCode, operation);
         break;
     case SerialCommandService::Reply::DONE_OK:
         // A re-sent command that already ran (also before a reboot): repeat the answer, nothing moves.
         serialCommands.completedDetails(commandId, columnCode, DispenseController::operationName(operation), rememberedReason,
                                         rememberedBowls);
-        publishMaintenance("COMPLETED", commandId, columnCode, operation, gate, nullptr, nullptr,
-                           reportsBowlCount(operation, gate) ? rememberedBowls : -1);
+        publishMaintenance("COMPLETED", commandId, columnCode, operation, nullptr, nullptr,
+                           reportsBowlCount(operation) ? rememberedBowls : -1);
         break;
     case SerialCommandService::Reply::DONE_ABORTED:
         serialCommands.completedDetails(commandId, columnCode, DispenseController::operationName(operation), rememberedReason,
                                         rememberedBowls);
-        publishMaintenance("ABORTED", commandId, columnCode, operation, gate, rememberedReason[0] != '\0' ? rememberedReason : "MANUAL_STOP");
+        publishMaintenance("ABORTED", commandId, columnCode, operation, rememberedReason[0] != '\0' ? rememberedReason : "MANUAL_STOP");
         break;
     case SerialCommandService::Reply::INVALID:
         mqttService.setLastError(ErrorCode::ERR_INVALID_COMMAND_ID);
-        publishMaintenance("REJECTED", commandId, columnCode, operation, gate, "INVALID_COMMAND_ID");
+        publishMaintenance("REJECTED", commandId, columnCode, operation, "INVALID_COMMAND_ID");
         break;
     default: // BUSY (COLUMN_OPEN is a dispense answer only)
     {
         const bool faulted = dispenser.state() == DispenseState::FAULT;
         mqttService.setLastError(faulted ? ErrorCode::ERR_SYSTEM_FAULT : ErrorCode::ERR_MACHINE_BUSY);
-        publishMaintenance("REJECTED", commandId, columnCode, operation, gate, faulted ? "CONTROLLER_FAULT" : "BUSY", dispenser.stateName());
+        publishMaintenance("REJECTED", commandId, columnCode, operation, faulted ? "CONTROLLER_FAULT" : "BUSY", dispenser.stateName());
         Logger::warn("MQTT %s %s rejected: state %s", DispenseController::operationName(operation), commandId, dispenser.stateName());
         break;
     }
@@ -473,9 +473,8 @@ static bool reportInterruptedCommands()
         else
         {
             snprintf(eventType, sizeof(eventType), "MAINTENANCE_%s_ABORTED", record.operation);
-            snprintf(details, sizeof(details),
-                     "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"gate\":\"%s\",\"reason\":\"%s\"}",
-                     record.commandId, record.columnCode, record.operation, record.gate == 'U' ? "UPPER" : "LOWER", record.reason);
+            snprintf(details, sizeof(details), "{\"commandId\":\"%s\",\"columnCode\":\"%c\",\"operation\":\"%s\",\"reason\":\"%s\"}",
+                     record.commandId, record.columnCode, record.operation, record.reason);
         }
         mqttService.publishEvent(eventType, details);
         Logger::warn("Command %s was interrupted by a reboot: check the gates, then send RESET", record.commandId);
@@ -573,14 +572,14 @@ void loop()
         {
             const uint8_t col = result.columnCode == 'B' ? 1 : 0;
             const bool ok = result.outcome == DispenseOutcome::OK;
-            const bool counted = reportsBowlCount(result.operation, result.gate);
+            const bool counted = reportsBowlCount(result.operation);
             const int bowls = counted && columnBowlsKnown[col] ? columnBowls[col] : -1;
             serialCommands.reportResult(result, ok ? bowls : -1);
             if (ok && counted)
             {
                 columnBowlsKnown[col] = false;
             }
-            publishMaintenance(ok ? "COMPLETED" : "ABORTED", result.commandId, result.columnCode, result.operation, result.gate,
+            publishMaintenance(ok ? "COMPLETED" : "ABORTED", result.commandId, result.columnCode, result.operation,
                                ok ? nullptr : "MANUAL_STOP", nullptr, ok ? bowls : -1);
         }
         else

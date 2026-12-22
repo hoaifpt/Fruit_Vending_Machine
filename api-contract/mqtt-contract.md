@@ -45,7 +45,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.10.1 | 2026-12-13 | Issue #120: `MAINTENANCE_FEED_ONE` is rejected with the new reason `GATE_OPEN` (§6.1), `DISPENSE` with `COLUMN_OPEN` as before; the firmware does not lock the other column (§3.2). |
 | 1.11.0 | 2026-12-19 | Issue #168: each column has its own drop switch (sales only); the backend no longer refuses opening a column while another lower gate is open, and `details.bowlCount` of maintenance closes is kept for reference, never compared. No message shape changed. |
 | 1.11.1 | 2026-12-22 | Issue #174, firmware 0.5.0 (Rev-S3): the six column commands, `MAINTENANCE_FEED_ONE`, `bowlCount` on the closes, gate states in NVS, `BOOT.openGates`, `COLUMN_OPEN` / `GATE_OPEN` and the last 16 command IDs in NVS are IMPLEMENTED on the firmware side. A sale is confirmed (`DISPENSE_COMPLETED` bowlCount 1) at the first press of the column's switch, while the gates still close; `MULTIPLE_BOWLS_DETECTED` is no longer sent (only the lower gate opens). A gate already where a command leaves it does not move. No message shape changed. |
-| 1.12.0 | 2026-12-22 | Issue #174: the machine has two gate commands, `MAINTENANCE_OPEN_LOWER` and `MAINTENANCE_CLOSE_LOWER`, for one servo named by the new optional `payload.gate` (`LOWER`, default, or `UPPER`); events repeat it in `details.gate`. The backend sends every gate operation as a list of such steps (§3.2), one at a time, step n with `commandId` `<MC code>-<n>`; FEED_ONE closes after `feed-hold` 0.7 s. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN` and `_FEED_ONE` are no longer sent (like `_REMOVE_ITEM` in 1.10.0) and firmware 0.5.0 does not run them; firmware older than 0.5.0 gets no gate command (409 FIRMWARE_UNSUPPORTED). |
+| 1.12.0 | 2026-12-22 | Issue #174: one machine command per servo and direction: `MAINTENANCE_OPEN_LOWER` / `MAINTENANCE_CLOSE_LOWER` (servo of the lower gate) and the new `MAINTENANCE_OPEN_UPPER` / `MAINTENANCE_CLOSE_UPPER` (servo of the upper gate). The backend sends every gate operation as a list of such steps (§3.2), one at a time, step n with `commandId` `<MC code>-<n>`; FEED_ONE closes after `feed-hold` 0.7 s. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN` and `_FEED_ONE` are no longer sent (like `_REMOVE_ITEM` in 1.10.0) and firmware 0.5.0 does not run them; firmware older than 0.5.0 gets no gate command (409 FIRMWARE_UNSUPPORTED). |
 
 ## Versioning rules
 
@@ -118,16 +118,18 @@ QoS 1, not retained. The firmware runs one command at a time; a command that arr
 
 Hardware: column A = servo 1 (lower gate) + servo 2 (upper gate); column B = servo 3 (lower) + servo 4 (upper).
 The bowl in selling position rests on the lower gate; the rest of the column rests on the upper gate.
-Gate timings (`include/app_config.h`): open 600 ms, close 700 ms. Issue #174: a gate command turns one servo, named by `gate`
-(`LOWER` = servo of the lower gate, `UPPER` = servo of the upper gate; missing = `LOWER`). Retired types (`MAINTENANCE_OPEN_REFILL`,
+Gate timings (`include/app_config.h`): open 600 ms, close 700 ms. Issue #174: a gate command turns one servo: `_LOWER` the servo of the
+lower gate (selling position, servo 1 / 3), `_UPPER` the servo of the upper gate (the rest of the column, servo 2 / 4). Retired types (`MAINTENANCE_OPEN_REFILL`,
 `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`, `_FEED_ONE`) are not sent since 1.12.0; firmware 0.5.0 answers them as unknown commands.
 
 | Command type | Payload | Status |
 | --- | --- | --- |
 | `DISPENSE` | `{"type":"DISPENSE","commandId":"D-…","columnCode":"B"}` | IMPLEMENTED (`columnCode` since #52 and firmware 0.4.0) |
 | `MAINTENANCE_REMOVE_ITEM` | `{"type":"MAINTENANCE_REMOVE_ITEM","commandId":"MC-…","columnCode":"A"}` | firmware 0.4.0; no longer sent by the backend since #118 |
-| `MAINTENANCE_OPEN_LOWER` | `{"type":"MAINTENANCE_OPEN_LOWER","commandId":"MC-…-1","columnCode":"A","gate":"UPPER"}` | IMPLEMENTED (backend #118, `gate` and steps #174; firmware 0.5.0) |
-| `MAINTENANCE_CLOSE_LOWER` | `{"type":"MAINTENANCE_CLOSE_LOWER","commandId":"MC-…-2","columnCode":"A","gate":"LOWER"}` | IMPLEMENTED (backend #118, `gate` and steps #174; firmware 0.5.0) |
+| `MAINTENANCE_OPEN_LOWER` | `{"type":"MAINTENANCE_OPEN_LOWER","commandId":"MC-…-1","columnCode":"A"}` | IMPLEMENTED (backend #118, steps #174; firmware 0.5.0) |
+| `MAINTENANCE_CLOSE_LOWER` | `{"type":"MAINTENANCE_CLOSE_LOWER","commandId":"MC-…-2","columnCode":"A"}` | IMPLEMENTED (backend #118, steps #174; firmware 0.5.0) |
+| `MAINTENANCE_OPEN_UPPER` | `{"type":"MAINTENANCE_OPEN_UPPER","commandId":"MC-…-2","columnCode":"A"}` | IMPLEMENTED (backend #174, firmware 0.5.0) |
+| `MAINTENANCE_CLOSE_UPPER` | `{"type":"MAINTENANCE_CLOSE_UPPER","commandId":"MC-…-1","columnCode":"A"}` | IMPLEMENTED (backend #174, firmware 0.5.0) |
 | `RESET` | `{"type":"RESET","commandId":"MC-…"}` | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
 ### 3.1 DISPENSE
@@ -149,27 +151,29 @@ result      only the lower gate opens, so one bowl can fall: the first press of 
 
 ### 3.2 Maintenance
 
-The machine has two gate commands (issue #174, firmware 0.5.0):
+The machine has one command per servo and direction (issue #174, firmware 0.5.0):
 
 | Command type | Physical action (`firmware/include/app_config.h`) |
 | --- | --- |
-| `MAINTENANCE_OPEN_LOWER` | the servo named by `gate` turns open (`SERVO_OPEN_TIME_MS` 600 ms) and the gate **stays open**; `gate` LOWER also resets the bowl counter of the column |
-| `MAINTENANCE_CLOSE_LOWER` | the servo named by `gate` turns closed (`SERVO_CLOSE_TIME_MS` 700 ms); `gate` LOWER: `COMPLETED` with `details.bowlCount` = presses of the column's switch since the lower gate opened (optional, integer ≥ 0, for reference) |
+| `MAINTENANCE_OPEN_LOWER` | the lower servo turns open (`SERVO_OPEN_TIME_MS` 600 ms) and the lower gate **stays open**; the bowl counter of the column is reset |
+| `MAINTENANCE_CLOSE_LOWER` | the lower servo turns closed (`SERVO_CLOSE_TIME_MS` 700 ms); `COMPLETED` with `details.bowlCount` = presses of the column's switch since the lower gate opened (optional, integer ≥ 0, for reference) |
+| `MAINTENANCE_OPEN_UPPER` | the upper servo turns open and the upper gate **stays open** |
+| `MAINTENANCE_CLOSE_UPPER` | the upper servo turns closed |
 | `MAINTENANCE_REMOVE_ITEM` | firmware 0.4.0 cycle, not sent since #118, not run by firmware 0.5.0 |
 
 A gate already where a command leaves it does not move (a continuous-rotation servo turned further would pass its stop): the command is
 `COMPLETED` at once. Every operation of the backend is a fixed list of steps, sent one at a time; step n (1-based) has
 `commandId` `<MC code>-<n>` and the next step is sent only after the machine reported the previous one `COMPLETED`:
 
-| Operation (API) | Steps (`type gate`) |
+| Operation (API) | Steps |
 | --- | --- |
-| `OPEN_LOWER` | 1 OPEN_LOWER LOWER |
-| `CLOSE_LOWER` | 1 CLOSE_LOWER LOWER |
-| `OPEN_UPPER` | 1 OPEN_LOWER UPPER |
-| `CLOSE_UPPER` | 1 CLOSE_LOWER UPPER |
-| `OPEN_ALL` | 1 OPEN_LOWER LOWER, 2 OPEN_LOWER UPPER |
-| `CLOSE_ALL` | 1 CLOSE_LOWER UPPER, 2 CLOSE_LOWER LOWER (its COMPLETED carries `bowlCount`) |
-| `FEED_ONE` | 1 OPEN_LOWER UPPER, 2 CLOSE_LOWER UPPER sent `feed-hold` (0.7 s, `MAINT_CMD_FEED_HOLD`) after step 1 COMPLETED: one bowl falls into position meanwhile |
+| `OPEN_LOWER` | 1 OPEN_LOWER |
+| `CLOSE_LOWER` | 1 CLOSE_LOWER |
+| `OPEN_UPPER` | 1 OPEN_UPPER |
+| `CLOSE_UPPER` | 1 CLOSE_UPPER |
+| `OPEN_ALL` | 1 OPEN_LOWER, 2 OPEN_UPPER; both stay open until `CLOSE_ALL` (or the closes one by one) |
+| `CLOSE_ALL` | 1 CLOSE_UPPER, 2 CLOSE_LOWER (its COMPLETED carries `bowlCount`) |
+| `FEED_ONE` | 1 OPEN_UPPER, 2 CLOSE_UPPER sent `feed-hold` (0.7 s, `MAINT_CMD_FEED_HOLD`) after step 1 COMPLETED: one bowl falls into position meanwhile |
 
 Backend rules (implemented in #64, #91, #118, #174; [docs/machine-maintenance.md](../docs/machine-maintenance.md)):
 
@@ -232,8 +236,10 @@ of a finished one with its remembered result (last 16 command IDs, kept in NVS s
 | --- | --- | --- | --- |
 | `DISPENSE` | `DISPENSE_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED |
 | `MAINTENANCE_REMOVE_ITEM` | `MAINTENANCE_REMOVE_ITEM_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
-| `MAINTENANCE_OPEN_LOWER` | `MAINTENANCE_OPEN_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #118/#174, firmware 0.5.0; `details.gate`) |
-| `MAINTENANCE_CLOSE_LOWER` | `MAINTENANCE_CLOSE_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #118/#174, firmware 0.5.0; `details.gate`; COMPLETED of gate LOWER carries `bowlCount`) |
+| `MAINTENANCE_OPEN_LOWER` | `MAINTENANCE_OPEN_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #118/#174, firmware 0.5.0) |
+| `MAINTENANCE_CLOSE_LOWER` | `MAINTENANCE_CLOSE_LOWER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #118/#174, firmware 0.5.0; COMPLETED carries `bowlCount`) |
+| `MAINTENANCE_OPEN_UPPER` | `MAINTENANCE_OPEN_UPPER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #174, firmware 0.5.0) |
+| `MAINTENANCE_CLOSE_UPPER` | `MAINTENANCE_CLOSE_UPPER_` | ACCEPTED, REJECTED, COMPLETED, ABORTED | IMPLEMENTED (backend #174, firmware 0.5.0) |
 | `RESET` | `RESET_` | ACCEPTED, REJECTED | IMPLEMENTED (backend #64, firmware 0.4.0) |
 
 | Phase | Meaning | `details` (firmware 0.4.0) |
@@ -243,8 +249,8 @@ of a finished one with its remembered result (last 16 command IDs, kept in NVS s
 | `COMPLETED` | cycle finished | `commandId`, `columnCode`; `bowlCount` (+ `reason` MULTIPLE_BOWLS_DETECTED) for dispense, `operation` for maintenance |
 | `ABORTED` | cycle stopped (STOP, fault, no bowl) | `commandId`, `columnCode`, `reason` (§6.1); `bowlCount` for dispense, `operation` for maintenance |
 
-`operation` is informational: the command type without `MAINTENANCE_` (`OPEN_LOWER`, `CLOSE_LOWER`); `gate` (issue #174) repeats the
-servo of the command. The backend goes by the event type and the step in `commandId`.
+`operation` is informational: the command type without `MAINTENANCE_` (`OPEN_LOWER`, `CLOSE_UPPER`, …). The backend goes by the event type
+and the step in `commandId`.
 
 Backend handling of the dispense lifecycle (implemented, #52):
 
@@ -452,10 +458,10 @@ Backend tests parse every example on each build; the firmware team may use them 
 | File | Message | Status |
 | --- | --- | --- |
 | `command-dispense.json` | DISPENSE with `columnCode` | IMPLEMENTED |
-| `command-maintenance-open-lower.json` | MAINTENANCE_OPEN_LOWER, step 1 of OPEN_ALL (gate LOWER, #174) | IMPLEMENTED (firmware 0.5.0) |
-| `command-maintenance-open-upper.json` | MAINTENANCE_OPEN_LOWER with gate UPPER: step 1 of OPEN_UPPER or FEED_ONE (#174) | IMPLEMENTED (firmware 0.5.0) |
-| `event-maintenance-close-lower-completed.json` | MAINTENANCE_CLOSE_LOWER_COMPLETED of gate LOWER with `bowlCount` (step 2 of CLOSE_ALL, #174) | IMPLEMENTED (firmware 0.5.0) |
-| `event-maintenance-open-lower-completed.json` | MAINTENANCE_OPEN_LOWER_COMPLETED of gate UPPER (step 1 of OPEN_UPPER, #174) | IMPLEMENTED (firmware 0.5.0) |
+| `command-maintenance-open-lower.json` | MAINTENANCE_OPEN_LOWER, step 1 of OPEN_ALL (#174) | IMPLEMENTED (firmware 0.5.0) |
+| `command-maintenance-open-upper.json` | MAINTENANCE_OPEN_UPPER, step 1 of OPEN_UPPER or FEED_ONE (#174) | IMPLEMENTED (firmware 0.5.0) |
+| `event-maintenance-close-lower-completed.json` | MAINTENANCE_CLOSE_LOWER_COMPLETED with `bowlCount` (step 2 of CLOSE_ALL, #174) | IMPLEMENTED (firmware 0.5.0) |
+| `event-maintenance-open-upper-completed.json` | MAINTENANCE_OPEN_UPPER_COMPLETED (step 1 of OPEN_UPPER, #174) | IMPLEMENTED (firmware 0.5.0) |
 | `event-boot-open-gates.json` | BOOT with `openGates` (#118) | IMPLEMENTED (firmware 0.5.0) |
 | `event-dispense-accepted.json` | DISPENSE_ACCEPTED | IMPLEMENTED |
 | `event-dispense-completed.json` | DISPENSE_COMPLETED | IMPLEMENTED |

@@ -7,9 +7,9 @@
 
 // Line protocol on USB Serial (115200, '\n').
 // Requests:  PING | STATUS | GATES | DISPENSE <commandId> [A|B] | STOP | RESET | GATE <LOWER|UPPER> <OPEN|CLOSE> [1|2] |
-//            SERVO <1-4> <pulseUs> <ms> | OPEN_LOWER|CLOSE_LOWER <A|B> [LOWER|UPPER]
+//            SERVO <1-4> <pulseUs> <ms> | OPEN_LOWER|CLOSE_LOWER|OPEN_UPPER|CLOSE_UPPER <A|B>
 // Replies:   READY <fw> <machineCode> | PONG | STATE <state> [<commandId>] | GATES A <lo> <up> B <lo> <up> | ACK <id> |
-//            BUSY <id> <state> | DONE <id> <col> OK|ABORTED | ACCEPTED <id> <col> <operation> <gate> | REJECTED <id> <col> <reason> |
+//            BUSY <id> <state> | DONE <id> <col> OK|ABORTED | ACCEPTED <id> <col> <operation> | REJECTED <id> <col> <reason> |
 //            STOPPED | RESET OK | OK GATE | OK SERVO | ERR <reason>
 // Lines starting with "# " are logs, not replies. Every command id is idempotent: a repeated one never moves a servo again.
 class SerialCommandService
@@ -31,13 +31,13 @@ public:
 
     // Idempotent: the same commandId never runs twice, also after a reboot (the last CommandJournal::CAPACITY ids are kept).
     Reply requestDispense(const char *commandId, char columnCode = 'A');
-    Reply requestMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate);
+    Reply requestMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation);
 
     // Commands owned by other services (WIFI_PORTAL, WIFI_RESET, SWITCHES): return true when handled. `rest` is the text after it.
     using ExtraHandler = bool (*)(const char *command, const char *rest);
     void onExtraCommand(ExtraHandler handler) { extraHandler = handler; }
     // Called when a column command starts, from either channel (the main loop resets the bowl counter of an opened lower gate).
-    using StartHandler = void (*)(char columnCode, MaintenanceOperation operation, Gate gate);
+    using StartHandler = void (*)(char columnCode, MaintenanceOperation operation);
     void onMaintenanceStarted(StartHandler handler) { startHandler = handler; }
 
     void begin();
