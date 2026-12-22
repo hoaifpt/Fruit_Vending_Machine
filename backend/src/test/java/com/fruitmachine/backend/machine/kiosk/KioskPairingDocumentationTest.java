@@ -30,7 +30,8 @@ class KioskPairingDocumentationTest {
     static final String KEY = "dGVzdC1vbmx5LWtpb3NrLXBhaXJpbmctZG9jcy1qd3Qtc2VjcmV0LWtleS03OCEhIQ==";
     static final List<String> PATHS = List.of("/api/v1/machines/{machineId}/kiosk-pairing-codes", "/api/v1/machines/{machineId}/kiosk-pairing-codes/{id}/cancel",
             "/api/v1/public/kiosk-pairings", "/api/v1/kiosk/me", "/api/v1/kiosk/orders/current", "/api/v1/kiosk/unpair", "/api/v1/kiosk/orders",
-            "/api/v1/machines/{machineId}/kiosk-credentials", "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke");
+            "/api/v1/machines/{machineId}/kiosk-credentials", "/api/v1/machines/{machineId}/kiosk-credentials/{credentialId}/revoke",
+            "/api/v1/machines/{machineId}/mqtt-account", "/api/v1/machines/{machineId}/mqtt-account/reset-password");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

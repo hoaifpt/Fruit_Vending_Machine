@@ -61,6 +61,24 @@ Private key không bao giờ vào Git, log hay CI. Hết hạn chứng chỉ ch�
 Mật khẩu được hỏi không hiện chữ và truyền qua stdin (không nằm trong lịch sử shell hay danh sách tiến trình). Khi chuyển sang TLS,
 đổi mật khẩu của mọi tài khoản một lần (chúng đã từng đi qua mạng ở dạng rõ).
 
+#### Quản lý tài khoản máy trên web (Dynamic Security)
+
+Sau khi bật một lần, admin tạo, đổi mật khẩu và xóa tài khoản của máy qua API `/api/v1/machines/{machineId}/mqtt-account`; broker không phải
+khởi động lại và không ai phải vào server. Backend ra lệnh cho plugin có sẵn trong Mosquitto qua chính kết nối MQTT của nó.
+
+```bash
+sudo ./infra/mosquitto/enable-dynsec.sh staging      # máy dev: local
+```
+
+- Mọi tài khoản trong `passwd` được chuyển sang và **giữ nguyên mật khẩu**; broker khởi động lại một lần (máy kết nối lại sau vài giây). Broker không
+  lên được với plugin thì script tự chạy lại cấu hình cũ.
+- Tài khoản nằm trong `infra/mosquitto/dynsec/dynamic-security.json` (không đưa lên Git). **Sao lưu file này**: mất file là mất mọi tài khoản.
+- Từ đó `passwd`, `acl` và `add-user.*` không còn tác dụng. Mọi lệnh `docker compose … up` của broker phải thêm file cuối
+  `-f infra/docker-compose.staging-dynsec.yml` (local: `docker-compose.dynsec.yml`); thiếu file này broker quay về `passwd` cũ.
+- Quay lại cách cũ: xóa `dynsec/dynamic-security.json` và chạy lệnh ở mục 3; tài khoản tạo trên web phải tạo lại bằng `add-user.sh`.
+- Đổi mật khẩu của `backend` (mật khẩu được hỏi, không hiện chữ), rồi sửa `MQTT_PASSWORD` trong `.env` và khởi động lại app:
+  `docker exec -it fruit-vending-mosquitto mosquitto_ctrl -h 127.0.0.1 -p 1883 -u backend dynsec setClientPassword backend`
+
 ### 3. Chạy broker
 
 ```bash

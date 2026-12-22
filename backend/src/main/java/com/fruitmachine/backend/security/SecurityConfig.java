@@ -85,6 +85,9 @@ public class SecurityConfig {
                     // Issue #78: pairing codes (the public exchange /api/v1/public/kiosk-pairings is covered by the public rule above).
                     authorize.requestMatchers("/api/v1/machines/*/kiosk-pairing-codes", "/api/v1/machines/*/kiosk-pairing-codes/**")
                             .hasAuthority(Permissions.KIOSK_PAIRING_MANAGE);
+                    // The broker account of a machine: ADMIN only, also to read (before the broader machine rules).
+                    authorize.requestMatchers("/api/v1/machines/*/mqtt-account", "/api/v1/machines/*/mqtt-account/**")
+                            .hasAuthority(Permissions.MACHINE_WRITE);
                     // Providers call the webhook without any credential; its signature check is the only trust, and only this exact path is open.
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/webhooks/payments/*").permitAll();
                     authorize.requestMatchers("/api/v1/payment-webhook-logs", "/api/v1/payment-webhook-logs/**")
