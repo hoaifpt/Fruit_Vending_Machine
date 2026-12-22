@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.order.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.entity.InventoryTransaction;
@@ -40,6 +42,7 @@ public class OrderReservationService {
     private final InventoryTransactionRepository history;
     private final OrderItemAllocationRepository allocations;
     private final PaymentService payments;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /**
      * Locks and returns the bowl the machine will physically drop next for this product: the sellable head of one slot.
@@ -79,6 +82,7 @@ public class OrderReservationService {
         // created_at comes from the database clock; never let clock skew violate cancelled_at >= created_at.
         order.setStatus(OrderStatus.CANCELLED);
         order.setCancelledAt(notBefore(now, order.getCreatedAt()));
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, order.getId(), order.getMachine().getId()));
         // Lock order: Order (held by the caller), then Payment, then InventoryItem.
         payments.expirePendingPayments(order, reason);
         for (OrderItemAllocation allocation : allocations.findByOrderIdAndStatus(order.getId(), AllocationStatus.RESERVED)) {

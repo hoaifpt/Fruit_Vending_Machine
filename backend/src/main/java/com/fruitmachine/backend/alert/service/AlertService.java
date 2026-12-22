@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.alert.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.workorder.repository.WorkOrderAlertRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fruitmachine.backend.alert.dto.AlertPageResponse;
@@ -90,19 +92,27 @@ public class AlertService {
         var id = writer.insertIfAbsent(spec, now);
         id.ifPresent(alertId -> {
             log.info("Alert {} {} raised for machine {} ({})", spec.type(), spec.errorCode() == null ? "" : spec.errorCode(), spec.machineId(), spec.dedupeKey());
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, alertId, spec.machineId()));
             events.publishEvent(new AlertRaisedEvent(alertId, stopsMachine));
         });
         // Issue #110: a repeat keeps the details current and tells nobody.
-        if (id.isEmpty() && spec.details() != null) writer.refresh(spec, now);
+        if (id.isEmpty() && spec.details() != null) writer.refresh(spec, now).ifPresent(this::changed);
         return id.isPresent();
     }
 
     /** The condition is gone: OPEN/ACKNOWLEDGED -> RESOLVED by the system, without a notification. */
     @Transactional
     public boolean autoResolve(String dedupeKey, Instant now) {
-        boolean resolved = writer.resolveBySystem(dedupeKey, now);
-        if (resolved) log.info("Alert {} resolved by the system: condition cleared", dedupeKey);
-        return resolved;
+        var resolved = writer.resolveBySystem(dedupeKey, now);
+        resolved.ifPresent(alert -> {
+            log.info("Alert {} resolved by the system: condition cleared", dedupeKey);
+            changed(alert);
+        });
+        return resolved.isPresent();
+    }
+
+    private void changed(AlertWriter.Changed alert) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, alert.id(), alert.machineId()));
     }
 
     /** Raises the alert and, when it is new and the problem makes selling unsafe, puts the machine in MAINTENANCE. */
@@ -195,6 +205,7 @@ public class AlertService {
             alert.setAcknowledgedAt(notBefore(now(), alert.getTriggeredAt()));
             alert.setAcknowledgedBy(users.getReferenceById(actor()));
             alerts.flush();
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, id, alert.getMachine().getId()));
             // Issue #137: a change only (acknowledging again changes nothing).
             auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_ACKNOWLEDGED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", AlertStatus.OPEN.name()),
                     snapshot(alert));
@@ -214,6 +225,7 @@ public class AlertService {
         alert.setResolvedBy(users.getReferenceById(actor()));
         alert.setResolutionNote(note == null || note.isBlank() ? null : note.strip());
         alerts.flush();
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, id, alert.getMachine().getId()));
         // Issue #137: a manual resolution (the system's own resolutions are kept on the alert, not audited).
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_RESOLVED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
                 snapshot(alert).put("resolutionNote", com.fruitmachine.backend.audit.service.AuditWriter.text(alert.getResolutionNote())));

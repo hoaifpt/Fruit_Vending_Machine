@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.dispense.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.payment.enums.PaymentStatus;
 import com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
@@ -94,12 +97,14 @@ public class DispenseService {
     private static final Set<DispenseStatus> RESENDABLE = EnumSet.of(DispenseStatus.PENDING, DispenseStatus.SENT);
     /** Published and without a result: the machine may be running it. */
     private static final Set<DispenseStatus> IN_FLIGHT = EnumSet.of(DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
+    private static final Set<PaymentStatus> PAID = EnumSet.of(PaymentStatus.SUCCESS, PaymentStatus.REFUNDED);
     private static final SecureRandom RANDOM = new SecureRandom();
 
     public enum Outcome { APPLIED, DUPLICATE, IGNORED, UNKNOWN_COMMAND, WRONG_MACHINE }
 
     private final DispenseCommandRepository commands;
     private final OrderRepository orders;
+    private final com.fruitmachine.backend.payment.repository.PaymentRepository payments;
     private final OrderItemAllocationRepository allocations;
     private final InventoryItemRepository items;
     private final InventoryTransactionRepository history;
@@ -258,7 +263,7 @@ public class DispenseService {
             return;
         }
         markSent(command, now);
-        if (order.getStatus() == OrderStatus.PAID) order.setStatus(OrderStatus.DISPENSING);
+        startDispensing(order);
     }
 
     private Outcome accepted(DispenseCommand command, Order order, Instant now) {
@@ -266,7 +271,7 @@ public class DispenseService {
         markSent(command, now);
         command.setStatus(DispenseStatus.ACKNOWLEDGED);
         command.setAcknowledgedAt(notBefore(now, command.getSentAt()));
-        if (order.getStatus() == OrderStatus.PAID) order.setStatus(OrderStatus.DISPENSING);
+        startDispensing(order);
         return Outcome.APPLIED;
     }
 
@@ -315,6 +320,9 @@ public class DispenseService {
         if (!refunded) {
             order.setStatus(OrderStatus.COMPLETED);
             order.setCompletedAt(notBefore(now, order.getPaidAt()));
+            changed(RealtimeTopic.ORDER, order);
+            // A late success leaves the refund list; a duplicate payment enters it once the order is served.
+            if (late || payments.countByOrderIdAndStatusIn(order.getId(), PAID) > 1) changed(RealtimeTopic.REFUND, order);
             // Issue #106: a duplicate payment that arrived while the order was being served becomes a refund candidate only now.
             events.publishEvent(new RefundCandidateCheckEvent(order.getId()));
         }
@@ -410,8 +418,22 @@ public class DispenseService {
     }
 
     /** The payment stays SUCCESS, so a DISPENSE_FAILED order is a refund candidate. */
-    private static void failOrder(Order order) {
-        if (order.getStatus() == OrderStatus.PAID || order.getStatus() == OrderStatus.DISPENSING) order.setStatus(OrderStatus.DISPENSE_FAILED);
+    private void failOrder(Order order) {
+        if (order.getStatus() != OrderStatus.PAID && order.getStatus() != OrderStatus.DISPENSING) return;
+        order.setStatus(OrderStatus.DISPENSE_FAILED);
+        changed(RealtimeTopic.ORDER, order);
+        changed(RealtimeTopic.REFUND, order);
+    }
+
+    private void startDispensing(Order order) {
+        if (order.getStatus() != OrderStatus.PAID) return;
+        order.setStatus(OrderStatus.DISPENSING);
+        changed(RealtimeTopic.ORDER, order);
+    }
+
+    /** Issue #183: open screens hear of it after the commit. */
+    private void changed(RealtimeTopic topic, Order order) {
+        events.publishEvent(DataChangedEvent.of(topic, order.getId(), order.getMachineId()));
     }
 
     private boolean resultTimeoutDue(DispenseStatus status, Instant sentAt, Instant now) {

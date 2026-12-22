@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.payment.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
 import com.fruitmachine.backend.config.properties.PaymentProperties;
@@ -71,6 +73,7 @@ public class PaymentAttemptTransactions {
                 PaymentTransitions.apply(attempt, PaymentStatus.EXPIRED);
                 // The attempt is replaced below; its provider link is cancelled only after this transaction commits.
                 events.publishEvent(new PaymentExpiredEvent(attempt.getProvider(), attempt.getPaymentReference(), PaymentService.REASON_ATTEMPT_EXPIRED));
+                changed(attempt);
             }
         }
         for (Payment attempt : attempts) {
@@ -93,6 +96,7 @@ public class PaymentAttemptTransactions {
         Instant deadline = now.plus(properties.attemptTtl());
         payment.setExpiredAt(order.getExpiresAt().isBefore(deadline) ? order.getExpiresAt() : deadline);
         payments.saveAndFlush(payment);
+        changed(payment);
         return new Created(payment.getId(), order.getId(), new ProviderPaymentRequest(payment.getPaymentReference(), order.getOrderCode(),
                 payment.getAmount(), "Order " + order.getOrderCode(), payment.getExpiredAt()));
     }
@@ -109,6 +113,7 @@ public class PaymentAttemptTransactions {
         if (!usable) {
             PaymentTransitions.apply(payment, PaymentStatus.FAILED);
             payments.flush();
+            changed(payment);
             return new Completion(Outcome.PROVIDER_FAILED, null, PaymentStatus.FAILED);
         }
         payment.setQrCode(result.qrCode());
@@ -118,7 +123,12 @@ public class PaymentAttemptTransactions {
             payment.setExpiredAt(providerDeadline);
         }
         payments.flush();
+        changed(payment);
         return new Completion(Outcome.CREATED, mapper.kiosk(payment), PaymentStatus.PENDING);
+    }
+
+    private void changed(Payment payment) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.PAYMENT, payment.getId(), payment.getOrder().getMachine().getId()));
     }
 
     private String newReference(PaymentGateway gateway) {

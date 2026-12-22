@@ -82,6 +82,10 @@ services:
       REPORT_RATE_LIMIT_PER_MACHINE_HOUR: ${REPORT_RATE_LIMIT_PER_MACHINE_HOUR:-60}
       REPORT_FORM_RATE_LIMIT_PER_MINUTE: ${REPORT_FORM_RATE_LIMIT_PER_MINUTE:-30}
 
+      # Issue #183: realtime channel (WebSocket). Enabled needs the exact web origin(s), e.g. https://staging.example.com; "*" is refused.
+      REALTIME_ENABLED: ${REALTIME_ENABLED:-false}
+      REALTIME_ALLOWED_ORIGINS: ${REALTIME_ALLOWED_ORIGINS:-}
+
       # Issue #78: kiosk pairing (KIOSK_PAIRING_SECRET must be set, random, on staging / production), per-key limits, open orders.
       KIOSK_PAIRING_SECRET: ${KIOSK_PAIRING_SECRET:-}
       KIOSK_PAIRING_TTL: ${KIOSK_PAIRING_TTL:-PT10M}

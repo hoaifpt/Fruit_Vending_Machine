@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.user.service;
 
+import com.fruitmachine.backend.realtime.event.UserSessionsEndedEvent;
 import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
@@ -38,6 +39,7 @@ public class UserService {
     private final AccountCredentialPolicy credentials;
     private final PasswordEncoder encoder;
     private final UserMapper mapper;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_USER_READ)
@@ -151,6 +153,7 @@ public class UserService {
         }
         user.setStatus(request.status());
         users.flush();
+        if (request.status() != UserStatus.ACTIVE) events.publishEvent(new UserSessionsEndedEvent(id));
         return mapper.toResponse(user);
     }
 

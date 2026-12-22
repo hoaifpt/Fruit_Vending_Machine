@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.auth.service;
 
+import com.fruitmachine.backend.realtime.event.UserSessionsEndedEvent;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.service.AuditActions;
 import com.fruitmachine.backend.audit.service.AuditWriter;
@@ -103,6 +104,7 @@ public class PasswordResetService {
         resets.invalidateOpen(user.getId(), now);
         sessions.revokingAll(user.getId(), RefreshTokenService.PASSWORD_RESET);
         refreshTokens.revokeUser(user.getId(), RefreshTokenService.PASSWORD_RESET, now);
+        events.publishEvent(new UserSessionsEndedEvent(user.getId()));
         loginAttempts.clear(AuthService.emailKey(user.getEmail()));
         audit.write(AuditActions.USER_PASSWORD_RESET, AuditActions.USER, user.getId(), null,
                 com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("method", method.name()));
@@ -197,6 +199,7 @@ public class PasswordResetService {
         int revoked = refreshTokens.revokeUser(user.getId(), RefreshTokenService.PASSWORD_RESET, now);
         audit.writeAs(users.getReferenceById(user.getId()), AuditActions.PASSWORD_RESET, AuditActions.USER, user.getId(), null,
                 JsonNodeFactory.instance.objectNode().put("passwordChangedAt", changedAt.toString()).put("revokedRefreshTokens", revoked), true);
+        events.publishEvent(new UserSessionsEndedEvent(user.getId()));
         events.publishEvent(new PasswordMailEvent(PasswordMailEvent.Kind.CHANGED, user.getId(), user.getEmail(), null, changedAt));
     }
 

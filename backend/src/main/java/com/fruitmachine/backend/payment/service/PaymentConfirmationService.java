@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.payment.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.dispense.service.DispenseService;
@@ -61,13 +63,14 @@ public class PaymentConfirmationService {
             anomaly(PaymentAnomalyRecorder.AMOUNT_MISMATCH, payment, order, paymentBefore, orderBefore, event);
             return Outcome.ANOMALY;
         }
-        return success ? applySuccess(provider, event, payment, order, paymentBefore, orderBefore) : applyFailed(payment);
+        return success ? applySuccess(provider, event, payment, order, paymentBefore, orderBefore) : applyFailed(payment, order);
     }
 
-    private Outcome applyFailed(Payment payment) {
+    private Outcome applyFailed(Payment payment, Order order) {
         if (payment.getStatus() != PaymentStatus.PENDING) return Outcome.IGNORED;
         PaymentTransitions.apply(payment, PaymentStatus.FAILED);
         payments.flush();
+        changed(RealtimeTopic.PAYMENT, payment.getId(), order);
         return Outcome.FAILED_APPLIED;
     }
 
@@ -99,6 +102,7 @@ public class PaymentConfirmationService {
             throw new TransactionConflictException(payment.getId(), paymentBefore.name(), orderBefore.name());
         }
 
+        changed(RealtimeTopic.PAYMENT, payment.getId(), order);
         switch (orderBefore) {
             case PENDING_PAYMENT -> {
                 // Bowls stay RESERVED even past expires_at (the sweep has not run): the money arrived, so the order is honored.
@@ -107,9 +111,11 @@ public class PaymentConfirmationService {
                 for (Payment other : payments.findForUpdateByOrderIdAndStatus(order.getId(), PaymentStatus.PENDING)) {
                     PaymentTransitions.apply(other, PaymentStatus.EXPIRED);
                     events.publishEvent(new PaymentExpiredEvent(other.getProvider(), other.getPaymentReference(), REASON_ORDER_PAID));
+                    changed(RealtimeTopic.PAYMENT, other.getId(), order);
                 }
                 orders.flush();
                 payments.flush();
+                changed(RealtimeTopic.ORDER, order.getId(), order);
                 // Only a verified payment authorizes dispensing; the command is delivered after this transaction commits.
                 dispense.createForPaidOrder(order);
                 return Outcome.SUCCESS_APPLIED;
@@ -117,17 +123,23 @@ public class PaymentConfirmationService {
             case CANCELLED -> {
                 // No re-reservation and no automatic refund: the payment is recorded and a human decides.
                 anomaly(PaymentAnomalyRecorder.LATE, payment, order, paymentBefore, orderBefore, event);
+                changed(RealtimeTopic.REFUND, order.getId(), order);
                 // Issue #106: money for a cancelled order is a refund candidate (LATE_PAYMENT): REFUND_CANDIDATE after the commit.
                 events.publishEvent(new com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent(order.getId()));
                 return Outcome.ANOMALY;
             }
             default -> {
                 anomaly(PaymentAnomalyRecorder.DUPLICATE, payment, order, paymentBefore, orderBefore, event);
+                changed(RealtimeTopic.REFUND, order.getId(), order);
                 // Issue #106: a second payment of a paid order is a refund candidate (DUPLICATE_PAYMENT).
                 events.publishEvent(new com.fruitmachine.backend.payment.refund.event.RefundCandidateCheckEvent(order.getId()));
                 return Outcome.ANOMALY;
             }
         }
+    }
+
+    private void changed(RealtimeTopic topic, java.util.UUID id, Order order) {
+        events.publishEvent(DataChangedEvent.of(topic, id, order.getMachine().getId()));
     }
 
     private void anomaly(String action, Payment payment, Order order, PaymentStatus paymentBefore, OrderStatus orderBefore,

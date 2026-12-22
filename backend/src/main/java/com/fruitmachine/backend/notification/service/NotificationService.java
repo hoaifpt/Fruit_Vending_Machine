@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.notification.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.alert.entity.Alert;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.alert.enums.AlertType;
@@ -50,6 +51,7 @@ public class NotificationService {
     private final WorkOrderRepository workOrders;
     private final Clock clock;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /**
      * A new alert, called after it committed: to the ALERT_NOTIFY holders and, when it is CRITICAL, to the assignee of every IN_PROGRESS
@@ -150,13 +152,18 @@ public class NotificationService {
         UUID user = currentUser();
         int marked = notifications.markRead(id, user, now());
         if (marked == 0 && !notifications.existsOwn(id, user)) throw new ResourceNotFoundException("Notification not found");
+        // Issue #183: the other tabs of the same user.
+        if (marked > 0) events.publishEvent(DataChangedEvent.notification(id, java.util.Set.of(user)));
         return new MarkedReadResponse(marked);
     }
 
     @Transactional
     @PreAuthorize(Permissions.IS_USER)
     public MarkedReadResponse markAllRead() {
-        return new MarkedReadResponse(notifications.markAllRead(currentUser(), now()));
+        UUID user = currentUser();
+        int marked = notifications.markAllRead(user, now());
+        if (marked > 0) events.publishEvent(DataChangedEvent.notification(null, java.util.Set.of(user)));
+        return new MarkedReadResponse(marked);
     }
 
     private static NotificationResponse toResponse(Notification n, boolean manager, NotificationResponse.LinkedWorkOrder order) {

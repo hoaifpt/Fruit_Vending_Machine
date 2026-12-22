@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.order.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -80,6 +82,7 @@ public class OrderService {
     /** Issue #136 (X4): Staff reads only the jammed orders of the machines of their open work orders. */
     private final com.fruitmachine.backend.workorder.service.MachineScope scope;
     private final com.fruitmachine.backend.machine.service.MachineSaleGate saleGate;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     /**
      * Reserves exactly one bowl atomically: the head (next bowl to dispense) of a sellable slot. Lock order: Product
@@ -141,6 +144,7 @@ public class OrderService {
         order.getItems().add(item);
         reservations.reserve(order, item, bowl, now);
         orders.flush();
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, order.getId(), machine.getId()));
         return mapper.kiosk(order, null);
     }
 

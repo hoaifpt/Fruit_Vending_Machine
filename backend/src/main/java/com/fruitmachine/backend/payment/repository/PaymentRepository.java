@@ -62,6 +62,9 @@ public interface PaymentRepository extends JpaRepository<Payment, UUID>, JpaSpec
     @Query("select p.order.id from Payment p where p.id = :id")
     Optional<UUID> findOrderIdById(@Param("id") UUID id);
 
+    /** Issue #183: more than one = the order has a duplicate payment. */
+    long countByOrderIdAndStatusIn(UUID orderId, java.util.Collection<PaymentStatus> statuses);
+
     boolean existsByRefundTransferRef(String refundTransferRef);
 
     /** Refunded payments of an order with the refunding administrator (order detail). */

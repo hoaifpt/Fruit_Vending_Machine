@@ -439,6 +439,8 @@ các biến cũ (`DB_PASSWORD`, `JWT_SECRET`, payOS / MOCK, MQTT…), backend nh
 | `REPORT_IP_HASH_SECRET` | #74 | **bắt buộc**, chuỗi ngẫu nhiên; trống → secret đổi mỗi lần khởi động |
 | `REPORT_BANK_ENCRYPTION_KEY` | #114 | **bắt buộc**, base64 của 32 byte ngẫu nhiên; thiếu thì `docker compose` dừng và backend không khởi động. Giữ bản sao: đổi hoặc mất key thì không đọc lại được tài khoản đã lưu |
 | `REPORT_TRUSTED_PROXIES` | #74 | mặc định `172.30.0.10` = địa chỉ cố định của Caddy trong network `backend`; giới hạn tốc độ tính theo IP khách thật |
+| `REALTIME_ENABLED` | #183 | kênh realtime (WebSocket) `/ws/v1/realtime`, mặc định `false` = không có endpoint, web tiếp tục polling. Xem [api-contract/realtime.md](api-contract/realtime.md) |
+| `REALTIME_ALLOWED_ORIGINS` | #183 | origin chính xác của web app, vd `https://<web-domain>`; bật realtime mà để trống hoặc `*` thì backend không khởi động |
 | `KIOSK_PAIRING_SECRET` | #78 | **bắt buộc**, chuỗi ngẫu nhiên; trống → mã ghép mất hiệu lực khi khởi động lại |
 | `REPORT_RATE_*`, `KIOSK_RATE_*`, `KIOSK_PAIRING_*`, `ORDER_MAX_OPEN_PER_MACHINE` | #74, #78 | giới hạn tốc độ / số đơn mở; mặc định như `application.yaml` |
 
