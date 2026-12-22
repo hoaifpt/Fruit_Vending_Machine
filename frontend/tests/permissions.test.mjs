@@ -6,21 +6,53 @@ import { PERMISSIONS, ROLE_PERMISSIONS, can, permissionsOf, rolesWith } from '..
 import { NAV, canOpen, homeFor, matchRoute, navFor } from '../src/admin/routes.ts'
 
 const ADMIN_ONLY_ACTIONS = ['USER_READ', 'USER_WRITE', 'PERMISSION_MANAGE', 'PRODUCT_WRITE', 'MACHINE_WRITE', 'KIOSK_CREDENTIAL_MANAGE', 'PAYMENT_READ', 'PAYMENT_WEBHOOK_LOG_READ', 'PAYMENT_REFUND', 'REFUND_READ', 'REPORT_SALES_READ', 'WORK_ORDER_MANAGE', 'INVENTORY_LOAD_DIRECT', 'KIOSK_PAIRING_MANAGE', 'WORK_ORDER_REVIEW']
-const STAFF_ACTIONS = ['PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ']
+const STAFF_ACTIONS = ['PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'INVENTORY_READ', 'ORDER_READ']
 
 const MIGRATIONS = 'backend/src/main/resources/db/migration/'
+const ADMIN_ROLE_ID = '10000000-0000-0000-0000-000000000001'
 const STAFF_ROLE_ID = '10000000-0000-0000-0000-000000000002'
 
-/** Codes and STAFF grants of every backend migration (V13, V16–V25); null when the backend is not in the working tree. */
+/** SQL statements without comments; a semicolon inside a quoted text does not end one. */
+function statements(sql) {
+  return (sql.replaceAll(/'(?:[^']|'')*'|--[^\n]*/g, part => (part.startsWith('--') ? '' : part)).match(/(?:'(?:[^']|'')*'|[^';])+/g) ?? [])
+    .map(statement => statement.trim()).filter(Boolean)
+}
+
+/**
+ * Codes and role grants after every backend migration, replayed in version order: grants and revocations (V30, V34, V42, V43, V47).
+ * A statement on role_permissions this does not understand fails the test. Null when the backend is not in the working tree.
+ */
 function backendSeed() {
   if (!MONOREPO_ROOT) return null
   const dir = `${MONOREPO_ROOT}/${MIGRATIONS}`
   if (!existsSync(dir)) return null
-  const sql = readdirSync(dir).filter(name => /^V\d+__.*\.sql$/.test(name)).map(name => readFileSync(dir + name, 'utf8')).join('\n')
-  const byId = new Map([...sql.matchAll(/'(2000[0-9-]+)',\s*'([A-Z_]+)'/g)].map(match => [match[1], match[2]]))
-  const staff = new Set(sql.match(/WHERE code IN \(([^)]*)\)/)[1].match(/[A-Z_]+/g))
-  for (const match of sql.matchAll(new RegExp(`'${STAFF_ROLE_ID}',\\s*'(2000[0-9-]+)'`, 'g'))) staff.add(byId.get(match[1]))
-  return { codes: [...byId.values()], staff: [...staff] }
+  const version = name => Number(name.match(/^V(\d+)__/)[1])
+  const files = readdirSync(dir).filter(name => /^V\d+__.*\.sql$/.test(name)).sort((a, b) => version(a) - version(b))
+  const byId = new Map()
+  const granted = { [ADMIN_ROLE_ID]: new Set(), [STAFF_ROLE_ID]: new Set() }
+  for (const file of files) {
+    for (const statement of statements(readFileSync(dir + file, 'utf8'))) {
+      if (/^INSERT INTO permissions\b/i.test(statement)) {
+        for (const [, id, code] of statement.matchAll(/'(2000[0-9-]+)',\s*'([A-Z_]+)'/g)) byId.set(id, code)
+        continue
+      }
+      const change = statement.match(/^(INSERT INTO|DELETE FROM) role_permissions\b/i)
+      if (!change) continue
+      const inserts = change[1].toUpperCase() === 'INSERT INTO'
+      const pairs = [...statement.matchAll(/\(\s*'(1000[0-9-]+)',\s*'(2000[0-9-]+)'\s*\)/g)]
+      if (inserts && pairs.length) {
+        for (const [, role, id] of pairs) granted[role].add(byId.get(id))
+        continue
+      }
+      // One role, and the codes named by IN (...) or = '...'; an INSERT ... SELECT without codes grants every permission.
+      const roles = [...new Set(statement.match(/1000[0-9-]{32}/g))]
+      const named = statement.match(/\bcode\s*(?:IN\s*\(([^)]*)\)|=\s*('[A-Z_]+'))/i)
+      const codes = named ? (named[1] ?? named[2]).match(/[A-Z_]+/g) : inserts ? [...byId.values()] : null
+      assert.ok(roles.length === 1 && granted[roles[0]] && codes, `${file}: unknown role_permissions statement: ${statement.slice(0, 120)}`)
+      for (const code of codes) if (inserts) granted[roles[0]].add(code); else granted[roles[0]].delete(code)
+    }
+  }
+  return { codes: [...byId.values()], admin: [...granted[ADMIN_ROLE_ID]], staff: [...granted[STAFF_ROLE_ID]] }
 }
 
 test('the codes are the UPPER_SNAKE permission codes of the backend migrations, STAFF grants included', () => {
@@ -31,6 +63,7 @@ test('the codes are the UPPER_SNAKE permission codes of the backend migrations, 
   if (seed) {
     assert.deepEqual([...PERMISSIONS].sort(), [...seed.codes].sort())
     assert.deepEqual([...ROLE_PERMISSIONS.STAFF].sort(), [...seed.staff].sort())
+    assert.deepEqual([...ROLE_PERMISSIONS.ADMIN].sort(), [...seed.admin].sort())
   }
 })
 test('STAFF holds none of the ADMIN-only actions; ADMIN holds them all', () => {

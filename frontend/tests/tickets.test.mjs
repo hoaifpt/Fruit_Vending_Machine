@@ -51,8 +51,11 @@ const order = (status, fields = {}) => ({ id: 'w', type: 'MAINTENANCE', status, 
 
 test('statuses are WorkOrderStatus of api.yaml (DONE), in lifecycle order, and the ticket domain of status.ts', NEEDS_CONTRACT, () => {
   assert.deepEqual([...TICKET_STATUSES], ['OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'DONE', 'CANCELLED'])
-  assert.deepEqual(Object.keys(STATUS_CATALOG.ticket), [...TICKET_STATUSES])
-  assert.match(yaml, /- "OPEN"\n\s+- "ASSIGNED"\n\s+- "IN_PROGRESS"\n\s+- "PENDING_REVIEW"\n\s+- "DONE"\n\s+- "CANCELLED"/)
+  // Every status the contract can return has a badge; PENDING_REVIEW (old rows, no review step since #109) is never offered as a filter.
+  const contract = yaml.match(/"enum":\n(\s+- "OPEN"\n\s+- "ASSIGNED"\n(?:\s+- "[A-Z_]+"\n)+)/)?.[1].match(/[A-Z_]+/g)
+  assert.deepEqual(contract, ['OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'PENDING_REVIEW', 'DONE', 'CANCELLED'])
+  assert.deepEqual(Object.keys(STATUS_CATALOG.ticket).sort(), [...contract].sort())
+  assert.deepEqual([...TICKET_STATUSES], contract.filter(status => status !== 'PENDING_REVIEW'))
   assert.deepEqual([...TICKET_TYPES], ['RESTOCK', 'MAINTENANCE', 'INCIDENT'])
   for (const path of ['/work-orders', '/work-orders/me', '/work-orders/{id}/assign', '/work-orders/{id}/unassign']) assert.ok(yaml.includes(`"/api/v1${path}":`), path)
 })

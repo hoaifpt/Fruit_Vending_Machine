@@ -177,7 +177,8 @@ export const EVENT_TYPES = [
   ...GATE_COMMANDS.flatMap(command => GATE_PHASES.map(phase => `MAINTENANCE_${command}_${phase}`)),
   'STATUS_ONLINE', 'STATUS_OFFLINE',
   'BACKEND_DISPENSE_FAILED', 'BACKEND_DISPENSE_LATE_SUCCESS', 'BACKEND_DISPENSE_MULTIPLE_BOWLS', 'BACKEND_MAINTENANCE_ENTERED', 'BACKEND_REBOOT_DETECTED',
-  'BACKEND_COLUMN_OPEN_AT_BOOT',
+  'BACKEND_COLUMN_OPEN_AT_BOOT', // until #118; since then BACKEND_GATES_CHANGED_AT_BOOT
+  'BACKEND_GATES_CHANGED_AT_BOOT',
 ] as const
 export const EVENT_LABELS: Readonly<Record<string, string>> = {
   FAULT: 'Lỗi phần cứng (FAULT)',
@@ -210,6 +211,7 @@ export const EVENT_LABELS: Readonly<Record<string, string>> = {
   BACKEND_MAINTENANCE_ENTERED: 'Hệ thống chuyển máy sang bảo trì',
   BACKEND_REBOOT_DETECTED: 'Hệ thống phát hiện máy khởi động lại',
   BACKEND_COLUMN_OPEN_AT_BOOT: 'Hệ thống ghi cột đang mở khi máy khởi động',
+  BACKEND_GATES_CHANGED_AT_BOOT: 'Hệ thống cập nhật trạng thái cửa khi máy khởi động',
 }
 /** #91: the firmware refuses everything but CLOSE_COLUMN and RESET while a column is open. */
 const columnOpenReason = (reason: string | null) => reason === 'COLUMN_OPEN' ? ' vì một cột đang mở để xả (chỉ đóng cột hoặc RESET được)' : reason ? `, lý do ${reason}` : ''
@@ -383,6 +385,16 @@ export function eventView(event: Pick<MachineEvent, 'eventType' | 'payload'>): E
       const count = numberField(payload, 'bowlCount')
       const column = payloadField(payload, 'columnCode')
       return view('normal', `Cửa dưới${column ? ` cột ${column}` : ''} đã đóng${count !== null ? `, công tắc đếm ${count} hộp rơi ra` : ''}${of}.`)
+    }
+    case 'BACKEND_GATES_CHANGED_AT_BOOT': {
+      // #118: BOOT listed other gates than the backend had; the payload holds the state taken over from the machine.
+      const slot = payloadField(payload, 'slotCode')
+      const flags = (payload ?? {}) as { lowerOpen?: unknown; upperOpen?: unknown }
+      const open = [flags.lowerOpen === true ? 'cửa dưới' : '', flags.upperOpen === true ? 'cửa trên' : ''].filter(Boolean)
+      const column = `cột${slot ? ` ${slot}` : ''}`
+      return open.length
+        ? view('warning', `Máy khởi động lại và báo ${column} đang mở ${open.join(' và ')}. Kiểm tra tại máy rồi đóng cửa ở phiếu đang làm.`)
+        : view('normal', `Máy khởi động lại và báo hai cửa của ${column} đang đóng.`)
     }
     case 'BACKEND_COLUMN_OPEN_AT_BOOT': {
       const slot = payloadField(payload, 'slotCode') ?? payloadField(payload, 'columnCode')

@@ -54,22 +54,25 @@ async function toMaintenance(state, machineId = MACHINE_1) {
 
 // ---- contract and vocabulary
 
-test('contract: six operations (CLOSE_COLUMN of #91), seven statuses, column POST + RESET + reconcile paths, permissions, no delete', NEEDS_CONTRACT, () => {
+test('contract: every operation of api.yaml has its text, the pre-#118 ones stay for the history, seven statuses, column POST + RESET + reconcile paths, permissions, no delete', NEEDS_CONTRACT, () => {
   assert.deepEqual([...MAINTENANCE_OPERATIONS].sort(), ['CLOSE_COLUMN', 'CLOSE_REFILL', 'EMPTY_COLUMN', 'OPEN_REFILL', 'REMOVE_ITEM', 'RESET'])
   assert.deepEqual([...COLUMN_OPERATIONS], ['OPEN_REFILL', 'CLOSE_REFILL', 'REMOVE_ITEM', 'EMPTY_COLUMN', 'CLOSE_COLUMN'])
   assert.deepEqual(Object.keys(STATUS_CATALOG.maintenanceCommand), ['PENDING', 'SENT', 'ACCEPTED', 'COMPLETED', 'FAILED', 'NEEDS_RECONCILIATION', 'RECONCILED'])
   assert.deepEqual([...REASONS], ['EXPIRED', 'DAMAGED', 'DISPENSE_FAILED', 'RESTOCK', 'INSPECTION', 'OTHER'])
   for (const path of ['/machines/{machineId}/slots/{slotId}/maintenance-commands', '/machines/{machineId}/reset', '/maintenance-commands', '/maintenance-commands/{id}/reconcile']) assert.ok(yaml.includes(`"/api/v1${path}":`), path)
   assert.ok(yaml.includes('Idempotency-Key'))
-  for (const type of MAINTENANCE_OPERATIONS) assert.ok(COMMAND_INFO[type].label && COMMAND_INFO[type].does.length > 40, type)
+  // The operations the backend knows (MaintenanceOperation of api.yaml); those above are the names from before #118.
+  const operations = yaml.match(/"enum":\n((?:\s+- "[A-Z_]+"\n)*\s+- "OPEN_UPPER"\n(?:\s+- "[A-Z_]+"\n)*\s+- "REMOVE_ITEM"\n)/)?.[1].match(/[A-Z_]+/g)
+  assert.deepEqual(operations, ['OPEN_LOWER', 'CLOSE_LOWER', 'OPEN_UPPER', 'CLOSE_UPPER', 'OPEN_ALL', 'CLOSE_ALL', 'FEED_ONE', 'RESET', 'REMOVE_ITEM'])
+  for (const type of new Set([...operations, ...MAINTENANCE_OPERATIONS])) assert.ok(COMMAND_INFO[type].label && COMMAND_INFO[type].does.length > 40, type)
   // #91: EMPTY_COLUMN only opens the column; CLOSE_COLUMN takes the bowls out.
   assert.equal(COMMAND_INFO.EMPTY_COLUMN.danger, false)
   assert.equal(COMMAND_INFO.CLOSE_COLUMN.danger, true)
   assert.equal(COMMAND_INFO.OPEN_REFILL.confirm, false)
   for (const code of ['MAINTENANCE_COMMAND_EXECUTE', 'MAINTENANCE_COMMAND_READ']) assert.ok(ROLE_PERMISSIONS.STAFF.includes(code), code)
   assert.ok(!ROLE_PERMISSIONS.STAFF.includes('MACHINE_RESET') && ROLE_PERMISSIONS.ADMIN.includes('MACHINE_RESET'))
-  // #89: ADMIN never operates columns.
-  for (const code of ['MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']) assert.ok(!ROLE_PERMISSIONS.ADMIN.includes(code), code)
+  // #104 (V34) replaced #89: ADMIN holds every permission, column work included.
+  for (const code of ['MAINTENANCE_COMMAND_EXECUTE', 'INVENTORY_REMOVE_EXECUTE']) assert.ok(ROLE_PERMISSIONS.ADMIN.includes(code), code)
   assert.equal(groupOf(`/machines/${MACHINE_1}/slots/${M1_A1}/maintenance-commands`), 'maintenance-commands')
   assert.equal(groupOf(`/machines/${MACHINE_1}/reset`), 'maintenance-commands')
   assert.equal(groupOf('/maintenance-commands'), 'maintenance-commands')

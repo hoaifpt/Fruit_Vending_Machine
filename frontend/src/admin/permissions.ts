@@ -48,7 +48,7 @@ export const ROLES: readonly Role[] = ['ADMIN', 'STAFF']
 export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   ADMIN: PERMISSIONS,
   STAFF: [
-    'PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'INVENTORY_READ', 'INVENTORY_WRITE', 'ORDER_READ', // V13
+    'PRODUCT_READ', 'MACHINE_READ', 'BATCH_READ', 'INVENTORY_READ', 'ORDER_READ', // V13 (INVENTORY_WRITE revoked by V47: Staff only reads stock)
     'PRICING_READ', // V18
     'MAINTENANCE_COMMAND_READ', 'MAINTENANCE_COMMAND_EXECUTE', // V19
     'WORK_ORDER_READ_ASSIGNED', 'WORK_ORDER_EXECUTE', // V20
@@ -56,7 +56,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'MAINTENANCE_PLAN_READ', // V22
     // Đợt 4: dropped ALERT_READ/ALERT_MANAGE (V17), CUSTOMER_REPORT_READ (V24), DASHBOARD_READ (V25) and
     // INVENTORY_REMOVE_EXECUTE (V30) and BATCH_CREATE (V13): alerts, customer reports and the overview and receiving batches are the Admin's coordination, and bowls
-    // only come out with the gate buttons of a work order. The backend must take them off the STAFF role too.
+    // only come out with the gate buttons of a work order. The backend took them off the STAFF role in V42 and V43.
   ],
 }
 const KNOWN: readonly string[] = PERMISSIONS

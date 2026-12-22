@@ -4,8 +4,9 @@
 // GET /machines/{id}/telemetry(/latest), GET /machines/{id}/events.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
+import { globSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { MONOREPO_ROOT, needsMonorepo, readMonorepoFile, webFile } from './monorepo.mjs'
 import { ApiError, configureClient, noteServerTime, serverClockOffset, serverNow } from '../src/api/client.ts'
 import { authApi, machinesApi, telemetryApi } from '../src/api/resources.ts'
 import { createMockFetcher, groupOf, parseSelection } from '../src/api/mock/fetcher.ts'
@@ -21,6 +22,7 @@ import {
 } from '../src/admin/telemetry.ts'
 import { STATUS_CATALOG } from '../src/lib/status.ts'
 
+const BACKEND_JAVA = 'backend/src/main/java/com/fruitmachine/backend'
 const T0 = Date.parse('2026-11-30T06:00:00Z') // 13:00 in Vietnam
 const ago = seconds => new Date(T0 - seconds * 1000).toISOString()
 const MACHINE_1 = '20000000-0000-0000-0000-000000000001'
@@ -232,6 +234,11 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   const odd = eventView({ eventType: 'VENDOR_THING', payload: {} })
   assert.deepEqual([odd.label, odd.tone, odd.details], ['VENDOR_THING', 'normal', ''])
   for (const type of EVENT_TYPES) assert.ok(EVENT_LABELS[type], type)
+  // #118: the gates the machine reported at BOOT, taken over by the backend.
+  const boot = eventView({ eventType: 'BACKEND_GATES_CHANGED_AT_BOOT', payload: { slotCode: 'A', before: 'A (closed)', after: 'A (lower, upper)', lowerOpen: true, upperOpen: true } })
+  assert.deepEqual([boot.label, boot.tone], ['Hệ thống cập nhật trạng thái cửa khi máy khởi động', 'warning'])
+  assert.match(boot.summary, /báo cột A đang mở cửa dưới và cửa trên\./)
+  assert.match(eventView({ eventType: 'BACKEND_GATES_CHANGED_AT_BOOT', payload: { slotCode: 'B', lowerOpen: false, upperOpen: false } }).summary, /hai cửa của cột B đang đóng/)
   // #174: one command per servo, labelled by the servo it moves.
   assert.equal(eventView({ eventType: 'MAINTENANCE_OPEN_UPPER_COMPLETED', payload: { details: { commandId: 'MC-1-1' } } }).label, 'Cửa trên đã mở')
   assert.equal(eventView({ eventType: 'MAINTENANCE_OPEN_LOWER_ACCEPTED', payload: {} }).label, 'Máy nhận lệnh mở cửa dưới')
@@ -246,15 +253,21 @@ test('events: FAULT stands out with its code; refusals, backend decisions and un
   assert.equal(payloadText({}), '')
 })
 
-test('event vocabulary: firmware events, status messages and the backend decisions of docs/machine-event-logging.md', needsMonorepo('firmware/src/main.cpp', 'docs/machine-event-logging.md'), () => {
+test('event vocabulary: firmware events, gate commands, status messages and the backend decisions of its sources', needsMonorepo('firmware/src/main.cpp', BACKEND_JAVA), () => {
   const main = readMonorepoFile('firmware/src/main.cpp')
   const published = [...main.matchAll(/publishEvent\("([A-Z_]+)"/g)].map(match => match[1])
   assert.ok(published.length >= 4)
   for (const type of published) assert.ok(EVENT_TYPES.includes(type), type)
-  const doc = readMonorepoFile('docs/machine-event-logging.md')
-  const backend = [...new Set([...doc.matchAll(/`(BACKEND_[A-Z_]+|STATUS_(?:ONLINE|OFFLINE))`/g)].map(match => match[1]))]
-  assert.ok(backend.length >= 7)
+  // docs/machine-event-logging.md was removed: the names come from the Java sources that record them.
+  const java = globSync('**/*.java', { cwd: join(MONOREPO_ROOT, BACKEND_JAVA) }).map(file => readFileSync(join(MONOREPO_ROOT, BACKEND_JAVA, file), 'utf8')).join('\n')
+  const backend = [...new Set([...java.matchAll(/"(BACKEND_[A-Z_]+|STATUS_(?:ONLINE|OFFLINE))"/g)].map(match => match[1]))]
+  assert.ok(backend.length >= 8, backend.join())
   for (const type of backend) assert.ok(EVENT_TYPES.includes(type), type)
+  // #174: the firmware builds these names at run time; the gate commands are the constants of the MQTT contract.
+  const types = readMonorepoFile(`${BACKEND_JAVA}/mqtt/contract/MachineCommandType.java`)
+  const gates = [...types.matchAll(/String (MAINTENANCE_(?:OPEN|CLOSE)_[A-Z]+) =/g)].map(match => match[1])
+  assert.deepEqual(gates.sort(), ['MAINTENANCE_CLOSE_LOWER', 'MAINTENANCE_CLOSE_UPPER', 'MAINTENANCE_OPEN_LOWER', 'MAINTENANCE_OPEN_UPPER'])
+  for (const type of gates) for (const phase of ['ACCEPTED', 'REJECTED', 'COMPLETED', 'ABORTED']) assert.ok(EVENT_TYPES.includes(`${type}_${phase}`), `${type}_${phase}`)
 })
 
 test('active fault: the newest FAULT unless a FAULT_CLEARED came after it', () => {

@@ -25,9 +25,9 @@ const M2 = '20000000-0000-0000-0000-000000000002'
 
 test('ĐX-1: ADMIN holds every permission (field work included); STAFF works on site', () => {
   for (const code of PERMISSIONS) assert.equal(can(['ADMIN'], code), true, code)
-  for (const code of ['WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'INVENTORY_WRITE', 'MAINTENANCE_COMMAND_EXECUTE']) assert.equal(can(['STAFF'], code), true, code)
+  for (const code of ['WORK_ORDER_EXECUTE', 'RESTOCK_EXECUTE', 'MAINTENANCE_COMMAND_EXECUTE']) assert.equal(can(['STAFF'], code), true, code)
   // Đợt 4: coordination is the Admin's; bowls only come out through the gate buttons of a work order.
-  for (const code of ['ALERT_READ', 'ALERT_MANAGE', 'CUSTOMER_REPORT_READ', 'DASHBOARD_READ', 'INVENTORY_REMOVE_EXECUTE']) assert.equal(can(['STAFF'], code), false, code)
+  for (const code of ['ALERT_READ', 'ALERT_MANAGE', 'CUSTOMER_REPORT_READ', 'DASHBOARD_READ', 'INVENTORY_REMOVE_EXECUTE', 'INVENTORY_WRITE']) assert.equal(can(['STAFF'], code), false, code)
   assert.equal(worksOnSite(['STAFF']), true)
   assert.equal(worksOnSite(['ADMIN']), false, 'an ADMIN sees every work order, so they start on the overview')
   assert.equal(worksOnSite({ roles: ['STAFF'], permissions: ['MACHINE_READ'] }), false)
