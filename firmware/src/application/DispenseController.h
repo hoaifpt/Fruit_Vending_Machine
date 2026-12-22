@@ -19,7 +19,6 @@ public:
         DispenseOutcome outcome;
         bool maintenance = false;
         MaintenanceOperation operation = MaintenanceOperation::OPEN_LOWER;
-        Gate gate = Gate::LOWER;
         char columnCode = '\0';
     };
 
@@ -33,7 +32,7 @@ public:
     // Starts a gate command for one servo. gateOpen is the remembered state of that gate: a gate already where the command leaves it
     // does not move (a continuous-rotation servo turned further would pass its stop); such a command finishes at once (its result is
     // ready on the next takeResult()).
-    bool startMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate, bool gateOpen);
+    bool startMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation, bool gateOpen);
     // Stops every servo. A command in progress ends ABORTED and the controller enters FAULT.
     void abort();
     // Enters a safe FAULT after a physical validation failure (for example zero or multiple dropped bowls).
@@ -58,11 +57,10 @@ public:
     MaintenanceOperation maintenanceOperation() const { return operation; }
 
     static const char *operationName(MaintenanceOperation operation);
-    // "OPEN_LOWER" / "CLOSE_LOWER" (the MQTT type without MAINTENANCE_); false for anything else.
+    // "OPEN_LOWER", "CLOSE_LOWER", "OPEN_UPPER", "CLOSE_UPPER" (the MQTT type without MAINTENANCE_); false for anything else.
     static bool operationFromName(const char *name, MaintenanceOperation &out);
-    static const char *gateName(Gate gate) { return gate == Gate::UPPER ? "UPPER" : "LOWER"; }
-    // "LOWER" / "UPPER"; false for anything else.
-    static bool gateFromName(const char *name, Gate &out);
+    static bool opens(MaintenanceOperation op) { return op == MaintenanceOperation::OPEN_LOWER || op == MaintenanceOperation::OPEN_UPPER; }
+    static bool lowerGate(MaintenanceOperation op) { return op == MaintenanceOperation::OPEN_LOWER || op == MaintenanceOperation::CLOSE_LOWER; }
 
 private:
     struct Step
@@ -83,7 +81,6 @@ private:
     char commandId[COMMAND_ID_SIZE] = {};
     char column = '\0';
     MaintenanceOperation operation = MaintenanceOperation::OPEN_LOWER;
-    Gate gate = Gate::LOWER;
     bool resultReady = false;
     bool faultAfterTest = false;
     Result result = {};

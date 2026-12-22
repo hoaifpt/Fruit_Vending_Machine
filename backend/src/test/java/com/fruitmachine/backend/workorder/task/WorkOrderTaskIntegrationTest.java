@@ -44,7 +44,7 @@ class WorkOrderTaskIntegrationTest extends AbstractWebhookIntegrationTest {
         }
 
         @Override
-        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
+        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
             if (connected) sent.add(commandType + " " + commandCode + " " + columnCode);
             return connected;
         }

@@ -191,7 +191,7 @@ SerialCommandService::Reply SerialCommandService::requestDispense(const char *co
 }
 
 SerialCommandService::Reply SerialCommandService::requestMaintenance(const char *commandId, char columnCode,
-                                                                      MaintenanceOperation operation, Gate gate)
+                                                                      MaintenanceOperation operation)
 {
     if (commandId == nullptr || !validCommandId(commandId) || (columnCode != 'A' && columnCode != 'B'))
     {
@@ -211,8 +211,8 @@ SerialCommandService::Reply SerialCommandService::requestMaintenance(const char 
     {
         return Reply::BUSY;
     }
-    const bool lower = gate == Gate::LOWER;
-    const bool open = operation == MaintenanceOperation::OPEN_LOWER;
+    const bool lower = DispenseController::lowerGate(operation);
+    const bool open = DispenseController::opens(operation);
     const bool wasOpen = log.journal.gateOpen(columnCode, lower);
     // Stored before the servo moves. A gate that starts opening counts as open from now on, so a reboot in the middle reports it in
     // BOOT openGates and the backend never sells from a column that may be open; it counts as closed only once its close COMPLETED.
@@ -223,17 +223,17 @@ SerialCommandService::Reply SerialCommandService::requestMaintenance(const char 
         log.journal.setGate(columnCode, lower, true);
     }
     log.commit();
-    if (!dispenser.startMaintenance(commandId, columnCode, operation, gate, wasOpen))
+    if (!dispenser.startMaintenance(commandId, columnCode, operation, wasOpen))
     {
         log.journal.forget(commandId, columnCode, name);
         log.journal.setOpenGates(gatesBefore);
         log.commit();
         return Reply::BUSY;
     }
-    Logger::info("Gate command %s %s (column %c, gate %s) started", name, commandId, columnCode, DispenseController::gateName(gate));
+    Logger::info("Gate command %s %s (column %c) started", name, commandId, columnCode);
     if (startHandler != nullptr)
     {
-        startHandler(columnCode, operation, gate);
+        startHandler(columnCode, operation);
     }
     return Reply::STARTED;
 }
@@ -243,29 +243,22 @@ void SerialCommandService::handleColumnCommand(const char *command, char *argume
     MaintenanceOperation operation;
     columnOperation(command, operation);
     char *column = arguments == nullptr ? nullptr : strtok(arguments, " \t");
-    char *gateText = strtok(nullptr, " \t");
-    Gate gate = Gate::LOWER;
-    if (gateText != nullptr)
+    if (column == nullptr || strtok(nullptr, " \t") != nullptr || column[1] != '\0')
     {
-        for (char *p = gateText; *p; p++) *p = static_cast<char>(toupper(static_cast<unsigned char>(*p)));
-    }
-    if (column == nullptr || strtok(nullptr, " \t") != nullptr || column[1] != '\0' ||
-        (gateText != nullptr && !DispenseController::gateFromName(gateText, gate)))
-    {
-        Serial.printf("ERR USAGE %s <A|B> [LOWER|UPPER]\n", command);
+        Serial.printf("ERR USAGE %s <A|B>\n", command);
         return;
     }
     const char columnCode = static_cast<char>(toupper(static_cast<unsigned char>(column[0])));
     char commandId[24];
     snprintf(commandId, sizeof(commandId), "SER-%08lX", static_cast<unsigned long>(esp_random()));
     const char *name = DispenseController::operationName(operation);
-    switch (requestMaintenance(commandId, columnCode, operation, gate))
+    switch (requestMaintenance(commandId, columnCode, operation))
     {
     case Reply::STARTED:
-        Serial.printf("ACCEPTED %s %c %s %s\n", commandId, columnCode, name, DispenseController::gateName(gate));
+        Serial.printf("ACCEPTED %s %c %s\n", commandId, columnCode, name);
         break;
     case Reply::INVALID:
-        Serial.printf("ERR USAGE %s <A|B> [LOWER|UPPER]\n", command);
+        Serial.printf("ERR USAGE %s <A|B>\n", command);
         break;
     default:
         Serial.printf("REJECTED %s %c %s\n", commandId, columnCode,
@@ -390,9 +383,9 @@ void SerialCommandService::reportResult(const DispenseController::Result &result
         log.journal.finish(result.commandId, result.columnCode, DispenseController::operationName(result.operation), ok,
                            ok ? "" : "MANUAL_STOP", bowlCount);
         // Only a finished close shuts a gate in the memory; an aborted command leaves it counted as open (BOOT openGates).
-        if (ok && result.operation == MaintenanceOperation::CLOSE_LOWER)
+        if (ok && !DispenseController::opens(result.operation))
         {
-            log.journal.setGate(result.columnCode, result.gate == Gate::LOWER, false);
+            log.journal.setGate(result.columnCode, DispenseController::lowerGate(result.operation), false);
         }
         log.commit();
     }

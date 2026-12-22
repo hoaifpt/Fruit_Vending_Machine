@@ -502,7 +502,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
                 }
 
                 @Override
-                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
+                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
                     return true;
                 }
             };

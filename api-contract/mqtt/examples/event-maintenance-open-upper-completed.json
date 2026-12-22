@@ -3,12 +3,11 @@
   "messageId": "a1b2c3d4-34",
   "machineCode": "FV-DEV-001",
   "payload": {
-    "eventType": "MAINTENANCE_OPEN_LOWER_COMPLETED",
+    "eventType": "MAINTENANCE_OPEN_UPPER_COMPLETED",
     "details": {
       "commandId": "MC-5d1e2f3a4b5c6d7e8f9a0b1c2d3e4f50-1",
       "columnCode": "A",
-      "operation": "OPEN_LOWER",
-      "gate": "UPPER"
+      "operation": "OPEN_UPPER"
     }
   }
 }

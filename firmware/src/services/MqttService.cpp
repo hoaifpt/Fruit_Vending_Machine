@@ -353,9 +353,6 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
              strncmp(type, "MAINTENANCE_", 12) == 0 && DispenseController::operationFromName(type + 12, operation) &&
              maintenanceHandler != nullptr)
     {
-        // Contract 1.12.0: payload.gate names the servo, LOWER when missing.
-        const char *gateText = doc["payload"]["gate"] | "LOWER";
-        Gate gate = Gate::LOWER;
         if (column[0] == '\0' || column[1] != '\0' || (column[0] != 'A' && column[0] != 'B'))
         {
             Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT maintenance command ignored: invalid columnCode '%s'", column);
@@ -363,14 +360,8 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
             publishRejected(*this, type, commandId, "INVALID_COLUMN");
             return;
         }
-        if (!DispenseController::gateFromName(gateText, gate))
-        {
-            Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT gate command ignored: invalid gate '%s'", gateText);
-            setLastError(ErrorCode::ERR_INVALID_COLUMN);
-            publishRejected(*this, type, commandId, "INVALID_COLUMN");
-            return;
-        }
-        maintenanceHandler(commandId, column[0], operation, gate);
+        // Contract 1.12.0 §3.2: MAINTENANCE_OPEN_LOWER, _CLOSE_LOWER (lower servo), _OPEN_UPPER, _CLOSE_UPPER (upper servo).
+        maintenanceHandler(commandId, column[0], operation);
     }
     else if (strcmp(type, "RESET") == 0 && resetHandler != nullptr)
     {

@@ -1,5 +1,5 @@
-"""Hardware test over USB Serial for firmware 0.5.0: the two gate commands (OPEN_LOWER / CLOSE_LOWER for the LOWER or UPPER servo),
-remembered gate state, sale lock, STOP / RESET.
+"""Hardware test over USB Serial for firmware 0.5.0: the gate commands (OPEN_LOWER / CLOSE_LOWER for the lower servo, OPEN_UPPER /
+CLOSE_UPPER for the upper one), remembered gate state, sale lock, STOP / RESET.
 
 Usage: python test/hw_serial_test.py COM5
 Take every bowl out of the columns first: the gates really move. Power the board from 12 V (J1). The test ends with a sale on
@@ -69,9 +69,9 @@ def gates():
     return ask("GATES", "GATES")
 
 
-def column(command, col, gate="LOWER", expect_done=True, timeout=4.0):
+def column(command, col, expect_done=True, timeout=4.0):
     """Runs a gate command for one servo; returns (first reply, DONE line or None)."""
-    first = ask(f"{command} {col} {gate}", ("ACCEPTED", "REJECTED", "ERR"))
+    first = ask(f"{command} {col}", ("ACCEPTED", "REJECTED", "ERR"))
     done = None
     if first and first.startswith("ACCEPTED") and expect_done:
         command_id = first.split()[1]
@@ -94,14 +94,14 @@ check("controller IDLE", ask("STATUS", "STATE") == "STATE IDLE")
 
 # Start from closed gates (a close of a closed gate does not move).
 for col in ("A", "B"):
-    for gate in ("UPPER", "LOWER"):
-        column("CLOSE_LOWER", col, gate)
+    for command in ("CLOSE_UPPER", "CLOSE_LOWER"):
+        column(command, col)
 check("all gates closed", gates() == "GATES A 0 0 B 0 0", gates() or "")
 
 # Lower gate held open, then closed.
 first, done = column("OPEN_LOWER", "A")
-check("OPEN_LOWER A LOWER completes", ok_done(first, done), f"{first} / {done}")
-check("reply names the gate", first is not None and first.endswith("OPEN_LOWER LOWER"), first or "")
+check("OPEN_LOWER A completes", ok_done(first, done), f"{first} / {done}")
+check("reply names the command", first is not None and first.endswith("OPEN_LOWER"), first or "")
 check("A lower stays open", gates() == "GATES A 1 0 B 0 0")
 first, done = column("OPEN_LOWER", "B")
 check("other column not locked", ok_done(first, done), f"{first} / {done}")
@@ -113,7 +113,7 @@ check("DISPENSE rejected while a gate is open", reply is not None and reply.star
 
 for col in ("A", "B"):
     first, done = column("CLOSE_LOWER", col)
-    check(f"CLOSE_LOWER {col} LOWER completes", ok_done(first, done), f"{first} / {done}")
+    check(f"CLOSE_LOWER {col} completes", ok_done(first, done), f"{first} / {done}")
 check("lower gates closed", gates() == "GATES A 0 0 B 0 0")
 
 # A close of a closed gate is accepted and moves nothing.
@@ -121,23 +121,23 @@ start = time.time()
 first, done = column("CLOSE_LOWER", "A")
 check("CLOSE_LOWER of a closed gate completes at once", ok_done(first, done) and time.time() - start < 1.0, f"{time.time() - start:.2f}s")
 
-# Upper gate: the same two commands with gate UPPER.
-first, done = column("OPEN_LOWER", "A", "UPPER")
-check("OPEN_LOWER A UPPER completes", ok_done(first, done), f"{first} / {done}")
+# Upper gate.
+first, done = column("OPEN_UPPER", "A")
+check("OPEN_UPPER A completes", ok_done(first, done), f"{first} / {done}")
 check("A upper stays open", gates() == "GATES A 0 1 B 0 0")
-first, done = column("CLOSE_LOWER", "A", "UPPER")
-check("CLOSE_LOWER A UPPER completes", ok_done(first, done), f"{first} / {done}")
+first, done = column("CLOSE_UPPER", "A")
+check("CLOSE_UPPER A completes", ok_done(first, done), f"{first} / {done}")
 
 # The backend's Open all / Close all, step by step.
-for step in (("OPEN_LOWER", "LOWER"), ("OPEN_LOWER", "UPPER")):
-    column(step[0], "A", step[1])
+for command in ("OPEN_LOWER", "OPEN_UPPER"):
+    column(command, "A")
 check("both A gates open", gates() == "GATES A 1 1 B 0 0")
-for step in (("CLOSE_LOWER", "UPPER"), ("CLOSE_LOWER", "LOWER")):
-    column(step[0], "A", step[1])
+for command in ("CLOSE_UPPER", "CLOSE_LOWER"):
+    column(command, "A")
 check("A closed again", gates() == "GATES A 0 0 B 0 0")
 
 # Busy, then STOP -> FAULT -> RESET.
-first, _ = column("OPEN_LOWER", "B", "UPPER", expect_done=False)
+first, _ = column("OPEN_UPPER", "B", expect_done=False)
 second, _ = column("OPEN_LOWER", "A", expect_done=False)
 check("second command while busy -> REJECTED BUSY", second is not None and second.endswith("BUSY"), second or "")
 send("STOP")
@@ -145,15 +145,15 @@ stopped = wait_for("DONE", 2)
 check("STOP aborts the running command", stopped is not None and stopped.endswith("ABORTED"), stopped or "")
 check("FAULT after STOP", ask("STATUS", "STATE") == "STATE FAULT")
 check("an aborted open leaves B upper counted open", gates() == "GATES A 0 0 B 0 1")
-first, _ = column("CLOSE_LOWER", "B", "UPPER", expect_done=False)
+first, _ = column("CLOSE_UPPER", "B", expect_done=False)
 check("FAULT rejects gate commands", first is not None and first.endswith("CONTROLLER_FAULT"), first or "")
 check("RESET clears FAULT", ask("RESET", ("RESET", "ERR")) == "RESET OK")
-first, done = column("CLOSE_LOWER", "B", "UPPER")
-check("CLOSE_LOWER B UPPER after RESET", ok_done(first, done), f"{first} / {done}")
+first, done = column("CLOSE_UPPER", "B")
+check("CLOSE_UPPER B after RESET", ok_done(first, done), f"{first} / {done}")
 
 # Invalid input.
 check("bad column rejected", (ask("OPEN_LOWER C", ("ERR", "ACCEPTED", "REJECTED")) or "").startswith("ERR USAGE"))
-check("bad gate rejected", (ask("OPEN_LOWER A MIDDLE", ("ERR", "ACCEPTED", "REJECTED")) or "").startswith("ERR USAGE"))
+check("extra argument rejected", (ask("OPEN_LOWER A UPPER", ("ERR", "ACCEPTED", "REJECTED")) or "").startswith("ERR USAGE"))
 check("retired command rejected", ask("FEED_ONE A", "ERR") == "ERR UNKNOWN_COMMAND")
 check("unknown command rejected", ask("HELLO", "ERR") == "ERR UNKNOWN_COMMAND")
 

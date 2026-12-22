@@ -81,7 +81,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
                 public boolean sendDispense(String machineCode, String commandCode, String columnCode) { return true; }
 
                 @Override
-                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) { return true; }
+                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) { return true; }
 
                 @Override
                 public boolean sendReset(String machineCode, String commandCode) { return true; }

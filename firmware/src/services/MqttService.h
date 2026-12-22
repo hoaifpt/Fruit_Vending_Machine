@@ -17,7 +17,7 @@ class MqttService
 public:
     // Called from loop() with a validated commandId of a DISPENSE command addressed to this machine.
     using DispenseHandler = void (*)(const char *commandId, char columnCode);
-    using MaintenanceHandler = void (*)(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate);
+    using MaintenanceHandler = void (*)(const char *commandId, char columnCode, MaintenanceOperation operation);
     using ResetHandler = void (*)(const char *commandId);
 
     MqttService();

@@ -91,18 +91,17 @@ bool DispenseController::start(const char *id, char columnCode)
     return true;
 }
 
-bool DispenseController::startMaintenance(const char *id, char columnCode, MaintenanceOperation op, Gate which, bool gateOpen)
+bool DispenseController::startMaintenance(const char *id, char columnCode, MaintenanceOperation op, bool gateOpen)
 {
     if (!prepare(id, columnCode, DispenseState::RUNNING_SEQUENCE))
     {
         return false;
     }
     operation = op;
-    gate = which;
     uint8_t lower = 0, upper = 0;
     selectColumn(columnCode, lower, upper);
-    const uint8_t servo = which == Gate::UPPER ? upper : lower;
-    const bool open = op == MaintenanceOperation::OPEN_LOWER;
+    const uint8_t servo = lowerGate(op) ? lower : upper;
+    const bool open = opens(op);
     if (open != gateOpen)
     {
         addMove(servo, open);
@@ -234,7 +233,6 @@ void DispenseController::finish(DispenseOutcome outcome)
     result.outcome = outcome;
     result.maintenance = current == DispenseState::RUNNING_SEQUENCE;
     result.operation = operation;
-    result.gate = gate;
     result.columnCode = column;
     resultReady = true;
     commandId[0] = '\0';
@@ -286,35 +284,31 @@ const char *DispenseController::stateName() const
 
 const char *DispenseController::operationName(MaintenanceOperation op)
 {
-    return op == MaintenanceOperation::OPEN_LOWER ? "OPEN_LOWER" : "CLOSE_LOWER";
+    switch (op)
+    {
+    case MaintenanceOperation::OPEN_LOWER: return "OPEN_LOWER";
+    case MaintenanceOperation::CLOSE_LOWER: return "CLOSE_LOWER";
+    case MaintenanceOperation::OPEN_UPPER: return "OPEN_UPPER";
+    case MaintenanceOperation::CLOSE_UPPER: return "CLOSE_UPPER";
+    }
+    return "";
 }
 
 bool DispenseController::operationFromName(const char *name, MaintenanceOperation &out)
 {
-    if (name != nullptr && strcmp(name, "OPEN_LOWER") == 0)
+    static const MaintenanceOperation all[] = {MaintenanceOperation::OPEN_LOWER, MaintenanceOperation::CLOSE_LOWER,
+                                               MaintenanceOperation::OPEN_UPPER, MaintenanceOperation::CLOSE_UPPER};
+    if (name == nullptr)
     {
-        out = MaintenanceOperation::OPEN_LOWER;
-        return true;
+        return false;
     }
-    if (name != nullptr && strcmp(name, "CLOSE_LOWER") == 0)
+    for (MaintenanceOperation op : all)
     {
-        out = MaintenanceOperation::CLOSE_LOWER;
-        return true;
-    }
-    return false;
-}
-
-bool DispenseController::gateFromName(const char *name, Gate &out)
-{
-    if (name != nullptr && strcmp(name, "LOWER") == 0)
-    {
-        out = Gate::LOWER;
-        return true;
-    }
-    if (name != nullptr && strcmp(name, "UPPER") == 0)
-    {
-        out = Gate::UPPER;
-        return true;
+        if (strcmp(name, operationName(op)) == 0)
+        {
+            out = op;
+            return true;
+        }
     }
     return false;
 }

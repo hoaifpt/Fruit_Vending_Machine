@@ -93,7 +93,7 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | `RESET` | `RESET OK` / `ERR NOT_IN_FAULT` | after a FAULT, once an operator has checked both gates are closed |
 | `GATE <LOWER\|UPPER> <OPEN\|CLOSE>` | `OK GATE` | moves one gate with the configured pulse and time (open and close use their own times; also allowed in FAULT, to bring a gate back) |
 | `SERVO <1-4> <pulseUs> <ms>` | `OK SERVO` | calibration: one servo, pulse 1000–2000 µs, 1–15000 ms, then it stops |
-| `OPEN_LOWER <A\|B> [LOWER\|UPPER]`, `CLOSE_LOWER <A\|B> [LOWER\|UPPER]` | `ACCEPTED <id> <col> <operation> <gate>` then `DONE <id> <col> OK\|ABORTED`, or `REJECTED <id> <col> <reason>` | the two gate commands of the backend for one servo (gate LOWER when left out; same code path as MQTT, id `SER-…`); the gate stays where the command left it |
+| `OPEN_LOWER <A\|B>`, `CLOSE_LOWER`, `OPEN_UPPER`, `CLOSE_UPPER` | `ACCEPTED <id> <col> <operation>` then `DONE <id> <col> OK\|ABORTED`, or `REJECTED <id> <col> <reason>` | the gate commands of the backend, one servo each (same code path as MQTT, id `SER-…`); the gate stays where the command left it |
 
 `GATE` and `SERVO` are calibration moves. `GATE … OPEN/CLOSE` updates the remembered gate state, `SERVO` does not.
 
@@ -224,19 +224,20 @@ Not covered by host tests (needs the ESP32-S3 toolchain and a board): the interr
 
 ## Gate commands (firmware 0.5.0, MQTT contract 1.12.0)
 
-The machine has two gate commands, each for **one servo** named by `payload.gate` (`LOWER` = servo of the lower gate, `UPPER` = servo
-of the upper gate, `LOWER` when left out). It answers `MAINTENANCE_<OPEN_LOWER|CLOSE_LOWER>_ACCEPTED | REJECTED | COMPLETED | ABORTED`
-with `details.operation` and `details.gate`.
+One command per servo and direction. The machine answers `MAINTENANCE_<operation>_ACCEPTED | REJECTED | COMPLETED | ABORTED` with
+`details.operation`.
 
-| Command | Physical action | Gate state after `COMPLETED` |
-| --- | --- | --- |
-| `MAINTENANCE_OPEN_LOWER` | the servo turns open (`SERVO_OPEN_TIME_MS`); gate LOWER resets the bowl counter of the column | that gate open |
-| `MAINTENANCE_CLOSE_LOWER` | the servo turns closed (`SERVO_CLOSE_TIME_MS`); gate LOWER: `details.bowlCount` = presses of the column's switch since it opened | that gate closed |
+| Command | Servo | Physical action | Gate state after `COMPLETED` |
+| --- | --- | --- | --- |
+| `MAINTENANCE_OPEN_LOWER` | lower (1 / 3) | turns open (`SERVO_OPEN_TIME_MS`); resets the bowl counter of the column | lower open |
+| `MAINTENANCE_CLOSE_LOWER` | lower | turns closed (`SERVO_CLOSE_TIME_MS`); `details.bowlCount` = presses of the column's switch since it opened | lower closed |
+| `MAINTENANCE_OPEN_UPPER` | upper (2 / 4) | turns open | upper open |
+| `MAINTENANCE_CLOSE_UPPER` | upper | turns closed | upper closed |
 
 The backend builds every operation from these steps and sends them one at a time (step n has `commandId` `<MC code>-<n>`, the next one
-only after the previous one `COMPLETED`): Open all = open LOWER, open UPPER; Close all = close UPPER, close LOWER; Feed one = open UPPER,
-0.7 s later close UPPER. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`, `_FEED_ONE` and `_REMOVE_ITEM` are not
-run (unknown command).
+only after the previous one `COMPLETED`): Open all = OPEN_LOWER, OPEN_UPPER (both stay open until Close all); Close all = CLOSE_UPPER,
+CLOSE_LOWER; Feed one = OPEN_UPPER, 0.7 s later CLOSE_UPPER. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`,
+`_FEED_ONE` and `_REMOVE_ITEM` are not run (unknown command).
 
 - A gate already where a command leaves it does not move (a continuous-rotation servo turned further would pass its stop), so a close of
   a closed gate is `COMPLETED` at once. The servos cannot report their position: the firmware never closes a gate by itself.

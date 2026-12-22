@@ -8,7 +8,6 @@
       "commandId": "MC-0b8f3c2a9d4e4f1a8c7b6d5e4f3a2b1c-2",
       "columnCode": "A",
       "operation": "CLOSE_LOWER",
-      "gate": "LOWER",
       "bowlCount": 6
     }
   }

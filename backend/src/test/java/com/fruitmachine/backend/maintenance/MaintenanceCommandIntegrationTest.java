@@ -52,8 +52,8 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         }
 
         @Override
-        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
-            if (connected) sent.add(commandType + " " + machineCode + " " + commandCode + " " + columnCode + " " + gate);
+        public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
+            if (connected) sent.add(commandType + " " + machineCode + " " + commandCode + " " + columnCode);
             return connected;
         }
 
@@ -286,7 +286,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(first.path("commandCode").asText()).matches("MC-[0-9a-f]{32}");
         assertThat(first.path("removedCount").asInt()).isEqualTo(1);
         assertThat(first.path("slotCode").asText()).isEqualTo("A");
-        assertThat(transport.sent).containsExactly("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + first.path("commandCode").asText() + "-1 A LOWER");
+        assertThat(transport.sent).containsExactly("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + first.path("commandCode").asText() + "-1 A");
         assertThat(conflictCode(create(rig, rig.b(), body("OPEN_UPPER", null), "key-busy-0001", 409))).isEqualTo("MACHINE_COMMAND_IN_PROGRESS");
 
         // Validation of the request and the Idempotency-Key header.
@@ -307,18 +307,18 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     /**
-     * Issue #174: every control is a list of OPEN_LOWER / CLOSE_LOWER steps, one servo each, the next one sent when the machine completed the
+     * Issue #174: every control is a list of OPEN_/CLOSE_ LOWER / UPPER steps, one servo each, the next one sent when the machine completed the
      * previous one; FEED_ONE closes after feed-hold. Firmware older than 0.5.0 gets none of them.
      */
     @Test
     void everyControlSendsItsStepsOneByOneAndOldFirmwareGetsNone() throws Exception {
         var steps = new java.util.LinkedHashMap<String, List<String>>();
-        steps.put("OPEN_LOWER", List.of("MAINTENANCE_OPEN_LOWER -1 LOWER"));
-        steps.put("CLOSE_LOWER", List.of("MAINTENANCE_CLOSE_LOWER -1 LOWER"));
-        steps.put("OPEN_UPPER", List.of("MAINTENANCE_OPEN_LOWER -1 UPPER"));
-        steps.put("CLOSE_UPPER", List.of("MAINTENANCE_CLOSE_LOWER -1 UPPER"));
-        steps.put("OPEN_ALL", List.of("MAINTENANCE_OPEN_LOWER -1 LOWER", "MAINTENANCE_OPEN_LOWER -2 UPPER"));
-        steps.put("CLOSE_ALL", List.of("MAINTENANCE_CLOSE_LOWER -1 UPPER", "MAINTENANCE_CLOSE_LOWER -2 LOWER"));
+        steps.put("OPEN_LOWER", List.of("MAINTENANCE_OPEN_LOWER -1"));
+        steps.put("CLOSE_LOWER", List.of("MAINTENANCE_CLOSE_LOWER -1"));
+        steps.put("OPEN_UPPER", List.of("MAINTENANCE_OPEN_UPPER -1"));
+        steps.put("CLOSE_UPPER", List.of("MAINTENANCE_CLOSE_UPPER -1"));
+        steps.put("OPEN_ALL", List.of("MAINTENANCE_OPEN_LOWER -1", "MAINTENANCE_OPEN_UPPER -2"));
+        steps.put("CLOSE_ALL", List.of("MAINTENANCE_CLOSE_UPPER -1", "MAINTENANCE_CLOSE_LOWER -2"));
         var rig = rig(2, 0);
         for (var entry : steps.entrySet()) {
             transport.sent.clear();
@@ -327,7 +327,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
             String code = command.path("commandCode").asText();
             var expected = entry.getValue().stream().map(step -> {
                 String[] part = step.split(" ");
-                return part[0] + " " + rig.code() + " " + code + part[1] + " A " + part[2];
+                return part[0] + " " + rig.code() + " " + code + part[1] + " A";
             }).toList();
             // Only the first step goes out; the next one after the machine completed it.
             assertThat(transport.sent).as(entry.getKey()).containsExactly(expected.get(0));
@@ -347,20 +347,20 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         transport.sent.clear();
         var feed = created(rig, rig.a(), body("FEED_ONE", null));
         String code = feed.path("commandCode").asText();
-        event(rig, "MAINTENANCE_OPEN_LOWER_COMPLETED", code + "-1");
-        assertThat(transport.sent).containsExactly("MAINTENANCE_OPEN_LOWER " + rig.code() + " " + code + "-1 A UPPER");
+        event(rig, "MAINTENANCE_OPEN_UPPER_COMPLETED", code + "-1");
+        assertThat(transport.sent).containsExactly("MAINTENANCE_OPEN_UPPER " + rig.code() + " " + code + "-1 A");
         service.expireOrResend(id(feed));
         assertThat(transport.sent).hasSize(1);
         clock.advance(Duration.ofMillis(700));
         service.expireOrResend(id(feed));
-        assertThat(transport.sent).last().isEqualTo("MAINTENANCE_CLOSE_LOWER " + rig.code() + " " + code + "-2 A UPPER");
+        assertThat(transport.sent).last().isEqualTo("MAINTENANCE_CLOSE_UPPER " + rig.code() + " " + code + "-2 A");
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(feed));
         assertThat(transport.sent).hasSize(3);
         // A repeated answer of the first step changes nothing; the second completes the command.
-        event(rig, "MAINTENANCE_OPEN_LOWER_COMPLETED", code + "-1");
+        event(rig, "MAINTENANCE_OPEN_UPPER_COMPLETED", code + "-1");
         assertThat(status(code)).isEqualTo("ACCEPTED");
-        event(rig, "MAINTENANCE_CLOSE_LOWER_COMPLETED", code + "-2");
+        event(rig, "MAINTENANCE_CLOSE_UPPER_COMPLETED", code + "-2");
         assertThat(status(code)).isEqualTo("COMPLETED");
         assertThat(gates(rig.a())).containsExactly(false, false, true);
         online(rig.machine());
@@ -449,7 +449,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(status(code)).isEqualTo("SENT");
         clock.advance(Duration.ofSeconds(6));
         service.expireOrResend(id(command));
-        assertThat(transport.sent).hasSize(2).allMatch(line -> line.endsWith(code + "-1 A LOWER"));
+        assertThat(transport.sent).hasSize(2).allMatch(line -> line.endsWith(code + "-1 A"));
         assertThat(row(code).get("attempt_count")).isEqualTo(2);
 
         // Ignored: wrong type, the command code without its step, a step it does not have, unknown code, another machine.
@@ -1124,7 +1124,7 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     @Test
     void theContractExampleHasTheKeysTheBackendPublishes() throws Exception {
         JsonNode example = json.readTree(Files.readString(Path.of("../api-contract/mqtt/examples/command-maintenance-open-lower.json"), StandardCharsets.UTF_8));
-        JsonNode produced = json.valueToTree(MachineCommands.maintenance("FV-DEV-001", "MAINTENANCE_OPEN_LOWER", "MC-x-1", "A", "LOWER"));
+        JsonNode produced = json.valueToTree(MachineCommands.maintenance("FV-DEV-001", "MAINTENANCE_OPEN_LOWER", "MC-x-1", "A"));
         List<String> exampleKeys = new ArrayList<>(), producedKeys = new ArrayList<>();
         example.path("payload").fieldNames().forEachRemaining(exampleKeys::add);
         produced.path("payload").fieldNames().forEachRemaining(producedKeys::add);

@@ -11,11 +11,10 @@ public interface MachineCommandGateway {
     /**
      * Issue #64: a maintenance command for one column.
      *
-     * @param commandType MAINTENANCE_OPEN_LOWER or MAINTENANCE_CLOSE_LOWER (contract §3.2)
-     * @param gate the servo, LOWER or UPPER (issue #174)
+     * @param commandType MAINTENANCE_OPEN_LOWER, _CLOSE_LOWER, _OPEN_UPPER or _CLOSE_UPPER: one servo (contract §3.2, issue #174)
      * @return true when the transport accepted it for delivery; transports without maintenance support return false
      */
-    default boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
+    default boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
         return false;
     }
 

@@ -5,7 +5,6 @@
   "payload": {
     "type": "MAINTENANCE_OPEN_LOWER",
     "commandId": "MC-0b8f3c2a9d4e4f1a8c7b6d5e4f3a2b1c-1",
-    "columnCode": "A",
-    "gate": "LOWER"
+    "columnCode": "A"
   }
 }

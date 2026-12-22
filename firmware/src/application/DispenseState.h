@@ -25,11 +25,13 @@ enum class Gate
     UPPER
 };
 
-// Contract 1.12.0 §3.2 (issue #174): the only gate commands, the MQTT type without MAINTENANCE_. Each turns ONE servo, named by the
-// command's gate (LOWER or UPPER), and the gate stays where the command leaves it. The backend builds every operation (open all, close
-// all, feed one bowl, ...) from these steps, one at a time.
+// Contract 1.12.0 §3.2 (issue #174): the only gate commands, the MQTT type without MAINTENANCE_. Each turns ONE servo (_LOWER: lower gate,
+// selling position; _UPPER: upper gate, the rest of the column) and the gate stays where the command leaves it. The backend builds every
+// operation (open all, close all, feed one bowl, ...) from these steps, one at a time.
 enum class MaintenanceOperation : uint8_t
 {
-    OPEN_LOWER,  // the gate's servo turns open (gate LOWER: the bowl counter of the column is reset)
-    CLOSE_LOWER  // the gate's servo turns closed (gate LOWER: COMPLETED carries bowlCount)
+    OPEN_LOWER,  // the lower servo turns open (the bowl counter of the column is reset)
+    CLOSE_LOWER, // the lower servo turns closed; COMPLETED carries bowlCount
+    OPEN_UPPER,  // the upper servo turns open
+    CLOSE_UPPER  // the upper servo turns closed
 };
