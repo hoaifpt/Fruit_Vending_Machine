@@ -1,3 +1,12 @@
+# Chat handoff - issue #183 realtime channel phase 1, 2026-12-23
+
+Branch feature/183-realtime-websocket from origin/dev d3fbfc0, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-22 (3 forks): 1177 tests, 1 failure (ErrorCodeContractTest took the
+startup message "REALTIME_ALLOWED_ORIGINS: ..." for an API error code; reworded, then that class and all realtime tests passed). With REALTIME_ENABLED=true in
+the environment: 91 tests of dispense, refund, expiry, maintenance, hand-over and password reset pass. Not verified: staging, a browser, Caddy.
+
+---
+
 # Chat handoff - MQTT accounts API, 2026-12-22
 
 Branch feature/mqtt-account-api from origin/dev 459c55e, worked in place. Git delivery: see git log; no PR opened.

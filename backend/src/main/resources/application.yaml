@@ -67,6 +67,11 @@ management:
       enabled: false
 
 app:
+  # Issue #183: realtime channel /ws/v1/realtime (api-contract/realtime.md). Off = no endpoint; REST and polling work as always.
+  # allowed-origins: exact web origins, comma-separated; empty or "*" while enabled stops the backend at startup.
+  realtime:
+    enabled: ${REALTIME_ENABLED:false}
+    allowed-origins: ${REALTIME_ALLOWED_ORIGINS:}
   # Issue #160 (B3): failed logins per email (unknown emails too) and per client address within the window; reaching the limit blocks
   # for one window (429 TOO_MANY_ATTEMPTS + Retry-After). In memory, one backend instance; accounts are never LOCKED by it.
   # Issue #164 (RUN-5): AVAILABLE bowls of an expired batch become EXPIRED.

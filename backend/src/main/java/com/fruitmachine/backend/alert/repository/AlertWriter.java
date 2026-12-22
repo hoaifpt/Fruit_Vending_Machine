@@ -31,25 +31,34 @@ public class AlertWriter {
         return ids.stream().findFirst();
     }
 
+    /** An alert row that was really changed. */
+    public record Changed(UUID id, UUID machineId) { }
+
     /** Issue #110: the unresolved alert keeps describing the present state (text and details); unchanged values write nothing. */
-    public boolean refresh(AlertSpec spec, Instant now) {
-        return jdbc.update("""
+    public Optional<Changed> refresh(AlertSpec spec, Instant now) {
+        return changed("""
                 UPDATE alerts SET message = ?, details = ?::jsonb, updated_at = GREATEST(?, created_at)
-                WHERE dedupe_key = ? AND status <> 'RESOLVED' AND (message IS DISTINCT FROM ? OR details IS DISTINCT FROM ?::jsonb)""",
-                spec.message(), json(spec), Timestamp.from(now), spec.dedupeKey(), spec.message(), json(spec)) > 0;
+                WHERE dedupe_key = ? AND status <> 'RESOLVED' AND (message IS DISTINCT FROM ? OR details IS DISTINCT FROM ?::jsonb)
+                RETURNING id, machine_id""",
+                spec.message(), json(spec), Timestamp.from(now), spec.dedupeKey(), spec.message(), json(spec));
     }
 
     private static String json(AlertSpec spec) {
         return spec.details() == null ? null : spec.details().toString();
     }
 
-    /** OPEN/ACKNOWLEDGED -> RESOLVED by the system (resolved_by NULL). @return true when an alert was resolved */
-    public boolean resolveBySystem(String dedupeKey, Instant now) {
+    /** OPEN/ACKNOWLEDGED -> RESOLVED by the system (resolved_by NULL). @return the alert that was resolved, if any */
+    public Optional<Changed> resolveBySystem(String dedupeKey, Instant now) {
         Timestamp at = Timestamp.from(now);
-        return jdbc.update("""
+        return changed("""
                 UPDATE alerts SET status = 'RESOLVED', resolved_at = GREATEST(?, triggered_at), resolved_by = NULL,
                        resolution_note = ?, updated_at = GREATEST(?, created_at)
-                WHERE dedupe_key = ? AND status <> 'RESOLVED'""", at, CONDITION_CLEARED, at, dedupeKey) > 0;
+                WHERE dedupe_key = ? AND status <> 'RESOLVED'
+                RETURNING id, machine_id""", at, CONDITION_CLEARED, at, dedupeKey);
+    }
+
+    private Optional<Changed> changed(String sql, Object... args) {
+        return jdbc.query(sql, (rs, row) -> new Changed(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class)), args).stream().findFirst();
     }
 
     public boolean isUnresolved(String dedupeKey) {

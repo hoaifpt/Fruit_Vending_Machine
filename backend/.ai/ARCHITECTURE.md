@@ -783,3 +783,14 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - The order of the bowls in a column always comes from `findHeadCandidates` (database order), never from comparing UUIDs in Java.
 - `TaskScope`: openings need a task (or a restock line), closes never; FEED_ONE is also free while the selling position is empty.
 - `FirmwareVersion`: column controls from 0.5.0; the upper gate from 0.4.0. Issue #128: the loads endpoint works on every firmware again (USE_CLOSE_UPPER removed); CLOSE_UPPER with loads still works.
+
+## Realtime channel (issue #183)
+
+- `realtime/`: native WebSocket `/ws/v1/realtime`, contract in api-contract/realtime.md. It announces topic + id after the commit, never data. All beans exist only with
+  `REALTIME_ENABLED=true`; without them the events have no listener.
+- A service that changes an order, payment, refund candidate, alert or notification publishes `DataChangedEvent` in the transaction of the change (one place per change).
+  `OrderTransitions` / `PaymentTransitions` are static: their callers publish. `UserSessionsEndedEvent` closes the connections of a user.
+- Never use `@EnableWebSocket`: it declares a null TaskScheduler bean and Spring Boot then drops the scheduler of the @Scheduled jobs and of MaintenanceCommandDispatcher.
+  The endpoint is mapped by hand in `RealtimeConfig`; the channel's threads (`RealtimeWorkers`) are not Executor / TaskScheduler beans.
+- `AccessTokenAuthenticator` is the one access token check, for `JwtAuthenticationFilter` and the channel.
+- An AUTH checks the account again when any session was ended while it ran (`RealtimeSessions.endings`), so a lock cannot slip between reading and binding.

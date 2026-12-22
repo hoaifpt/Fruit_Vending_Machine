@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.notification.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.notification.repository.NotificationRepository;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -31,6 +32,7 @@ public class NotificationPublisher {
     private final NotificationRepository notifications;
     private final Clock clock;
     private final ObjectProvider<NotificationPublisher> self;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public void publish(NotificationRequest request) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -67,13 +69,15 @@ public class NotificationPublisher {
         // The person who acted does not need to be told what they just did.
         recipients.remove(request.actorId());
         var at = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        int written = 0;
+        // Issue #183: only who really got a row is told; no id, because every receiver has a row of their own.
+        Set<UUID> told = new java.util.HashSet<>();
         for (UUID userId : recipients)
-            written += notifications.insert(userId, request.alertId(), request.workOrderId(), truncate(request.title(), TITLE_MAX),
+            if (notifications.insert(userId, request.alertId(), request.workOrderId(), truncate(request.title(), TITLE_MAX),
                     truncate(request.message(), MESSAGE_MAX), request.severity().name(), request.type().name(),
-                    request.targetType() == null ? null : request.targetType().name(), request.targetId(), request.dedupeKey(), at);
-        log.debug("Notification {}: {} row(s) written", request, written);
-        return written;
+                    request.targetType() == null ? null : request.targetType().name(), request.targetId(), request.dedupeKey(), at) > 0) told.add(userId);
+        if (!told.isEmpty()) events.publishEvent(DataChangedEvent.notification(null, told));
+        log.debug("Notification {}: {} row(s) written", request, told.size());
+        return told.size();
     }
 
     private static String truncate(String text, int max) {

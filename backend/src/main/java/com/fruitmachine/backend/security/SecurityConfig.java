@@ -67,6 +67,8 @@ public class SecurityConfig {
                     // kiosk pairing exchange. Any other /api/v1/public path requires authentication.
                     authorize.requestMatchers("/api/v1/public/report-forms/**", "/api/v1/public/order-reports/**").permitAll();
                     authorize.requestMatchers(HttpMethod.POST, "/api/v1/public/kiosk-pairings").permitAll();
+                    // Issue #183: the WebSocket handshake carries no token; the first message does (404 while the channel is disabled).
+                    authorize.requestMatchers(HttpMethod.GET, "/ws/v1/realtime").permitAll();
                     if (docsEnabled) {
                         authorize.requestMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs", "/v3/api-docs/**", "/v3/api-docs.yaml").permitAll();

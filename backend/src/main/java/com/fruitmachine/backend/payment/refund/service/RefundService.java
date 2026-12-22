@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.payment.refund.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fruitmachine.backend.audit.entity.AuditLog;
@@ -119,7 +121,8 @@ public class RefundService {
         payment.setRefundTransferRef(reference);
         payment.setRefundNote(request.note());
         // The order is refunded only when its paying payment is returned; late and duplicate money never changes it.
-        if (paying && OrderTransitions.refundable(order)) OrderTransitions.refund(order, notBefore(now, order.getPaidAt()));
+        boolean orderRefunded = paying && OrderTransitions.refundable(order);
+        if (orderRefunded) OrderTransitions.refund(order, notBefore(now, order.getPaidAt()));
         try {
             payments.flush();
             orders.flush();
@@ -129,6 +132,10 @@ public class RefundService {
         }
 
         audit(actor, payment, order, paymentBefore, orderBefore);
+        UUID machineId = order.getMachine().getId();
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.PAYMENT, paymentId, machineId));
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, orderId, machineId));
+        if (orderRefunded) events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, orderId, machineId));
         // Issue #74: open customer reports of this order are closed as REFUNDED (synchronous listener, same transaction).
         events.publishEvent(new com.fruitmachine.backend.payment.refund.event.PaymentRefundedEvent(payment.getId(), orderId, actor.getId(), request.reason()));
         if (workOrder != null) {

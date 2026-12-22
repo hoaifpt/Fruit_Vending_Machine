@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.payment.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -117,6 +119,7 @@ public class PaymentService {
         for (Payment pending : payments.findForUpdateByOrderIdAndStatus(order.getId(), PaymentStatus.PENDING)) {
             PaymentTransitions.apply(pending, PaymentStatus.EXPIRED);
             events.publishEvent(new PaymentExpiredEvent(pending.getProvider(), pending.getPaymentReference(), reason));
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.PAYMENT, pending.getId(), order.getMachine().getId()));
         }
         payments.flush();
     }

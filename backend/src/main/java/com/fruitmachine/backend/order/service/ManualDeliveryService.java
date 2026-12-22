@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.order.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.entity.InventoryTransaction;
@@ -96,6 +98,8 @@ public class ManualDeliveryService {
         history.save(event);
         OrderTransitions.deliverManually(order, actor, notBefore(now, order.getPaidAt()));
         entityManager.flush();
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, order.getId(), machineId));
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, order.getId(), machineId));
         events.publishEvent(new OrderHandedOverEvent(order.getId(), actor.getId()));
         // As after a normal delivery: a duplicate payment becomes a refund candidate only now (issue #106).
         events.publishEvent(new RefundCandidateCheckEvent(order.getId()));

@@ -9,7 +9,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.regex.Pattern;
-import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
@@ -17,12 +16,15 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.web.filter.OncePerRequestFilter;
 
-@RequiredArgsConstructor
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final Pattern BEARER = Pattern.compile("(?i)^Bearer ([A-Za-z0-9_.-]+)$");
-    private final JwtService tokens;
-    private final CustomUserDetailsService users;
+    private final AccessTokenAuthenticator accessTokens;
     private final SecurityErrorHandler errors;
+
+    public JwtAuthenticationFilter(JwtService tokens, CustomUserDetailsService users, SecurityErrorHandler errors) {
+        this.accessTokens = new AccessTokenAuthenticator(tokens, users);
+        this.errors = errors;
+    }
 
     /** Issue #74: the public report form ignores credentials, so a stale token in a browser never blocks a customer. */
     @Override
@@ -53,16 +55,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (headers.size() != 1 || !match.matches()) {
                 throw new BadCredentialsException("Invalid Authorization header");
             }
-            var claims = tokens.validateToken(match.group(1));
-            var user = users.loadUserById(java.util.UUID.fromString(claims.getSubject()));
-            if (!user.isEnabled() || !user.isAccountNonLocked()) {
-                throw new BadCredentialsException("Account is unavailable");
-            }
-            // Issue #141: a password change signs out every access token issued before it.
-            if (user.getPasswordChangedAt() != null && claims.getIssueTime().toInstant().isBefore(user.getPasswordChangedAt())) {
-                throw new BadCredentialsException("Access token issued before the last password change");
-            }
-            user.eraseCredentials();
+            var user = accessTokens.authenticate(match.group(1)).user();
             var authentication = UsernamePasswordAuthenticationToken.authenticated(user, null, user.getAuthorities());
             authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
             var context = SecurityContextHolder.createEmptyContext();
