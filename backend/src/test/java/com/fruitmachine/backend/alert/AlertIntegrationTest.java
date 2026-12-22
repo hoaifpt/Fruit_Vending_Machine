@@ -152,7 +152,7 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void temperatureBreachAfterTheGraceIsCriticalAndStopsTheMachineAndBackInRangeResolvesIt() throws Exception {
+    void temperatureBreachAfterTheGraceIsACriticalAlertOnlyAndBackInRangeResolvesIt() throws Exception {
         UUID machine = activeMachine();
         seen(machine, now());
         // fixtures.machine: 2..8 C, 40..80 %RH. Out of range for 4 minutes only: no alert yet.
@@ -170,13 +170,16 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         reading(machine, now(), "9.2");
         runner.runOnce();
         assertThat(open(machine, "HIGH_TEMPERATURE")).hasSize(1).first().satisfies(a -> assertThat(a.get("severity")).isEqualTo("CRITICAL"));
-        assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
+        // Decided 2026-12-22 (issue #174): an alert only, the machine keeps selling; the next runs raise nothing new.
+        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
+        runner.runOnce();
+        assertThat(count(machine, "HIGH_TEMPERATURE")).isEqualTo(1);
         assertThat(count(machine, "LOW_TEMPERATURE")).isZero();
 
         reading(machine, now(), "5.0");
         runner.runOnce();
         assertThat(open(machine, "HIGH_TEMPERATURE")).isEmpty();
-        assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
+        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
     }
 
     @Test
@@ -197,14 +200,10 @@ class AlertIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(open(cold, "LOW_TEMPERATURE")).hasSize(1);
         // Issue #146: value, range and time, the Vietnamese way.
         assertThat(jdbc.queryForObject("SELECT message FROM alerts WHERE machine_id = ? AND type = 'LOW_TEMPERATURE'", String.class, cold))
-                .matches("Máy .+: nhiệt độ 0,5 °C ngoài khoảng [0-9,]+–[0-9,]+ °C lúc \\d{2}:\\d{2} \\d{2}/\\d{2}/\\d{4}\\. Máy đã chuyển sang bảo trì\\.");
-        assertThat(machineStatus(cold)).isEqualTo("MAINTENANCE");
-        // Issue #134 (X6a): the temperature alert opens an INCIDENT work order whose description holds the alert message.
-        assertThat(jdbc.queryForList("SELECT type, source, description FROM work_orders WHERE machine_id = ?", cold)).hasSize(1).first().satisfies(w -> {
-            assertThat(w.get("type")).isEqualTo("INCIDENT");
-            assertThat(w.get("source")).isEqualTo("ALERT");
-            assertThat((String) w.get("description")).isNotBlank();
-        });
+                .matches("Máy .+: nhiệt độ 0,5 °C ngoài khoảng [0-9,]+–[0-9,]+ °C lúc \\d{2}:\\d{2} \\d{2}/\\d{2}/\\d{4}\\. Máy vẫn bán: kiểm tra làm lạnh\\.");
+        // Issue #174: an alert only: the machine keeps selling and no work order is opened by itself (an Admin may create one from the alert).
+        assertThat(machineStatus(cold)).isEqualTo("ACTIVE");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM work_orders WHERE machine_id = ?", Long.class, cold)).isZero();
         // Issue #87: a machine in its temperature range raises nothing (no other environment alert exists).
         assertThat(alerts(normal)).isEmpty();
         assertThat(machineStatus(normal)).isEqualTo("ACTIVE");

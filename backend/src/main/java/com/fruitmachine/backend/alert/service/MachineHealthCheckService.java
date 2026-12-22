@@ -88,7 +88,10 @@ public class MachineHealthCheckService {
         }
     }
 
-    /** A temperature breach is CRITICAL and stops sales (BM04 F-06); back in range resolves the alert, the machine stays MAINTENANCE. */
+    /**
+     * A temperature breach is a CRITICAL alert only: the machine keeps selling (decided 2026-12-22, issue #174; before, BM04 F-06 put it in
+     * MAINTENANCE). Back in range resolves the alert.
+     */
     private void temperature(Machine machine, AlertType type, Instant since, Instant breachedBy, HealthCheckQueries.Environment env, Instant now) {
         String key = AlertSpec.machineKey(type, machine.getId());
         if (since == null) {
@@ -96,7 +99,7 @@ public class MachineHealthCheckService {
         } else if (!since.isAfter(breachedBy)) {
             alerts.raiseProtecting(new AlertSpec(type, AlertSeverity.CRITICAL, machine.getId(), null, null, key, AlertTemplates.title(type, null),
                     AlertTemplates.temperature(machine.getCode(), env.temperature(), machine.getTemperatureMin(), machine.getTemperatureMax(), now,
-                            calendar.zone())), true, now);
+                            calendar.zone())), false, now);
         }
     }
 
