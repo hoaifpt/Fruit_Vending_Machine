@@ -3,14 +3,19 @@ package com.fruitmachine.backend.realtime.websocket;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fruitmachine.backend.machine.kiosk.service.KioskCredentialService;
+import com.fruitmachine.backend.machine.kiosk.service.KioskLastUsedRecorder;
 import com.fruitmachine.backend.realtime.config.RealtimeProperties;
 import com.fruitmachine.backend.realtime.service.RealtimeStats;
 import com.fruitmachine.backend.security.jwt.AccessTokenAuthenticator;
 import jakarta.websocket.Session;
 import java.io.IOException;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.CredentialsExpiredException;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.web.socket.BinaryMessage;
@@ -23,8 +28,8 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 /**
- * The client's side of the protocol: AUTH first, and AUTH again with a new token of the same user. Nothing the client sends is logged (it
- * contains the access token).
+ * The client's side of the protocol: AUTH first (the access token of a user or the key of a kiosk), and AUTH again only as the same user or
+ * with the same key. Nothing the client sends is logged (it contains the token or key).
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -38,6 +43,8 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
     private final RealtimeSessions sessions;
     private final RealtimeStats stats;
     private final AccessTokenAuthenticator tokens;
+    private final KioskCredentialService kiosks;
+    private final KioskLastUsedRecorder lastUsed;
     private final ObjectMapper json;
 
     @Override
@@ -61,7 +68,9 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
         if (connection == null) return;
         JsonNode body = parse(message.getPayload());
         boolean auth = body != null && "AUTH".equals(body.path("type").asText());
-        if (auth && body.path("accessToken").isTextual()) authenticate(connection, body.path("accessToken").asText());
+        boolean user = auth && body.hasNonNull("accessToken"), kiosk = auth && body.hasNonNull("kioskKey");
+        if (user && !kiosk && body.path("accessToken").isTextual()) authenticate(connection, () -> user(body.path("accessToken").asText()));
+        else if (kiosk && !user && body.path("kioskKey").isTextual()) authenticate(connection, () -> kiosk(body.path("kioskKey").asText()));
         // Once authenticated, message types this version does not know are ignored.
         else if (auth || connection.identity == null) reject(connection, RealtimeCloseStatus.UNAUTHENTICATED);
     }
@@ -90,23 +99,31 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
         if (connection != null) sessions.remove(connection);
     }
 
-    private void authenticate(RealtimeConnection connection, String token) {
+    private RealtimeConnection.Identity user(String token) {
+        var access = tokens.authenticate(token);
+        var user = access.user();
+        if (user.isMustChangePassword()) throw new CredentialsExpiredException("Password change required");
+        return new RealtimeConnection.User(user.getId(), user.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet()),
+                access.expiresAt());
+    }
+
+    /** Issue #187: the same check as X-Kiosk-Key; why a key is refused is not told. */
+    private RealtimeConnection.Identity kiosk(String key) {
+        var kiosk = kiosks.authenticate(key).orElseThrow(() -> new BadCredentialsException("Invalid kiosk credential"));
+        lastUsed.touch(kiosk.credentialId());
+        return new RealtimeConnection.Kiosk(kiosk.credentialId(), kiosk.machineId());
+    }
+
+    private void authenticate(RealtimeConnection connection, Supplier<RealtimeConnection.Identity> check) {
         try {
             long endings;
             do {
                 endings = sessions.endings();
-                var access = tokens.authenticate(token);
-                var user = access.user();
-                if (user.isMustChangePassword()) {
-                    reject(connection, RealtimeCloseStatus.PASSWORD_CHANGE_REQUIRED);
-                    return;
-                }
-                if (connection.identity != null && !connection.identity.userId().equals(user.getId())) {
+                var identity = check.get();
+                if (connection.identity != null && !connection.identity.sameHolder(identity)) {
                     reject(connection, RealtimeCloseStatus.UNAUTHENTICATED);
                     return;
                 }
-                var identity = new RealtimeConnection.Identity(user.getId(),
-                        user.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet()), access.expiresAt());
                 switch (sessions.bind(connection, identity)) {
                     case GONE -> {
                         return;
@@ -117,8 +134,11 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
                     }
                     case OK -> { }
                 }
-                // Locked or password changed between reading the account and binding the connection: read it again.
+                // Locked, password changed or key revoked between reading it and binding the connection: read it again.
             } while (endings != sessions.endings());
+        } catch (CredentialsExpiredException ex) {
+            reject(connection, RealtimeCloseStatus.PASSWORD_CHANGE_REQUIRED);
+            return;
         } catch (AuthenticationException ex) {
             reject(connection, RealtimeCloseStatus.UNAUTHENTICATED);
             return;

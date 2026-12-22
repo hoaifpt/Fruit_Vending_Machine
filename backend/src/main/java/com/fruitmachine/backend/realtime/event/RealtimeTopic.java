@@ -27,7 +27,12 @@ public enum RealtimeTopic {
      */
     INVENTORY(Set.of(Permissions.INVENTORY_READ, Permissions.WORK_ORDER_READ_ALL), Set.of(Permissions.INVENTORY_READ)),
     /** id = customer report. */
-    CUSTOMER_REPORT(Permissions.CUSTOMER_REPORT_READ);
+    CUSTOMER_REPORT(Permissions.CUSTOMER_REPORT_READ),
+    /**
+     * Kiosks only: what GET /kiosk/catalog shows may have changed. id = machine, null = every kiosk. Derived from INVENTORY and MACHINE by
+     * RealtimeEventListener; published directly only for what is no change of a machine (product, discount setting).
+     */
+    CATALOG;
 
     /** What a user is told about a change of the topic. */
     public enum Detail {
@@ -49,7 +54,12 @@ public enum RealtimeTopic {
         this.requiredForTopicOnly = requiredForTopicOnly;
     }
 
-    /** By permission; NOTHING for a topic that is only sent to named users. */
+    /** Kiosks are told about nothing else; which machine is checked per message. */
+    public boolean forKiosks() {
+        return this == ORDER || this == CATALOG;
+    }
+
+    /** By permission; NOTHING for a topic that is only sent to named users or to kiosks. */
     public Detail detailFor(Set<String> authorities) {
         if (!required.isEmpty() && authorities.containsAll(required)) return Detail.FULL;
         return !requiredForTopicOnly.isEmpty() && authorities.containsAll(requiredForTopicOnly) ? Detail.TOPIC_ONLY : Detail.NOTHING;

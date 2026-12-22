@@ -1,19 +1,18 @@
-# Issue #185: realtime channel phase 2 (operations topics)
+# Issue #187: realtime channel phase 3 (kiosks)
 
-Branch: feature/185-realtime-phase-2 from origin/dev 9c1c2da. No migration, no change to REST endpoints or DTOs.
+Branch: feature/187-realtime-phase-3 from origin/dev e9d03dc. No migration, no change to REST endpoints or DTOs.
 
 ## Scope delivered
-- Topics WORK_ORDER, MAINTENANCE_COMMAND, MACHINE, INVENTORY, CUSTOMER_REPORT; a report about an order also publishes REFUND.
-- Staff: its own work orders (also the one it loses) by named events; INVENTORY without id and machineId, at most one message per 5 s.
-- Broadcaster: a full queue keeps one reload for the readers and one for the named users of a topic.
+- AUTH with kioskKey, 3 connections per key, closed (4401) when the key is revoked, unpaired or replaced.
+- Kiosks receive ORDER of their machine and the new topic CATALOG; users never receive CATALOG.
+- CATALOG for every kiosk on product edit / status / image and on a change of the near-expiry discount.
 
 ## Decisions
-- RestockLoads needed no change: it already goes through WorkOrderService.recordNote, so its loads are announced as WORK_ORDER.
-- Beyond the issue: MACHINE when a machine is heard from for the first time (NEVER_SEEN -> ONLINE); WORK_ORDER when a task's removed count grows.
-- A decision on a report with old follow-ups (none is created any more) is announced once, with the id of the report.
+- An ORDER change with an id but no machine is told to no kiosk (no such event exists today).
+- A field that is JSON null counts as absent in AUTH.
 
 ## Open
-- Off on staging until REALTIME_ENABLED=true and REALTIME_ALLOWED_ORIGINS are set. Frontend not started. Phase 3: kiosk, CATALOG.
+- Off on staging until REALTIME_ENABLED=true and REALTIME_ALLOWED_ORIGINS are set. Frontend not started.
 
 ## Status and verification
 See HANDOFF.md.

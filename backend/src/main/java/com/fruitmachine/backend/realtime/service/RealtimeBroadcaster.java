@@ -164,7 +164,7 @@ public class RealtimeBroadcaster {
         changes.forEach((key, change) -> {
             String message = null;
             for (RealtimeConnection connection : connections) {
-                var detail = connection.detailOf(key.topic(), key.onlyUsers());
+                var detail = connection.detailOf(key.topic(), key.id(), change.machineId, key.onlyUsers());
                 if (detail == RealtimeTopic.Detail.TOPIC_ONLY) {
                     withoutDetails.computeIfAbsent(connection, c -> new EnumMap<>(RealtimeTopic.class))
                             .merge(key.topic(), change.at, (one, other) -> one.isAfter(other) ? one : other);
@@ -192,7 +192,7 @@ public class RealtimeBroadcaster {
                 Instant last = state.waiting;
                 state.waiting = null;
                 // The connection may have ended, or authenticated again with other permissions.
-                if (connection.detailOf(topic, null) != RealtimeTopic.Detail.NOTHING && sessions.authenticated().contains(connection))
+                if (connection.detailOf(topic, null, null, null) != RealtimeTopic.Detail.NOTHING && sessions.authenticated().contains(connection))
                     sendWithoutDetails(connection, topic, state, last);
             });
             return;

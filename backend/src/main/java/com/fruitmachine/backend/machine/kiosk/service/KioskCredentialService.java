@@ -10,6 +10,7 @@ import com.fruitmachine.backend.machine.kiosk.enums.KioskIssuedVia;
 import org.springframework.transaction.annotation.Propagation;
 import com.fruitmachine.backend.machine.kiosk.repository.KioskCredentialRepository;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
+import com.fruitmachine.backend.realtime.event.KioskCredentialRevokedEvent;
 import com.fruitmachine.backend.security.kiosk.AuthenticatedKiosk;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
 import com.fruitmachine.backend.user.entity.User;
@@ -30,6 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import com.fruitmachine.backend.security.permission.Permissions;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -55,6 +57,7 @@ public class KioskCredentialService {
     private final MachineRepository machines;
     private final UserRepository users;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
     @Transactional
     @PreAuthorize(Permissions.HAS_KIOSK_CREDENTIAL_MANAGE)
@@ -149,6 +152,8 @@ public class KioskCredentialService {
         // created_at comes from the database clock; never let clock skew violate revoked_at >= created_at.
         credential.setRevokedAt(credential.getCreatedAt() != null && now.isBefore(credential.getCreatedAt()) ? credential.getCreatedAt() : now);
         credential.setRevokedBy(actor);
+        // Issue #187: the realtime connections of the key end with it.
+        events.publishEvent(new KioskCredentialRevokedEvent(credential.getId()));
     }
 
     private User actorReference() {

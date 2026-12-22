@@ -71,6 +71,27 @@ class RealtimeLimitsIntegrationTest extends AbstractCoreIntegrationTest {
         }
     }
 
+    /** Issue #187: "reload" of the orders is for every kiosk, without id and machine. */
+    @Test
+    void aFullQueueTellsEveryKioskOnceToReloadItsOrder() throws Exception {
+        UUID first = fixtures.machine(admin.token()), second = fixtures.machine(admin.token());
+        try (var a = RealtimeClient.readyKiosk(port, key(first)); var b = RealtimeClient.readyKiosk(port, key(second))) {
+            RealtimeClient.pause(1500);
+            a.received.clear();
+            b.received.clear();
+            transactions.executeWithoutResult(status -> {
+                for (int i = 0; i < 20; i++) publisher.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, UUID.randomUUID(), first));
+            });
+            for (var client : java.util.List.of(a, b)) assertThat(client.awaitChange("ORDER", null).has("machineId")).isFalse();
+            RealtimeClient.pause(500);
+            for (var client : java.util.List.of(a, b)) assertThat(client.received).hasSize(1);
+        }
+    }
+
+    private String key(UUID machine) throws Exception {
+        return fixtures.api("POST", "/api/v1/machines/" + machine + "/kiosk-credentials", null, admin.token(), 201).path("apiKey").asText();
+    }
+
     @Test
     void aClientThatAnswersNoPingIsClosedAndOneThatDoesStays() throws Exception {
         try (var alive = RealtimeClient.ready(port, admin.token()); var dead = new SilentClient(port, staff.token())) {

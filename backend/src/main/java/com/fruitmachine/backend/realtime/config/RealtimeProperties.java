@@ -8,7 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 /** Issue #183. Only enabled and allowedOrigins are configured per environment; the other values are the ones of the contract. */
 @ConfigurationProperties("app.realtime")
 public record RealtimeProperties(boolean enabled, String allowedOrigins, Duration authTimeout, Duration heartbeat, Duration coalesceWindow,
-        Duration topicOnlyInterval, Integer queueCapacity, Duration sendTimeout, Integer sendBufferBytes, Integer connectionsPerUser, Integer pendingConnectionsPerIp) {
+        Duration topicOnlyInterval, Integer queueCapacity, Duration sendTimeout, Integer sendBufferBytes, Integer connectionsPerUser, Integer connectionsPerKiosk,
+        Integer pendingConnectionsPerIp) {
     public RealtimeProperties {
         allowedOrigins = allowedOrigins == null ? "" : allowedOrigins.strip();
         authTimeout = authTimeout == null ? Duration.ofSeconds(5) : authTimeout;
@@ -19,6 +20,7 @@ public record RealtimeProperties(boolean enabled, String allowedOrigins, Duratio
         sendTimeout = sendTimeout == null ? Duration.ofSeconds(5) : sendTimeout;
         sendBufferBytes = sendBufferBytes == null ? 64 * 1024 : sendBufferBytes;
         connectionsPerUser = connectionsPerUser == null ? 10 : connectionsPerUser;
+        connectionsPerKiosk = connectionsPerKiosk == null ? 3 : connectionsPerKiosk;
         pendingConnectionsPerIp = pendingConnectionsPerIp == null ? 10 : pendingConnectionsPerIp;
         if (enabled) requireOrigins(allowedOrigins);
     }
