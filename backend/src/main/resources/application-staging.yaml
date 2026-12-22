@@ -1,0 +1,11 @@
+# Staging (issue #59): SPRING_PROFILES_ACTIVE=prod,staging. MQTT only over TLS; a tcp:// broker URL stops the backend at startup.
+app:
+  mqtt:
+    require-tls: true
+# Documentation is on unless API_DOCS_ENABLED=false; Caddy serves it on the staging domain
+# (https://<PUBLIC_DOMAIN>/swagger-ui.html). The prod profile alone never serves it.
+springdoc:
+  api-docs:
+    enabled: ${API_DOCS_ENABLED:true}
+  swagger-ui:
+    enabled: ${API_DOCS_ENABLED:true}

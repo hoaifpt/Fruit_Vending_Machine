@@ -1,0 +1,8 @@
+# Public HTTPS entry point for the backend (payOS webhooks require HTTPS).
+# PUBLIC_DOMAIN must resolve to this host; Caddy obtains and renews the certificate automatically.
+# Swagger UI and /v3/api-docs are served when the backend has them on (staging: API_DOCS_ENABLED, default true;
+# production profile: always off).
+{$PUBLIC_DOMAIN} {
+	encode gzip
+	reverse_proxy app:8080
+}
