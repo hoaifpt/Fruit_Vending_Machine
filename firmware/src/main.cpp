@@ -79,7 +79,7 @@ static const char *resetReasonName()
     }
 }
 
-// Contract §6.2: every entry into the controller FAULT (abort, NO_BOWL_DETECTED, MULTIPLE_BOWLS_DETECTED, servo not ready) is a
+// Contract §6.2: every entry into the controller FAULT (abort, interrupted by a reboot, servo not ready) is a
 // FAULT CONTROLLER_FAULT event; leaving it (MQTT or Serial RESET) is FAULT_CLEARED, which resolves that alert in the backend.
 // Called at the end of loop(), so a command answer queued in the same pass is sent first.
 static void reportFaultChanges()
@@ -597,8 +597,11 @@ void loop()
                 serialCommands.recordVerdict(result.commandId, result.columnCode, DispenseOutcome::ABORTED, "NO_BOWL_DETECTED", 0);
                 mqttService.setLastError(ErrorCode::ERR_NO_BOWL_DETECTED);
                 mqttService.publishEvent("DISPENSE_ABORTED", details);
-                // FAULT CONTROLLER_FAULT (contract §6.2) follows from reportFaultChanges(); RESET clears it with FAULT_CLEARED.
-                dispenser.forceFault();
+                // A stuck bowl: the cycle ran to its end, so both gates are closed. The controller stays IDLE so that Staff can open
+                // the lower gate (MAINTENANCE_OPEN_LOWER) and take the bowl out; the backend stops sales itself (the bowl is
+                // DISPENSE_FAILED and the machine goes to MAINTENANCE on this event), so no RESET is needed first.
+                Logger::warn("Sale %s: no bowl reached switch %c (stuck?); open the lower gate from the work order", result.commandId,
+                             result.columnCode);
             }
             else if (result.outcome != DispenseOutcome::OK && !sold)
             {

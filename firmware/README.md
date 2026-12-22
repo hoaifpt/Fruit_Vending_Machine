@@ -33,9 +33,10 @@ J9 must be used either for this single DS18B20 or for I2C, never both. The firmw
 A sale opens only the lower gate (the upper one holds the rest of the column), so one bowl can fall. The **first press** of the ordered
 column's switch during its dispense confirms the sale at once: `DISPENSE_COMPLETED` with `bowlCount:1` is sent at the press, while the
 gates keep closing and the next bowl drops into position. Later presses in the same cycle are that bowl bouncing on the lever and are
-ignored (no `MULTIPLE_BOWLS_DETECTED`). No press by the end of the cycle publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED` and puts
-the controller in `FAULT` (ADMIN `RESET` after inspection). A DISPENSE that arrives while the cycle still runs is answered `BUSY`
-(the backend re-sends it). Both gates of the column count as open in NVS until the cycle ends, so a reboot mid-cycle shows them in
+ignored (no `MULTIPLE_BOWLS_DETECTED`). No press by the end of the cycle (a stuck bowl) publishes `DISPENSE_ABORTED` with
+`NO_BOWL_DETECTED`; the gates are closed again by then, so the controller stays `IDLE` and Staff can open the lower gate from the work
+order to take the bowl out (the backend has stopped sales: bowl DISPENSE_FAILED, machine MAINTENANCE). A DISPENSE that arrives while the
+cycle still runs is answered `BUSY` (the backend re-sends it). Both gates of the column count as open in NVS until the cycle ends, so a reboot mid-cycle shows them in
 `BOOT openGates`.
 
 ### Classic ESP32 DevKit (test wiring)
