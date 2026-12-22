@@ -16,7 +16,8 @@ template <size_t CAPACITY, size_t TYPE_SIZE, size_t DETAILS_SIZE>
 class EventQueue
 {
 public:
-    enum class Priority : uint8_t { LOW, HIGH };
+    // Not LOW / HIGH: Arduino.h defines those as macros.
+    enum class Priority : uint8_t { CONTACT, IMPORTANT };
     enum class Result : uint8_t { QUEUED, QUEUED_EVICTED_OLDER, DROPPED_FULL, REJECTED_TOO_LARGE, REJECTED_INVALID };
 
     struct Item
@@ -32,9 +33,9 @@ public:
         if (eventType != nullptr &&
             (strcmp(eventType, "BOWL_SENSOR_TRIGGERED") == 0 || strcmp(eventType, "LIMIT_SWITCH_TRIGGERED") == 0))
         {
-            return Priority::LOW;
+            return Priority::CONTACT;
         }
-        return Priority::HIGH;
+        return Priority::IMPORTANT;
     }
 
     Result push(const char *eventType, const char *details)
@@ -55,7 +56,7 @@ public:
             if (victim < 0)
             {
                 // Only HIGH events are queued: keep them, the newest is the one that is lost.
-                if (priority == Priority::LOW) ++droppedLow_; else ++droppedHigh_;
+                if (priority == Priority::CONTACT) ++droppedLow_; else ++droppedHigh_;
                 return Result::DROPPED_FULL;
             }
             removeAt(static_cast<size_t>(victim));
@@ -94,7 +95,7 @@ private:
     {
         for (size_t i = 0; i < count_; ++i)
         {
-            if (items_[(head_ + i) % CAPACITY].priority == Priority::LOW) return static_cast<int>(i);
+            if (items_[(head_ + i) % CAPACITY].priority == Priority::CONTACT) return static_cast<int>(i);
         }
         return -1;
     }

@@ -4,6 +4,10 @@
 #include <cstring>
 #include <string>
 
+// Arduino.h defines these; the headers under test must not use them as identifiers (they would not compile on the ESP32).
+#define LOW 0x0
+#define HIGH 0x1
+
 #include "../../src/utils/BowlEventPolicy.h"
 #include "../../src/utils/EventQueue.h"
 #include "../../src/utils/SwitchFilter.h"
@@ -225,10 +229,10 @@ static void queueTests()
     CHECK(q.push("", "{}") == Queue::Result::REJECTED_INVALID);
     CHECK(q.push("A_VERY_LONG_EVENT_TYPE_NAME_X", "{}") == Queue::Result::REJECTED_TOO_LARGE);
     CHECK(q.push("X", "{\"too\":\"long-details-beyond-thirty-two-bytes\"}") == Queue::Result::REJECTED_TOO_LARGE);
-    CHECK(Queue::priorityOf(nullptr) == Queue::Priority::HIGH);
-    CHECK(Queue::priorityOf("BOWL_SENSOR_TRIGGERED") == Queue::Priority::LOW);
-    CHECK(Queue::priorityOf("LIMIT_SWITCH_TRIGGERED") == Queue::Priority::LOW);
-    CHECK(Queue::priorityOf("FAULT") == Queue::Priority::HIGH);
+    CHECK(Queue::priorityOf(nullptr) == Queue::Priority::IMPORTANT);
+    CHECK(Queue::priorityOf("BOWL_SENSOR_TRIGGERED") == Queue::Priority::CONTACT);
+    CHECK(Queue::priorityOf("LIMIT_SWITCH_TRIGGERED") == Queue::Priority::CONTACT);
+    CHECK(Queue::priorityOf("FAULT") == Queue::Priority::IMPORTANT);
 
     // FIFO order is kept, wrap-around of the ring works.
     for (int round = 0; round < 3; ++round)
