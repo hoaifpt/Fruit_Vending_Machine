@@ -225,7 +225,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         assertThat(result.path("expectedCount").asInt()).isEqualTo(2);
         assertThat(result.path("countMismatch").asBoolean()).isFalse();
         assertThat(count("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", slotA)).isEqualTo(2);
-        assertThat(device.events).contains("MAINTENANCE_EMPTY_COLUMN_COMPLETED", "MAINTENANCE_CLOSE_COLUMN_COMPLETED");
+        assertThat(device.events).contains("MAINTENANCE_OPEN_LOWER_COMPLETED", "MAINTENANCE_CLOSE_LOWER_COMPLETED");
         assertThat(fixtures.api("GET", wo + "/tasks", null, staff.token(), 200)).anySatisfy(t -> assertThat(t.path("status").asText()).isEqualTo("DONE"));
 
         UUID batch = fixtures.batch(product, 11, admin.token());
@@ -396,11 +396,15 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
             var details = new java.util.LinkedHashMap<String, Object>();
             details.put("commandId", id);
             details.put("columnCode", column);
-            if (type.startsWith("MAINTENANCE_")) details.put("operation", type.substring("MAINTENANCE_".length()));
+            if (type.startsWith("MAINTENANCE_")) {
+                details.put("operation", type.substring("MAINTENANCE_".length()));
+                details.put("gate", command.path("gate").asText("LOWER"));
+            }
             event(type + "_ACCEPTED", details);
             var completed = new java.util.LinkedHashMap<>(details);
             if (type.equals("DISPENSE")) completed.put("bowlCount", 1);
-            if (type.equals("MAINTENANCE_CLOSE_COLUMN")) completed.put("bowlCount", closeColumnBowlCount);
+            // Issue #174: CLOSE_ALL ends with the close of the lower gate, which carries the count.
+            if (type.equals("MAINTENANCE_CLOSE_LOWER") && "LOWER".equals(command.path("gate").asText("LOWER"))) completed.put("bowlCount", closeColumnBowlCount);
             event(type + "_COMPLETED", completed);
         }
 

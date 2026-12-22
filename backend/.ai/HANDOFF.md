@@ -1,3 +1,15 @@
+# Chat handoff - Issue #174, 2026-12-22
+
+Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.
+Issue https://github.com/hoaifpt/Fruit_Vending_Machine/issues/174. Branch feature/174-firmware-revs3 from origin/fix/175-firmware-reboot-safety
+1833b42 (its upstream is still that branch: push with `-u origin feature/174-firmware-revs3`). Git delivery: nothing committed yet.
+
+Delivered: see CURRENT_TASK.md. Verification: `mvn clean verify` 2026-12-22: 1141 tests, 1 failure: AuthSessionIntegrationTest.loginsFailuresLogoutsAndRevocationsAreAudited (audit row order, untouched code), which passed 9 of 9 twice when its class ran alone; every other test passed. Firmware esp32s3 and esp32dev build. api.yaml synced (Swagger text of the maintenance command endpoint).
+Not verified: firmware on the hardware; firmware host tests (no g++ on this PC).
+Environment: JAVA_HOME=C:/Program Files/Java/jdk-21.0.10, use `mvn` (no wrapper), always `mvn clean ...`. Docker Desktop must run.
+
+---
+
 # Chat handoff - Issue #172, 2026-12-19
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

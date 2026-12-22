@@ -5,21 +5,22 @@
 #include "DispenseState.h"
 #include "hal/ServoDriver.h"
 
-// Non-blocking dispense sequencer. Servos only move because of an explicit command (start or servo test), never because of a sensor.
+// Non-blocking sequencer. Servos only move because of an explicit command (dispense, column command, servo test), never because of a
+// sensor. Every command is a list of steps: a gate turns open or closed for its configured time, or every servo rests for a while.
 class DispenseController
 {
 public:
     static constexpr size_t COMMAND_ID_SIZE = 40;
+    static constexpr size_t OPERATION_SIZE = 20;
 
     struct Result
     {
         char commandId[COMMAND_ID_SIZE];
         DispenseOutcome outcome;
-        bool maintenanceClear = false;
-        bool maintenanceEmptyColumn = false;
-        char maintenanceOperation[20] = {};
+        bool maintenance = false;
+        MaintenanceOperation operation = MaintenanceOperation::OPEN_LOWER;
+        Gate gate = Gate::LOWER;
         char columnCode = '\0';
-        char errorCode[32] = {};
     };
 
     explicit DispenseController(ServoDriver &servoDriver);
@@ -27,63 +28,71 @@ public:
     void begin();
     void update();
 
-    // Starts one full cycle; false when not IDLE (busy, testing or FAULT).
+    // Starts one dispense cycle; false when not IDLE (busy, testing or FAULT) or the servos are not ready.
     bool start(const char *commandId, char columnCode = 'A');
-    bool startMaintenanceRemoveItem(const char *commandId, char columnCode);
-    bool startMaintenanceEmptyColumn(const char *commandId, char columnCode);
-    bool startMaintenanceOpenRefill(const char *commandId, char columnCode);
-    bool startMaintenanceCloseRefill(const char *commandId, char columnCode);
-    // Stops every servo. A cycle in progress ends ABORTED and the controller enters FAULT.
+    // Starts a gate command for one servo. gateOpen is the remembered state of that gate: a gate already where the command leaves it
+    // does not move (a continuous-rotation servo turned further would pass its stop); such a command finishes at once (its result is
+    // ready on the next takeResult()).
+    bool startMaintenance(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate, bool gateOpen);
+    // Stops every servo. A command in progress ends ABORTED and the controller enters FAULT.
     void abort();
     // Enters a safe FAULT after a physical validation failure (for example zero or multiple dropped bowls).
     void forceFault();
-    // Operator confirmed the gates are closed after a FAULT.
+    // Operator confirmed the gates after a FAULT.
     bool reset();
     // Turns one servo with a raw pulse for durationMs (calibration); when IDLE or FAULT.
     bool startServoTest(uint8_t servoNumber, int pulseUs, unsigned long durationMs);
-    // Opens or closes one gate with the configured pulse and SERVO_OPEN_TIME_MS / SERVO_CLOSE_TIME_MS; when IDLE or FAULT.
+    // Opens or closes one gate with the configured pulse and time; when IDLE or FAULT.
     bool startGateMove(Gate gate, bool open, uint8_t column = 1);
 
-    // Returns the finished cycle once, then clears it.
+    // Returns the finished command once, then clears it.
     bool takeResult(Result &out);
 
     DispenseState state() const { return current; }
     const char *stateName() const;
     const char *activeCommandId() const { return commandId; }
-    uint8_t column() const { return activeColumn; }
-    char dispenseColumnCode() const { return dispenseColumn; }
-    bool cycleActive() const;
-    bool maintenanceClearActive() const;
-    bool maintenanceOperationActive(const char *operation) const;
-    char maintenanceColumnCode() const { return maintenanceColumn; }
-    const char *maintenanceOperationName() const { return maintenanceOperation; }
+    bool cycleActive() const { return current == DispenseState::DISPENSING || current == DispenseState::RUNNING_SEQUENCE; }
+    char dispenseColumnCode() const { return current == DispenseState::DISPENSING ? column : '\0'; }
+    bool maintenanceActive() const { return current == DispenseState::RUNNING_SEQUENCE; }
+    char maintenanceColumnCode() const { return current == DispenseState::RUNNING_SEQUENCE ? column : '\0'; }
+    MaintenanceOperation maintenanceOperation() const { return operation; }
+
+    static const char *operationName(MaintenanceOperation operation);
+    // "OPEN_LOWER" / "CLOSE_LOWER" (the MQTT type without MAINTENANCE_); false for anything else.
+    static bool operationFromName(const char *name, MaintenanceOperation &out);
+    static const char *gateName(Gate gate) { return gate == Gate::UPPER ? "UPPER" : "LOWER"; }
+    // "LOWER" / "UPPER"; false for anything else.
+    static bool gateFromName(const char *name, Gate &out);
 
 private:
+    struct Step
+    {
+        uint8_t servos;      // bit mask, 0 for a rest
+        int8_t move;         // +1 open, -1 close, 0 rest (every servo stopped)
+        unsigned long ms;
+    };
+    static constexpr uint8_t MAX_STEPS = 6;
+
     ServoDriver &servoDriver;
     DispenseState current = DispenseState::IDLE;
+    Step steps[MAX_STEPS] = {};
+    uint8_t stepCount = 0;
+    uint8_t stepIndex = 0;
     unsigned long phaseStartedAt = 0;
     unsigned long phaseDurationMs = 0;
     char commandId[COMMAND_ID_SIZE] = {};
-    uint8_t activeColumn = 1;
-    uint8_t activeLowerMask = 0;
-    uint8_t activeUpperMask = 0;
+    char column = '\0';
+    MaintenanceOperation operation = MaintenanceOperation::OPEN_LOWER;
+    Gate gate = Gate::LOWER;
     bool resultReady = false;
     bool faultAfterTest = false;
-    bool maintenanceClear = false;
-    bool maintenanceEmptyColumn = false;
-    char maintenanceOperation[20] = {};
-    char dispenseColumn = '\0';
-    uint8_t dispenseLowerServos = 0;
-    uint8_t dispenseUpperServos = 0;
-    char maintenanceColumn = '\0';
-    uint8_t maintenanceLowerServos = 0;
-    uint8_t maintenanceUpperServos = 0;
     Result result = {};
 
-    void enter(DispenseState next, unsigned long durationMs);
+    void addMove(uint8_t servos, bool open);
+    void addRest(unsigned long ms);
+    bool prepare(const char *id, char columnCode, DispenseState kind);
+    void runStep();
     bool beginManualMove(unsigned long durationMs);
     void finish(DispenseOutcome outcome);
-    bool startMaintenance(const char *id, char columnCode, bool emptyColumn);
-    bool startMaintenanceRefill(const char *id, char columnCode, bool open);
-    bool selectColumn(char columnCode, uint8_t &lowerServos, uint8_t &upperServos) const;
+    static bool selectColumn(char columnCode, uint8_t &lowerServos, uint8_t &upperServos);
 };

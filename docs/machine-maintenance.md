@@ -16,7 +16,11 @@ làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhậ
 | `CLOSE_ALL` | `removedCount` 0..tồn, `reason` | luôn được | lấy từ tô đầu: `REMOVED` |
 | `FEED_ONE` | | hai cửa đóng, còn tô | không đổi; vị trí bán có tô |
 
-- `OPEN_LOWER`, `CLOSE_LOWER`, `OPEN_ALL`, `CLOSE_ALL`, `FEED_ONE` cần firmware từ **0.5.0**, thấp hơn: `409 FIRMWARE_UNSUPPORTED`.
+- Mọi thao tác cửa (cả `OPEN_UPPER`, `CLOSE_UPPER`) cần firmware từ **0.5.0**, thấp hơn: `409 FIRMWARE_UNSUPPORTED`.
+- Issue #174: máy chỉ còn hai lệnh MQTT `MAINTENANCE_OPEN_LOWER` / `MAINTENANCE_CLOSE_LOWER`, mỗi lệnh quay **một servo** do `gate`
+  (`LOWER` hoặc `UPPER`) chỉ định. Mỗi thao tác là một chuỗi bước gửi lần lượt (mã `MC-…-1`, `MC-…-2`), bước sau chỉ gửi khi máy báo
+  bước trước `COMPLETED`: `OPEN_ALL` = mở dưới rồi mở trên; `CLOSE_ALL` = đóng trên rồi đóng dưới; `FEED_ONE` = mở trên, chờ
+  `feed-hold` 0,7 s (`MAINT_CMD_FEED_HOLD`), đóng trên. Kho chỉ đổi khi bước cuối `COMPLETED` (contract MQTT 1.12.0 §3.2).
 - `reason` bỏ trống thì lấy theo công việc. `OTHER` phải có `note`. `loads` cần quyền `RESTOCK_EXECUTE`.
 - `batchId` bỏ trống: lô còn bán được, hết hạn sớm nhất và còn tô; lô đó không đủ số thì `409 BATCH_REQUIRED`.
 - Issue #168 (SENSOR-1): mỗi cột có công tắc rơi riêng, chỉ dùng để xác nhận bán. Nhiều cửa dưới có thể mở cùng lúc; số hộp khi bảo trì

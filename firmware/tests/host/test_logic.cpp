@@ -333,7 +333,7 @@ static void journalTests()
     CHECK(j.find("D-1", 'A') == nullptr && !j.anyGateOpen());
     j.begin("D-1", 'A');
     CHECK(j.find("D-1", 'A')->state == J::State::RUNNING);
-    CHECK(j.find("D-1", 'B') == nullptr && j.find("D-1", 'A', "OPEN_REFILL") == nullptr);
+    CHECK(j.find("D-1", 'B') == nullptr && j.find("D-1", 'A', "OPEN_LOWER") == nullptr && j.find("D-1", 'A')->gate == 0);
 
     // Reboot in the middle of the cycle: the stored copy says ABORTED, once.
     J after;
@@ -348,9 +348,11 @@ static void journalTests()
     CHECK(j.finish("D-1", 'A', "", true, "", 1));
     CHECK(j.find("D-1", 'A')->state == J::State::DONE_OK && j.find("D-1", 'A')->bowlCount == 1);
     CHECK(!j.finish("nope", 'A', "", true, "", 1));
-    j.begin("MC-1", 'B', "REMOVE_ITEM");
-    j.forget("MC-1", 'B', "REMOVE_ITEM");
-    CHECK(j.find("MC-1", 'B', "REMOVE_ITEM") == nullptr);
+    // Issue #174: a gate command keeps its servo.
+    j.begin("MC-1-1", 'B', "OPEN_LOWER", 'U');
+    CHECK(j.find("MC-1-1", 'B', "OPEN_LOWER")->gate == 'U');
+    j.forget("MC-1-1", 'B', "OPEN_LOWER");
+    CHECK(j.find("MC-1-1", 'B', "OPEN_LOWER") == nullptr);
 
     // Gates are independent and survive a restore.
     j.setGate('A', false, true);
@@ -358,9 +360,13 @@ static void journalTests()
     J gates;
     CHECK(gates.restore(&j.data(), sizeof(J::Data)));
     CHECK(gates.gateOpen('A', false) && gates.gateOpen('B', true) && !gates.gateOpen('A', true) && !gates.gateOpen('B', false));
+    const uint8_t saved = gates.openGates();
     gates.setGate('A', false, false);
     gates.setGate('B', true, false);
     CHECK(!gates.anyGateOpen());
+    gates.setOpenGates(saved);
+    CHECK(gates.gateOpen('A', false) && gates.gateOpen('B', true));
+    gates.setOpenGates(0);
 
     // The oldest of more than CAPACITY commands is the one forgotten.
     J full;

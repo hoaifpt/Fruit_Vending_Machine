@@ -101,14 +101,16 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     void report(Jam jam, JsonNode command, String phase) {
-        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_CLOSE_LOWER_" + phase, command.path("data").path("commandCode").asText(), null, null));
+        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_CLOSE_LOWER_" + phase, command.path("data").path("commandCode").asText() + "-1", null, null));
     }
 
     /** One bowl is dropped into the empty selling position, which also finishes CLEAR_JAM. */
     void feed(Jam jam) throws Exception {
         online(jam.machine());
         JsonNode created = command(jam, "FEED_ONE", Map.of(), "feed-" + UUID.randomUUID().toString().substring(0, 12), 201);
-        maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport("MAINTENANCE_FEED_ONE_COMPLETED", created.path("data").path("commandCode").asText(), null, null));
+        for (var report : com.fruitmachine.backend.support.MachineSteps.completion("FEED_ONE", created.path("data").path("commandCode").asText()))
+            if (report.eventType().endsWith("_COMPLETED"))
+                maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport(report.eventType(), report.commandId(), null, null));
     }
 
     boolean headReady(Jam jam) {
@@ -306,9 +308,8 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     void run(Jam jam, String operation, Map<String, Object> more) throws Exception {
         online(jam.machine());
         JsonNode created = command(jam, operation, more, "run-" + UUID.randomUUID().toString().substring(0, 12), 201);
-        String prefix = com.fruitmachine.backend.maintenance.enums.MaintenanceOperation.valueOf(operation).commandType() + "_";
-        for (String phase : List.of("ACCEPTED", "COMPLETED"))
-            maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport(prefix + phase, created.path("data").path("commandCode").asText(), null, null));
+        for (var report : com.fruitmachine.backend.support.MachineSteps.completion(operation, created.path("data").path("commandCode").asText()))
+            maintenance.handleMachineEvent(machineCode(jam.order()), new MaintenanceReport(report.eventType(), report.commandId(), null, null));
         online(jam.machine());
     }
 
@@ -501,7 +502,7 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
                 }
 
                 @Override
-                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode) {
+                public boolean sendMaintenance(String machineCode, String commandType, String commandCode, String columnCode, String gate) {
                     return true;
                 }
             };

@@ -4,7 +4,6 @@
 #include <cstring>
 
 #include "app_config.h"
-#include "error_codes.h"
 
 DispenseController::DispenseController(ServoDriver &servoDriver)
     : servoDriver(servoDriver) {}
@@ -14,180 +13,125 @@ void DispenseController::begin()
     servoDriver.stopAll();
     current = DispenseState::IDLE;
     commandId[0] = '\0';
-    activeColumn = 1;
-    maintenanceColumn = '\0';
-    dispenseColumn = '\0';
-    maintenanceClear = false;
-    maintenanceEmptyColumn = false;
-    maintenanceOperation[0] = '\0';
+    column = '\0';
+    stepCount = 0;
+    stepIndex = 0;
     resultReady = false;
 }
 
-void DispenseController::enter(DispenseState next, unsigned long durationMs)
+void DispenseController::addMove(uint8_t servos, bool open)
 {
-    current = next;
-    phaseStartedAt = millis();
-    phaseDurationMs = durationMs;
+    if (stepCount < MAX_STEPS)
+    {
+        steps[stepCount++] = {servos, static_cast<int8_t>(open ? 1 : -1),
+                              open ? AppConfig::SERVO_OPEN_TIME_MS : AppConfig::SERVO_CLOSE_TIME_MS};
+    }
 }
 
-bool DispenseController::cycleActive() const
+void DispenseController::addRest(unsigned long ms)
 {
-    return current == DispenseState::OPENING_LOWER || current == DispenseState::HOLD_LOWER ||
-           current == DispenseState::CLOSING_LOWER || current == DispenseState::OPENING_UPPER ||
-           current == DispenseState::HOLD_UPPER || current == DispenseState::CLOSING_UPPER ||
-           current == DispenseState::CLEARING_COLUMN || current == DispenseState::HOLDING_COLUMN ||
-           current == DispenseState::CLOSING_COLUMN || current == DispenseState::OPENING_COLUMN_UPPER ||
-           current == DispenseState::HOLDING_COLUMN_UPPER || current == DispenseState::CLOSING_COLUMN_UPPER ||
-           current == DispenseState::OPENING_REFILL_UPPER || current == DispenseState::CLOSING_REFILL_UPPER;
+    if (stepCount < MAX_STEPS)
+    {
+        steps[stepCount++] = {0, 0, ms};
+    }
 }
 
-bool DispenseController::maintenanceClearActive() const
+bool DispenseController::prepare(const char *id, char columnCode, DispenseState kind)
 {
-    return current == DispenseState::CLEARING_COLUMN || current == DispenseState::HOLDING_COLUMN ||
-           current == DispenseState::CLOSING_COLUMN || current == DispenseState::OPENING_COLUMN_UPPER ||
-           current == DispenseState::HOLDING_COLUMN_UPPER || current == DispenseState::CLOSING_COLUMN_UPPER ||
-           current == DispenseState::OPENING_REFILL_UPPER || current == DispenseState::CLOSING_REFILL_UPPER;
-}
-
-bool DispenseController::maintenanceOperationActive(const char *operation) const
-{
-    return maintenanceClear && operation != nullptr &&
-           strcmp(maintenanceOperation, operation) == 0;
+    if (!servoDriver.isReady())
+    {
+        current = DispenseState::FAULT;
+        return false;
+    }
+    if (current != DispenseState::IDLE || id == nullptr || resultReady)
+    {
+        return false;
+    }
+    const size_t length = strlen(id);
+    if (length == 0 || length >= COMMAND_ID_SIZE)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < length; i++)
+    {
+        if (!isalnum(static_cast<unsigned char>(id[i])) && id[i] != '-' && id[i] != '_')
+        {
+            return false;
+        }
+    }
+    if (columnCode != 'A' && columnCode != 'B')
+    {
+        return false;
+    }
+    strncpy(commandId, id, COMMAND_ID_SIZE - 1);
+    commandId[COMMAND_ID_SIZE - 1] = '\0';
+    column = columnCode;
+    current = kind;
+    stepCount = 0;
+    stepIndex = 0;
+    return true;
 }
 
 bool DispenseController::start(const char *id, char columnCode)
 {
-    if (!servoDriver.isReady())
-    {
-        current = DispenseState::FAULT;
-        return false;
-    }
-    if (current != DispenseState::IDLE || id == nullptr ||
-        !selectColumn(columnCode, dispenseLowerServos, dispenseUpperServos))
+    if (!prepare(id, columnCode, DispenseState::DISPENSING))
     {
         return false;
     }
-    strncpy(commandId, id, COMMAND_ID_SIZE - 1);
-    commandId[COMMAND_ID_SIZE - 1] = '\0';
-    activeColumn = (columnCode == 'B') ? 2 : 1;
-    maintenanceClear = false;
-    maintenanceEmptyColumn = false;
-    maintenanceOperation[0] = '\0';
-    dispenseColumn = columnCode;
-    servoDriver.openGate(dispenseLowerServos);
-    enter(DispenseState::OPENING_LOWER, AppConfig::SERVO_OPEN_TIME_MS);
+    uint8_t lower = 0, upper = 0;
+    selectColumn(columnCode, lower, upper);
+    // Lower opens, the bowl falls out, lower closes; upper opens, the next bowl falls into position, upper closes.
+    addMove(lower, true);
+    addRest(AppConfig::DISPENSE_HOLD_MS);
+    addMove(lower, false);
+    addMove(upper, true);
+    addRest(AppConfig::REFILL_HOLD_MS);
+    addMove(upper, false);
+    runStep();
     return true;
 }
 
-bool DispenseController::startMaintenanceRemoveItem(const char *id, char columnCode)
+bool DispenseController::startMaintenance(const char *id, char columnCode, MaintenanceOperation op, Gate which, bool gateOpen)
 {
-    return startMaintenance(id, columnCode, false);
-}
-
-bool DispenseController::startMaintenanceEmptyColumn(const char *id, char columnCode)
-{
-    return startMaintenance(id, columnCode, true);
-}
-
-bool DispenseController::startMaintenanceOpenRefill(const char *id, char columnCode)
-{
-    return startMaintenanceRefill(id, columnCode, true);
-}
-
-bool DispenseController::startMaintenanceCloseRefill(const char *id, char columnCode)
-{
-    return startMaintenanceRefill(id, columnCode, false);
-}
-
-bool DispenseController::startMaintenance(const char *id, char columnCode, bool emptyColumn)
-{
-    if (!servoDriver.isReady())
-    {
-        current = DispenseState::FAULT;
-        return false;
-    }
-    if (current != DispenseState::IDLE || id == nullptr)
+    if (!prepare(id, columnCode, DispenseState::RUNNING_SEQUENCE))
     {
         return false;
     }
-    const size_t length = strlen(id);
-    if (length == 0 || length >= COMMAND_ID_SIZE)
+    operation = op;
+    gate = which;
+    uint8_t lower = 0, upper = 0;
+    selectColumn(columnCode, lower, upper);
+    const uint8_t servo = which == Gate::UPPER ? upper : lower;
+    const bool open = op == MaintenanceOperation::OPEN_LOWER;
+    if (open != gateOpen)
     {
-        return false;
+        addMove(servo, open);
     }
-    for (size_t i = 0; i < length; i++)
-    {
-        if (!isalnum(static_cast<unsigned char>(id[i])) && id[i] != '-' && id[i] != '_')
-        {
-            return false;
-        }
-    }
-    if (!selectColumn(columnCode, maintenanceLowerServos, maintenanceUpperServos))
-    {
-        return false;
-    }
-    strncpy(commandId, id, COMMAND_ID_SIZE - 1);
-    commandId[COMMAND_ID_SIZE - 1] = '\0';
-    activeColumn = (columnCode == 'B') ? 2 : 1;
-    maintenanceClear = true;
-    maintenanceEmptyColumn = emptyColumn;
-    strncpy(maintenanceOperation, emptyColumn ? "EMPTY_COLUMN" : "REMOVE_ITEM",
-            sizeof(maintenanceOperation) - 1);
-    maintenanceOperation[sizeof(maintenanceOperation) - 1] = '\0';
-    maintenanceColumn = columnCode;
-    servoDriver.openGate(maintenanceLowerServos);
-    enter(DispenseState::CLEARING_COLUMN, AppConfig::SERVO_OPEN_TIME_MS);
+    runStep();
     return true;
 }
 
-bool DispenseController::startMaintenanceRefill(const char *id, char columnCode, bool open)
+// Starts steps[stepIndex], or finishes the command when none is left.
+void DispenseController::runStep()
 {
-    if (!servoDriver.isReady())
+    servoDriver.stopAll();
+    if (stepIndex >= stepCount)
     {
-        current = DispenseState::FAULT;
-        return false;
+        finish(DispenseOutcome::OK);
+        current = DispenseState::IDLE;
+        return;
     }
-    if (current != DispenseState::IDLE || id == nullptr)
+    const Step &step = steps[stepIndex];
+    if (step.move > 0)
     {
-        return false;
+        servoDriver.openGate(step.servos);
     }
-    const size_t length = strlen(id);
-    if (length == 0 || length >= COMMAND_ID_SIZE)
+    else if (step.move < 0)
     {
-        return false;
+        servoDriver.closeGate(step.servos);
     }
-    for (size_t i = 0; i < length; i++)
-    {
-        if (!isalnum(static_cast<unsigned char>(id[i])) && id[i] != '-' && id[i] != '_')
-        {
-            return false;
-        }
-    }
-    if (!selectColumn(columnCode, maintenanceLowerServos, maintenanceUpperServos))
-    {
-        return false;
-    }
-
-    strncpy(commandId, id, COMMAND_ID_SIZE - 1);
-    commandId[COMMAND_ID_SIZE - 1] = '\0';
-    activeColumn = (columnCode == 'B') ? 2 : 1;
-    maintenanceClear = true;
-    maintenanceEmptyColumn = false;
-    strncpy(maintenanceOperation, open ? "OPEN_REFILL" : "CLOSE_REFILL",
-            sizeof(maintenanceOperation) - 1);
-    maintenanceOperation[sizeof(maintenanceOperation) - 1] = '\0';
-    maintenanceColumn = columnCode;
-    if (open)
-    {
-        servoDriver.openGate(maintenanceUpperServos);
-        enter(DispenseState::OPENING_REFILL_UPPER, AppConfig::SERVO_OPEN_TIME_MS);
-    }
-    else
-    {
-        servoDriver.closeGate(maintenanceUpperServos);
-        enter(DispenseState::CLOSING_REFILL_UPPER, AppConfig::SERVO_CLOSE_TIME_MS);
-    }
-    return true;
+    phaseStartedAt = millis();
+    phaseDurationMs = step.ms;
 }
 
 void DispenseController::update()
@@ -200,88 +144,15 @@ void DispenseController::update()
     {
         return;
     }
-
-    switch (current)
+    if (current == DispenseState::MANUAL_MOVE)
     {
-    case DispenseState::OPENING_LOWER:
-        servoDriver.stopAll();
-        enter(DispenseState::HOLD_LOWER, AppConfig::DISPENSE_HOLD_MS);
-        break;
-    case DispenseState::HOLD_LOWER:
-        servoDriver.closeGate(dispenseLowerServos);
-        enter(DispenseState::CLOSING_LOWER, AppConfig::SERVO_CLOSE_TIME_MS);
-        break;
-    case DispenseState::CLOSING_LOWER:
-        // Lower gate is now fully closed. Stop all servos and PAUSE for ~5 seconds
-        // between the dispense mechanism and refill mechanism as requested.
-        servoDriver.stopAll();
-        servoDriver.openGate(dispenseUpperServos);
-        enter(DispenseState::OPENING_UPPER, AppConfig::SERVO_OPEN_TIME_MS);
-        break;
-    case DispenseState::OPENING_UPPER:
-        servoDriver.stopAll();
-        enter(DispenseState::HOLD_UPPER, AppConfig::REFILL_HOLD_MS);
-        break;
-    case DispenseState::HOLD_UPPER:
-        servoDriver.closeGate(dispenseUpperServos);
-        enter(DispenseState::CLOSING_UPPER, AppConfig::SERVO_CLOSE_TIME_MS);
-        break;
-    case DispenseState::CLOSING_UPPER:
-        // Cycle completed successfully
-        servoDriver.stopAll();
-        finish(DispenseOutcome::OK);
-        current = DispenseState::IDLE;
-        break;
-    case DispenseState::CLEARING_COLUMN:
-        servoDriver.stopAll();
-        enter(DispenseState::HOLDING_COLUMN,
-              maintenanceEmptyColumn ? AppConfig::MAINTENANCE_EMPTY_COLUMN_HOLD_MS
-                                     : AppConfig::MAINTENANCE_REMOVE_ITEM_HOLD_MS);
-        break;
-    case DispenseState::HOLDING_COLUMN:
-        servoDriver.closeGate(maintenanceLowerServos);
-        enter(DispenseState::CLOSING_COLUMN, AppConfig::SERVO_CLOSE_TIME_MS);
-        break;
-    case DispenseState::CLOSING_COLUMN:
-        servoDriver.stopAll();
-        if (maintenanceEmptyColumn)
-        {
-            finish(DispenseOutcome::OK);
-            current = DispenseState::IDLE;
-        }
-        else
-        {
-            servoDriver.openGate(maintenanceUpperServos);
-            enter(DispenseState::OPENING_COLUMN_UPPER, AppConfig::SERVO_OPEN_TIME_MS);
-        }
-        break;
-    case DispenseState::OPENING_COLUMN_UPPER:
-        servoDriver.stopAll();
-        enter(DispenseState::HOLDING_COLUMN_UPPER, AppConfig::REFILL_HOLD_MS);
-        break;
-    case DispenseState::HOLDING_COLUMN_UPPER:
-        servoDriver.closeGate(maintenanceUpperServos);
-        enter(DispenseState::CLOSING_COLUMN_UPPER, AppConfig::SERVO_CLOSE_TIME_MS);
-        break;
-    case DispenseState::CLOSING_COLUMN_UPPER:
-        servoDriver.stopAll();
-        finish(DispenseOutcome::OK);
-        current = DispenseState::IDLE;
-        break;
-    case DispenseState::OPENING_REFILL_UPPER:
-    case DispenseState::CLOSING_REFILL_UPPER:
-        servoDriver.stopAll();
-        finish(DispenseOutcome::OK);
-        current = DispenseState::IDLE;
-        break;
-    case DispenseState::MANUAL_MOVE:
         servoDriver.stopAll();
         current = faultAfterTest ? DispenseState::FAULT : DispenseState::IDLE;
         faultAfterTest = false;
-        break;
-    default:
-        break;
+        return;
     }
+    ++stepIndex;
+    runStep();
 }
 
 void DispenseController::abort()
@@ -320,7 +191,9 @@ bool DispenseController::beginManualMove(unsigned long durationMs)
 {
     // Manual moves are also allowed in FAULT (to drive a gate back); the controller stays faulted until RESET.
     faultAfterTest = current == DispenseState::FAULT;
-    enter(DispenseState::MANUAL_MOVE, durationMs);
+    current = DispenseState::MANUAL_MOVE;
+    phaseStartedAt = millis();
+    phaseDurationMs = durationMs;
     return true;
 }
 
@@ -338,19 +211,15 @@ bool DispenseController::startServoTest(uint8_t servoNumber, int pulseUs, unsign
     return beginManualMove(durationMs);
 }
 
-bool DispenseController::startGateMove(Gate gate, bool open, uint8_t column)
+bool DispenseController::startGateMove(Gate gate, bool open, uint8_t columnNumber)
 {
-    if ((current != DispenseState::IDLE && current != DispenseState::FAULT) ||
-        (column != 1 && column != 2))
+    if ((current != DispenseState::IDLE && current != DispenseState::FAULT) || (columnNumber != 1 && columnNumber != 2))
     {
         return false;
     }
-    activeColumn = column;
-    const uint8_t col = column;
-    const uint8_t lowerMask = (col == 2) ? AppConfig::LOWER_GATE_COL2 : AppConfig::LOWER_GATE_COL1;
-    const uint8_t upperMask = (col == 2) ? AppConfig::UPPER_GATE_COL2 : AppConfig::UPPER_GATE_COL1;
-    const uint8_t servos = (gate == Gate::LOWER) ? lowerMask : upperMask;
-
+    uint8_t lower = 0, upper = 0;
+    selectColumn(columnNumber == 2 ? 'B' : 'A', lower, upper);
+    const uint8_t servos = gate == Gate::LOWER ? lower : upper;
     if (open)
         servoDriver.openGate(servos);
     else
@@ -360,32 +229,21 @@ bool DispenseController::startGateMove(Gate gate, bool open, uint8_t column)
 
 void DispenseController::finish(DispenseOutcome outcome)
 {
-    strncpy(result.commandId, commandId, COMMAND_ID_SIZE);
+    memset(&result, 0, sizeof(result));
+    strncpy(result.commandId, commandId, COMMAND_ID_SIZE - 1);
     result.outcome = outcome;
-    result.maintenanceClear = maintenanceClear;
-    result.maintenanceEmptyColumn = maintenanceEmptyColumn;
-    strncpy(result.maintenanceOperation, maintenanceOperation,
-            sizeof(result.maintenanceOperation) - 1);
-    result.maintenanceOperation[sizeof(result.maintenanceOperation) - 1] = '\0';
-    result.columnCode = maintenanceClear ? maintenanceColumn : dispenseColumn;
-    if (outcome == DispenseOutcome::ABORTED)
-    {
-        strncpy(result.errorCode, ErrorCode::ERR_DISPENSE_ABORTED, sizeof(result.errorCode) - 1);
-        result.errorCode[sizeof(result.errorCode) - 1] = '\0';
-    }
-    else
-    {
-        result.errorCode[0] = '\0';
-    }
+    result.maintenance = current == DispenseState::RUNNING_SEQUENCE;
+    result.operation = operation;
+    result.gate = gate;
+    result.columnCode = column;
     resultReady = true;
     commandId[0] = '\0';
-    maintenanceClear = false;
-    maintenanceEmptyColumn = false;
-    maintenanceOperation[0] = '\0';
-    dispenseColumn = '\0';
+    column = '\0';
+    stepCount = 0;
+    stepIndex = 0;
 }
 
-bool DispenseController::selectColumn(char columnCode, uint8_t &lowerServos, uint8_t &upperServos) const
+bool DispenseController::selectColumn(char columnCode, uint8_t &lowerServos, uint8_t &upperServos)
 {
     switch (columnCode)
     {
@@ -418,22 +276,45 @@ const char *DispenseController::stateName() const
     switch (current)
     {
     case DispenseState::IDLE: return "IDLE";
-    case DispenseState::OPENING_LOWER: return "OPENING_LOWER";
-    case DispenseState::HOLD_LOWER: return "HOLD_LOWER";
-    case DispenseState::CLOSING_LOWER: return "CLOSING_LOWER";
-    case DispenseState::OPENING_UPPER: return "OPENING_UPPER";
-    case DispenseState::HOLD_UPPER: return "HOLD_UPPER";
-    case DispenseState::CLOSING_UPPER: return "CLOSING_UPPER";
-    case DispenseState::CLEARING_COLUMN: return "CLEARING_COLUMN";
-    case DispenseState::HOLDING_COLUMN: return "HOLDING_COLUMN";
-    case DispenseState::CLOSING_COLUMN: return "CLOSING_COLUMN";
-    case DispenseState::OPENING_COLUMN_UPPER: return "OPENING_COLUMN_UPPER";
-    case DispenseState::HOLDING_COLUMN_UPPER: return "HOLDING_COLUMN_UPPER";
-    case DispenseState::CLOSING_COLUMN_UPPER: return "CLOSING_COLUMN_UPPER";
-    case DispenseState::OPENING_REFILL_UPPER: return "OPENING_REFILL_UPPER";
-    case DispenseState::CLOSING_REFILL_UPPER: return "CLOSING_REFILL_UPPER";
+    case DispenseState::DISPENSING: return "DISPENSING";
+    case DispenseState::RUNNING_SEQUENCE: return "RUNNING_SEQUENCE";
     case DispenseState::MANUAL_MOVE: return "MANUAL_MOVE";
     case DispenseState::FAULT: return "FAULT";
     }
     return "UNKNOWN";
+}
+
+const char *DispenseController::operationName(MaintenanceOperation op)
+{
+    return op == MaintenanceOperation::OPEN_LOWER ? "OPEN_LOWER" : "CLOSE_LOWER";
+}
+
+bool DispenseController::operationFromName(const char *name, MaintenanceOperation &out)
+{
+    if (name != nullptr && strcmp(name, "OPEN_LOWER") == 0)
+    {
+        out = MaintenanceOperation::OPEN_LOWER;
+        return true;
+    }
+    if (name != nullptr && strcmp(name, "CLOSE_LOWER") == 0)
+    {
+        out = MaintenanceOperation::CLOSE_LOWER;
+        return true;
+    }
+    return false;
+}
+
+bool DispenseController::gateFromName(const char *name, Gate &out)
+{
+    if (name != nullptr && strcmp(name, "LOWER") == 0)
+    {
+        out = Gate::LOWER;
+        return true;
+    }
+    if (name != nullptr && strcmp(name, "UPPER") == 0)
+    {
+        out = Gate::UPPER;
+        return true;
+    }
+    return false;
 }

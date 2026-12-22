@@ -42,7 +42,7 @@
 
 namespace AppConfig
 {
-    constexpr char FIRMWARE_VERSION[] = "0.4.1";
+    constexpr char FIRMWARE_VERSION[] = "0.5.0";
 
     // Continuous-rotation servos: a gate opens by turning for SERVO_OPEN_TIME_MS and closes by turning back for
     // SERVO_CLOSE_TIME_MS, then stops. Closing runs a little longer so the gate always ends fully shut.

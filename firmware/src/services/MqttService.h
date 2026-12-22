@@ -5,6 +5,7 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 
+#include "application/DispenseController.h"
 #include "utils/EventQueue.h"
 
 class DeviceConfig;
@@ -16,7 +17,7 @@ class MqttService
 public:
     // Called from loop() with a validated commandId of a DISPENSE command addressed to this machine.
     using DispenseHandler = void (*)(const char *commandId, char columnCode);
-    using MaintenanceHandler = void (*)(const char *commandId, char columnCode, const char *operation);
+    using MaintenanceHandler = void (*)(const char *commandId, char columnCode, MaintenanceOperation operation, Gate gate);
     using ResetHandler = void (*)(const char *commandId);
 
     MqttService();
@@ -40,10 +41,11 @@ public:
     const char *getLastError() const { return lastError; }
     void clearLastError() { lastError[0] = '\0'; }
 
+    static constexpr size_t EVENT_TYPE_SIZE = 48;
+    static constexpr size_t EVENT_DETAILS_SIZE = 200; // the longest details built by main.cpp is 192 bytes (BOOT with 4 open gates ~190)
+
 private:
     static constexpr uint8_t EVENT_QUEUE_CAPACITY = 32;
-    static constexpr size_t EVENT_TYPE_SIZE = 48;
-    static constexpr size_t EVENT_DETAILS_SIZE = 200; // the longest details built by main.cpp is 192 bytes
 
     bool connect();
     bool clockReady();

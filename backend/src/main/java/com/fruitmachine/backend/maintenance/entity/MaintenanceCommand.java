@@ -135,6 +135,14 @@ public class MaintenanceCommand extends UpdatedEntity {
     @Column(name = "bowl_count")
     private Integer bowlCount;
 
+    /** Issue #174: 0-based step of {@code operation.steps()} the machine works on now; advanced on each step COMPLETED. */
+    @Column(name = "step_index", nullable = false)
+    private short stepIndex;
+
+    /** Issue #174: the current step is not sent before this time (FEED_ONE: the bowl falls while the upper gate stays open). */
+    @Column(name = "step_due_at", columnDefinition = "timestamptz")
+    private Instant stepDueAt;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "reconciled_by")
     private User reconciledBy;

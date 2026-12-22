@@ -328,9 +328,9 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
     {
         // Contract §6.1: answer so the backend fails the command at once instead of re-sending it until its timeout.
         Logger::warn("MQTT command %s rejected: unsupported schemaVersion %u", commandId, schemaVersion);
+        MaintenanceOperation ignored;
         const bool known = strcmp(type, "DISPENSE") == 0 || strcmp(type, "RESET") == 0 ||
-                           strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 || strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
-                           strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 || strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0;
+                           (strncmp(type, "MAINTENANCE_", 12) == 0 && DispenseController::operationFromName(type + 12, ignored));
         if (known)
         {
             publishRejected(*this, type, commandId, "UNSUPPORTED_SCHEMA");
@@ -349,12 +349,13 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
         }
         dispenseHandler(commandId, col);
     }
-    else if ((strcmp(type, "MAINTENANCE_REMOVE_ITEM") == 0 ||
-              strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0 ||
-              strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0 ||
-              strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0) &&
+    else if (MaintenanceOperation operation;
+             strncmp(type, "MAINTENANCE_", 12) == 0 && DispenseController::operationFromName(type + 12, operation) &&
              maintenanceHandler != nullptr)
     {
+        // Contract 1.12.0: payload.gate names the servo, LOWER when missing.
+        const char *gateText = doc["payload"]["gate"] | "LOWER";
+        Gate gate = Gate::LOWER;
         if (column[0] == '\0' || column[1] != '\0' || (column[0] != 'A' && column[0] != 'B'))
         {
             Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT maintenance command ignored: invalid columnCode '%s'", column);
@@ -362,14 +363,14 @@ void MqttService::handleMessage(char *topic, uint8_t *payload, unsigned int leng
             publishRejected(*this, type, commandId, "INVALID_COLUMN");
             return;
         }
-        const char *operation = strcmp(type, "MAINTENANCE_OPEN_REFILL") == 0
-                                    ? "OPEN_REFILL"
-                                    : strcmp(type, "MAINTENANCE_CLOSE_REFILL") == 0
-                                          ? "CLOSE_REFILL"
-                                          : strcmp(type, "MAINTENANCE_EMPTY_COLUMN") == 0
-                                                ? "EMPTY_COLUMN"
-                                                : "REMOVE_ITEM";
-        maintenanceHandler(commandId, column[0], operation);
+        if (!DispenseController::gateFromName(gateText, gate))
+        {
+            Logger::error(ErrorCode::ERR_INVALID_COLUMN, "MQTT gate command ignored: invalid gate '%s'", gateText);
+            setLastError(ErrorCode::ERR_INVALID_COLUMN);
+            publishRejected(*this, type, commandId, "INVALID_COLUMN");
+            return;
+        }
+        maintenanceHandler(commandId, column[0], operation, gate);
     }
     else if (strcmp(type, "RESET") == 0 && resetHandler != nullptr)
     {

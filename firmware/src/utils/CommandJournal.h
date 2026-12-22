@@ -10,16 +10,17 @@ class CommandJournal
 {
 public:
     static constexpr size_t CAPACITY = 16;
-    static constexpr uint32_t FORMAT = 1;
+    static constexpr uint32_t FORMAT = 2; // 2: Record.gate (issue #174); an older stored journal is refused and starts empty
 
     enum class State : uint8_t { EMPTY, RUNNING, DONE_OK, DONE_ABORTED };
 
     struct Record
     {
         char commandId[40];
-        char operation[20]; // "" for a dispense, else the maintenance operation (OPEN_REFILL, ...)
+        char operation[20]; // "" for a dispense, else the gate command (OPEN_LOWER or CLOSE_LOWER)
         char reason[24];
         char columnCode;
+        char gate;          // gate commands: 'L' (LOWER) or 'U' (UPPER); 0 for a dispense
         State state;
         int16_t bowlCount; // -1 when unknown
     };
@@ -74,7 +75,7 @@ public:
     }
 
     // Call (and store) BEFORE the first servo moves.
-    void begin(const char *commandId, char columnCode, const char *operation = "")
+    void begin(const char *commandId, char columnCode, const char *operation = "", char gate = 0)
     {
         Record &r = data_.records[data_.next];
         data_.next = static_cast<uint8_t>((data_.next + 1) % CAPACITY);
@@ -82,6 +83,7 @@ public:
         strncpy(r.commandId, commandId, sizeof(r.commandId) - 1);
         strncpy(r.operation, operation, sizeof(r.operation) - 1);
         r.columnCode = columnCode;
+        r.gate = gate;
         r.state = State::RUNNING;
         r.bowlCount = -1;
     }
@@ -129,6 +131,9 @@ public:
 
     bool gateOpen(char columnCode, bool lower) const { return (data_.openGates & gateBit(columnCode, lower)) != 0; }
     bool anyGateOpen() const { return data_.openGates != 0; }
+    uint8_t openGates() const { return data_.openGates; }
+    // Puts back a value read with openGates() (a command that did not start after all).
+    void setOpenGates(uint8_t bits) { data_.openGates = static_cast<uint8_t>(bits & 0x0F); }
 
 private:
     static uint8_t gateBit(char columnCode, bool lower)

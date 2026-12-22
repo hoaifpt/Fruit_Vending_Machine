@@ -23,14 +23,20 @@ Without Wi-Fi/MQTT settings the firmware runs Serial-only, which is enough to te
 | --- | --- | --- |
 | Column A lower / upper MG996R | J6 GPIO17 / J5 GPIO16 | FIFO dispense gate A |
 | Column B lower / upper MG996R | J8 GPIO14 / J7 GPIO18 | FIFO dispense gate B |
-| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | active LOW; exactly one pulse on the ordered column confirms one bowl |
+| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | travel switch, `+5V (pin 1) -> switch -> SENSE (pin 3)`, active HIGH; the first press on the ordered column confirms the sale |
 | Limit A top/bottom | J10 GPIO6 / GPIO7 | active LOW; reported to backend for diagnostics |
 | Limit B top/bottom | J10 GPIO8 / GPIO9 | active LOW; reported to backend for diagnostics |
 | DS18B20 | J9 SDA GPIO1 | 1-Wire temperature bus; J9's fitted 4.7k pull-up is used |
 
 J9 must be used either for this single DS18B20 or for I2C, never both. The firmware leaves shared ultrasonic TRIG GPIO21 unused because it cannot safely associate an echo with a column.
 
-For every paid dispense, the board counts DROP pulses only while that command is active. One pulse produces `DISPENSE_COMPLETED` with `bowlCount:1`; zero pulses publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED`; more than one publishes `DISPENSE_COMPLETED` plus `FAULT MULTIPLE_BOWLS_DETECTED`. Both abnormal cases put the controller in `FAULT`, stop the servos and require the backend ADMIN `RESET` command after physical inspection.
+A sale opens only the lower gate (the upper one holds the rest of the column), so one bowl can fall. The **first press** of the ordered
+column's switch during its dispense confirms the sale at once: `DISPENSE_COMPLETED` with `bowlCount:1` is sent at the press, while the
+gates keep closing and the next bowl drops into position. Later presses in the same cycle are that bowl bouncing on the lever and are
+ignored (no `MULTIPLE_BOWLS_DETECTED`). No press by the end of the cycle publishes `DISPENSE_ABORTED` with `NO_BOWL_DETECTED` and puts
+the controller in `FAULT` (ADMIN `RESET` after inspection). A DISPENSE that arrives while the cycle still runs is answered `BUSY`
+(the backend re-sends it). Both gates of the column count as open in NVS until the cycle ends, so a reboot mid-cycle shows them in
+`BOOT openGates`.
 
 ### Classic ESP32 DevKit (test wiring)
 
@@ -76,14 +82,20 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | Request | Reply | Meaning |
 | --- | --- | --- |
 | `PING` | `PONG` | link check |
-| `STATUS` | `STATE <state> [<commandId>]` | IDLE, OPENING_LOWER, HOLD_LOWER, CLOSING_LOWER, OPENING_UPPER, HOLD_UPPER, CLOSING_UPPER, MANUAL_MOVE, FAULT |
+| `STATUS` | `STATE <state> [<commandId>]` | IDLE, DISPENSING, RUNNING_SEQUENCE (a column command), MANUAL_MOVE, FAULT |
+| `GATES` | `GATES A <lo> <up> B <lo> <up>` | the gate state remembered in NVS (1 = open) |
+| `SWITCHES` | `SWITCHES A <a> B <b>` | live J11/J12 travel switch state (1 = pressed, 0 = released, `-` = not wired); every press is also logged `# [INFO] Input DROP_A PRESS seq=…` |
 | `DISPENSE <commandId> [A\|B]` | `ACK <id>` then `DONE <id> OK` | one full cycle (about 3.9 s) on the selected column: lower opens → bowl falls out → lower closes → upper opens → next bowl falls into position → upper closes. Omitting the column keeps the Serial compatibility default `A`. |
 | | `BUSY <id> <state>` | another cycle/test is running or the controller is in FAULT |
-| | `DONE <id> OK\|ABORTED` (again) | the same commandId was already executed: nothing moves (idempotent, last 8 ids) |
+| | `ERR COLUMN_OPEN <id>` | a gate of the machine is open (see `GATES`): nothing moves |
+| | `DONE <id> OK\|ABORTED` (again) | the same commandId was already executed: nothing moves (idempotent, last 16 ids, kept in NVS) |
 | `STOP` | `STOPPED` (+ `DONE <id> ABORTED`) | stops every servo; an interrupted cycle puts the controller in FAULT |
 | `RESET` | `RESET OK` / `ERR NOT_IN_FAULT` | after a FAULT, once an operator has checked both gates are closed |
 | `GATE <LOWER\|UPPER> <OPEN\|CLOSE>` | `OK GATE` | moves one gate with the configured pulse and time (open and close use their own times; also allowed in FAULT, to bring a gate back) |
 | `SERVO <1-4> <pulseUs> <ms>` | `OK SERVO` | calibration: one servo, pulse 1000–2000 µs, 1–15000 ms, then it stops |
+| `OPEN_LOWER <A\|B> [LOWER\|UPPER]`, `CLOSE_LOWER <A\|B> [LOWER\|UPPER]` | `ACCEPTED <id> <col> <operation> <gate>` then `DONE <id> <col> OK\|ABORTED`, or `REJECTED <id> <col> <reason>` | the two gate commands of the backend for one servo (gate LOWER when left out; same code path as MQTT, id `SER-…`); the gate stays where the command left it |
+
+`GATE` and `SERVO` are calibration moves. `GATE … OPEN/CLOSE` updates the remembered gate state, `SERVO` does not.
 
 `commandId`: 1–39 characters `[A-Za-z0-9_-]`, unique per dispense (the kiosk should use the backend dispense command id later).
 
@@ -98,7 +110,10 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 5. Busy: `DISPENSE test-002` and immediately `DISPENSE test-003` → `BUSY test-003 ...`.
 6. Emergency stop: `DISPENSE test-004`, then `STOP` → `STOPPED`, `DONE test-004 ABORTED`, `STATUS` → `STATE FAULT`;
    `DISPENSE test-005` → `BUSY`; check the gates, `RESET` → `RESET OK`.
-7. Rev-S3: trigger the matching J11/J12 DROP input during an active dispense. A successful dispense needs exactly one active-LOW pulse; test each J10 limit and verify its `LIMIT_SWITCH_TRIGGERED` event.
+7. Rev-S3: press the matching J11/J12 switch during an active dispense (`SWITCHES` shows it live). The first press confirms the sale
+   (`# [INFO] Sale … confirmed by switch A`) (active HIGH: `+5V (pin 1) -> switch -> SENSE (pin 3)`); test each J10 limit and verify its `LIMIT_SWITCH_TRIGGERED` event.
+8. Scripts (pyserial): `python test/hw_servo_switch_test.py COM5` turns every servo both ways and checks both switches;
+   `python test/hw_serial_test.py COM5` runs the gate commands, gate state, sale lock and STOP / RESET.
 
 ## MQTT test (optional)
 
@@ -207,45 +222,36 @@ Pure logic (`src/utils/*.h`: contact filter, temperature reporter, event queue, 
 only g++: `sh tests/host/run.sh`; `sh tests/host/coverage.sh` prints gcov line/branch coverage and fails below 95 % lines (currently 100 %).
 Not covered by host tests (needs the ESP32-S3 toolchain and a board): the interrupt/driver glue, the portal's web handlers, MQTT/TLS.
 
-## Maintenance operations
+## Gate commands (firmware 0.5.0, MQTT contract 1.12.0)
 
-Maintenance is separate from `DISPENSE` and supports two operations on the
-selected column (`A` or `B`):
+The machine has two gate commands, each for **one servo** named by `payload.gate` (`LOWER` = servo of the lower gate, `UPPER` = servo
+of the upper gate, `LOWER` when left out). It answers `MAINTENANCE_<OPEN_LOWER|CLOSE_LOWER>_ACCEPTED | REJECTED | COMPLETED | ABORTED`
+with `details.operation` and `details.gate`.
 
-- `MAINTENANCE_REMOVE_ITEM`: opens the lower gate briefly so staff can remove
-  one item, then opens and closes the upper gate to move the next item into
-  position.
-- `MAINTENANCE_EMPTY_COLUMN`: opens the lower gate for the configured
-  whole-column hold time so staff can remove all items. The upper gate is not
-  opened because the column is intentionally emptied.
+| Command | Physical action | Gate state after `COMPLETED` |
+| --- | --- | --- |
+| `MAINTENANCE_OPEN_LOWER` | the servo turns open (`SERVO_OPEN_TIME_MS`); gate LOWER resets the bowl counter of the column | that gate open |
+| `MAINTENANCE_CLOSE_LOWER` | the servo turns closed (`SERVO_CLOSE_TIME_MS`); gate LOWER: `details.bowlCount` = presses of the column's switch since it opened | that gate closed |
 
-Both commands use the same MQTT topic and require `commandId` and `columnCode`.
-The firmware publishes operation-specific `ACCEPTED`, `REJECTED`,
-`COMPLETED`, or `ABORTED` events. Repeating a completed commandId publishes
-the result again without moving the servos. A column operation is rejected
-while the controller is busy or faulted.
+The backend builds every operation from these steps and sends them one at a time (step n has `commandId` `<MC code>-<n>`, the next one
+only after the previous one `COMPLETED`): Open all = open LOWER, open UPPER; Close all = close UPPER, close LOWER; Feed one = open UPPER,
+0.7 s later close UPPER. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`, `_FEED_ONE` and `_REMOVE_ITEM` are not
+run (unknown command).
 
-MQTT `DISPENSE` also requires `columnCode`:
+- A gate already where a command leaves it does not move (a continuous-rotation servo turned further would pass its stop), so a close of
+  a closed gate is `COMPLETED` at once. The servos cannot report their position: the firmware never closes a gate by itself.
+- Gate lock: while any gate of the machine is open, `DISPENSE` is rejected with `COLUMN_OPEN`. Gate commands of the other column are not
+  locked. A controller in `FAULT` rejects every command with `CONTROLLER_FAULT` until `RESET`; another command running gives `BUSY`
+  (`details.state`).
+- `bowlCount` is for reference only (the backend books what Staff entered); a press through an open lower gate is never
+  `UNEXPECTED_BOWL_DETECTED`. After a reboot the count is unknown and `bowlCount` is left out.
 
-```json
-{
-  "type": "DISPENSE",
-  "commandId": "ORDER-001",
-  "columnCode": "B"
-}
-```
+## Command memory and gate state (NVS)
 
-Column A maps to the lower/upper servo masks `0b0001`/`0b0010`; column B maps
-to `0b0100`/`0b1000`. The firmware rejects a MQTT dispense command without a
-single-character column code.
-
-## Command memory and gate lock (0.4.1)
-
-- The controller keeps the last 16 commands and the open gates in NVS (`fvm_cmd`), written before the first servo moves.
+- The controller keeps the last 16 commands and the open gates in NVS (`fvm_cmd`), written before the first servo moves. A gate that
+  starts opening counts as open at once; it counts as closed only when its close command has `COMPLETED`.
+- `BOOT` carries `details.openGates` (`[{"column":"A","gate":"LOWER"}]`, or `[]`): the backend takes the gate state over from it.
 - A reboot during a command reports `*_ABORTED` with `INTERRUPTED_BY_REBOOT` and leaves the controller in `FAULT`: check the gates, then
   `RESET`. The same `commandId` sent again gets the same answer and moves nothing.
-- While a gate is left open (`MAINTENANCE_OPEN_REFILL`, Serial `GATE ... OPEN`), `DISPENSE` and `MAINTENANCE_REMOVE_ITEM` are rejected with
-  `COLUMN_OPEN`. Close it with `MAINTENANCE_CLOSE_REFILL` or `GATE <LOWER|UPPER> CLOSE <1|2>`; `RESET` alone does not clear it.
-  Raw `SERVO` calibration pulses are not tracked, and the `BOOT` event does not report `openGates` yet.
 
 `pio run` needs access to the PlatformIO registry. The host tests (`sh tests/host/run.sh`) need only g++ and do not replace a real build.
