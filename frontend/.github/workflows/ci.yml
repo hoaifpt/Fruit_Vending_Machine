@@ -1,0 +1,32 @@
+# CI của FE: lint, unit test, build (tsc + vite + check-dist) trên mọi pull request và mỗi lần đẩy lên main.
+# Đặt check "Lint, test, build" thành bắt buộc trong Settings > Rules để main chỉ nhận code đã qua CI.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Lint, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
