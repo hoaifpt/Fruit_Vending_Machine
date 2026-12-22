@@ -314,6 +314,7 @@ public class DispenseService {
         bowl.setStatus(InventoryStatus.SOLD);
         bowl.setSoldAt(notBefore(now, bowl.getLoadedAt()));
         append(bowl, order, InventoryTransactionType.SALE, null, before, InventoryStatus.SOLD);
+        stockChanged(bowl, command);
         for (OrderItemAllocation allocation : allocations.findByOrderIdAndStatus(order.getId(), AllocationStatus.RESERVED)) {
             if (allocation.getInventoryItem().getId().equals(bowl.getId())) allocation.setStatus(AllocationStatus.DISPENSED);
         }
@@ -378,6 +379,7 @@ public class DispenseService {
             bowl.setStatus(InventoryStatus.AVAILABLE);
             bowl.setReservedAt(null);
             append(bowl, order, InventoryTransactionType.RETURN, reason, InventoryStatus.RESERVED, InventoryStatus.AVAILABLE);
+            stockChanged(bowl, command);
         }
         for (OrderItemAllocation allocation : allocations.findByOrderIdAndStatus(order.getId(), AllocationStatus.RESERVED)) {
             if (!allocation.getInventoryItem().getId().equals(bowl.getId())) continue;
@@ -400,6 +402,7 @@ public class DispenseService {
         if (bowl.getStatus() == InventoryStatus.RESERVED) {
             bowl.setStatus(InventoryStatus.DISPENSE_FAILED);
             append(bowl, order, InventoryTransactionType.ADJUSTMENT, reason, InventoryStatus.RESERVED, InventoryStatus.DISPENSE_FAILED);
+            stockChanged(bowl, command);
         }
         failOrder(order);
         // The failure is published before its consequence, so the machine history reads failure -> maintenance (issue #56).
@@ -415,6 +418,10 @@ public class DispenseService {
         command.setFailureReason(reason);
         if (command.getSentAt() != null) command.setCompletedAt(notBefore(now, command.getSentAt()));
         lastAttempt.remove(command.getId());
+    }
+
+    private void stockChanged(InventoryItem bowl, DispenseCommand command) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, bowl.getSlotId(), command.getMachineId()));
     }
 
     /** The payment stays SUCCESS, so a DISPENSE_FAILED order is a refund candidate. */

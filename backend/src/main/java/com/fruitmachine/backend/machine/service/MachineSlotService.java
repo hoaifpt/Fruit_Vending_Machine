@@ -6,6 +6,8 @@ import com.fruitmachine.backend.machine.entity.MachineSlot;
 import com.fruitmachine.backend.machine.enums.SlotStatus;
 import com.fruitmachine.backend.machine.mapper.MachineSlotMapper;
 import com.fruitmachine.backend.machine.repository.*;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import jakarta.validation.Valid;
 import java.util.Locale;
 import java.util.Set;
@@ -29,6 +31,7 @@ public class MachineSlotService {
     private final MachineSlotMapper mapper;
     private final Gates gates;
     private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -61,7 +64,9 @@ public class MachineSlotService {
         slot.setSlotCode(request.slotCode());
         slot.setCapacity(request.capacity());
         slot.setStatus(SlotStatus.ACTIVE);
-        return response(slots.saveAndFlush(slot));
+        slots.saveAndFlush(slot);
+        changed(machineId);
+        return response(slot);
     }
 
     @Transactional
@@ -98,6 +103,12 @@ public class MachineSlotService {
     private void edited(com.fruitmachine.backend.machine.entity.MachineSlot slot) {
         slots.bumpEditVersion(slot.getId());
         slot.setEditVersion(slot.getEditVersion() + 1);
+        changed(slot.getMachine().getId());
+    }
+
+    /** Issue #185: open screens reload the machine with its columns. */
+    private void changed(UUID machineId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
     }
 
     private MachineSlotResponse response(MachineSlot slot) {

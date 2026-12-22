@@ -74,6 +74,7 @@ public class OrderReservationService {
         allocation.setStatus(AllocationStatus.RESERVED);
         allocations.save(allocation);
         append(bowl, order, InventoryTransactionType.RESERVE, null, InventoryStatus.AVAILABLE, InventoryStatus.RESERVED);
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, bowl.getSlotId(), order.getMachine().getId()));
     }
 
     /** PENDING_PAYMENT to CANCELLED, returning every RESERVED bowl to AVAILABLE with RETURN history. */
@@ -100,6 +101,7 @@ public class OrderReservationService {
             bowl.setStatus(InventoryStatus.AVAILABLE);
             bowl.setReservedAt(null);
             append(bowl, order, InventoryTransactionType.RETURN, reason, InventoryStatus.RESERVED, InventoryStatus.AVAILABLE);
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, bowl.getSlotId(), order.getMachine().getId()));
         }
         items.flush();
         history.flush();

@@ -2,6 +2,8 @@ package com.fruitmachine.backend.customerreport.service;
 
 import com.fruitmachine.backend.customerreport.enums.ReportForm;
 import com.fruitmachine.backend.customerreport.enums.ReportVerdict;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.sql.Timestamp;
 import java.util.LinkedHashMap;
 import com.fruitmachine.backend.customerreport.dto.OrderReportFormResponse;
@@ -227,6 +229,9 @@ public class PublicReportService {
         reports.flush();
         log.info("Customer report {} ({}, {}) stored for machine {} with work order {}", report.getCode(), report.getType(), report.getVerdict(),
                 machine.getCode(), report.getWorkOrderId());
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.CUSTOMER_REPORT, report.getId(), machine.getId()));
+        // Issue #185: the report may make its order a refund candidate.
+        if (report.getOrderId() != null) events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, report.getOrderId(), machine.getId()));
         announce(report, machine.getCode(), check.bowl());
         warnAboutBatch(report, check.bowl());
         return new ReportSubmittedResponse(report.getCode(), ACCEPTED_MESSAGE);

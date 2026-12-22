@@ -100,6 +100,7 @@ public class ManualDeliveryService {
         entityManager.flush();
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, order.getId(), machineId));
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, order.getId(), machineId));
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, bowl.getSlotId(), machineId));
         events.publishEvent(new OrderHandedOverEvent(order.getId(), actor.getId()));
         // As after a normal delivery: a duplicate payment becomes a refund candidate only now (issue #106).
         events.publishEvent(new RefundCandidateCheckEvent(order.getId()));

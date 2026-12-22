@@ -1,6 +1,6 @@
 # Realtime channel (WebSocket)
 
-Issue #183, phase 1. The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
+Issues #183 (phase 1) and #185 (phase 2). The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
 REST API ([api.yaml](api.yaml)), which decides what the user may see. Nothing depends on the channel: when it is off or broken, REST and polling
 work as before, so **screens keep a slow polling as a fallback**.
 
@@ -60,11 +60,26 @@ Repeats of one change within 300 ms become one message. Order between messages i
 |---|---|---|---|
 | `ORDER` | order | created, cancelled, expired, paid, dispensing, completed, failed, handed over, refunded | `ORDER_READ` and `WORK_ORDER_READ_ALL` (Staff is not told) |
 | `PAYMENT` | payment | attempt created / ready / failed / expired, paid, refunded | `PAYMENT_READ` |
-| `REFUND` | **order** | an order enters or leaves the refund list: failed dispense, late or duplicate payment, late success, hand-over, refund recorded | `REFUND_READ` |
+| `REFUND` | **order** | an order enters or leaves the refund list: failed dispense, late or duplicate payment, late success, hand-over, refund recorded, customer report about the order received or decided | `REFUND_READ` |
 | `ALERT` | alert | raised, details updated, acknowledged, resolved (by a person or the system) | `ALERT_READ` |
 | `NOTIFICATION` | the notification when one was marked read; absent for new ones and "mark all read" | the user's own notifications changed | exactly those users |
+| `WORK_ORDER` | work order | created, edited, assigned, accepted, declined, checked in / out, cancelled, overdue; notes, checklist, photos, tasks (also finished automatically), restock lines and loads | `WORK_ORDER_READ_ALL`; the assignee; on a change of assignee also **the previous one** |
+| `MAINTENANCE_COMMAND` | command | created, sent, accepted (each step), completed, failed, needs reconciliation, reconciled | `MAINTENANCE_COMMAND_READ` |
+| `MACHINE` | machine | created, edited, status, image; a column created, edited or its status; a gate or the selling position changed; went offline, first heard from or back online; firmware version changed | `MACHINE_READ` |
+| `INVENTORY` | **slot**; absent = any slot (a batch taken off sale or back on sale) | bowls loaded, reserved, released, sold, jammed, expired, removed | `INVENTORY_READ` and `WORK_ORDER_READ_ALL`: the whole message. `INVENTORY_READ` only (Staff): **without `id` and `machineId`**, see below |
+| `CUSTOMER_REPORT` | report | received, taken into review, resolved, rejected, closed by a refund or a hand-over | `CUSTOMER_REPORT_READ` (Staff is not told) |
 
-Refund candidates that come from a customer report are not announced yet (CUSTOMER_REPORT, phase 2).
+**Staff and `WORK_ORDER`.** Staff hears only of its own work orders. A message about a work order that REST then answers with 404 means it is no longer
+theirs: remove it from the screen. A user who is both a reader and the assignee may get the same change twice.
+
+**Staff and `INVENTORY`.** Staff may read only the stock of the machines of its open work orders, so the message says that stock changed, not where:
+reload the stock on the screen. At most one such message per connection every 5 s; the last change is told at the end of that time.
+
+**Not announced** (screens that show it keep polling):
+
+- `connectivity` `WARNING` (60 to 180 s of silence) and the way back from it to `ONLINE`. `OFFLINE` by silence is announced by the health check, up to 60 s
+  late; the Last Will at once.
+- Telemetry (temperature), "last seen" times and the other values of an ordinary heartbeat.
 
 ## 5. Duties of the client
 

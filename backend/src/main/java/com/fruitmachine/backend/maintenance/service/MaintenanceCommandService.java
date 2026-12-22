@@ -6,6 +6,8 @@ import com.fruitmachine.backend.maintenance.dto.MaintenanceLoadInput;
 import com.fruitmachine.backend.maintenance.entity.MaintenanceCommandLoad;
 import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandLoadRepository;
 import com.fruitmachine.backend.order.repository.OrderRepository;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.restock.service.RestockLoads;
 import com.fruitmachine.backend.workorder.task.entity.WorkOrderTask;
 import com.fruitmachine.backend.workorder.task.service.TaskScope;
@@ -329,6 +331,7 @@ public class MaintenanceCommandService {
         loads.forEach(entityManager::refresh);
         entityManager.refresh(command);
         events.publishEvent(new MaintenanceCommandRequestedEvent(command.getId()));
+        changed(command);
         log.info("Maintenance command {} {} created for machine {} by {}", command.getCommandCode(), operation, machine.getCode(), actor.getEmail());
         return new Created(response(commands.findDetailsById(command.getId()).orElseThrow()), true);
     }
@@ -473,6 +476,7 @@ public class MaintenanceCommandService {
         if (command.getStatus() == MaintenanceCommandStatus.PENDING) {
             command.setStatus(MaintenanceCommandStatus.SENT);
             command.setSentAt(notBefore(now, command.getCreatedAt()));
+            changed(command);
         }
         commands.flush();
     }
@@ -534,6 +538,7 @@ public class MaintenanceCommandService {
                 // RESET has no cycle: accepting it is its result; FAULT_CLEARED (alerts) follows.
                 if (command.getOperation() == MaintenanceOperation.RESET) finish(command, MaintenanceCommandStatus.COMPLETED, null, now);
                 else command.setStatus(MaintenanceCommandStatus.ACCEPTED);
+                changed(command);
                 return Outcome.APPLIED;
             }
             case FAILED -> {
@@ -542,6 +547,7 @@ public class MaintenanceCommandService {
                 command.setAcceptedAt(notBefore(now, command.getSentAt() == null ? command.getCreatedAt() : command.getSentAt()));
                 command.setStatus(MaintenanceCommandStatus.NEEDS_RECONCILIATION);
                 command.setFailureReason(ACCEPTED_AFTER_TIMEOUT);
+                changed(command);
                 log.warn("Maintenance command {} accepted after its timeout: needs reconciliation", command.getCommandCode());
                 return Outcome.APPLIED;
             }
@@ -565,6 +571,7 @@ public class MaintenanceCommandService {
         command.setStepDueAt(command.getOperation().steps().get(next).holdBefore() ? now.plus(properties.feedHold()) : now);
         lastAttempt.remove(command.getId());
         commands.flush();
+        changed(command);
         events.publishEvent(new com.fruitmachine.backend.maintenance.event.MaintenanceStepReadyEvent(command.getId(), command.getStepDueAt()));
         return Outcome.APPLIED;
     }
@@ -628,12 +635,18 @@ public class MaintenanceCommandService {
         return Outcome.APPLIED;
     }
 
+    /** Issue #185: open screens reload the command. */
+    private void changed(MaintenanceCommand command) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MAINTENANCE_COMMAND, command.getId(), command.getMachineId()));
+    }
+
     private void finish(MaintenanceCommand command, MaintenanceCommandStatus status, String failureReason, Instant now) {
         command.setStatus(status);
         command.setFailureReason(failureReason);
         command.setFinishedAt(notBefore(now, command.getCreatedAt()));
         lastAttempt.remove(command.getId());
         commands.flush();
+        changed(command);
         if (status == MaintenanceCommandStatus.NEEDS_RECONCILIATION || status == MaintenanceCommandStatus.FAILED) announce(command, status, failureReason);
     }
 
@@ -683,6 +696,7 @@ public class MaintenanceCommandService {
         command.setReconciledBy(actor);
         command.setReconciledAt(notBefore(now, command.getCreatedAt()));
         commands.flush();
+        changed(command);
 
         auditWriter.writeAs(actor, AUDIT_RECONCILED, "MaintenanceCommand", command.getId(), JsonNodeFactory.instance.objectNode().put("status", before).put("failureReason", command.getFailureReason()), JsonNodeFactory.instance.objectNode().put("status", MaintenanceCommandStatus.RECONCILED.name())
                 .put("outcome", request.outcome().name()).put("note", request.note())
@@ -707,6 +721,7 @@ public class MaintenanceCommandService {
             String before = slot.describeGates();
             slot.setGates(lowerNow, upperNow, now);
             slots.flush();
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
             log.warn("Machine {} reported other gates at BOOT: column {} was {} here", machineCode, slot.describeGates(), before);
             machineEvents.recordBackendEvent(machineId, EVENT_GATES_AT_BOOT, JsonNodeFactory.instance.objectNode().put("slotCode", slot.getSlotCode())
                     .put("slotId", slot.getId().toString()).put("before", before).put("after", slot.describeGates())

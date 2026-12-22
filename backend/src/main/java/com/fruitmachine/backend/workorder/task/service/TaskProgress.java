@@ -1,5 +1,6 @@
 package com.fruitmachine.backend.workorder.task.service;
 
+import com.fruitmachine.backend.workorder.service.WorkOrderChanges;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.machine.entity.MachineSlot;
 import com.fruitmachine.backend.machine.repository.MachineSlotRepository;
@@ -33,6 +34,7 @@ public class TaskProgress {
     private final WorkOrderRepository workOrders;
     private final WorkOrderEventRepository history;
     private final MachineSlotRepository slots;
+    private final WorkOrderChanges changes;
 
     /** {@code count} bowls were removed for the task (a maintenance command applied once, or a manual removal). */
     @Transactional(propagation = Propagation.MANDATORY)
@@ -42,6 +44,7 @@ public class TaskProgress {
         if (task == null) return;
         task.setRemovedCount(task.getRemovedCount() + count);
         tasks.flush();
+        workOrders.findById(task.getWorkOrderId()).ifPresent(changes::changed);
     }
 
     /** Re-evaluates the automatic condition of the OPEN tasks of a slot whose stock, column or gate just changed. */
@@ -60,12 +63,14 @@ public class TaskProgress {
             var event = new WorkOrderEvent();
             event.setWorkOrderId(task.getWorkOrderId());
             event.setType(WorkOrderEventType.TASK_DONE);
-            WorkOrderStatus status = workOrders.findById(task.getWorkOrderId()).map(w -> w.getStatus()).orElse(null);
+            var order = workOrders.findById(task.getWorkOrderId());
+            WorkOrderStatus status = order.map(w -> w.getStatus()).orElse(null);
             event.setStatusBefore(status);
             event.setStatusAfter(status);
             event.setDetails(JsonNodeFactory.instance.objectNode().put("taskId", task.getId().toString()).put("type", task.getType().name())
                     .put("slotCode", slot.getSlotCode()).put("automatic", true).put("removedCount", task.getRemovedCount()));
             history.save(event);
+            order.ifPresent(changes::changed);
             log.info("Work order task {} ({} on column {}) met automatically", task.getId(), task.getType(), slot.getSlotCode());
         }
     }

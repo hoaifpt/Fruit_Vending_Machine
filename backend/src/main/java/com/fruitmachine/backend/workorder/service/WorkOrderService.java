@@ -127,6 +127,7 @@ public class WorkOrderService {
     private final ObjectMapper json;
     private final Clock clock;
     private final AuditWriter auditWriter;
+    private final WorkOrderChanges changes;
 
     // ---- creation ----
 
@@ -1006,6 +1007,9 @@ public class WorkOrderService {
         history.save(event);
         history.flush();
         audit(order, type, before, after, actor, note, details);
+        // Issue #185: ASSIGNED, UNASSIGNED and DECLINED name who had the work order before.
+        String previous = details == null ? null : details.path("previousAssigneeId").asText(null);
+        changes.changed(order, previous == null ? null : UUID.fromString(previous));
     }
 
     /**

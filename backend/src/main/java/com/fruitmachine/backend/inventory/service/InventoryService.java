@@ -14,6 +14,8 @@ import com.fruitmachine.backend.machine.repository.*;
 import com.fruitmachine.backend.product.batch.repository.ProductBatchRepository;
 import com.fruitmachine.backend.product.enums.ProductStatus;
 import com.fruitmachine.backend.product.repository.ProductRepository;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.security.user.AuthenticatedUser;
 import com.fruitmachine.backend.user.entity.User;
 import com.fruitmachine.backend.user.repository.UserRepository;
@@ -52,6 +54,7 @@ public class InventoryService {
     private final Clock clock;
     /** Issue #136 (X4): Staff reads the stock of the machines of their open work orders only. */
     private final com.fruitmachine.backend.workorder.service.MachineScope scope;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional
     // Issue #68: direct loading (outside a restock work order) is ADMIN only.
@@ -130,7 +133,12 @@ public class InventoryService {
         }
         items.flush(); history.flush();
         // Issue #118: an empty column has nothing to move into the selling position.
-        if (slot != null && items.countBySlotIdAndStatusIn(slotId, InventoryLoader.PHYSICAL) == 0) slot.setHeadReady(true);
+        if (slot != null && items.countBySlotIdAndStatusIn(slotId, InventoryLoader.PHYSICAL) == 0 && !slot.isHeadReady()) {
+            slot.setHeadReady(true);
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
+        }
+        // Issue #185: a hand-over announces its bowl itself.
+        if (order == null) events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slotId, machineId));
         if (task != null) taskProgress.removed(task, 1);
         taskProgress.slotChanged(slotId, now);
         return mapper.item(item, now, discountWindow(now));

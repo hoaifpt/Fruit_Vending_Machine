@@ -5,8 +5,11 @@ import com.fruitmachine.backend.maintenance.enums.MaintenanceOperation;
 import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandLoadRepository;
 import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandRepository;
 import com.fruitmachine.backend.product.entity.ProductBatch;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.restock.service.RestockLoads;
 import com.fruitmachine.backend.workorder.task.service.TaskProgress;
+import org.springframework.context.ApplicationEventPublisher;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Map;
@@ -70,6 +73,7 @@ public class MaintenanceEffectApplier {
     private final ManualDeliveryService handOver;
     private final RestockLoads restockLoads;
     private final com.fruitmachine.backend.order.repository.OrderItemAllocationRepository allocations;
+    private final ApplicationEventPublisher events;
 
     /** Issue #168 (FLOW-4b): history reason of a jammed bowl put back into the selling position. */
     public static final String JAM_CLEARED = "JAM_CLEARED";
@@ -89,6 +93,7 @@ public class MaintenanceEffectApplier {
     /** OPEN_*: the gates it moved, except those a later close already closed (a late report). FEED_ONE: a bowl lies in the selling position. */
     private Effect open(MaintenanceCommand command, Instant now) {
         MachineSlot slot = lockSlot(command);
+        var before = ColumnState.of(slot);
         if (command.getOperation() == MaintenanceOperation.FEED_ONE) {
             slot.setHeadReady(true);
         } else {
@@ -98,6 +103,7 @@ public class MaintenanceEffectApplier {
             slot.setGates(slot.isLowerOpen() || lower, slot.isUpperOpen() || upper, now);
         }
         slots.flush();
+        announce(before, slot, command);
         return Effect.APPLIED;
     }
 
@@ -109,6 +115,7 @@ public class MaintenanceEffectApplier {
         List<MaintenanceCommandLoad> loads = operation == MaintenanceOperation.CLOSE_UPPER ? commandLoads.findByCommandIdOrderByPosition(command.getId()) : List.of();
         Map<UUID, ProductBatch> batches = restockLoads.lock(loads);
         MachineSlot slot = lockSlot(command);
+        var before = ColumnState.of(slot);
 
         int taken = 0;
         boolean putBack = false;
@@ -144,7 +151,23 @@ public class MaintenanceEffectApplier {
         slots.flush();
         items.flush();
         history.flush();
+        announce(before, slot, command);
+        // The hand-over and the loads announce their own bowls.
+        if (putBack || (taken > 0 && order == null))
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slot.getId(), command.getMachineId()));
         return Effect.APPLIED;
+    }
+
+    /** Issue #185: what a machine screen shows of a column. */
+    private record ColumnState(boolean lowerOpen, boolean upperOpen, boolean headReady) {
+        static ColumnState of(MachineSlot slot) {
+            return new ColumnState(slot.isLowerOpen(), slot.isUpperOpen(), slot.isHeadReady());
+        }
+    }
+
+    private void announce(ColumnState before, MachineSlot slot, MaintenanceCommand command) {
+        if (!before.equals(ColumnState.of(slot)))
+            events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, command.getMachineId(), command.getMachineId()));
     }
 
     /** The bowls the person counted, the head first (CLOSE_LOWER: a jammed bowl first); never more than the column holds now. */

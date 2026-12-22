@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.product.batch.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import java.util.Map;
 
 import com.fruitmachine.backend.common.request.OptionQuery;
@@ -37,6 +39,7 @@ public class ProductBatchService {
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     private final com.fruitmachine.backend.media.service.MediaAudit audit;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
+    private final org.springframework.context.ApplicationEventPublisher events;
     public static final String AUDIT_BLOCKED = "BATCH_SALE_BLOCKED", AUDIT_UNBLOCKED = "BATCH_SALE_UNBLOCKED";
     public static final String ALREADY_BLOCKED = "BATCH_ALREADY_BLOCKED", NOT_BLOCKED = "BATCH_NOT_BLOCKED";
 
@@ -92,6 +95,7 @@ public class ProductBatchService {
         batch.setSaleBlockReason(reason);
         batches.flush();
         audit.write(AUDIT_BLOCKED, "ProductBatch", id, null, node(batch, reason));
+        saleChanged();
         return batch;
     }
 
@@ -108,7 +112,13 @@ public class ProductBatchService {
         batch.setSaleBlockReason(null);
         batches.flush();
         audit.write(AUDIT_UNBLOCKED, "ProductBatch", id, before, node(batch, request.note()));
+        saleChanged();
         return mapper.toResponse(batch);
+    }
+
+    /** Issue #185: the batch may be in many columns of many machines: "reload the stock". */
+    private void saleChanged() {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, null, null));
     }
 
     private static com.fasterxml.jackson.databind.node.ObjectNode node(ProductBatch batch, String reason) {

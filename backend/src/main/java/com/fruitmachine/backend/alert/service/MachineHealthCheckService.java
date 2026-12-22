@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.alert.service;
 
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fruitmachine.backend.alert.dto.LowStockDetails;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
@@ -51,6 +53,7 @@ public class MachineHealthCheckService {
     private final BusinessCalendar calendar;
     private final ObjectMapper json;
     private final com.fruitmachine.backend.maintenance.service.MaintenanceCommandService maintenance;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void checkMachine(UUID machineId, Instant now) {
@@ -65,12 +68,15 @@ public class MachineHealthCheckService {
 
     private void offline(Machine machine, Instant now) {
         String key = AlertSpec.machineKey(AlertType.MACHINE_OFFLINE, machine.getId());
+        boolean changed;
         if (connectivity.evaluate(machine.getLastSeenAt(), machine.getLastOfflineAt(), now) == MachineConnectivity.OFFLINE) {
-            alerts.raise(new AlertSpec(AlertType.MACHINE_OFFLINE, AlertSeverity.WARNING, machine.getId(), null, null, key,
+            changed = alerts.raise(new AlertSpec(AlertType.MACHINE_OFFLINE, AlertSeverity.WARNING, machine.getId(), null, null, key,
                     AlertTemplates.title(AlertType.MACHINE_OFFLINE, null), AlertTemplates.offline(machine.getCode())), now);
         } else {
-            alerts.autoResolve(key, now);
+            changed = alerts.autoResolve(key, now);
         }
+        // Issue #185: a machine that went silent writes nothing itself; this is where open screens learn of it.
+        if (changed) events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machine.getId(), machine.getId()));
     }
 
     /**

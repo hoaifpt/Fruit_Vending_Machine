@@ -53,6 +53,24 @@ class RealtimeLimitsIntegrationTest extends AbstractCoreIntegrationTest {
         }
     }
 
+    /** Issue #185: the readers of a topic and the users its events name are two audiences; neither is lost. */
+    @Test
+    void aFullQueueReloadsTheReadersAndEveryNamedUserOfWorkOrders() throws Exception {
+        var other = fixtures.staff(admin.token(), PASSWORD);
+        try (var manager = RealtimeClient.ready(port, admin.token()); var a = RealtimeClient.ready(port, staff.token()); var b = RealtimeClient.ready(port, other.token())) {
+            transactions.executeWithoutResult(status -> {
+                for (int i = 0; i < 20; i++) {
+                    UUID order = UUID.randomUUID(), machine = UUID.randomUUID();
+                    publisher.publishEvent(DataChangedEvent.of(RealtimeTopic.WORK_ORDER, order, machine));
+                    publisher.publishEvent(DataChangedEvent.to(i % 2 == 0 ? staff.id() : other.id(), RealtimeTopic.WORK_ORDER, order, machine));
+                }
+            });
+            for (var client : java.util.List.of(manager, a, b)) assertThat(client.awaitChange("WORK_ORDER", null).has("machineId")).isFalse();
+            RealtimeClient.pause(500);
+            for (var client : java.util.List.of(manager, a, b)) assertThat(client.changes("WORK_ORDER")).isEqualTo(1);
+        }
+    }
+
     @Test
     void aClientThatAnswersNoPingIsClosedAndOneThatDoesStays() throws Exception {
         try (var alive = RealtimeClient.ready(port, admin.token()); var dead = new SilentClient(port, staff.token())) {

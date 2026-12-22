@@ -20,6 +20,11 @@ public record DataChangedEvent(RealtimeTopic topic, UUID id, UUID machineId, Set
         return new DataChangedEvent(topic, id, machineId, null);
     }
 
+    /** Told to one user who has a stake in the change, whatever their permissions. */
+    public static DataChangedEvent to(UUID user, RealtimeTopic topic, UUID id, UUID machineId) {
+        return new DataChangedEvent(topic, id, machineId, Set.of(user));
+    }
+
     public static DataChangedEvent notification(UUID id, Set<UUID> users) {
         return new DataChangedEvent(RealtimeTopic.NOTIFICATION, id, null, users);
     }
