@@ -1,3 +1,16 @@
+# Chat handoff - Issue #181, 2026-12-22
+
+Branch feature/181-field-provisioning from origin/dev 459c55e, worked in place. Git delivery: see git log; no PR opened.
+Delivered: see CURRENT_TASK.md. Verification: host tests pass (MSVC cl /std:c++17 tests/host/test_logic.cpp); esp32s3 dev, esp32s3 production and
+esp32dev build (esp32dev is at 98.8 % flash); 15 device_env cases; no .env secret in the production image; portal page driven in a browser with a
+mock board; CONNACK 5 confirmed for a wrong password on mosquitto 2.0.20. Not verified: anything on the board.
+
+Changed after the issue text, on the user's request: the portal has two buttons, "Kiểm tra" (broker login only, over the current network; saves nothing) and "Lưu" (saves without a
+test); the current MQTT password is no longer asked. Another machine code or broker still needs its own MQTT password typed.
+The MQTT password has no minimum length any more (the issue said 8..64).
+
+---
+
 # Chat handoff - Issue #174, 2026-12-22
 
 Repository C:/Users/north/Documents/School/9/FruitMachine/backend (worked in place, no worktree), Spring module backend/.

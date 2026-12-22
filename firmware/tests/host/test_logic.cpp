@@ -11,6 +11,9 @@
 #include "../../src/utils/BowlEventPolicy.h"
 #include "../../src/utils/CommandJournal.h"
 #include "../../src/utils/EventQueue.h"
+#include "../../src/utils/HoldButton.h"
+#include "../../src/utils/LogMask.h"
+#include "../../src/utils/ProvisioningRules.h"
 #include "../../src/utils/SwitchFilter.h"
 #include "../../src/utils/TemperatureReporter.h"
 #include "../../src/utils/WifiCredentialRules.h"
@@ -326,6 +329,154 @@ static void bowlPolicyTests()
     CHECK(w.onPress(0, false, true, 0xFFFFFF00u + 6000u).publish);
 }
 
+// ---- issue #181: field provisioning
+
+static uint32_t fakeRandomNext = 0;
+static uint32_t fakeRandom() { return fakeRandomNext++; }
+
+static void provisioningTests()
+{
+    using namespace ProvisioningRules;
+    char code[CODE_MAX + 1];
+    CHECK(normalizeCode("  fv-02 ", code) && std::strcmp(code, "FV-02") == 0);
+    CHECK(!normalizeCode("", code) && !normalizeCode("   ", code) && !normalizeCode("FV 02", code) && !normalizeCode("FV/#", code) && code[0] == 0);
+    CHECK(normalizeCode(std::string(64, 'A').c_str(), code) && !normalizeCode(std::string(65, 'A').c_str(), code));
+    CHECK(validMqttPassword("1") && validMqttPassword("123123") && validMqttPassword(std::string(64, 'x').c_str()));
+    CHECK(!validMqttPassword("") && !validMqttPassword(std::string(65, 'x').c_str()) && !validMqttPassword("1234\n5678") && !validMqttPassword("1234567\x7f"));
+    CHECK(validHost("mqtt.example.com") && validHost("192.168.1.5"));
+    CHECK(!validHost("") && !validHost(".a") && !validHost("-a") && !validHost("a b") && !validHost("a/b") && !validHost(std::string(65, 'a').c_str()));
+    CHECK(ipLiteral("192.168.1.5") && !ipLiteral("mqtt.a1") && !ipLiteral("..."));
+    uint16_t port = 7;
+    CHECK(parsePort("1883", port) && port == 1883 && parsePort("65535", port) && port == 65535);
+    CHECK(!parsePort("", port) && !parsePort("0", port) && !parsePort("65536", port) && !parsePort("123456", port) && !parsePort("18a", port) && port == 65535);
+
+    // A fresh production board: only the broker is known.
+    Identity fresh;
+    std::strcpy(fresh.host, "mqtt.example.com");
+    CHECK(!fresh.provisioned());
+    Identity out;
+    bool changed = false;
+    Form form;
+    CHECK(resolve(fresh, true, form, out, changed) == Result::CODE_EMPTY);
+    form.machineCode = "fv 02";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::CODE_INVALID);
+    form.machineCode = "fv-02";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::PASSWORD_EMPTY);
+    // A short password is accepted: the broker decides. Only an unusable one is refused.
+    form.mqttPassword = "123123";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::OK && std::strcmp(out.mqttPassword, "123123") == 0);
+    form.mqttPassword = "12\n";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::PASSWORD_INVALID);
+    form.mqttPassword = "secret-02";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::OK && changed && out.provisioned());
+    CHECK(std::strcmp(out.machineCode, "FV-02") == 0 && std::strcmp(out.host, "mqtt.example.com") == 0 && out.port == 8883 && out.tls);
+    // Also when it opened by itself: an unprovisioned board has nothing to protect.
+    CHECK(resolve(fresh, false, form, out, changed) == Result::OK);
+    Identity noBroker;
+    CHECK(resolve(noBroker, true, form, out, changed) == Result::HOST_EMPTY);
+    form.host = "192.168.1.5";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::TLS_NEEDS_NAME);
+    form.tls = "0";
+    form.port = "0";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::PORT_INVALID);
+    form.port = "1883";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::OK && !out.tls && out.port == 1883);
+    form.host = "bad host";
+    CHECK(resolve(fresh, true, form, out, changed) == Result::HOST_INVALID);
+
+    // A provisioned machine.
+    Identity running;
+    std::strcpy(running.machineCode, "FV-02");
+    std::strcpy(running.mqttPassword, "secret-02");
+    std::strcpy(running.host, "mqtt.example.com");
+    Form keep; // Wi-Fi only: every identity field left empty
+    CHECK(resolve(running, false, keep, out, changed) == Result::OK && !changed && std::strcmp(out.mqttPassword, "secret-02") == 0);
+    keep.machineCode = "FV-02"; // the page sends the fields it shows
+    keep.host = "mqtt.example.com";
+    keep.port = "8883";
+    keep.tls = "1";
+    CHECK(resolve(running, false, keep, out, changed) == Result::OK && !changed);
+    // Wi-Fi lost: the identity is read-only.
+    Form move;
+    move.machineCode = "FV-03";
+    move.mqttPassword = "secret-03";
+    CHECK(resolve(running, false, move, out, changed) == Result::READ_ONLY);
+    Form renew;
+    renew.mqttPassword = "secret-new";
+    CHECK(resolve(running, false, renew, out, changed) == Result::READ_ONLY);
+    // Opened on site: everything may change; another code or broker comes with its own password, never with the saved one.
+    CHECK(resolve(running, true, renew, out, changed) == Result::OK && changed);
+    CHECK(resolve(running, true, move, out, changed) == Result::OK && changed && std::strcmp(out.machineCode, "FV-03") == 0 && std::strcmp(out.mqttPassword, "secret-03") == 0);
+    move.mqttPassword = "";
+    CHECK(resolve(running, true, move, out, changed) == Result::PASSWORD_NEEDED);
+    Form broker;
+    broker.host = "evil.example.com";
+    CHECK(resolve(running, true, broker, out, changed) == Result::PASSWORD_NEEDED);
+    Form brokerPort;
+    brokerPort.port = "1883";
+    CHECK(resolve(running, true, brokerPort, out, changed) == Result::PASSWORD_NEEDED);
+    Form plain;
+    plain.tls = "0";
+    CHECK(resolve(running, true, plain, out, changed) == Result::PASSWORD_NEEDED);
+
+    char name[SSID_MAX + 1];
+    accessPointName("", "A1B2C3", name);
+    CHECK(std::strcmp(name, "FreshVend-A1B2C3") == 0);
+    accessPointName("FV-02", "A1B2C3", name);
+    CHECK(std::strcmp(name, "FreshVend-FV-02") == 0);
+    accessPointName(std::string(64, 'Z').c_str(), "A1B2C3", name);
+    CHECK(std::strlen(name) == 32);
+
+    // Over all 256 byte values each of the 31 characters comes 8 times: bytes 248..255 are drawn again.
+    int seen[256] = {};
+    char pass[PORTAL_PASSWORD_LENGTH + 1];
+    fakeRandomNext = 0;
+    std::string all;
+    while (all.size() < 240) { makePortalPassword(fakeRandom, pass); CHECK(std::strlen(pass) == 10); all += pass; }
+    for (char c : all) { ++seen[static_cast<unsigned char>(c)]; CHECK(std::strchr("23456789abcdefghjkmnpqrstuvwxyz", c) != nullptr); }
+    CHECK(seen['2'] == 8 && seen['0'] == 0 && seen['o'] == 0 && seen['1'] == 0 && seen['l'] == 0 && seen['i'] == 0);
+    fakeRandomNext = 248;
+    makePortalPassword(fakeRandom, pass);
+    CHECK(std::strcmp(pass, "23456789ab") == 0);
+}
+
+static void holdButtonTests()
+{
+    using E = HoldButton::Event;
+    HoldButton b(3000, 10000);
+    CHECK(b.update(false, 0) == E::NONE && b.update(true, 100) == E::NONE);
+    CHECK(b.update(true, 3099) == E::NONE && b.update(true, 3100) == E::SHORT_HOLD && b.update(true, 5000) == E::NONE);
+    CHECK(b.update(true, 10099) == E::NONE && b.update(true, 10100) == E::LONG_HOLD && b.update(true, 60000) == E::NONE);
+    // Released and pressed again: starts over. A tap does nothing.
+    CHECK(b.update(false, 60001) == E::NONE && b.update(true, 60002) == E::NONE && b.update(true, 61000) == E::NONE && b.update(false, 61001) == E::NONE);
+    CHECK(b.update(true, 70000) == E::NONE && b.update(true, 73000) == E::SHORT_HOLD);
+    // loop() blocked past both times: only the long one. millis() wraps.
+    HoldButton w(3000, 10000);
+    CHECK(w.update(true, 0xFFFFFF00u) == E::NONE && w.update(true, 0xFFFFFF00u + 12000u) == E::LONG_HOLD && w.update(true, 20000) == E::NONE);
+}
+
+static std::string masked(const char *text)
+{
+    char line[160];
+    std::snprintf(line, sizeof(line), "%s", text);
+    LogMask::maskPasswords(line);
+    return line;
+}
+
+static void logMaskTests()
+{
+    CHECK(masked("Machine FV-01 online") == "Machine FV-01 online");
+    CHECK(masked("password=hunter22") == "password=***");
+    CHECK(masked("mqttPassword: abc def, host x") == "mqttPassword: ***, host x");
+    CHECK(masked("{\"password\":\"a,b\",\"n\":1}") == "{\"password\":\"***\",\"n\":1}");
+    CHECK(masked("{\"password\":\"a\\\"b\",\"n\":1}") == "{\"password\":\"***\",\"n\":1}");
+    CHECK(masked("PASSWORD=ab") == "PASSWORD=**");
+    CHECK(masked("FV_WIFI_PASSWORD=x, FV_MQTT_PASSWORD=yyyy") == "FV_WIFI_PASSWORD=*, FV_MQTT_PASSWORD=***");
+    CHECK(masked("Wi-Fi 'Cafe', password=set") == "Wi-Fi 'Cafe', password=set");
+    CHECK(masked("password=missing") == "password=missing" && masked("password=") == "password=");
+    CHECK(masked("the password is wrong") == "the password is wrong");
+}
+
 static void journalTests()
 {
     using J = CommandJournal;
@@ -398,6 +549,9 @@ int main()
     wifiMoreTests();
     queueTests();
     bowlPolicyTests();
+    provisioningTests();
+    holdButtonTests();
+    logMaskTests();
     if (failures == 0) std::printf("all host tests passed\n");
     return failures == 0 ? 0 : 1;
 }

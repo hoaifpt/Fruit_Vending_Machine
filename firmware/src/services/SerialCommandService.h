@@ -40,7 +40,8 @@ public:
     using StartHandler = void (*)(char columnCode, MaintenanceOperation operation);
     void onMaintenanceStarted(StartHandler handler) { startHandler = handler; }
 
-    void begin();
+    // Prints READY with the machine code, or UNPROVISIONED.
+    void begin(const char *machineCode);
     void loop();
     // Called by the main loop when a command finished; prints DONE, stores the outcome and the gate states it left.
     // bowlCount: bowls counted for a CLOSE_LOWER / CLOSE_COLUMN (-1 when unknown), remembered for a re-sent command.

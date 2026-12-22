@@ -21,9 +21,9 @@ namespace
     }
 }
 
-void SerialCommandService::begin()
+void SerialCommandService::begin(const char *machineCode)
 {
-    Serial.printf("READY %s %s\n", AppConfig::FIRMWARE_VERSION, AppConfig::MACHINE_CODE);
+    Serial.printf("READY %s %s\n", AppConfig::FIRMWARE_VERSION, machineCode[0] != '\0' ? machineCode : "UNPROVISIONED");
 }
 
 void SerialCommandService::loop()
