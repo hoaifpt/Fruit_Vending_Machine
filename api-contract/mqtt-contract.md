@@ -119,7 +119,7 @@ QoS 1, not retained. The firmware runs one command at a time; a command that arr
 
 Hardware: column A = servo 1 (lower gate) + servo 2 (upper gate); column B = servo 3 (lower) + servo 4 (upper).
 The bowl in selling position rests on the lower gate; the rest of the column rests on the upper gate.
-Gate timings (`include/app_config.h`): open 600 ms, close 700 ms. Issue #174: a gate command turns one servo: `_LOWER` the servo of the
+Gate timings (`include/app_config.h`): open 600 ms, close 600 ms. Issue #174: a gate command turns one servo: `_LOWER` the servo of the
 lower gate (selling position, servo 1 / 3), `_UPPER` the servo of the upper gate (the rest of the column, servo 2 / 4). Retired types (`MAINTENANCE_OPEN_REFILL`,
 `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN`, `_FEED_ONE`) are not sent since 1.12.0; firmware 0.5.0 answers them as unknown commands.
 
@@ -142,8 +142,8 @@ columnCode  "A" | "B" = slot code of the reserved bowl (slot codes are restricte
             a columnCode other than "A" or "B" is rejected with reason INVALID_COLUMN (firmware 0.4.0; handled by the backend)
 publish     only while the machine and the slot are ACTIVE and no other command of the machine is SENT/ACKNOWLEDGED;
             otherwise the command waits PENDING (not counted as a delivery attempt)
-cycle       (firmware 0.5.0) lower opens 600 ms → hold 700 ms (bowl falls out) → lower closes 700 ms → upper opens 600 ms
-            → hold 700 ms (next bowl falls into position) → upper closes 700 ms   ≈ 4 s
+cycle       (firmware 0.5.0) lower opens 600 ms → hold 700 ms (bowl falls out) → lower closes 600 ms → upper opens 600 ms
+            → hold 700 ms (next bowl falls into position) → upper closes 600 ms   ≈ 3.8 s
 result      only the lower gate opens, so one bowl can fall: the first press of the column's drop switch sends DISPENSE_COMPLETED
             bowlCount 1 at once, while the gates keep closing; later presses in the cycle are the same bowl and are ignored
             (firmware 0.5.0 never sends MULTIPLE_BOWLS_DETECTED). No press by the end of the cycle → DISPENSE_ABORTED NO_BOWL_DETECTED;
@@ -158,7 +158,7 @@ The machine has one command per servo and direction (issue #174, firmware 0.5.0)
 | Command type | Physical action (`firmware/include/app_config.h`) |
 | --- | --- |
 | `MAINTENANCE_OPEN_LOWER` | the lower servo turns open (`SERVO_OPEN_TIME_MS` 600 ms) and the lower gate **stays open**; the bowl counter of the column is reset |
-| `MAINTENANCE_CLOSE_LOWER` | the lower servo turns closed (`SERVO_CLOSE_TIME_MS` 700 ms); `COMPLETED` with `details.bowlCount` = presses of the column's switch since the lower gate opened (optional, integer ≥ 0, for reference) |
+| `MAINTENANCE_CLOSE_LOWER` | the lower servo turns closed (`SERVO_CLOSE_TIME_MS` 600 ms); `COMPLETED` with `details.bowlCount` = presses of the column's switch since the lower gate opened (optional, integer ≥ 0, for reference) |
 | `MAINTENANCE_OPEN_UPPER` | the upper servo turns open and the upper gate **stays open** |
 | `MAINTENANCE_CLOSE_UPPER` | the upper servo turns closed |
 | `MAINTENANCE_REMOVE_ITEM` | firmware 0.4.0 cycle, not sent since #118, not run by firmware 0.5.0 |

@@ -45,10 +45,10 @@ namespace AppConfig
     constexpr char FIRMWARE_VERSION[] = "0.5.0";
 
     // Continuous-rotation servos: a gate opens by turning for SERVO_OPEN_TIME_MS and closes by turning back for
-    // SERVO_CLOSE_TIME_MS, then stops. Closing runs a little longer so the gate always ends fully shut.
+    // SERVO_CLOSE_TIME_MS, then stops.
     // Calibrate these on the real mechanism (Serial command: SERVO <n> <pulseUs> <ms>).
     constexpr unsigned long SERVO_OPEN_TIME_MS = 600;   // calibrated on the real gates (2026-10-23): 2000 us for 600 ms opens
-    constexpr unsigned long SERVO_CLOSE_TIME_MS = 700;  // 1000 us for 700 ms closes
+    constexpr unsigned long SERVO_CLOSE_TIME_MS = 600;  // 1000 us for 600 ms closes (was 700 ms, shortened 2026-12-22)
     constexpr unsigned long LOCK_UPPER_TIME_MS = 250;   // ensure upper gate is locked tight before opening lower gate
     constexpr int SERVO_STOP_US = 1500;
     constexpr int SERVO_OPEN_US = 2000;

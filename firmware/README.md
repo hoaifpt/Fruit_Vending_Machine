@@ -23,7 +23,7 @@ Without Wi-Fi/MQTT settings the firmware runs Serial-only, which is enough to te
 | --- | --- | --- |
 | Column A lower / upper MG996R | J6 GPIO17 / J5 GPIO16 | FIFO dispense gate A |
 | Column B lower / upper MG996R | J8 GPIO14 / J7 GPIO18 | FIFO dispense gate B |
-| DROP A / DROP B | J11 GPIO4 / J12 GPIO5 | travel switch, `+5V (pin 1) -> switch -> SENSE (pin 3)`, active HIGH; the first press on the ordered column confirms the sale |
+| DROP A / DROP B | J12 GPIO5 / J11 GPIO4 (swapped 2026-12-22) | travel switch, `+5V (pin 1) -> switch -> SENSE (pin 3)`, active HIGH; the first press on the ordered column confirms the sale |
 | Limit A top/bottom | J10 GPIO6 / GPIO7 | active LOW; reported to backend for diagnostics |
 | Limit B top/bottom | J10 GPIO8 / GPIO9 | active LOW; reported to backend for diagnostics |
 | DS18B20 | J9 SDA GPIO1 | 1-Wire temperature bus; J9's fitted 4.7k pull-up is used |
