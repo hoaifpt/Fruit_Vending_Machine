@@ -12,7 +12,7 @@ bool WifiService::begin(DeviceConfig &config)
     deviceConfig = &config;
     if (config.wifiSsid()[0] == '\0')
     {
-        Logger::warn("Wi-Fi is not configured in this build (firmware/.env); running Serial-only");
+        Logger::warn("Wi-Fi is not configured (no firmware/.env value, nothing saved by the staff portal); running Serial-only");
         return false;
     }
 
@@ -31,9 +31,9 @@ bool WifiService::begin(DeviceConfig &config)
     }
     if (WiFi.status() != WL_CONNECTED)
     {
-        // No portal any more: keep retrying in loop() (wrong SSID / password needs a reflash with the right firmware/.env).
+        // Keep retrying in loop(); the staff portal opens by itself if it stays unreachable (services/WifiPortal).
         Logger::error(ErrorCode::ERR_WIFI_DISCONNECTED,
-                      "Wi-Fi '%s' not reached within 15 seconds (status=%d); retrying (2.4 GHz only; check FV_WIFI_SSID / FV_WIFI_PASSWORD)",
+                      "Wi-Fi '%s' not reached within 15 seconds (status=%d); retrying (2.4 GHz only; check the Wi-Fi name and password)",
                       config.wifiSsid(), static_cast<int>(WiFi.status()));
         return false;
     }
@@ -42,7 +42,7 @@ bool WifiService::begin(DeviceConfig &config)
 
 void WifiService::loop()
 {
-    if (!configured)
+    if (!configured || paused)
     {
         return;
     }

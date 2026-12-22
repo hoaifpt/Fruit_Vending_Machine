@@ -107,6 +107,10 @@ void SerialCommandService::handleLine(char *text)
     {
         handleGate(rest);
     }
+    else if (extraHandler != nullptr && extraHandler(command, rest == nullptr ? "" : rest))
+    {
+        // handled by another service
+    }
     else
     {
         Logger::error(ErrorCode::ERR_UNKNOWN_COMMAND, "Unknown serial command: %s", command);

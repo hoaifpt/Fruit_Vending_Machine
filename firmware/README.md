@@ -126,8 +126,8 @@ Plain MQTT (port 1883) is for a trusted LAN broker only.
 ## Machine settings (firmware/.env) — onboarding at flash time
 
 Flashing a board onboards it as one machine: the Wi-Fi, broker and machine credentials are **built into the firmware** from
-`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). There is no captive portal and nothing to type on the device;
-to change a setting, edit `.env` and flash again.
+`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). Staff can change only the **Wi-Fi** later in a browser (see
+"Staff Wi-Fi portal" below); every other setting is changed by editing `.env` and flashing again.
 
 ```bash
 cp .env.example .env      # then fill it in (Git ignores firmware/.env)
@@ -141,14 +141,71 @@ pio device monitor -b 115200
 | `FV_MQTT_HOST` | staging: `mqtt.<domain>` (a name, never an IP with TLS); LAN: the broker computer's IP |
 | `FV_MQTT_PORT`, `FV_MQTT_TLS` | staging: `8883`, `true`; LAN: `1883`, `false` (empty TLS = TLS exactly on 8883) |
 | `FV_MACHINE_CODE`, `FV_MQTT_PASSWORD` | the backend machine code (= broker username) and its broker password (`infra/mosquitto/add-user.sh`) |
+| `FV_PORTAL_PASSWORD` | optional, 8..63 characters: password of the staff Wi-Fi access point; empty = portal disabled |
 
 Environment variables with the same names override `.env` (one `.env` per workstation, or `FV_MACHINE_CODE=FV-02 pio run -t upload`
 for the next machine). The build stops with a clear message on an invalid value (port, IP with TLS, missing machine code or password,
 quotes / backslashes); passwords are never printed. The compiled firmware (`.pio/`, ignored by Git) contains the credentials: do not
 share the `.bin`.
 
-At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (fix `.env`
-and reflash). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
+At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (and opens the staff portal when enabled). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
+
+## Staff dashboard and Wi-Fi portal (browser, ESP32-S3)
+
+With `FV_PORTAL_PASSWORD` set, the board can serve a page from its own access point: a **status dashboard** (Wi-Fi, MQTT, dispenser state,
+temperature, the two bowl contacts, events waiting to be sent, IP/RSSI, uptime, free memory; refreshed every 3 s) and the **Wi-Fi form**.
+
+1. The portal opens when no Wi-Fi is configured, when the configured Wi-Fi has been unreachable for 3 minutes, when **BOOT (GPIO0) is held 3 s**,
+   or on Serial `WIFI_PORTAL`. It opens only while the controller is IDLE or FAULT and closes by itself after 10 minutes without a
+   click (the dashboard's own refresh does not count) or when a dispense starts. The servos are never moved by it.
+2. On a phone join the Wi-Fi **`FreshVend-<machine code>`** with the `FV_PORTAL_PASSWORD`; the page opens by itself (or browse to `http://192.168.4.1`).
+3. Pick the network (or type its name), enter the password, press *Kết nối & lưu*. The machine joins it for up to 20 s; only if that works
+   the settings are saved (NVS namespace `fvm_wifi`) and the board reboots and connects to the backend over that Wi-Fi. A wrong password saves nothing.
+
+**How firmware/.env and the browser work together (Wi-Fi only; broker, machine code and passwords always come from `.env`):**
+
+| Situation | Wi-Fi used |
+| --- | --- |
+| `.env` has `FV_WIFI_*`, nothing saved | the `.env` Wi-Fi |
+| `.env` has no `FV_WIFI_*` (portal-only build) | none until staff save one in the browser |
+| staff saved one in the browser | the saved one (the dashboard says so) |
+| a new firmware is flashed with a **different** `.env` Wi-Fi after a save | the new `.env` Wi-Fi: the saved one records which `.env` it was saved over, and is dropped when that changes |
+| staff press *Dùng lại Wi-Fi mặc định (.env)* on the dashboard, or Serial `WIFI_RESET` | the `.env` Wi-Fi again (button only when the build has one) |
+
+The saved Wi-Fi password is stored in plain text in the chip's NVS (as the build-time one is in the firmware image). Only 2.4 GHz networks
+and WPA2/open networks are supported; text from the device (Wi-Fi names) is never inserted into the page as HTML. The page is HTTP inside a
+WPA2 access point; it is not served over the shop's Wi-Fi.
+
+## Input contacts and temperature (FV-CTRL Rev-S3)
+
+- **Bowl contacts (J11/J12):** the board idles the line at 0 V (1k/2k divider), so wire a micro-switch `+5V (pin 1) -> NO -> SENSE (pin 3)` (both columns: J11 = A, J12 = B);
+  the firmware reads it **active HIGH** (`AppConfig::DROP_ACTIVE_LEVEL`). **Gate limit switches (J10, not fitted on this machine: `LIMIT_*` are `UNSET` in `pin_config.h`):** the header has no GND or
+  pull-up: wire `GPIOx -> NO -> GND` (GND from J9 pin 4); the firmware reads it **active LOW**.
+- A pin interrupt time-stamps every edge, so a bowl that only brushes the lever for a few milliseconds is not missed, even while
+  `loop()` is busy. A contact closed for at least 2 ms is real (shorter = noise, counted as a glitch). The press is sent **at once** as
+  `BOWL_SENSOR_TRIGGERED` / `LIMIT_SWITCH_TRIGGERED` with `seq` (presses since boot) and `uptimeMs` (when it closed); a bowl press during
+  the running dispense counts toward `bowlCount`.
+- A bowl contact closed with no dispense running sends `FAULT UNEXPECTED_BOWL_DETECTED` (at most once a minute per column); closed for
+  more than 2 minutes sends `FAULT IR_SENSOR_STUCK`, and `FAULT_CLEARED` when it opens.
+- **Temperature (DS18B20, J9):** read every 5 s; the backend gets the **median of the last 5 readings** once a minute, or earlier
+  (never closer than 15 s) when it moved by 1.0 °C since the last one sent. A disconnected sensor / the 85.0 power-on value is rejected;
+  3 failures in a row send `FAULT TEMP_SENSOR_ERROR`.
+
+## Data integrity and transfer cost
+
+- Every event has the envelope `messageId` `<boot id>-<sequence>`: the backend stores each once, so a re-sent event never duplicates.
+- Events wait in a 32-entry queue while the broker is unreachable, and are sent in order after reconnecting. When it is full, a bowl or
+  gate **contact** event (information) is evicted oldest-first; dispense results, `FAULT`, `BOOT`, maintenance answers are never evicted.
+  Every loss is counted and reported once as `EVENTS_DROPPED {contactEvents, otherEvents}` (contract 1.11.0), never silently.
+- With no dispense running, a bowl contact sends at most one event per 5 s and column; the skipped presses are added as `suppressed`,
+  so noise on a long cable cannot flood the broker or the machine history while the count stays exact. During a dispense nothing is skipped.
+- Only the press of a contact is sent (not its release); temperature is one median per minute, earlier only on a real change.
+
+## Tests
+
+Pure logic (`src/utils/*.h`: contact filter, temperature reporter, event queue, bowl policy, Wi-Fi rules) is unit-tested on a PC with
+only g++: `sh tests/host/run.sh`; `sh tests/host/coverage.sh` prints gcov line/branch coverage and fails below 95 % lines (currently 100 %).
+Not covered by host tests (needs the ESP32-S3 toolchain and a board): the interrupt/driver glue, the portal's web handlers, MQTT/TLS.
 
 ## Maintenance operations
 

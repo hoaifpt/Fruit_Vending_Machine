@@ -5,6 +5,8 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 
+#include "utils/EventQueue.h"
+
 class DeviceConfig;
 
 // Machine <-> backend MQTT (docs/mqtt-dispense.md, envelope schemaVersion 1).
@@ -22,6 +24,7 @@ public:
     bool begin(DeviceConfig &config);
     void loop();
     bool connected();
+    size_t queuedEvents() const { return pendingEvents.size(); }
     // While false, no (re)connect is started: a connect attempt blocks the loop for seconds, so it must not run while a gate moves.
     void allowConnect(bool allowed) { connectAllowed = allowed; }
     void onDispense(DispenseHandler handler) { dispenseHandler = handler; }
@@ -38,15 +41,9 @@ public:
     void clearLastError() { lastError[0] = '\0'; }
 
 private:
-    static constexpr uint8_t EVENT_QUEUE_CAPACITY = 24;
+    static constexpr uint8_t EVENT_QUEUE_CAPACITY = 32;
     static constexpr size_t EVENT_TYPE_SIZE = 48;
-    static constexpr size_t EVENT_DETAILS_SIZE = 384;
-
-    struct PendingEvent
-    {
-        char eventType[EVENT_TYPE_SIZE] = {};
-        char details[EVENT_DETAILS_SIZE] = {};
-    };
+    static constexpr size_t EVENT_DETAILS_SIZE = 200; // the longest details built by main.cpp is 192 bytes
 
     bool connect();
     bool clockReady();
@@ -73,9 +70,7 @@ private:
     unsigned long lastHeartbeatAt = 0;
     bool configured = false;
     bool connectAllowed = true;
-    PendingEvent pendingEvents[EVENT_QUEUE_CAPACITY] = {};
-    uint8_t pendingEventHead = 0;
-    uint8_t pendingEventCount = 0;
+    EventQueue<EVENT_QUEUE_CAPACITY, EVENT_TYPE_SIZE, EVENT_DETAILS_SIZE> pendingEvents;
     DispenseHandler dispenseHandler = nullptr;
     MaintenanceHandler maintenanceHandler = nullptr;
     ResetHandler resetHandler = nullptr;

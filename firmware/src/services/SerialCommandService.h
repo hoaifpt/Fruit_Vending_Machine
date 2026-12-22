@@ -28,6 +28,10 @@ public:
     // Idempotent: the same commandId never dispenses twice (the last REMEMBERED ids are kept).
     DispenseReply requestDispense(const char *commandId, char columnCode = 'A');
 
+    // Commands owned by other services (WIFI_PORTAL, WIFI_RESET): return true when handled. `rest` is the text after the command.
+    using ExtraHandler = bool (*)(const char *command, const char *rest);
+    void onExtraCommand(ExtraHandler handler) { extraHandler = handler; }
+
     void begin();
     void loop();
     // Called by the main loop when a cycle finished; prints DONE and remembers the outcome for retries.
@@ -52,6 +56,7 @@ private:
     };
 
     DispenseController &dispenser;
+    ExtraHandler extraHandler = nullptr;
     char line[LINE_SIZE] = {};
     size_t length = 0;
     bool overflow = false;
