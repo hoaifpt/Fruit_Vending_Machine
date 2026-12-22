@@ -36,12 +36,12 @@ public final class AlertTemplates {
     }
 
     /**
-     * Issue #146, e.g. "Máy FV-01: nhiệt độ 9,5 °C ngoài khoảng 2–8 °C lúc 13:05 15/12/2026. Máy đã chuyển sang bảo trì." Vietnamese numbers (comma
+     * Issue #146, e.g. "Máy FV-01: nhiệt độ 9,5 °C ngoài khoảng 2–8 °C lúc 13:05 15/12/2026. Máy vẫn bán: kiểm tra làm lạnh." Vietnamese numbers (comma
      * decimal, no trailing zeros); {@code at} is when the alert is raised, in the business zone.
      */
     public static String temperature(String machineCode, BigDecimal value, BigDecimal min, BigDecimal max, java.time.Instant at, ZoneId zone) {
         return "Máy " + machineCode + ": nhiệt độ " + number(value) + " °C ngoài khoảng " + number(min) + "–" + number(max) + " °C lúc "
-                + DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(zone).format(at) + ". Máy đã chuyển sang bảo trì.";
+                + DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy").withZone(zone).format(at) + ". Máy vẫn bán: kiểm tra làm lạnh.";
     }
 
     /** A number the Vietnamese way: comma decimal, trailing zeros removed (9.50 → 9,5; 8.0 → 8). */

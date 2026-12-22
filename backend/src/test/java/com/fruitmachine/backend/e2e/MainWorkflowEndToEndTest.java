@@ -264,10 +264,10 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         assertThat(productIn(catalog, product).path("availableQuantity").asInt()).isEqualTo(12);
     }
 
-    // ---- TC-WF04: Cold-chain monitoring and Maintenance Mode ----
+    // ---- TC-WF04: Cold-chain monitoring (issue #174: an alert only, sales go on) ----
 
     @Test
-    void wf04OutOfRangeTelemetryStopsSalesAndTheAdministratorResumesThemAfterTheTemperatureRecovers() throws Exception {
+    void wf04OutOfRangeTelemetryRaisesACriticalAlertWhileTheMachineKeepsSelling() throws Exception {
         device.autoReply = false;
         UUID product = createProduct("E2E Thanh long", "35000"), slot = createSlot(machine, "A", 10);
         load(fixtures.batch(product, 3, admin.token()), slot, 3);
@@ -281,9 +281,9 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
 
         JsonNode alert = awaitValue(() -> firstOpenAlert("HIGH_TEMPERATURE"), a -> a != null, "a HIGH_TEMPERATURE alert");
         assertThat(alert.path("severity").asText()).isEqualTo("CRITICAL");
-        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("MAINTENANCE");
-        assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isFalse();
-        assertThat(kioskCall("POST", "/api/v1/kiosk/orders", key, orderBody(product)).getResponse().getStatus()).isEqualTo(409);
+        // Issue #174 (decided 2026-12-22): an alert only, the machine keeps selling.
+        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("ACTIVE");
+        assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isTrue();
 
         // The Administrator acknowledges the alert (issue #124: alerts are not Staff work); the temperature recovers and the health check resolves it.
         fixtures.api("POST", "/api/v1/alerts/" + alert.path("id").asText() + "/acknowledge", null, admin.token(), 200);
@@ -291,10 +291,7 @@ class MainWorkflowEndToEndTest extends AbstractOrderIntegrationTest {
         device.telemetryUntilStored("5.0");
         healthCheck.runOnce();
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, UUID.fromString(alert.path("id").asText()))).isEqualTo("RESOLVED");
-        // The machine stays in Maintenance Mode until the Administrator decides.
-        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("MAINTENANCE");
-
-        fixtures.api("PATCH", "/api/v1/machines/" + machine + "/status", Map.of("status", "ACTIVE"), admin.token(), 200);
+        assertThat(jdbc.queryForObject("SELECT status FROM machines WHERE id = ?", String.class, machine)).isEqualTo("ACTIVE");
         assertThat(kioskData("GET", "/api/v1/kiosk/catalog", key, null, 200).path("acceptingOrders").asBoolean()).isTrue();
         assertThat(kioskData("POST", "/api/v1/kiosk/orders", key, orderBody(product), 201).path("status").asText()).isEqualTo("PENDING_PAYMENT");
     }

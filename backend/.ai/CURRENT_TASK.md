@@ -14,5 +14,11 @@ for this issue and asked for the backend part (servo steps) in the same branch.
   after app.maintenance-command.feed-hold PT0.7S); V56 step_index / step_due_at; every gate operation needs firmware 0.5.0; retired MQTT types
   (OPEN_REFILL, CLOSE_REFILL, EMPTY_COLUMN, CLOSE_COLUMN, FEED_ONE) no longer sent. Contract 1.12.0, examples, docs/machine-maintenance.md.
 
+## Follow-ups decided 2026-12-22
+- Firmware: a stuck bowl (DISPENSE_ABORTED NO_BOWL_DETECTED) no longer puts the controller in FAULT, so Staff can open the lower gate from
+  the work order at once (MQTT contract 1.12.1).
+- Backend: a temperature breach (HIGH_/LOW_TEMPERATURE, CRITICAL) is an alert only: the machine keeps selling and no INCIDENT work order is
+  opened by itself (MachineHealthCheckService.temperature, AlertTemplates.temperature text "Máy vẫn bán: kiểm tra làm lạnh.").
+
 ## Status and verification
 See HANDOFF.md.

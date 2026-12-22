@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.12.0
+Contract version:        1.12.1
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -46,6 +46,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.11.0 | 2026-12-19 | Issue #168: each column has its own drop switch (sales only); the backend no longer refuses opening a column while another lower gate is open, and `details.bowlCount` of maintenance closes is kept for reference, never compared. No message shape changed. |
 | 1.11.1 | 2026-12-22 | Issue #174, firmware 0.5.0 (Rev-S3): the six column commands, `MAINTENANCE_FEED_ONE`, `bowlCount` on the closes, gate states in NVS, `BOOT.openGates`, `COLUMN_OPEN` / `GATE_OPEN` and the last 16 command IDs in NVS are IMPLEMENTED on the firmware side. A sale is confirmed (`DISPENSE_COMPLETED` bowlCount 1) at the first press of the column's switch, while the gates still close; `MULTIPLE_BOWLS_DETECTED` is no longer sent (only the lower gate opens). A gate already where a command leaves it does not move. No message shape changed. |
 | 1.12.0 | 2026-12-22 | Issue #174: one machine command per servo and direction: `MAINTENANCE_OPEN_LOWER` / `MAINTENANCE_CLOSE_LOWER` (servo of the lower gate) and the new `MAINTENANCE_OPEN_UPPER` / `MAINTENANCE_CLOSE_UPPER` (servo of the upper gate). The backend sends every gate operation as a list of such steps (§3.2), one at a time, step n with `commandId` `<MC code>-<n>`; FEED_ONE closes after `feed-hold` 0.7 s. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN` and `_FEED_ONE` are no longer sent (like `_REMOVE_ITEM` in 1.10.0) and firmware 0.5.0 does not run them; firmware older than 0.5.0 gets no gate command (409 FIRMWARE_UNSUPPORTED). |
+| 1.12.1 | 2026-12-22 | Issue #174: a stuck bowl (`DISPENSE_ABORTED` `NO_BOWL_DETECTED`) no longer puts the controller in FAULT: the gates are closed by then, so Staff can open the lower gate from the work order at once (no RESET first). No message shape changed. |
 
 ## Versioning rules
 
@@ -145,7 +146,8 @@ cycle       (firmware 0.5.0) lower opens 600 ms → hold 700 ms (bowl falls out)
             → hold 700 ms (next bowl falls into position) → upper closes 700 ms   ≈ 4 s
 result      only the lower gate opens, so one bowl can fall: the first press of the column's drop switch sends DISPENSE_COMPLETED
             bowlCount 1 at once, while the gates keep closing; later presses in the cycle are the same bowl and are ignored
-            (firmware 0.5.0 never sends MULTIPLE_BOWLS_DETECTED). No press by the end of the cycle → DISPENSE_ABORTED NO_BOWL_DETECTED.
+            (firmware 0.5.0 never sends MULTIPLE_BOWLS_DETECTED). No press by the end of the cycle → DISPENSE_ABORTED NO_BOWL_DETECTED;
+            the gates are closed by then, so the controller stays IDLE (no FAULT): Staff opens the lower gate to take the stuck bowl out
             A DISPENSE arriving before the cycle ended is REJECTED BUSY and re-sent (resend-after 5 s)
 ```
 
