@@ -111,7 +111,7 @@ public final class TestDataFactory {
     }
 
     public UUID machine(String token) throws Exception {
-        UUID id = id(api("POST", "/api/v1/machines", Map.of("code", "TEST-" + UUID.randomUUID(), "name", "Core machine",
+        UUID id = id(api("POST", "/api/v1/machines", Map.of("code", "TEST-" + UUID.randomUUID().toString().substring(0, 18), "name", "Core machine",
                 "location", "Isolated test", "minTemperature", 2, "maxTemperature", 8), token, 201));
         api("PATCH", "/api/v1/machines/" + id + "/status", Map.of("status", "ACTIVE"), token, 200);
         return id;

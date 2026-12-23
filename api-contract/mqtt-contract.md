@@ -1,7 +1,7 @@
 # MQTT Contract — Backend ↔ Vending Machines
 
 ```text
-Contract version:        1.12.1
+Contract version:        1.13.0
 Envelope schemaVersion:  1
 Source of truth for:     topics, envelope, commands, events, payloads, timings, error codes, broker security
 Examples (fixtures):     api-contract/mqtt/examples/*.json
@@ -47,6 +47,7 @@ assembled machine; the statuses below describe the code on both sides.
 | 1.11.1 | 2026-12-22 | Issue #174, firmware 0.5.0 (Rev-S3): the six column commands, `MAINTENANCE_FEED_ONE`, `bowlCount` on the closes, gate states in NVS, `BOOT.openGates`, `COLUMN_OPEN` / `GATE_OPEN` and the last 16 command IDs in NVS are IMPLEMENTED on the firmware side. A sale is confirmed (`DISPENSE_COMPLETED` bowlCount 1) at the first press of the column's switch, while the gates still close; `MULTIPLE_BOWLS_DETECTED` is no longer sent (only the lower gate opens). A gate already where a command leaves it does not move. No message shape changed. |
 | 1.12.0 | 2026-12-22 | Issue #174: one machine command per servo and direction: `MAINTENANCE_OPEN_LOWER` / `MAINTENANCE_CLOSE_LOWER` (servo of the lower gate) and the new `MAINTENANCE_OPEN_UPPER` / `MAINTENANCE_CLOSE_UPPER` (servo of the upper gate). The backend sends every gate operation as a list of such steps (§3.2), one at a time, step n with `commandId` `<MC code>-<n>`; FEED_ONE closes after `feed-hold` 0.7 s. `MAINTENANCE_OPEN_REFILL`, `_CLOSE_REFILL`, `_EMPTY_COLUMN`, `_CLOSE_COLUMN` and `_FEED_ONE` are no longer sent (like `_REMOVE_ITEM` in 1.10.0) and firmware 0.5.0 does not run them; firmware older than 0.5.0 gets no gate command (409 FIRMWARE_UNSUPPORTED). |
 | 1.12.1 | 2026-12-22 | Issue #174: a stuck bowl (`DISPENSE_ABORTED` `NO_BOWL_DETECTED`) no longer puts the controller in FAULT: the gates are closed by then, so Staff can open the lower gate from the work order at once (no RESET first). No message shape changed. |
+| 1.13.0 | 2026-12-23 | Issue #195: `columnCode` is one letter A to Z in hardware order; new optional `columnCount` (1 to 26) in `heartbeat` and status `ONLINE` (FIRMWARE_PENDING): how many columns the machine can run. Absent: the backend assumes two. Firmware 0.5.0 still runs A and B only and never gets another column. |
 
 ## Versioning rules
 
@@ -115,7 +116,8 @@ Every message, in both directions:
 ## 3. Commands (backend → machine, `commands`)
 
 QoS 1, not retained. The firmware runs one command at a time; a command that arrives while another one runs is rejected.
-`commandId`: 1–39 characters `[A-Za-z0-9_-]` (firmware buffer limit). `columnCode`: `"A"` or `"B"` (slot code of the column).
+`commandId`: 1–39 characters `[A-Za-z0-9_-]` (firmware buffer limit). `columnCode`: one letter `"A"` to `"Z"` in hardware order (slot code of the column).
+The backend sends only columns the machine can run (`columnCount`, §5; two when it is not reported): firmware 0.5.0 gets A and B only.
 
 Hardware: column A = servo 1 (lower gate) + servo 2 (upper gate); column B = servo 3 (lower) + servo 4 (upper).
 The bowl in selling position rests on the lower gate; the rest of the column rests on the upper gate.
@@ -137,9 +139,10 @@ lower gate (selling position, servo 1 / 3), `_UPPER` the servo of the upper gate
 
 ```text
 commandId   backend format D-<16 uppercase hex>, one per paid bowl
-columnCode  "A" | "B" = slot code of the reserved bowl (slot codes are restricted to A/B since V14). The backend sends it
+columnCode  "A" to "Z" = slot code of the reserved bowl. The backend sends it
             on every publish (#52); firmware 0.4.0 reads payload.columnCode
-            a columnCode other than "A" or "B" is rejected with reason INVALID_COLUMN (firmware 0.4.0; handled by the backend)
+            a columnCode the machine does not have (firmware 0.4.0 / 0.5.0: other than "A" or "B") is rejected with reason
+            INVALID_COLUMN (handled by the backend)
 publish     only while the machine and the slot are ACTIVE and no other command of the machine is SENT/ACKNOWLEDGED;
             otherwise the command waits PENDING (not counted as a delivery attempt)
 cycle       (firmware 0.5.0) lower opens 600 ms → hold 700 ms (bowl falls out) → lower closes 600 ms → upper opens 600 ms
@@ -298,7 +301,7 @@ and published by the broker when the machine disappears; it carries a full envel
 
 Backend handling (#53): `ONLINE` sets `last_seen_at` and the `firmwareVersion` / `uptimeSeconds` it carries (an omitted field keeps
 its stored value); `OFFLINE` sets only `last_offline_at`, so connectivity is OFFLINE at once until the next message.
-Any other `state` is dropped.
+Any other `state` is dropped. `ONLINE` may carry `columnCount` (§5.2).
 
 ### 5.2 `heartbeat` (every 30 s) — IMPLEMENTED (backend #53, firmware 0.4.0)
 
@@ -309,6 +312,7 @@ Any other `state` is dropped.
 ```text
 required: state, uptimeSeconds, firmwareVersion
 optional: wifiRssi (dBm), freeHeap (bytes) → a missing value is stored as null, never 0
+          columnCount (integer 1 to 26, issue #195, FIRMWARE_PENDING): how many columns the machine can run, from A
 lastError: last firmware error code (e.g. ERR_NO_BOWL_DETECTED) or null; sent by firmware 0.4.0, ignored by the backend
 also sent once right after each connect
 ```
@@ -316,7 +320,9 @@ also sent once right after each connect
 Backend validation and storage (#53): `state` must be `ONLINE`; `uptimeSeconds` an integer >= 0; `firmwareVersion` 1–32 characters;
 `wifiRssi` an integer -127..0; `freeHeap` an integer >= 0. An invalid heartbeat is dropped whole. A valid one sets `last_seen_at`,
 `last_heartbeat_at`, `firmware_version`, `uptime_seconds`, `wifi_rssi`, `free_heap_bytes` in one forward-only update (an older
-message never moves them back). An uptime lower than the stored one is a reboot (`MachineRebootDetectedEvent`).
+message never moves them back). `columnCount` (issue #195) is stored in `column_count`: absent → the stored value stays (never reported:
+two columns); anything but an integer from 1 to 26 is ignored with a WARN and the rest of the heartbeat is processed. A larger number
+activates nothing (the Admin does); a smaller one sets the ACTIVE columns beyond it to INACTIVE. An uptime lower than the stored one is a reboot (`MachineRebootDetectedEvent`).
 
 ### 5.3 `telemetry` (IMPLEMENTED; backend #53, firmware 0.4.0: read every 5 s, sent every 60 s)
 
@@ -349,7 +355,7 @@ already sends the codes marked "sent by firmware 0.4.0"; the others are not sent
 | `BUSY` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | another command is running | keep the command open and resend (implemented) |
 | `CONTROLLER_FAULT` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | controller in FAULT | REJECTED: bowl returned, machine MAINTENANCE (implemented #52); HARDWARE_FAULT alert for the failed command (#58) |
 | `INVALID_COMMAND_ID` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | commandId empty, too long or bad characters | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
-| `INVALID_COLUMN` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | columnCode not A/B | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
+| `INVALID_COLUMN` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | a columnCode the machine does not have (firmware 0.4.0 / 0.5.0: not A/B) | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
 | `UNSUPPORTED_SCHEMA` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | unknown schemaVersion | REJECTED: bowl returned, log ERROR, no resend (implemented #52) |
 | `MANUAL_STOP` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | technician STOP over Serial | ABORTED: command FAILED, bowl DISPENSE_FAILED, machine MAINTENANCE (implemented #52) |
 | `NO_BOWL_DETECTED` | PROPOSED — sent by firmware 0.4.0, awaiting sign-off | cycle done, drop sensor counted 0 bowls | ABORTED: FAILED; order DISPENSE_FAILED; machine MAINTENANCE (implemented #52) |

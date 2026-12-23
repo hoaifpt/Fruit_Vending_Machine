@@ -59,8 +59,8 @@ class MachineManagementDocumentationTest {
                     .isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
         var create = actual.at("/components/schemas/CreateMachineRequest");
         assertThat(create.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(create.path("required")).hasSize(5);
-        assertThat(create.at("/properties/code/maxLength").asInt()).isEqualTo(64);
+        assertThat(create.path("required")).hasSize(4);
+        assertThat(create.at("/properties/code/pattern").asText()).isEqualTo("[A-Z0-9_-]{1,32}");
         assertThat(create.at("/properties/name/maxLength").asInt()).isEqualTo(200);
         assertThat(create.at("/properties/location/maxLength").asInt()).isEqualTo(500);
         for (String field : Set.of("minTemperature", "maxTemperature")) {
@@ -77,7 +77,7 @@ class MachineManagementDocumentationTest {
         assertThat(actual.at("/components/schemas/MachineResponse/properties").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("id", "code", "name", "location", "status", "minTemperature", "maxTemperature",
                         "lowStockThreshold", "effectiveLowStockThreshold", "connectivity", "lastSeenAt", "lastHeartbeatAt", "firmwareVersion", "uptimeSeconds",
-                        "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt", "version");
+                        "wifiRssi", "freeHeapBytes", "supportedColumns", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt", "version");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");
     }

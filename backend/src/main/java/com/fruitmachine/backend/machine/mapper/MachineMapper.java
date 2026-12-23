@@ -26,7 +26,7 @@ public class MachineMapper {
                 machine.getLowStockThreshold(), thresholds.lowStock(null, machine.getLowStockThreshold(), defaultThreshold),
                 connectivity.evaluate(machine), machine.getLastSeenAt(),
                 machine.getLastHeartbeatAt(), machine.getFirmwareVersion(), machine.getUptimeSeconds(),
-                machine.getWifiRssi() == null ? null : machine.getWifiRssi().intValue(), machine.getFreeHeapBytes(),
+                machine.getWifiRssi() == null ? null : machine.getWifiRssi().intValue(), machine.getFreeHeapBytes(), machine.supportedColumns(),
                 media.publicUrl(machine.getImageMedia()), media.thumbnailUrl(machine.getImageMedia()), machine.getCreatedAt(), machine.getUpdatedAt(), machine.getEditVersion());
     }
 }

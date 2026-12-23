@@ -808,11 +808,15 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `AuditWriter` is @Transactional as a class: a caller without a transaction (MqttAccountService) gets one for the row, otherwise its realtime event would be dropped.
   `clientIp()` is SUPPORTS, so reading the address opens no database connection.
 
-## Machine columns (issue #191)
+## Machine columns (issues #191, #195)
 
-- `machine/enums/SlotColumn` is the one definition of the columns (A, B = the firmware's columnCode). `POST /machines` with `slotCapacity` creates all of them in the
-  machine's transaction, with one MACHINE event. The request pattern of `CreateMachineSlotRequest` and the CHECK `ck_machine_slots_column` are compared with it by
-  `MachineColumnsIntegrationTest`: a third column needs all three and the firmware.
+- `machine/enums/SlotColumn` is the one place that knows the columns: one letter A to Z in hardware order without gaps (= slot code = the firmware's columnCode), at
+  most 26, two supported by default. `POST /machines` (`slotCount`, `slotCapacity`) and `POST .../slots` take the codes from it; the latter locks the machine row.
+- `machines.column_count` (V57) is what the machine reported (`columnCount` in heartbeat / status ONLINE; null = not reported = 2). `Machine.supports(code)` is the only
+  check. Unsupported columns are created INACTIVE and cannot be activated (COLUMN_NOT_SUPPORTED); everything that sells or restocks already skips INACTIVE columns.
+- `MachinePresenceService` stores a changed count and sets ACTIVE columns beyond it INACTIVE in the same transaction (audit MACHINE_COLUMNS_DEACTIVATED_AUTO). Lock order:
+  machine, then slots by id; activation takes the machine's shared lock first, so the two cannot cross.
+- More columns need new firmware only, no backend change.
 
 ## One product per column (issue #193)
 

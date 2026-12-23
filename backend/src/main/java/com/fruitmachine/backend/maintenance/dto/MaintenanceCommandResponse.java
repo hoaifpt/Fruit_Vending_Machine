@@ -16,7 +16,7 @@ public record MaintenanceCommandResponse(
         @Schema(description = "MQTT commandId, MC- and 32 hex characters.", example = "MC-3f2a9c1b7d4e4f0a8b6c5d4e3f2a1b0c") String commandCode,
         UUID machineId, String machineCode,
         @Schema(nullable = true) UUID slotId,
-        @Schema(nullable = true, description = "A or B; null for RESET.") String slotCode,
+        @Schema(nullable = true, description = "Column, A to Z; null for RESET.") String slotCode,
         MaintenanceOperation operation, MaintenanceCommandStatus status,
         @Schema(nullable = true) MaintenanceReason reason,
         @Schema(nullable = true) String note,

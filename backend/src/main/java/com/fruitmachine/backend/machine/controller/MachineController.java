@@ -82,10 +82,10 @@ public class MachineController {
     @PostMapping(consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     @Operation(operationId = "createMachine", summary = "Register machine",
-            description = "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. "
-                    + "Only code/name/location/minTemperature/maxTemperature/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. "
-                    + "slotCapacity (issue #191, optional): the columns A and B are created together with the machine, ACTIVE and empty, "
-                    + "both with this capacity; omitted or null: no column is created. Read them with GET /machines/{id}/slots. "
+            description = "ADMIN only. Creates INACTIVE machine with null lastSeenAt. code (issue #195, optional): omitted or null: generated, FV-yyMMdd-XXXX; sent: stripped, uppercased, 1 to 32 of A-Z 0-9 _ -. "
+                    + "Only code/name/location/minTemperature/maxTemperature/slotCount/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. "
+                    + "slotCount (1 to 26, optional): that many empty columns A, B, C... are created together with the machine, each with slotCapacity (default 6). "
+                    + "slotCapacity alone: A and B. Neither: no column. Columns beyond supportedColumns (2 until the machine reports more) are INACTIVE. Read them with GET /machines/{id}/slots. "
                     + "Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "INACTIVE machine created; Location points to the machine"),

@@ -1,8 +1,12 @@
 package com.fruitmachine.backend.machine.service;
 
+import com.fruitmachine.backend.common.error.ErrorCode;
 import com.fruitmachine.backend.common.exception.*;
+import com.fruitmachine.backend.inventory.repository.InventoryItemRepository;
+import com.fruitmachine.backend.inventory.service.InventoryLoader;
 import com.fruitmachine.backend.machine.dto.slot.*;
 import com.fruitmachine.backend.machine.entity.MachineSlot;
+import com.fruitmachine.backend.machine.enums.SlotColumn;
 import com.fruitmachine.backend.machine.enums.SlotStatus;
 import com.fruitmachine.backend.machine.mapper.MachineSlotMapper;
 import com.fruitmachine.backend.machine.repository.*;
@@ -10,6 +14,7 @@ import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import jakarta.validation.Valid;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +33,7 @@ public class MachineSlotService {
     private static final Set<String> SORT_FIELDS = Set.of("id", "slotCode", "capacity", "status", "createdAt", "updatedAt");
     private final MachineRepository machines;
     private final MachineSlotRepository slots;
+    private final InventoryItemRepository items;
     private final MachineSlotMapper mapper;
     private final Gates gates;
     private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
@@ -56,14 +62,21 @@ public class MachineSlotService {
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineSlotResponse createSlot(UUID machineId, @Valid CreateMachineSlotRequest request) {
-        var machine = machines.findById(machineId).orElseThrow(this::machineNotFound);
-        if (slots.existsByMachineIdAndSlotCode(machineId, request.slotCode()))
-            throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "slotCode"), "Slot code is already in use for this machine");
+        // Issue #195: locked while the letter is chosen, so two requests at once get two letters.
+        var machine = machines.findForUpdateById(machineId).orElseThrow(this::machineNotFound);
+        var used = slots.findCodesByMachineId(machineId);
+        String next = SlotColumn.firstFree(used).orElseThrow(() -> new ConflictException(ErrorCode.SLOT_LIMIT_REACHED, Map.of("max", SlotColumn.MAX),
+                "SLOT_LIMIT_REACHED: a machine has at most " + SlotColumn.MAX + " columns"));
+        if (request.slotCode() != null && used.contains(request.slotCode()))
+            throw new ConflictException(ErrorCode.DUPLICATE, Map.of("field", "slotCode"), "Slot code is already in use for this machine");
+        if (request.slotCode() != null && !request.slotCode().equals(next))
+            throw new ConflictException(ErrorCode.SLOT_CODE_OUT_OF_ORDER, Map.of("expected", next),
+                    "SLOT_CODE_OUT_OF_ORDER: columns are added in order; the next one is " + next);
         var slot = new MachineSlot();
         slot.setMachine(machine);
-        slot.setSlotCode(request.slotCode());
+        slot.setSlotCode(next);
         slot.setCapacity(request.capacity());
-        slot.setStatus(SlotStatus.ACTIVE);
+        slot.setStatus(machine.supports(next) ? SlotStatus.ACTIVE : SlotStatus.INACTIVE);
         slots.saveAndFlush(slot);
         changed(machineId);
         return response(slot);
@@ -77,6 +90,7 @@ public class MachineSlotService {
         com.fruitmachine.backend.common.error.Versions.require(request.version(), slot.getEditVersion());
         atMostCapacity("lowStockThreshold", request.lowStockThreshold(), request.capacity());
         atMostCapacity("refillTarget", request.refillTarget(), request.capacity());
+        requireRoomForStock(slot, request.capacity());
         slot.setCapacity(request.capacity());
         slot.setLowStockThreshold(request.lowStockThreshold());
         slot.setRefillTarget(request.refillTarget());
@@ -88,11 +102,16 @@ public class MachineSlotService {
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineSlotResponse updateStatus(UUID machineId, UUID slotId, @Valid UpdateMachineSlotStatusRequest request) {
-        requireMachine(machineId);
+        boolean activate = request.status() == SlotStatus.ACTIVE;
+        // Issue #195: the shared lock (before the slot's) keeps the machine from reporting fewer columns while one is activated.
+        var machine = (activate ? machines.findForShareById(machineId) : machines.findById(machineId)).orElseThrow(this::machineNotFound);
         var slot = slots.findForUpdateByIdAndMachineId(slotId, machineId).orElseThrow(this::slotNotFound);
         com.fruitmachine.backend.common.error.Versions.require(request.version(), slot.getEditVersion());
+        if (activate && !machine.supports(slot.getSlotCode()))
+            throw new ConflictException(ErrorCode.COLUMN_NOT_SUPPORTED, Map.of("slotCode", slot.getSlotCode(), "supported", machine.supportedColumns()),
+                    "COLUMN_NOT_SUPPORTED: the machine runs " + machine.supportedColumns() + " column(s); " + slot.getSlotCode() + " cannot be activated");
         // Issues #91, #118: any open gate of the machine blocks activation (the columns share the bowl sensor).
-        if (request.status() == SlotStatus.ACTIVE) gates.requireClosed(machineId);
+        if (activate) gates.requireClosed(machineId);
         slot.setStatus(request.status());
         slots.flush();
         edited(slot);
@@ -113,6 +132,15 @@ public class MachineSlotService {
 
     private MachineSlotResponse response(MachineSlot slot) {
         return mapper.toResponse(slot, thresholds.machineDefault(slot.getMachine().getId()));
+    }
+
+    /** Issue #195: the slot is locked, as for every load. A column that is over its capacity already may keep or raise it. */
+    private void requireRoomForStock(MachineSlot slot, int capacity) {
+        if (capacity >= slot.getCapacity()) return;
+        long physical = items.countBySlotIdAndStatusIn(slot.getId(), InventoryLoader.PHYSICAL);
+        if (capacity < physical)
+            throw new ConflictException(ErrorCode.CAPACITY_BELOW_STOCK, Map.of("slotCode", slot.getSlotCode(), "capacity", capacity, "physical", physical),
+                    "CAPACITY_BELOW_STOCK: column " + slot.getSlotCode() + " holds " + physical + " bowl(s); the capacity cannot be " + capacity);
     }
 
     private static void atMostCapacity(String field, Integer value, int capacity) {

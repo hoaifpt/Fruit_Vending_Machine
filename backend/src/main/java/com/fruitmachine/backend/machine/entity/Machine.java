@@ -82,6 +82,19 @@ public class Machine extends UpdatedEntity {
     @Column(name = "free_heap_bytes", insertable = false, updatable = false)
     private Long freeHeapBytes;
 
+    /** Issue #195: columns the machine reported it can run; null = not reported. Read {@link #supportedColumns}. */
+    @Column(name = "column_count", insertable = false, updatable = false)
+    private Integer columnCount;
+
+    /** Issue #195: the first columns, this many, can run; the others can be configured but not activated. */
+    public int supportedColumns() {
+        return columnCount == null ? com.fruitmachine.backend.machine.enums.SlotColumn.DEFAULT_SUPPORTED : columnCount;
+    }
+
+    public boolean supports(String slotCode) {
+        return com.fruitmachine.backend.machine.enums.SlotColumn.isSupported(slotCode, supportedColumns());
+    }
+
     @OneToMany(mappedBy = "machine", fetch = FetchType.LAZY)
     @Setter(AccessLevel.NONE)
     private Set<MachineSlot> slots = new HashSet<>();

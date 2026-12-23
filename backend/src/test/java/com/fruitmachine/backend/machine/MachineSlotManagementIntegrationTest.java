@@ -111,7 +111,7 @@ class MachineSlotManagementIntegrationTest {
                 .andExpect(jsonPath("$.data.status").value("ACTIVE")).andExpect(jsonPath("$.data.machineId").value(parent.getId().toString()))
                 .andReturn().getResponse();
         var data = mapper.readTree(response.getContentAsString()).path("data");
-        assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
+        assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold", "supported",
                 "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt", "version");
         UUID id = UUID.fromString(data.path("id").asText());
         assertThat(response.getHeader("Location")).isEqualTo(path() + "/" + id);
@@ -125,12 +125,12 @@ class MachineSlotManagementIntegrationTest {
     }
 
     @Test
-    void duplicatesAreScopedAndConcurrentDatabaseUniquenessReturnsSafe409() throws Exception {
+    void duplicatesAreScopedAndOfTwoConcurrentCreatesOfOneCodeOneIsRefused() throws Exception {
         mvc.perform(admin(post(path())).contentType("application/json").content(createBody(" a ", 6).toString()))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("Slot code is already in use for this machine"));
         mvc.perform(admin(post(path(other.getId()))).contentType("application/json").content(createBody("a", 6).toString()))
                 .andExpect(status().isCreated());
-        doReturn(false).when(slots).existsByMachineIdAndSlotCode(parent.getId(), "B");
+        // Issue #195: the machine row is locked, so the second request sees the first one's column.
         var barrier = new CyclicBarrier(2);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var jobs = java.util.stream.IntStream.range(0, 2).mapToObj(i -> executor.submit(() -> {
@@ -141,23 +141,23 @@ class MachineSlotManagementIntegrationTest {
             var responses = List.of(jobs.get(0).get(20, TimeUnit.SECONDS), jobs.get(1).get(20, TimeUnit.SECONDS));
             assertThat(responses).extracting(r -> r.getStatus()).containsExactlyInAnyOrder(201, 409);
             assertThat(responses.stream().filter(r -> r.getStatus() == 409).findFirst().orElseThrow().getContentAsString())
-                    .contains("Request conflicts with existing data").doesNotContain("duplicate key", "Hibernate", "SQL");
+                    .contains("Slot code is already in use for this machine").doesNotContain("duplicate key", "Hibernate", "SQL");
         }
         assertThat(slots.count()).isEqualTo(3);
     }
 
     @Test
-    void allParentStatusesPermitProvisioningOfBothColumnsWithAnyCapacity() throws Exception {
+    void allParentStatusesPermitProvisioningOfColumnsWithAnyCapacity() throws Exception {
         for (var value : MachineStatus.values()) {
             var fresh = machine("VM-" + value, value);
             mvc.perform(admin(post(path(fresh.getId()))).contentType("application/json").content(createBody("A", 1).toString()))
                     .andExpect(status().isCreated());
             mvc.perform(admin(post(path(fresh.getId()))).contentType("application/json").content(createBody("B", Integer.MAX_VALUE).toString()))
                     .andExpect(status().isCreated()).andExpect(jsonPath("$.data.capacity").value(Integer.MAX_VALUE));
-            // Issue #52: a slot is a physical column, so a machine has no third slot.
+            // Issue #195: a column the machine cannot run yet is configured INACTIVE.
             mvc.perform(admin(post(path(fresh.getId()))).contentType("application/json").content(createBody("C", 1).toString()))
-                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.fieldErrors[?(@.field=='slotCode')].message").value("must be A or B"));
-            assertThat(slots.findByMachineId(fresh.getId(), org.springframework.data.domain.Pageable.unpaged()).getTotalElements()).isEqualTo(2);
+                    .andExpect(status().isCreated()).andExpect(jsonPath("$.data.status").value("INACTIVE")).andExpect(jsonPath("$.data.supported").value(false));
+            assertThat(slots.findByMachineId(fresh.getId(), org.springframework.data.domain.Pageable.unpaged()).getTotalElements()).isEqualTo(3);
         }
     }
 
@@ -174,10 +174,10 @@ class MachineSlotManagementIntegrationTest {
 
     @Test
     void missingBlankOrOversizedCodeAndMissingCapacityReturn400() throws Exception {
-        for (String value : List.of("", "   ", "A".repeat(33), "C", "A1", "B1", "AB", "1")) {
+        for (String value : List.of("", "   ", "A".repeat(33), "Á", "A1", "B1", "AB", "1")) {
             mvc.perform(admin(post(path())).contentType("application/json").content(createBody(value, 6).toString())).andExpect(status().isBadRequest());
         }
-        for (String input : List.of("{}", "null", "{", "{\"capacity\":6}", "{\"slotCode\":null,\"capacity\":6}", "{\"slotCode\":\"B\"}")) {
+        for (String input : List.of("{}", "null", "{", "{\"slotCode\":\"B\"}")) {
             mvc.perform(admin(post(path())).contentType("application/json").content(input)).andExpect(status().isBadRequest());
         }
         mvc.perform(admin(put(detail())).contentType("application/json").content("{}")).andExpect(status().isBadRequest());
@@ -263,7 +263,7 @@ class MachineSlotManagementIntegrationTest {
             var read = mvc.perform(get(detail()).header("Authorization", "Bearer " + token)).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             assertThat(mapper.readTree(read).path("data").fieldNames()).toIterable()
-                    .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold",
+                    .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold", "effectiveLowStockThreshold", "supported",
                 "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt", "version");
             var first = mvc.perform(get(path()).header("Authorization", "Bearer " + token).param("size", "1"))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(2)).andExpect(jsonPath("$.data.totalPages").value(2))

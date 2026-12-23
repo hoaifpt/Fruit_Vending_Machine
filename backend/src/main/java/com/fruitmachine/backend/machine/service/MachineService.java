@@ -7,6 +7,7 @@ import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fruitmachine.backend.audit.entity.AuditLog;
 import com.fruitmachine.backend.audit.repository.AuditLogRepository;
+import com.fruitmachine.backend.common.code.GeneratedCode;
 import com.fruitmachine.backend.common.exception.BadRequestException;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
@@ -52,6 +53,10 @@ public class MachineService {
     public static final String AUDIT_ACTIVATED_AUTO = "MACHINE_ACTIVATED_AUTO";
     public static final String AUDIT_IMAGE_UPDATED = "MACHINE_IMAGE_UPDATED";
     public static final String AUDIT_IMAGE_REMOVED = "MACHINE_IMAGE_REMOVED";
+    /** Issue #195: prefix of a generated machine code. */
+    private static final String CODE_PREFIX = "FV";
+    /** Issue #195: bowls per column when a machine is registered with slotCount only. */
+    public static final int DEFAULT_SLOT_CAPACITY = 6;
     private final MachineRepository machines;
     private final MachineSlotRepository slots;
     private final MachineMapper mapper;
@@ -64,6 +69,7 @@ public class MachineService {
     private final MediaAudit mediaAudit;
     private final Gates gates;
     private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
+    private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -118,25 +124,28 @@ public class MachineService {
     @Transactional
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     public MachineResponse createMachine(@Valid CreateMachineRequest request) {
-        if (machines.existsByCode(request.code())) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "code"), "Machine code is already in use");
+        String code = request.code() != null ? request.code() : GeneratedCode.free(CODE_PREFIX, calendar.today(), machines::existsByCode);
+        if (request.code() != null && machines.existsByCode(code)) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.DUPLICATE, java.util.Map.of("field", "code"), "Machine code is already in use");
         Machine machine = new Machine();
-        machine.setCode(request.code());
+        machine.setCode(code);
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setStatus(MachineStatus.INACTIVE);
         machines.saveAndFlush(machine);
-        if (request.slotCapacity() != null) createColumns(machine, request.slotCapacity());
+        if (request.slotCount() != null || request.slotCapacity() != null)
+            createColumns(machine, request.slotCount() == null ? SlotColumn.DEFAULT_SUPPORTED : request.slotCount(),
+                    request.slotCapacity() == null ? DEFAULT_SLOT_CAPACITY : request.slotCapacity());
         changed(machine.getId());
         return mapper.toResponse(machine);
     }
 
-    /** Issue #191: every column of the hardware, in the transaction of the machine. Their thresholds are inherited. */
-    private void createColumns(Machine machine, int capacity) {
-        for (SlotColumn column : SlotColumn.values()) {
+    /** Issues #191, #195: the first columns, in the transaction of the machine. Their thresholds are inherited. */
+    private void createColumns(Machine machine, int count, int capacity) {
+        for (String column : SlotColumn.first(count)) {
             var slot = new MachineSlot();
             slot.setMachine(machine);
-            slot.setSlotCode(column.name());
+            slot.setSlotCode(column);
             slot.setCapacity(capacity);
-            slot.setStatus(SlotStatus.ACTIVE);
+            slot.setStatus(machine.supports(column) ? SlotStatus.ACTIVE : SlotStatus.INACTIVE);
             slots.save(slot);
         }
         slots.flush();

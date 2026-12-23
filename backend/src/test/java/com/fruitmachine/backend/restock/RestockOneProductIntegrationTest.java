@@ -198,7 +198,7 @@ class RestockOneProductIntegrationTest extends AbstractOrderIntegrationTest {
     @Test
     void aSoldOutColumnTakesAnotherProduct() throws Exception {
         guavaInA(1);
-        jdbc.update("UPDATE inventory_items SET status = 'SOLD', sold_at = now() WHERE slot_id = ?", a);
+        jdbc.update("UPDATE inventory_items SET status = 'SOLD', sold_at = GREATEST(now(), loaded_at) WHERE slot_id = ?", a);
         JsonNode order = order(List.of());
         JsonNode line = add(order, line(a, mango, 6), 201).path("data");
         fixtures.startWork(order.path("id").asText(), staff.token());

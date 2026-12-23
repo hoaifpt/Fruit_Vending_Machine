@@ -44,9 +44,14 @@ còn trang cấu hình `FreshVend-Setup`. Trước khi lắp máy đầu tiên:
 
 ### B1. Đăng ký máy trên backend (web quản trị, ADMIN)
 
-- [ ] Tạo máy: **mã máy** (ví dụ `FV-01`; chữ, số, `_`, `-`; sẽ là tên tài khoản broker), tên, vị trí, khoảng nhiệt độ (mặc định
-      2–8 °C), độ ẩm. Máy mới ở trạng thái **INACTIVE** — để nguyên trong lúc lắp.
-- [ ] Tạo hai khay mã **A** và **B** (đúng hai cột vật lý; khay A = servo 1 + 2, khay B = servo 3 + 4), sức chứa thực tế.
+- [ ] Tạo máy: tên, vị trí, khoảng nhiệt độ (mặc định 2–8 °C), **số cột** (`slotCount`, 1–26) và sức chứa mỗi cột (`slotCapacity`,
+      mặc định 6). Không cần gõ mã: backend tự sinh mã máy dạng `FV-261223-K7QF` và đặt tên cột A, B, C… theo thứ tự phần cứng. Máy mới ở
+      trạng thái **INACTIVE** — để nguyên trong lúc lắp.
+- [ ] **Chép mã máy** vừa sinh: dùng làm tên tài khoản broker (B2) và `FV_MACHINE_CODE` khi nạp firmware (B3). Mã không đổi được nữa. Các ví
+      dụ dưới đây dùng `FV-01`; hãy thay bằng mã thật.
+- [ ] Phần cứng hiện có hai cột (A = servo 1 + 2, B = servo 3 + 4). Cột từ C trở đi tạo được nhưng ở trạng thái **INACTIVE** và không bán; chỉ bật
+      được khi firmware báo `columnCount` đủ lớn (nếu không: 409 `COLUMN_NOT_SUPPORTED`).
+- [ ] Sửa sức chứa từng cột cho đúng thực tế nếu khác nhau (không hạ được dưới số tô đang có trong cột).
 
 ### B2. Tài khoản broker cho máy (trên server)
 

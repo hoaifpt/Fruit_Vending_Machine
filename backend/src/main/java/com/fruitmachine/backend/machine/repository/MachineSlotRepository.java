@@ -13,7 +13,9 @@ import org.springframework.data.jpa.repository.*;
 import org.springframework.data.repository.query.Param;
 
 public interface MachineSlotRepository extends JpaRepository<MachineSlot, UUID> {
-    boolean existsByMachineIdAndSlotCode(UUID machineId, String slotCode);
+    /** Issue #195: the caller holds the machine row lock, so no column is added meanwhile. */
+    @Query("select s.slotCode from MachineSlot s where s.machineId = :machineId")
+    List<String> findCodesByMachineId(@Param("machineId") UUID machineId);
     Page<MachineSlot> findByMachineId(UUID machineId, Pageable pageable);
     Page<MachineSlot> findByMachineIdAndStatus(UUID machineId, SlotStatus status, Pageable pageable);
     Optional<MachineSlot> findByIdAndMachineId(UUID id, UUID machineId);

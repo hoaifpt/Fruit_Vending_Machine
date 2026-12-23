@@ -208,8 +208,9 @@ class NearExpiryPricingIntegrationTest extends AbstractWebhookIntegrationTest {
         // Two heads: A expires today, B tomorrow. FEFO picks A: discounted.
         var fefo = kiosk();
         UUID product = createProduct("FEFO kiwi", "35000");
+        UUID headA = createSlot(fefo.machine(), "A", 10);
         load(batch(product, 1, tomorrow()), createSlot(fefo.machine(), "B", 10), 1);
-        load(batch(product, 1, today()), createSlot(fefo.machine(), "A", 10), 1);
+        load(batch(product, 1, today()), headA, 1);
         assertThat(catalogEntry(fefo, product).path("discountPercent").asInt()).isEqualTo(50);
 
         // A discounted bowl behind a full-price head in the same column is not the next bowl.

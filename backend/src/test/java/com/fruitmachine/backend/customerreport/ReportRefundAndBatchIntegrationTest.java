@@ -108,7 +108,9 @@ class ReportRefundAndBatchIntegrationTest extends AbstractWebhookIntegrationTest
 
     /** Another machine with bowls of the same batch. */
     Shop sameBatch(Shop shop, int bowls) throws Exception {
-        UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "B", 10);
+        UUID machine = fixtures.machine(admin.token());
+        createSlot(machine, "A", 10);
+        UUID slot = createSlot(machine, "B", 10);
         load(batchOf(shop), slot, bowls);
         return new Shop(machine, slot, shop.productId(), issueKey(machine));
     }
