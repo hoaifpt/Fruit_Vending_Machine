@@ -286,6 +286,7 @@ public class OpenApiConfig {
                         fields.put("minTemperature", new java.math.BigDecimal("2.00"));
                         fields.put("maxTemperature", new java.math.BigDecimal("8.00"));
                         if (id.equals("createMachine")) fields.put("code", "FV-HCM-001");
+                        if (id.equals("createMachine")) fields.put("slotCapacity", 6);
                         if (id.equals("updateMachine")) fields.put("lowStockThreshold", 3);
                     }
                     operation.getRequestBody().getContent().get("application/json").setExample(fields);

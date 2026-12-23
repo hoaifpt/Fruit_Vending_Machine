@@ -807,3 +807,9 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - USER, PRODUCT, BATCH, MAINTENANCE_PLAN (#189) carry the id and never a machineId. AUDIT_LOG and WEBHOOK_LOG are TOPIC_ONLY for everybody and always published without id.
 - `AuditWriter` is @Transactional as a class: a caller without a transaction (MqttAccountService) gets one for the row, otherwise its realtime event would be dropped.
   `clientIp()` is SUPPORTS, so reading the address opens no database connection.
+
+## Machine columns (issue #191)
+
+- `machine/enums/SlotColumn` is the one definition of the columns (A, B = the firmware's columnCode). `POST /machines` with `slotCapacity` creates all of them in the
+  machine's transaction, with one MACHINE event. The request pattern of `CreateMachineSlotRequest` and the CHECK `ck_machine_slots_column` are compared with it by
+  `MachineColumnsIntegrationTest`: a third column needs all three and the firmware.

@@ -2860,7 +2860,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Register machine"
-      "description": "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
+      "description": "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. slotCapacity (issue #191, optional): the columns A and B are created together with the machine, ACTIVE and empty, both with this capacity; omitted or null: no column is created. Read them with GET /machines/{id}/slots. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
       "operationId": "createMachine"
       "requestBody":
         "content":
@@ -2870,6 +2870,7 @@ paths:
             "example":
               "maxTemperature": 8.0
               "code": "FV-HCM-001"
+              "slotCapacity": 6
               "minTemperature": 2.0
               "name": "Fruit Machine - Campus A"
               "location": "Building A - Ground Floor"
@@ -17769,6 +17770,16 @@ components:
           "maximum": 100
           "minimum": -100
           "multipleOf": 0.01
+        "slotCapacity":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #191: bowls per column. Present: the columns A and B are created with the machine, ACTIVE, both with this capacity. Omitted or null: no column is created. Positive 32-bit integer."
+          "example": 6
+          "exclusiveMinimum": 0
+          "maximum": 2147483647
+          "minimum": 1
       "required":
         - "code"
         - "location"
