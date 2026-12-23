@@ -130,12 +130,18 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     UUID customerReport(Jam jam) throws Exception {
+        return customerReport(jam, "PAID_NOT_RECEIVED");
+    }
+
+    UUID customerReport(Jam jam, String type, MockMultipartFile... photos) throws Exception {
         limiter.reset();
         String token = jdbc.queryForObject("SELECT report_token FROM orders WHERE id = ?", String.class, jam.order().orderId());
-        var body = Map.of("type", "PAID_NOT_RECEIVED", "description", "Tô bị kẹt", "contactName", "An", "contactPhone", "0901234567", "bankName", "VCB",
+        var body = Map.of("type", type, "description", "Tô bị kẹt", "contactName", "An", "contactPhone", "0901234567", "bankName", "VCB",
                 "bankAccountNumber", "0123456789", "bankAccountHolder", "AN", "consent", true);
-        var response = mvc.perform(multipart("/api/v1/public/order-reports/" + token + "/reports")
-                .file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(body)))).andReturn().getResponse();
+        var form = multipart("/api/v1/public/order-reports/" + token + "/reports");
+        form.file(new MockMultipartFile("report", "", "application/json", json.writeValueAsBytes(body)));
+        for (var photo : photos) form.file(photo);
+        var response = mvc.perform(form).andReturn().getResponse();
         assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(201);
         return jdbc.queryForObject("SELECT id FROM customer_reports WHERE code = ?", UUID.class, json.readTree(response.getContentAsString()).path("data").path("reportCode").asText());
     }
@@ -507,5 +513,64 @@ class HandOverIntegrationTest extends AbstractWebhookIntegrationTest {
                 }
             };
         }
+    }
+
+    // ---- issue #197 (ORD-1) ----
+
+    Map<String, Object> allocation(UUID bowl) {
+        return jdbc.queryForMap("SELECT status, released_at FROM order_item_allocations WHERE inventory_item_id = ?", bowl);
+    }
+
+    @Test
+    void theOrderKnowsItsBowlWasThrownAwayWhicheverWayItLeft() throws Exception {
+        Jam lower = jam(), all = jam(), hand = jam(), result = jam();
+        run(lower, "OPEN_LOWER", Map.of());
+        run(lower, "CLOSE_LOWER", Map.of("removedCount", 1));
+        run(all, "OPEN_ALL", Map.of());
+        run(all, "CLOSE_ALL", Map.of("removedCount", 2, "reason", "DISPENSE_FAILED"));
+        byHand(hand, hand.bowl(), Map.of(), 200);
+        String task = fixtures.api("POST", "/api/v1/work-orders/" + result.workOrder() + "/tasks",
+                Map.of("slotId", result.order().shop().slotId(), "type", "REMOVE_DAMAGED", "reasonHint", "BATCH_BLOCKED"), admin.token(), 201).path("task").path("id").asText();
+        // The column is cleared, jammed bowls first.
+        fixtures.api("POST", "/api/v1/work-orders/" + result.workOrder() + "/tasks/" + task + "/result", Map.of("count", 1, "note", "Bỏ hộp kẹt"), staff.token(), 200);
+        for (Jam jam : List.of(lower, all, hand, result)) {
+            assertThat(bowlStatus(jam.bowl())).isEqualTo("REMOVED");
+            assertThat(allocation(jam.bowl())).containsEntry("status", "REMOVED");
+            JsonNode order = fixtures.api("GET", "/api/v1/orders/" + jam.order().orderId(), null, admin.token(), 200);
+            assertThat(order.path("status").asText()).isEqualTo("DISPENSE_FAILED");
+            JsonNode shown = order.path("items").get(0).path("allocations").get(0);
+            assertThat(shown.path("status").asText()).isEqualTo("REMOVED");
+            assertThat(shown.path("releasedAt").isNull()).isFalse();
+            assertThat(refundCandidate(jam)).isTrue();
+        }
+        // The second bowl CLOSE_ALL took was never sold.
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_items WHERE slot_id = ? AND status = 'REMOVED'", Long.class, all.order().shop().slotId())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM order_item_allocations a JOIN inventory_items i ON i.id = a.inventory_item_id WHERE i.slot_id = ?",
+                Long.class, all.order().shop().slotId())).isEqualTo(1);
+        // A report that comes afterwards still names the batch and the column.
+        UUID report = customerReport(lower, "SPOILED_FRUIT", new MockMultipartFile("photos", "a.png", "image/png",
+                com.fruitmachine.backend.media.MediaFixtures.image("png", 20, 20)));
+        assertThat(jdbc.queryForMap("SELECT batch_id, slot_id FROM customer_reports WHERE id = ?", report))
+                .containsEntry("slot_id", lower.order().shop().slotId())
+                .containsEntry("batch_id", jdbc.queryForObject("SELECT batch_id FROM inventory_items WHERE id = ?", UUID.class, lower.bowl()));
+        fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(all.order().orderId())) + "/refund",
+                Map.of("reason", "DISPENSE_FAILED", "transferReference", "FT-197-1"), admin.token(), 200);
+        assertThat(orderStatus(all.order().orderId())).isEqualTo("REFUNDED");
+        assertThat(allocation(all.bowl())).containsEntry("status", "REMOVED");
+    }
+
+    @Test
+    void aBowlHandedOverIsDispensedAndABowlPutBackIsReleasedAndInTheHistory() throws Exception {
+        Jam given = jam(), back = jam();
+        byHand(given, given.bowl(), handTo(given.order().orderId()), 200);
+        assertThat(allocation(given.bowl())).containsEntry("status", "DISPENSED").containsEntry("released_at", null);
+        run(back, "OPEN_LOWER", Map.of());
+        run(back, "CLOSE_LOWER", Map.of("removedCount", 0));
+        assertThat(allocation(back.bowl())).containsEntry("status", "RELEASED");
+        JsonNode rows = fixtures.api("GET", "/api/v1/inventory/transactions?type=RETURN&inventoryItemId=" + back.bowl(), null, admin.token(), 200).path("content");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.get(0).path("statusBefore").asText()).isEqualTo("DISPENSE_FAILED");
+        assertThat(rows.get(0).path("statusAfter").asText()).isEqualTo("AVAILABLE");
+        assertThat(rows.get(0).toString()).contains(staff.id().toString());
     }
 }

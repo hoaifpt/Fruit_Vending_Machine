@@ -47,7 +47,6 @@ import com.fruitmachine.backend.workorder.enums.WorkOrderType;
 import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
 import com.fruitmachine.backend.workorder.service.WorkOrderService;
 import jakarta.persistence.EntityManager;
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -90,13 +89,11 @@ public class PublicReportService {
     private static final Duration SPOILAGE_WINDOW = Duration.ofHours(24);
     private static final int SPOILAGE_REPORTS = 2;
     /** Input limit of one public photo (issue #74); the stored image is re-encoded and at most 1600 px (issue #80). */
-    public static final int MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 
     private final EntityManager entityManager;
     private final CustomerReportRepository reports;
     private final CustomerReportPhotoRepository photos;
     private final ReportOrderVerifier verifier;
-    private final ImageProcessor images;
     private final MediaService media;
     private final ReportSupport support;
     private final WorkOrderService workOrderService;
@@ -113,7 +110,7 @@ public class PublicReportService {
     public ReportFormResponse form(String token) {
         Machine machine = machineByToken(token);
         return new ReportFormResponse(ReportForm.MACHINE.name(), machine.getName(), machine.getCode(), ReportType.of(ReportForm.MACHINE),
-                requiredFields(ReportForm.MACHINE), CONSENT_MACHINE, MAX_PHOTOS, MAX_PHOTO_BYTES);
+                requiredFields(ReportForm.MACHINE), CONSENT_MACHINE, MAX_PHOTOS, ImageProcessor.MAX_INPUT_BYTES);
     }
 
     /** Issue #113: the form of one order, with the order shown read-only. */
@@ -123,7 +120,7 @@ public class PublicReportService {
         String product = order.getItems().stream().map(item -> item.getProduct().getName()).sorted().findFirst().orElse(null);
         return new OrderReportFormResponse(ReportForm.ORDER.name(), order.getMachine().getName(), order.getMachine().getCode(), order.getOrderCode(), product,
                 order.getTotalAmount().longValueExact(), order.getCreatedAt(), OrderReportLinks.expiresAt(order), ReportType.of(ReportForm.ORDER),
-                requiredFields(ReportForm.ORDER), CONSENT_ORDER, MAX_PHOTOS, MAX_PHOTO_BYTES,
+                requiredFields(ReportForm.ORDER), CONSENT_ORDER, MAX_PHOTOS, ImageProcessor.MAX_INPUT_BYTES,
                 jdbc.query("SELECT code FROM customer_reports WHERE order_id = ? ORDER BY created_at, id LIMIT 1", (rs, row) -> rs.getString(1), order.getId())
                         .stream().findFirst().orElse(null));
     }
@@ -449,16 +446,8 @@ public class PublicReportService {
         if (uploads.isEmpty() && type.aboutTheBowl()) errors.put("photos", "at least one photo is required for " + type);
         if (!errors.isEmpty()) throw new BadRequestException("Request validation failed", errors);
         List<ImageProcessor.ProcessedImage> sanitized = new ArrayList<>();
-        for (MultipartFile upload : uploads) {
-            if (upload.getSize() > MAX_PHOTO_BYTES) throw invalid("photos", "a photo is larger than 2 MB");
-            try {
-                sanitized.add(images.process(upload.getBytes(), MAX_PHOTO_BYTES));
-            } catch (IOException ex) {
-                throw invalid("photos", "a photo could not be read");
-            } catch (BadRequestException ex) {
-                throw invalid("photos", ex.getMessage());
-            }
-        }
+        // Issue #197 (IMG-1): the rules, limits and codes of every other image (at most 10 MB and 25 megapixels).
+        for (MultipartFile upload : uploads) sanitized.add(media.prepare(upload, "photos"));
         return new Input(type, description, name, phone, email, bankName, number, holder, sanitized);
     }
 

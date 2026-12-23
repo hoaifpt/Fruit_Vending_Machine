@@ -43,6 +43,6 @@ public class CustomerReportLinks implements WorkOrderSummaryProvider {
     @EventListener
     public void onRefund(PaymentRefundedEvent event) {
         admin.closeForRefund(event.orderId(), users.getReferenceById(event.actorId()),
-                "Refund recorded for payment " + event.paymentId() + " (" + event.reason() + ")");
+                "Đã hoàn tiền cho đơn " + event.orderCode() + " (" + event.reason().label() + ")");
     }
 }

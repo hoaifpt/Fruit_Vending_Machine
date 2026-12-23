@@ -169,7 +169,7 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "assignWorkOrder", summary = "Assign or reassign",
             description = "WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new "
-                    + "and the previous assignee are notified.")
+                    + "and the previous assignee are notified. Issue #197: linked OPEN alerts become ACKNOWLEDGED by the caller.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
@@ -316,7 +316,8 @@ public class WorkOrderController {
     @PostMapping(value = "/api/v1/work-orders/{id}/alerts", consumes = "application/json")
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "linkWorkOrderAlert", summary = "Link an alert",
-            description = "WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order.")
+            description = "WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order. "
+                    + "Issue #197: an OPEN alert becomes ACKNOWLEDGED when the work order has an assignee.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Work order after the action"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order (or linked alert) not found, or assigned to someone else", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

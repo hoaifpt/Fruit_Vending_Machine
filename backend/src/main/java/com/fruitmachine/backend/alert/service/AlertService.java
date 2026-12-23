@@ -76,6 +76,7 @@ public class AlertService {
     private final ApplicationEventPublisher events;
     private final Clock clock;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
+    private final AlertAcknowledger acknowledger;
     private final WorkOrderAlertRepository workOrderLinks;
     private final com.fasterxml.jackson.databind.ObjectMapper json;
 
@@ -200,16 +201,8 @@ public class AlertService {
     public AlertResponse acknowledge(UUID id) {
         Alert alert = alerts.findForUpdateById(id).orElseThrow(AlertService::missing);
         if (alert.getStatus() == AlertStatus.RESOLVED) throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.ALERT_RESOLVED, java.util.Map.of(), "Alert is already resolved");
-        if (alert.getStatus() == AlertStatus.OPEN) {
-            alert.setStatus(AlertStatus.ACKNOWLEDGED);
-            alert.setAcknowledgedAt(notBefore(now(), alert.getTriggeredAt()));
-            alert.setAcknowledgedBy(users.getReferenceById(actor()));
-            alerts.flush();
-            events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, id, alert.getMachine().getId()));
-            // Issue #137: a change only (acknowledging again changes nothing).
-            auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_ACKNOWLEDGED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", AlertStatus.OPEN.name()),
-                    snapshot(alert));
-        }
+        // Issue #137: a change only (acknowledging again changes nothing).
+        acknowledger.acknowledge(alert, users.getReferenceById(actor()), true);
         return response(alerts.findDetailsById(id).orElseThrow(AlertService::missing));
     }
 
@@ -228,13 +221,8 @@ public class AlertService {
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.ALERT, id, alert.getMachine().getId()));
         // Issue #137: a manual resolution (the system's own resolutions are kept on the alert, not audited).
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.ALERT_RESOLVED, com.fruitmachine.backend.audit.service.AuditActions.ALERT, alert.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
-                snapshot(alert).put("resolutionNote", com.fruitmachine.backend.audit.service.AuditWriter.text(alert.getResolutionNote())));
+                AlertAcknowledger.snapshot(alert).put("resolutionNote", com.fruitmachine.backend.audit.service.AuditWriter.text(alert.getResolutionNote())));
         return response(alerts.findDetailsById(id).orElseThrow(AlertService::missing));
-    }
-
-    private static com.fasterxml.jackson.databind.node.ObjectNode snapshot(Alert alert) {
-        return com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", alert.getStatus().name()).put("type", alert.getType().name())
-                .put("machineId", alert.getMachine().getId().toString()).put("slotId", alert.getSlotId() == null ? null : alert.getSlotId().toString());
     }
 
     // ---- helpers ----

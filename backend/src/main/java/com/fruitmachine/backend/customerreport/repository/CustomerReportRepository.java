@@ -32,6 +32,12 @@ public interface CustomerReportRepository extends JpaRepository<CustomerReport, 
     @Query("select r from CustomerReport r where r.id = :id")
     Optional<CustomerReport> findForUpdateById(@Param("id") UUID id);
 
+    /** Set once, when the report is stored. */
+    @Query("select r.workOrderId from CustomerReport r where r.id = :id")
+    Optional<UUID> findWorkOrderIdById(@Param("id") UUID id);
+
+    boolean existsByWorkOrderIdAndStatusIn(UUID workOrderId, Collection<ReportStatus> statuses);
+
     /** Issue #113: the submissions added to a report, oldest first. */
     List<CustomerReport> findByParentReportIdOrderByCreatedAtAscIdAsc(UUID parentReportId);
 

@@ -92,7 +92,12 @@ public final class NotificationTexts {
     /** 2000 → "2.000 ₫". */
     public static String money(BigDecimal amount) {
         if (amount == null) return "? ₫";
-        return NumberFormat.getIntegerInstance(Locale.of("vi", "VN")).format(amount.setScale(0, RoundingMode.HALF_UP)) + " ₫";
+        return digits(amount) + " ₫";
+    }
+
+    /** 35.000 */
+    public static String digits(BigDecimal amount) {
+        return NumberFormat.getIntegerInstance(Locale.of("vi", "VN")).format(amount.setScale(0, RoundingMode.HALF_UP));
     }
 
     public static String time(Instant at, ZoneId zone) {

@@ -266,7 +266,7 @@ class RefundIntegrationTest extends AbstractWebhookIntegrationTest {
         body.put("workOrderId", incident);
         fixtures.response("POST", "/api/v1/payments/" + payment + "/refund", body, admin.token(), 200);
         assertThat(count("SELECT count(*) FROM work_order_events WHERE work_order_id=? AND type='NOTE' AND actor_id=? AND note LIKE ?",
-                incident, admin.id(), "Refunded%" + order.orderCode() + "%FT-WO-1%")).isEqualTo(1);
+                incident, admin.id(), "Đã hoàn % đ cho đơn " + order.orderCode() + " (%FT-WO-1)")).isEqualTo(1);
 
         PlacedOrder cancelledCase = failedOrder();
         UUID cancelled = workOrder(cancelledCase, "INCIDENT");

@@ -93,6 +93,7 @@ public class WorkOrderService {
     private static final Set<OrderStatus> ACTIVE_ORDERS = EnumSet.of(OrderStatus.PENDING_PAYMENT, OrderStatus.PAID, OrderStatus.DISPENSING);
     /** Assigned, not yet at the machine: the work can still be given back. */
     private static final Set<WorkOrderStatus> BEFORE_CHECK_IN = EnumSet.of(WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED);
+    private static final Set<WorkOrderStatus> NOT_STARTED = EnumSet.of(WorkOrderStatus.OPEN, WorkOrderStatus.ASSIGNED, WorkOrderStatus.ACCEPTED);
     private static final Set<DispenseStatus> OPEN_DISPENSE = EnumSet.of(DispenseStatus.PENDING, DispenseStatus.SENT, DispenseStatus.ACKNOWLEDGED);
     private static final Set<AlertType> RESTOCK_ALERTS = EnumSet.of(AlertType.LOW_STOCK, AlertType.PRODUCT_EXPIRING, AlertType.PRODUCT_EXPIRED);
     /** Issue #158 (BE-4): machine faults (temperature, dispense failure, hardware faults incl. multiple bowls and controller faults) are incidents. */
@@ -128,6 +129,7 @@ public class WorkOrderService {
     private final Clock clock;
     private final AuditWriter auditWriter;
     private final WorkOrderChanges changes;
+    private final com.fruitmachine.backend.alert.service.AlertAcknowledger acknowledger;
 
     // ---- creation ----
 
@@ -171,12 +173,7 @@ public class WorkOrderService {
         link(order, alert);
         // Issue #93: default tasks from the alert (expired / jammed bowls of its slot).
         taskHooks.getObject().alertDefaults(order, alert, actor, true);
-        if (alert.getStatus() == AlertStatus.OPEN) {
-            alert.setStatus(AlertStatus.ACKNOWLEDGED);
-            alert.setAcknowledgedAt(notBefore(now, alert.getTriggeredAt()));
-            alert.setAcknowledgedBy(actor);
-        }
-        alerts.flush();
+        acknowledger.acknowledge(alert, actor, true);
         if (selfAssign) takeOver(order, actor);
         return response(order.getId());
     }
@@ -263,7 +260,8 @@ public class WorkOrderService {
      * A new alert whose problem put the machine in MAINTENANCE (e.g. a bowl stuck after NO_BOWL_DETECTED) gets a work order without
      * waiting for an Admin. It joins the machine's open ALERT work order (INCIDENT, or MAINTENANCE created before issue #134; OPEN, ASSIGNED,
      * ACCEPTED, IN_PROGRESS) with a system note; otherwise a new INCIDENT work order (issue #134, X6a) is created by the system
-     * (created_by NULL, unassigned, priority from the severity, announced to every WORK_ORDER_MANAGE holder). The alert stays OPEN.
+     * (created_by NULL, unassigned, priority from the severity, announced to every WORK_ORDER_MANAGE holder). The alert stays OPEN until
+     * the work order has an assignee (issue #197).
      * Runs after the alert committed, in its own transaction; the Machine row lock serialises alerts of one machine.
      *
      * @return the work order now handling the alert; empty when the alert is resolved or already handled
@@ -294,12 +292,22 @@ public class WorkOrderService {
             // Issue #146: the note says what the new alert is about (e.g. the measured temperature, its range and time).
             recordSystemNote(order, "Cảnh báo mới: " + truncate(alert.getTitle(), 200) + (alert.getMessage() == null ? "" : " – " + truncate(alert.getMessage(), 500)),
                     details);
+            // Issue #197 (ALERT-1): the work already has someone: acknowledged by whoever gave it to them.
+            if (order.getAssignee() != null) acknowledger.acknowledge(alert, assigner(order), false);
             log.info("Alert {} linked to open work order {} of machine {}", alertId, order.getCode(), machineId);
             return Optional.of(order);
         }
         // Issue #162: the alert's notification names this work order (no separate "new work" notification).
         return Optional.of(createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.ALERT, machineId, truncate(alert.getTitle(), 200),
                 alert.getMessage(), WorkOrderPriority.of(alert.getSeverity()), null, List.of(alertId), false));
+    }
+
+    /** Who gave the work order to its assignee last; the assignee themself when nobody did (a maintenance plan). */
+    private User assigner(WorkOrder order) {
+        return history.findByWorkOrder(order.getId()).stream()
+                .filter(e -> e.getActor() != null && e.getDetails() != null && e.getDetails().hasNonNull("assigneeId")
+                        && (e.getType() == WorkOrderEventType.ASSIGNED || e.getType() == WorkOrderEventType.CREATED))
+                .reduce((first, second) -> second).map(WorkOrderEvent::getActor).orElseGet(order::getAssignee);
     }
 
     /**
@@ -399,6 +407,7 @@ public class WorkOrderService {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     public WorkOrderResponse assign(UUID id, @Valid AssignWorkOrderRequest request) {
         User actor = actor();
+        lockLinkedAlerts(id);
         WorkOrder order = lock(id);
         requireVersion(order, request.version());
         requireUnfinished(order, "assign");
@@ -415,6 +424,8 @@ public class WorkOrderService {
         ObjectNode details = JsonNodeFactory.instance.objectNode().put("assigneeId", assignee.getId().toString());
         if (previous != null) details.put("previousAssigneeId", previous.getId().toString());
         record(order, WorkOrderEventType.ASSIGNED, before, order.getStatus(), actor, null, details);
+        // Issue #197 (ALERT-1): someone is on it. Read again: an alert may have been linked before the work order was locked.
+        lockLinkedAlerts(id).forEach(alert -> acknowledger.acknowledge(alert, actor, true));
         // Issue #106: on a reassignment the previous assignee is told the work is no longer theirs.
         if (previous != null) unassignedNotice(order, actor, previous.getId());
         notice(order, WorkOrderNotice.Kind.ASSIGNED, actor);
@@ -463,18 +474,37 @@ public class WorkOrderService {
         WorkOrder order = lock(id);
         requireVersion(order, request.version());
         requireUnfinished(order, "cancel");
+        cancel(order, actor, request.reason());
+        // Issue #91: cancelling is allowed with a column open, but the caller is warned (columnOpen in the response).
+        List<String> openColumns = machineSlots.findWithOpenGates(order.getMachineId()).stream().map(com.fruitmachine.backend.machine.entity.MachineSlot::getSlotCode).toList();
+        return toResponses(List.of(workOrders.findDetailsById(id).orElseThrow()), openColumns.isEmpty() ? null : openColumns).getFirst();
+    }
+
+    private void cancel(WorkOrder order, User actor, String reason) {
         WorkOrderStatus before = order.getStatus();
         order.setStatus(WorkOrderStatus.CANCELLED);
         order.setCancelledAt(notBefore(now(), order.getCreatedAt()));
         order.setCancelledBy(actor);
-        order.setCancelReason(request.reason());
+        order.setCancelReason(reason);
         workOrders.flush();
-        record(order, WorkOrderEventType.CANCELLED, before, WorkOrderStatus.CANCELLED, actor, request.reason(), null);
+        record(order, WorkOrderEventType.CANCELLED, before, WorkOrderStatus.CANCELLED, actor, reason, null);
         notice(order, WorkOrderNotice.Kind.CANCELLED, actor);
         events.publishEvent(new com.fruitmachine.backend.workorder.event.WorkOrderCancelledEvent(order.getId(), order.getMachineId(), order.getType()));
-        // Issue #91: cancelling is allowed with a column open, but the caller is warned (columnOpen in the response).
-        List<String> openColumns = machineSlots.findWithOpenGates(order.getMachineId()).stream().map(com.fruitmachine.backend.machine.entity.MachineSlot::getSlotCode).toList();
-        return toResponses(List.of(workOrders.findDetailsById(id).orElseThrow()), openColumns.isEmpty() ? null : openColumns).getFirst();
+    }
+
+    /**
+     * Issue #197 (RPT-1): the work order of a rejected report, cancelled by whoever rejected it (no WORK_ORDER_MANAGE needed) unless the work has
+     * begun or an unresolved alert is linked: the machine still has a problem.
+     *
+     * @param order locked by the caller, who checked its reports
+     * @return false: left alone
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public boolean cancelNotStarted(WorkOrder order, User actor, String reason) {
+        if (!NOT_STARTED.contains(order.getStatus())
+                || links.findLinkedAlerts(List.of(order.getId())).stream().anyMatch(alert -> !AlertStatus.RESOLVED.name().equals(alert.getStatus()))) return false;
+        cancel(order, actor, truncate(reason, 500));
+        return true;
     }
 
     @Transactional
@@ -491,6 +521,7 @@ public class WorkOrderService {
         link(order, alert);
         record(order, WorkOrderEventType.UPDATED, order.getStatus(), order.getStatus(), actor, null,
                 JsonNodeFactory.instance.objectNode().put("linkedAlertId", alert.getId().toString()));
+        if (order.getAssignee() != null) acknowledger.acknowledge(alert, actor, true);
         return response(id);
     }
 
@@ -647,7 +678,7 @@ public class WorkOrderService {
             alert.setStatus(AlertStatus.RESOLVED);
             alert.setResolvedAt(notBefore(at, alert.getTriggeredAt()));
             alert.setResolvedBy(actor);
-            alert.setResolutionNote("Resolved by " + order.getCode());
+            alert.setResolutionNote("Đã xử lý qua phiếu " + order.getCode());
             resolved.add(alert.getId().toString());
         }
         alerts.flush();
@@ -796,14 +827,9 @@ public class WorkOrderService {
             WorkOrder order = workOrders.findById(id).orElseThrow(WorkOrderService::missing);
             if (!alert.getMachine().getId().equals(order.getMachineId())) continue;
             link(order, alert);
-            if (alert.getStatus() == AlertStatus.OPEN) {
-                alert.setStatus(AlertStatus.ACKNOWLEDGED);
-                alert.setAcknowledgedAt(notBefore(now(), alert.getTriggeredAt()));
-                alert.setAcknowledgedBy(actor());
-            }
+            acknowledger.acknowledge(alert, actor(), true);
             linked++;
         }
-        alerts.flush();
         return linked;
     }
 

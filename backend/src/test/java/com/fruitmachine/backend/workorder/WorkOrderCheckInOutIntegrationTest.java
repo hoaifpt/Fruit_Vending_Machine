@@ -251,7 +251,7 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
 
         fixtures.finishWork(id(first), "Đã thay quạt", staff.token());
         assertThat(jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", alert)).containsEntry("status", "RESOLVED")
-                .containsEntry("resolved_by", staff.id()).containsEntry("resolution_note", "Resolved by " + first.path("code").asText());
+                .containsEntry("resolved_by", staff.id()).containsEntry("resolution_note", "Đã xử lý qua phiếu " + first.path("code").asText());
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, unrelated)).isEqualTo("OPEN");
         assertThat(machineStatus(machine)).as("someone else is still working on it").isEqualTo("MAINTENANCE");
         assertThat(activations(machine)).isZero();
@@ -492,7 +492,8 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
         assertThat(done.path("status").asText()).isEqualTo("DONE");
         assertThat(done.path("resultNote").asText()).isEqualTo("Đã thay quạt");
         assertThat(done.path("machineStatus").asText()).isEqualTo("ACTIVE");
-        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, alert)).isEqualTo("OPEN");
+        // Not resolved; acknowledged since the work order has an assignee (issue #197).
+        assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, alert)).isEqualTo("ACKNOWLEDGED");
         var log = fixtures.api("GET", BASE + "/" + id(order) + "/work-log", null, admin.token(), 200);
         assertThat(log.path("checkOutPhotos")).hasSize(3);
         assertThat(log.path("resolvedAlerts")).isEmpty();

@@ -78,7 +78,7 @@ paths:
       "tags":
         - "Inventory"
       "summary": "List append-only per-item inventory history"
-      "description": "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints."
+      "description": "ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; issue #197: also RETURN with reason JAM_CLEARED, a jammed bowl put back for sale; other returns are never listed; type RESERVE: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints."
       "operationId": "listInventoryTransactions"
       "parameters":
         -
@@ -5686,7 +5686,7 @@ paths:
       "tags":
         - "Orders"
       "summary": "Get order details"
-      "description": "ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status)."
+      "description": "ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status). Allocation status, issue #197: RELEASED = the bowl went back on sale, REMOVED = it was thrown away; releasedAt is that moment."
       "operationId": "getOrder"
       "parameters":
         -
@@ -8896,7 +8896,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Assign or reassign"
-      "description": "WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified."
+      "description": "WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified. Issue #197: linked OPEN alerts become ACKNOWLEDGED by the caller."
       "operationId": "assignWorkOrder"
       "parameters":
         -
@@ -9172,7 +9172,7 @@ paths:
       "tags":
         - "Work Orders"
       "summary": "Link an alert"
-      "description": "WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order."
+      "description": "WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order. Issue #197: an OPEN alert becomes ACKNOWLEDGED when the work order has an assignee."
       "operationId": "linkWorkOrderAlert"
       "parameters":
         -
@@ -11125,7 +11125,7 @@ paths:
       "tags":
         - "Public Reports"
       "summary": "Submit a customer incident report"
-      "description": "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation."
+      "description": "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 10 MB and 25 megapixels each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation."
       "operationId": "submitCustomerReport"
       "parameters":
         -
@@ -11165,7 +11165,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "413":
-          "description": "Request larger than 7 MB"
+          "description": "Request larger than 55 MB"
           "content":
             "application/json":
               "schema":
@@ -11829,7 +11829,7 @@ paths:
       "tags":
         - "Customer Reports"
       "summary": "Reject a report"
-      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited."
+      "description": "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited. Issue #197: its CUSTOMER_REPORT work order that nobody checked in to yet is CANCELLED with it, unless another open report or an unresolved alert is linked to it."
       "operationId": "rejectCustomerReport"
       "parameters":
         -
@@ -15493,7 +15493,7 @@ paths:
               "schema":
                 "$ref": "#/components/schemas/ApiErrorResponse"
         "413":
-          "description": "Request larger than 7 MB"
+          "description": "Request larger than 55 MB"
           "content":
             "application/json":
               "schema":
@@ -18930,6 +18930,7 @@ components:
             - "RESERVED"
             - "DISPENSED"
             - "RELEASED"
+            - "REMOVED"
         "releasedAt":
           "type": "string"
           "format": "date-time"

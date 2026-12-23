@@ -1,22 +1,17 @@
-# Issue #195: register a machine: generated code, any number of columns, safe capacity change
+# Issue #197: ORD-1, RPT-1, HIST-1, ALERT-1, TXT-1, IMG-1
 
-Branch: feature/195-register-machine from origin/dev 4dd8078. Migration V57. MQTT contract 1.13.0 (optional columnCount, FIRMWARE_PENDING).
+Branch: feature/197-six-fixes from origin/dev b7c725c. Migration V58.
 
 ## Scope delivered
-- Optional machine code (FV-yyMMdd-XXXX) and slotCount 1 to 26; optional slotCode, always the first free letter.
-- Columns the machine cannot run: INACTIVE, not activatable; columnCount from the machine; fewer columns deactivate the ones beyond.
-- Capacity cannot be lowered below the bowls in the column.
-- New codes: SLOT_CODE_OUT_OF_ORDER, SLOT_LIMIT_REACHED, COLUMN_NOT_SUPPORTED, CAPACITY_BELOW_STOCK. New audit action MACHINE_COLUMNS_DEACTIVATED_AUTO.
+- ORD-1: allocation status REMOVED on every way a bowl is thrown away; old data corrected once.
+- RPT-1: rejecting a report cancels its work order that nobody started or needs.
+- HIST-1: RETURN / JAM_CLEARED in the stock history. ALERT-1: assigning acknowledges linked alerts.
+- TXT-1: Vietnamese restock, check-out and refund texts. IMG-1: report photos up to 10 MB with the image codes.
 
 ## Decisions
-- With all 26 columns, SLOT_LIMIT_REACHED wins over DUPLICATE.
-- The audit row is one per report, on the Machine (new_value.slotCodes); the edit version of the columns is not bumped (system write).
-- Columns in ERROR beyond the reported number keep ERROR: they do not sell.
-- Two creates of one code at once: the second gets DUPLICATE from the check (the machine row is locked), not from the database.
-
-## Open
-- An order already open on a column when the machine reports fewer columns is handled as for a column the Admin sets INACTIVE (dispense waits, then fails, refund).
-- Firmware does not send columnCount yet. Frontend: see the issue.
+- An alert the system adds to work that already has an assignee is acknowledged by whoever assigned it last (the assignee for a maintenance plan).
+- Alerts linked to already assigned work before this change stay OPEN until the next assignment.
+- The multipart per-file limit equals the request limit, so a file over 10 MB is 400 IMAGE_TOO_LARGE on every upload endpoint, not 413.
 
 ## Status and verification
 See HANDOFF.md.

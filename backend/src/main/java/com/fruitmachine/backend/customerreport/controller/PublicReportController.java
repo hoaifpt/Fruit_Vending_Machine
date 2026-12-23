@@ -50,15 +50,15 @@ public class PublicReportController {
 
     @PostMapping(path = "/api/v1/public/report-forms/{reportToken}/reports", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(operationId = "submitCustomerReport", summary = "Submit a customer incident report",
-            description = "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and "
-                    + "4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the "
+            description = "Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 10 MB and "
+                    + "25 megapixels each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the "
                     + "order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted "
                     + "submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. "
                     + "5 submissions / minute / source and 60 / hour / machine, counted before validation.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Report accepted"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failed", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than 7 MB", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than 55 MB", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<ReportSubmittedResponse>> submit(@PathVariable @Parameter(description = "Report token from the QR.") String reportToken,
             @RequestPart("report") PublicReportRequest report,
@@ -91,7 +91,7 @@ public class PublicReportController {
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Report accepted"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failed", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "410", description = "The link has expired", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than 7 MB", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "413", description = "Request larger than 55 MB", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<ReportSubmittedResponse>> submitForOrder(@PathVariable @Parameter(description = "Order token from the link.") String orderToken,
             @RequestPart("report") OrderReportRequest report,

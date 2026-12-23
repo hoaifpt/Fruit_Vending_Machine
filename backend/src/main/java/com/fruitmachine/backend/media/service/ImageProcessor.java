@@ -64,7 +64,7 @@ public class ImageProcessor {
         return process(input, MAX_INPUT_BYTES);
     }
 
-    /** @param maxInputBytes a caller limit below {@link #MAX_INPUT_BYTES} (public report photos keep 2 MB) */
+    /** @param maxInputBytes a caller limit below {@link #MAX_INPUT_BYTES} */
     public ProcessedImage process(byte[] input, int maxInputBytes) {
         int limit = Math.min(maxInputBytes, MAX_INPUT_BYTES);
         if (input == null || input.length == 0) throw invalid("the image is empty", com.fruitmachine.backend.common.error.ErrorCode.REQUIRED, Map.of());
