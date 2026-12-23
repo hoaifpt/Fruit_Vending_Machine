@@ -49,6 +49,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     public static final String RESTOCK_WITHOUT_LINES = "RESTOCK_WITHOUT_LINES";
     public static final String LINE_ALREADY_LOADED = "LINE_ALREADY_LOADED";
     public static final String DUPLICATE_LINE = "DUPLICATE_LINE";
+    /** Issue #193: a column takes one product per work order, also after it was emptied. */
+    public static final String SLOT_PLANNED_FOR_ANOTHER_PRODUCT = "SLOT_PLANNED_FOR_ANOTHER_PRODUCT";
     public static final String SLOT_INACTIVE = "SLOT_INACTIVE";
     public static final String PRODUCT_INACTIVE = "PRODUCT_INACTIVE";
     public static final String NOTHING_TO_RESTOCK = "NOTHING_TO_RESTOCK";
@@ -69,6 +71,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private final jakarta.persistence.EntityManager entityManager;
     private final RestockRemovalPlanner removals;
     private final com.fruitmachine.backend.inventory.repository.InventoryItemRepository items;
+    private final com.fruitmachine.backend.inventory.service.InventoryLoader loader;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final com.fruitmachine.backend.workorder.service.WorkOrderChanges changes;
 
@@ -79,10 +82,15 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (request.restockLines() == null || request.restockLines().isEmpty()) return;
         if (!has(Permissions.RESTOCK_PLAN)) throw new AccessDeniedException("Restock lines need RESTOCK_PLAN");
         // Issue #130: a removal task sent with the request is added by the task feature (in either order), so it counts as present.
-        Set<UUID> sent = request.tasks() == null ? Set.of() : request.tasks().stream().filter(t -> RestockRemovalPlanner.REMOVAL.contains(t.type()))
-                .map(com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput::slotId).collect(Collectors.toSet());
+        Set<UUID> sent = slotsOfTasks(request, RestockRemovalPlanner.REMOVAL);
+        Set<UUID> sentEmptying = slotsOfTasks(request, Set.of(com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.EMPTY_COLUMN));
         Set<UUID> toEmpty = removals.toEmpty(order.getMachineId());
-        for (RestockLineInput input : request.restockLines()) add(order, input, toEmpty, sent);
+        for (RestockLineInput input : request.restockLines()) add(order, input, toEmpty, sent, sentEmptying);
+    }
+
+    private static Set<UUID> slotsOfTasks(CreateWorkOrderRequest request, Set<com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType> types) {
+        return request.tasks() == null ? Set.of() : request.tasks().stream().filter(t -> types.contains(t.type()))
+                .map(com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskInput::slotId).collect(Collectors.toSet());
     }
 
     @Override
@@ -132,7 +140,7 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     public RestockLineResponse addLine(UUID workOrderId, @Valid RestockLineInput input) {
         WorkOrder order = workOrders.lockForPlanning(workOrderId);
         requireRestock(order);
-        RestockLine line = add(order, input, removals.toEmpty(order.getMachineId()), Set.of());
+        RestockLine line = add(order, input, removals.toEmpty(order.getMachineId()), Set.of(), Set.of());
         changes.changed(order);
         return views.line(line.getId());
     }
@@ -146,7 +154,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (line.getLoadedQuantity() > 0) throw conflict(LINE_ALREADY_LOADED, "bowls were loaded against this line; plan the difference as a variance");
         MachineSlot slot = slots.findById(line.getSlotId()).orElseThrow();
         var before = snapshot(line, slot.getSlotCode());
-        if (request.productId() != null && !request.productId().equals(line.getProductId())) {
+        boolean otherProduct = request.productId() != null && !request.productId().equals(line.getProductId());
+        if (otherProduct) {
             activeProduct(request.productId());
             if (lines.existsByWorkOrderIdAndSlotIdAndProductId(order.getId(), line.getSlotId(), request.productId()))
                 throw conflict(DUPLICATE_LINE, "this work order already plans that product for that slot");
@@ -157,10 +166,15 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (request.batchSent()) line.setBatchId(request.batch() == null ? null : requireBatch(request.batch(), line.getProductId()));
         // Issue #146: the Administrator may empty the column in the same step.
         if (Boolean.TRUE.equals(request.emptyColumn())) removals.emptyByCaller(order, slot.getId());
-        if (request.plannedQuantity() != null) {
-            requireCapacity(slot, request.plannedQuantity(), removals.emptiedHere(order, slot.getId())
-                    || removals.ensure(order, slot.getId(), removals.toEmpty(order.getMachineId()), true));
-            line.setPlannedQuantity(request.plannedQuantity());
+        if (otherProduct || request.plannedQuantity() != null) {
+            boolean emptied = removals.emptiedHere(order, slot.getId())
+                    || removals.ensure(order, slot.getId(), removals.toEmpty(order.getMachineId()), true);
+            // Issue #193. A line planned before it can still be reduced to 0.
+            if (otherProduct || request.plannedQuantity() > 0) requireOneProduct(order, slot, line.getProductId(), line.getId(), false);
+            if (request.plannedQuantity() != null) {
+                requireCapacity(slot, request.plannedQuantity(), emptied);
+                line.setPlannedQuantity(request.plannedQuantity());
+            }
         }
         lines.flush();
         entityManager.refresh(line);
@@ -190,8 +204,9 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     /**
      * @param toEmpty the machine's columns that must be emptied ({@link RestockRemovalPlanner#toEmpty})
      * @param sent    columns whose removal task comes with the same create request
+     * @param sentEmptying of which with an EMPTY_COLUMN task
      */
-    private RestockLine add(WorkOrder order, RestockLineInput input, Set<UUID> toEmpty, Set<UUID> sent) {
+    private RestockLine add(WorkOrder order, RestockLineInput input, Set<UUID> toEmpty, Set<UUID> sent, Set<UUID> sentEmptying) {
         MachineSlot slot = slots.findByIdAndMachineId(input.slotId(), order.getMachineId())
                 .orElseThrow(() -> new BadRequestException("slotId must be a slot of the work order's machine"));
         if (slot.getStatus() == SlotStatus.INACTIVE) throw conflict(SLOT_INACTIVE, "slot " + slot.getSlotCode() + " is INACTIVE");
@@ -203,6 +218,8 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
         if (Boolean.TRUE.equals(input.emptyColumn())) removals.emptyByCaller(order, slot.getId());
         boolean emptied = removals.emptiedHere(order, slot.getId()) || toEmpty.contains(slot.getId()) && sent.contains(slot.getId())
                 || removals.ensure(order, slot.getId(), toEmpty, true);
+        // Issue #193: before the space, so the Administrator sees the real reason first.
+        requireOneProduct(order, slot, input.productId(), null, sentEmptying.contains(slot.getId()));
         requireCapacity(slot, input.plannedQuantity(), emptied);
         var line = new RestockLine();
         line.setWorkOrderId(order.getId());
@@ -240,6 +257,28 @@ public class RestockPlanningService implements WorkOrderCreationExtension, WorkO
     private void activeProduct(UUID productId) {
         Product product = products.findById(productId).orElseThrow(() -> new ResourceNotFoundException("Product not found"));
         if (product.getStatus() != ProductStatus.ACTIVE) throw conflict(PRODUCT_INACTIVE, "product " + product.getName() + " is not ACTIVE");
+    }
+
+    /**
+     * Issue #193: one product per column. The work order plans no other product for it, and the bowls in it now are of the product unless
+     * the work order takes all of them out: only an EMPTY_COLUMN task does (REMOVE_EXPIRED and REMOVE_DAMAGED leave the good bowls).
+     * Loading checks the column again. Call it after the removal task of the column was added.
+     *
+     * @param lineId       the line being changed, null for a new one
+     * @param emptyingSent the EMPTY_COLUMN task comes with the same create request
+     */
+    private void requireOneProduct(WorkOrder order, MachineSlot slot, UUID productId, UUID lineId, boolean emptyingSent) {
+        lines.findPlannedProducts(order.getId(), slot.getId()).stream()
+                .filter(l -> !l.getLineId().equals(lineId) && !l.getProductId().equals(productId)).findFirst().ifPresent(l -> {
+                    String planned = l.getProductName();
+                    throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.SLOT_PLANNED_FOR_ANOTHER_PRODUCT,
+                            Map.of("slotCode", slot.getSlotCode(), "product", planned), SLOT_PLANNED_FOR_ANOTHER_PRODUCT + ": this work order already plans "
+                            + planned + " for slot " + slot.getSlotCode() + "; a slot holds one product, change or delete that line first");
+                });
+        if (emptyingSent || removals.emptiedHere(order, slot.getId())) return;
+        loader.otherProduct(slot, productId).ifPresent(p -> {
+            throw new ConflictException(p.code(), p.params(), p.message() + ", plan the same product to refill it, or send emptyColumn: true to empty the column in this work order");
+        });
     }
 
     /**

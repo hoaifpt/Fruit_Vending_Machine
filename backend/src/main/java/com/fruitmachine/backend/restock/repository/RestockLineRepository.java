@@ -24,6 +24,15 @@ public interface RestockLineRepository extends JpaRepository<RestockLine, UUID> 
 
     boolean existsByWorkOrderIdAndSlotIdAndProductId(UUID workOrderId, UUID slotId, UUID productId);
 
+    interface PlannedProduct {
+        UUID getLineId(); UUID getProductId(); String getProductName();
+    }
+
+    /** Issue #193: names only: a line being re-pointed must not be loaded again before its flush and refresh. */
+    @Query("select l.id as lineId, p.id as productId, p.name as productName from RestockLine l join Product p on p.id = l.productId "
+            + "where l.workOrderId = :workOrderId and l.slotId = :slotId order by l.createdAt, l.id")
+    List<PlannedProduct> findPlannedProducts(@Param("workOrderId") UUID workOrderId, @Param("slotId") UUID slotId);
+
     interface Totals {
         UUID getWorkOrderId(); Long getLines(); Long getPlanned(); Long getLoaded(); Long getVariance();
     }
