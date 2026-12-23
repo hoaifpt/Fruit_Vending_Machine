@@ -39,7 +39,7 @@ class JwtServiceTest {
 
     @Test
     void generatesParsesAndValidatesMinimalSignedTokenWithStableSubjectAndTimes() throws Exception {
-        String token = tokens.generateToken(user);
+        String token = tokens.generateToken(user, java.util.UUID.randomUUID());
         var parsed = SignedJWT.parse(token);
         var claims = tokens.validateToken(token);
         assertThat(parsed.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.HS256);
@@ -47,26 +47,26 @@ class JwtServiceTest {
         assertThat(claims.getSubject()).isEqualTo(user.getId().toString());
         assertThat(claims.getIssueTime().toInstant()).isEqualTo(NOW);
         assertThat(tokens.extractExpiration(token)).isEqualTo(NOW.plusSeconds(3600));
-        assertThat(claims.getClaims()).containsOnlyKeys("sub", "email", "roles", "iat", "exp");
+        assertThat(claims.getClaims()).containsOnlyKeys("sub", "sid", "email", "roles", "iat", "exp");
         assertThat(claims.getStringListClaim("roles")).containsExactly("ROLE_ADMIN");
         assertThat(claims.toString()).doesNotContain(user.getPassword());
     }
 
     @Test
     void rejectsAtExpirationBoundaryWithoutRealWaiting() {
-        String token = tokens.generateToken(user);
+        String token = tokens.generateToken(user, java.util.UUID.randomUUID());
         var expired = new JwtService(new JwtProperties(key, 3600), Clock.fixed(NOW.plusSeconds(3600), ZoneOffset.UTC));
         assertThatThrownBy(() -> expired.validateToken(token)).isInstanceOf(BadCredentialsException.class);
     }
 
     @Test
     void rejectsModifiedPayloadAndDifferentSigningKey() {
-        String token = tokens.generateToken(user);
+        String token = tokens.generateToken(user, java.util.UUID.randomUUID());
         String[] parts = token.split("\\.");
         parts[1] = Base64.getUrlEncoder().withoutPadding().encodeToString("{\"sub\":\"attacker\"}".getBytes());
         assertThatThrownBy(() -> tokens.validateToken(String.join(".", parts))).isInstanceOf(BadCredentialsException.class);
         var other = new JwtService(new JwtProperties(newKey(), 3600), CLOCK);
-        assertThatThrownBy(() -> tokens.validateToken(other.generateToken(user))).isInstanceOf(BadCredentialsException.class);
+        assertThatThrownBy(() -> tokens.validateToken(other.generateToken(user, java.util.UUID.randomUUID()))).isInstanceOf(BadCredentialsException.class);
     }
 
     @ParameterizedTest
@@ -79,6 +79,8 @@ class JwtServiceTest {
     void rejectsMissingClaimsInvalidSubjectFutureIssueAndWrongAlgorithm() throws Exception {
         for (var claims : List.of(
                 new JWTClaimsSet.Builder().issueTime(Date.from(NOW)).expirationTime(Date.from(NOW.plusSeconds(10))).build(),
+                new JWTClaimsSet.Builder().subject(user.getId().toString()).claim("sid", "bad-id").issueTime(Date.from(NOW)).expirationTime(Date.from(NOW.plusSeconds(10))).build(),
+                new JWTClaimsSet.Builder().subject(user.getId().toString()).claim("sid", 7).issueTime(Date.from(NOW)).expirationTime(Date.from(NOW.plusSeconds(10))).build(),
                 new JWTClaimsSet.Builder().subject("bad-id").issueTime(Date.from(NOW)).expirationTime(Date.from(NOW.plusSeconds(10))).build(),
                 new JWTClaimsSet.Builder().subject(user.getId().toString()).expirationTime(Date.from(NOW.plusSeconds(10))).build(),
                 new JWTClaimsSet.Builder().subject(user.getId().toString()).issueTime(Date.from(NOW)).build(),
@@ -92,7 +94,7 @@ class JwtServiceTest {
         new SecureRandom().nextBytes(longer);
         var service = new JwtService(new JwtProperties(Base64.getEncoder().encodeToString(longer), 3600), CLOCK);
         SignedJWT wrongAlgorithm = new SignedJWT(new JWSHeader(JWSAlgorithm.HS512),
-                SignedJWT.parse(service.generateToken(user)).getJWTClaimsSet());
+                SignedJWT.parse(service.generateToken(user, java.util.UUID.randomUUID())).getJWTClaimsSet());
         wrongAlgorithm.sign(new MACSigner(longer));
         assertThatThrownBy(() -> service.validateToken(wrongAlgorithm.serialize())).isInstanceOf(BadCredentialsException.class);
     }

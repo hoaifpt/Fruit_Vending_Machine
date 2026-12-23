@@ -103,7 +103,7 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
         var access = tokens.authenticate(token);
         var user = access.user();
         if (user.isMustChangePassword()) throw new CredentialsExpiredException("Password change required");
-        return new RealtimeConnection.User(user.getId(), user.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet()),
+        return new RealtimeConnection.User(user.getId(), access.sessionId(), user.getAuthorities().stream().map(GrantedAuthority::getAuthority).collect(Collectors.toUnmodifiableSet()),
                 access.expiresAt());
     }
 
@@ -134,10 +134,13 @@ public class RealtimeWebSocketHandler extends TextWebSocketHandler {
                     }
                     case OK -> { }
                 }
-                // Locked, password changed or key revoked between reading it and binding the connection: read it again.
+                // Locked, password changed, signed in elsewhere or key revoked between reading it and binding the connection: read it again.
             } while (endings != sessions.endings());
         } catch (CredentialsExpiredException ex) {
             reject(connection, RealtimeCloseStatus.PASSWORD_CHANGE_REQUIRED);
+            return;
+        } catch (com.fruitmachine.backend.security.jwt.SessionReplacedException ex) {
+            reject(connection, RealtimeCloseStatus.SESSION_REPLACED);
             return;
         } catch (AuthenticationException ex) {
             reject(connection, RealtimeCloseStatus.UNAUTHENTICATED);

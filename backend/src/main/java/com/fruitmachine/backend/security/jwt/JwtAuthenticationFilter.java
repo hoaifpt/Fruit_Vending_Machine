@@ -21,8 +21,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private final AccessTokenAuthenticator accessTokens;
     private final SecurityErrorHandler errors;
 
-    public JwtAuthenticationFilter(JwtService tokens, CustomUserDetailsService users, SecurityErrorHandler errors) {
-        this.accessTokens = new AccessTokenAuthenticator(tokens, users);
+    public JwtAuthenticationFilter(JwtService tokens, CustomUserDetailsService users,
+            com.fruitmachine.backend.auth.repository.RefreshTokenRepository sessions, SecurityErrorHandler errors) {
+        this.accessTokens = new AccessTokenAuthenticator(tokens, users, sessions);
         this.errors = errors;
     }
 

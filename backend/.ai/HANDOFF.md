@@ -1,3 +1,12 @@
+# Chat handoff - issue #200 one session per Admin account, 2026-12-23
+
+Branch feature/200-single-admin-session from origin/dev a153e68, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1291 tests, 0 failures, BUILD SUCCESS.
+Tests: signing the shared admin in again ends its earlier token and realtime connection; reuse `admin.token()`.
+Not verified: staging, a browser.
+
+---
+
 # Chat handoff - issue #197 removed bowls, rejected reports, 10 MB photos, 2026-12-23
 
 Branch feature/197-six-fixes from origin/dev b7c725c, worked in place. Git delivery: see git log; no PR opened.

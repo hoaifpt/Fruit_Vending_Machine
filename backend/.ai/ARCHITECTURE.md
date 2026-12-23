@@ -832,3 +832,11 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `WorkOrderService.cancelNotStarted` cancels the work order of a rejected report. Lock order: work order, then report (as a refund with workOrderId).
 - One image limit: `ImageProcessor.MAX_INPUT_BYTES`, checked in `MediaService.prepare`. The multipart limits only bound the request (55 MB): a lower per-file limit
   there would answer 413 without the limit.
+
+## Login sessions (issue #200)
+
+- A session is a refresh token family. It is ended when any of its tokens is revoked for a reason other than SUPERSEDED (`RefreshTokenRepository.endReasons`): always
+  ask about the family, never about one row, because a refresh running at that moment can leave a token that is not revoked.
+- `AccessTokenAuthenticator` reads it on every request (claim `sid`, partial index of V59, no cache). SIGNED_IN_ELSEWHERE is the only reason told: SESSION_REPLACED.
+- Lock order: user row (FOR NO KEY UPDATE, so refreshes can insert), then token rows oldest first, as a refresh does (token, then its successor).
+- `SessionsReplacedEvent` closes the connections of the ended sessions; `UserSessionsEndedEvent` those of the whole user. A logout closes no connection.

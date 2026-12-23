@@ -26,12 +26,22 @@
    same token sent again within `JWT_REFRESH_REUSE_GRACE_SECONDS` (60 s) of its use gets a **new** pair of the same session, as long as the
    token issued the first time was never used. That lost token is then refused (401) without ending the session. After the window, or once
    the session moved on (the lost token was used), it is a reuse and ends the session.
-5. `POST /api/v1/auth/logout` `{ refreshToken }` → 204 ends the session (also for an unknown or already ended token). The access token keeps
-   working until it expires; the client drops it.
+5. `POST /api/v1/auth/logout` `{ refreshToken }` → 204 ends the session (also for an unknown or already ended token). Its access token is
+   refused at once too (issue #200).
+
+## One session per Admin account (issue #200)
+
+- The login of an account with the role ADMIN ends every other session of that account in the same transaction (reason `SIGNED_IN_ELSEWHERE`), also
+  one of the same browser. A failed login ends nothing. Staff may stay signed in at several places; kiosk keys are not affected.
+- The access token carries its session (`sid` = the token family). Every request reads whether the session was ended: replaced by a newer login →
+  `401 SESSION_REPLACED`, ended otherwise → `401 UNAUTHORIZED`. `POST /auth/refresh` answers `401 SESSION_REPLACED` too, without `REUSE_DETECTED`.
+- Realtime connections of the ended sessions are closed with 4401, reason `SESSION_REPLACED`.
+- Tokens issued before this release have no `sid`: accepted until they expire (at most 15 minutes).
+- A script that signs in with an Admin account signs out the browser of that account: give scripts an Admin account of their own.
 
 Refresh tokens are opaque (43 characters, base64url), stored only as SHA-256 hashes (`refresh_tokens`), never logged or audited.
 Issue #155: the audit log records `LOGIN`, `LOGIN_FAILED` (existing accounts only: WRONG_PASSWORD, DISABLED, LOCKED), `LOGOUT` and
-`SESSION_REVOKED` (REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET), entity = the user; refreshes are not audited. A daily job
+`SESSION_REVOKED` (REUSE_DETECTED, ACCOUNT_UNAVAILABLE, PASSWORD_CHANGED, PASSWORD_RESET, SIGNED_IN_ELSEWHERE), entity = the user; refreshes are not audited. A daily job
 deletes tokens whose session ended more than 30 days ago.
 
 ## Administrator password reset (issue #160)

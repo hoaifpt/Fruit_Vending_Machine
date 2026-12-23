@@ -24,7 +24,7 @@ class JwtAuthenticationFilterTest {
     final String key = JwtServiceTest.newKey();
     final JwtService tokens = new JwtService(new JwtProperties(key, 3600), JwtServiceTest.CLOCK);
     final CustomUserDetailsService users = mock(CustomUserDetailsService.class);
-    final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(tokens, users,
+    final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(tokens, users, mock(com.fruitmachine.backend.auth.repository.RefreshTokenRepository.class),
             new SecurityErrorHandler(new ObjectMapper().findAndRegisterModules()));
     final AuthenticatedUser user = new AuthenticatedUser(UUID.randomUUID(), "test@example.com", "secret-hash",
             UserStatus.ACTIVE, List.of());
@@ -36,7 +36,7 @@ class JwtAuthenticationFilterTest {
     void validBearerEstablishesAuthenticationWithNoCredentials() throws Exception {
         when(users.loadUserById(user.getId())).thenReturn(user);
         var request = new MockHttpServletRequest();
-        request.addHeader("Authorization", "bEaReR " + tokens.generateToken(user));
+        request.addHeader("Authorization", "bEaReR " + tokens.generateToken(user, java.util.UUID.randomUUID()));
         filter.doFilter(request, new MockHttpServletResponse(), (req, res) -> {
             var authentication = SecurityContextHolder.getContext().getAuthentication();
             assertThat(authentication.isAuthenticated()).isTrue();
@@ -68,7 +68,7 @@ class JwtAuthenticationFilterTest {
     void expiredTokenNeverLoadsUserOrPopulatesContext() throws Exception {
         var earlier = new JwtService(new JwtProperties(key, 1),
                 Clock.fixed(JwtServiceTest.NOW.minusSeconds(2), ZoneOffset.UTC));
-        rejected("Bearer " + earlier.generateToken(user));
+        rejected("Bearer " + earlier.generateToken(user, java.util.UUID.randomUUID()));
         verifyNoInteractions(users);
     }
 

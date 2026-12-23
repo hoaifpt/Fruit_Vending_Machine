@@ -418,8 +418,8 @@ class UserManagementIntegrationTest {
     @Test
     void invalidExpiredAndWrongKeyTokensAreRejected() throws Exception {
         var principal = new AuthenticatedUser(admin.getId(), admin.getEmail(), "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("ADMIN"));
-        String expired = new JwtService(new JwtProperties(KEY, 1), Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal);
-        String wrong = new JwtService(new JwtProperties(newKey(), 3600), Clock.systemUTC()).generateToken(principal);
+        String expired = new JwtService(new JwtProperties(KEY, 1), Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal, java.util.UUID.randomUUID());
+        String wrong = new JwtService(new JwtProperties(newKey(), 3600), Clock.systemUTC()).generateToken(principal, java.util.UUID.randomUUID());
         for (String token : List.of("bad-token", expired, wrong)) {
             mvc.perform(get("/api/v1/users").header("Authorization", "Bearer " + token)).andExpect(status().isUnauthorized());
         }

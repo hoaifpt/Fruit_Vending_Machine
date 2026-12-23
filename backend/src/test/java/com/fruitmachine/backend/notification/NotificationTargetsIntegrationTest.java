@@ -100,7 +100,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
     List<JsonNode> mine(TestDataFactory.Account account, NotificationType type) throws Exception {
         List<JsonNode> out = new ArrayList<>();
         // Issue #141: access tokens last 15 minutes and these tests move the clock further: read with a token issued now.
-        String token = jwt.generateToken(userDetails.loadUserById(account.id()));
+        String token = jwt.generateToken(userDetails.loadUserById(account.id()), java.util.UUID.randomUUID());
         fixtures.api("GET", "/api/v1/notifications/me?size=100&type=" + type, null, token, 200).path("content").forEach(out::add);
         return out;
     }
@@ -400,7 +400,7 @@ class NotificationTargetsIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(mine(admin, NotificationType.WORK_ORDER_DUE_SOON)).as("the other one has no assignee").isEmpty();
         // A new due time is announced again.
         fixtures.api("PATCH", WORK_ORDERS + "/" + id(order), Map.of("dueAt", clock.instant().plus(Duration.ofMinutes(5)).toString(),
-                "version", order.path("version").asLong()), jwt.generateToken(userDetails.loadUserById(admin.id())), 200);
+                "version", order.path("version").asLong()), jwt.generateToken(userDetails.loadUserById(admin.id()), java.util.UUID.randomUUID()), 200);
         overdueJob.announceDueSoon(clock.instant());
         assertThat(mine(staff, NotificationType.WORK_ORDER_DUE_SOON)).hasSize(2);
 

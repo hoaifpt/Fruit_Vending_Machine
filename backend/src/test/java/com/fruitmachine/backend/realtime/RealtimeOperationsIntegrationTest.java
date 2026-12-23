@@ -323,16 +323,12 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(manager.changes(MACHINE)).isEqualTo(1);
         settle();
 
-        fixtures.api("PATCH", "/api/v1/machines/" + rig.machine() + "/slots/" + rig.slot() + "/status", Map.of("status", "INACTIVE"), adminNow().token(), 200);
+        // The clock moved about 4 minutes: the token is still valid. Signing in again would end this connection (issue #200).
+        fixtures.api("PATCH", "/api/v1/machines/" + rig.machine() + "/slots/" + rig.slot() + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
         manager.awaitChange(MACHINE, rig.machine());
         settle();
-        fixtures.api("PATCH", "/api/v1/machines/" + rig.machine() + "/status", Map.of("status", "INACTIVE"), adminNow().token(), 200);
+        fixtures.api("PATCH", "/api/v1/machines/" + rig.machine() + "/status", Map.of("status", "INACTIVE"), admin.token(), 200);
         manager.awaitChange(MACHINE, rig.machine());
-    }
-
-    /** The clock moved: a token of now. */
-    private TestDataFactory.Account adminNow() throws Exception {
-        return fixtures.login(jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, admin.id()), PASSWORD);
     }
 
     // ---- 4. stock ----

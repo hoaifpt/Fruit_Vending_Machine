@@ -74,7 +74,13 @@ public class SessionAudit {
     /** Every open session of the user ends (password changed or reset): one row per session, written before the revocation. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void revokingAll(UUID userId, String reason) {
-        for (UUID family : tokens.openFamilies(userId)) {
+        endedByUser(userId, tokens.openFamilies(userId), reason);
+    }
+
+    /** Sessions the user's own action ends: one row per session, the user is the actor. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void endedByUser(UUID userId, java.util.Collection<UUID> families, String reason) {
+        for (UUID family : families) {
             audit.writeAs(users.getReferenceById(userId), AuditActions.SESSION_REVOKED, AuditActions.USER, userId, null,
                     JsonNodeFactory.instance.objectNode().put("familyId", family.toString()).put("reason", reason), true);
         }

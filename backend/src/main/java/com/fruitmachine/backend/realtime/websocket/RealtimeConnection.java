@@ -24,7 +24,8 @@ public final class RealtimeConnection {
         RealtimeTopic.Detail detailOf(RealtimeTopic topic, UUID id, UUID machineId, Set<UUID> onlyUsers);
     }
 
-    record User(UUID userId, Set<String> authorities, Instant expiresAt) implements Identity {
+    /** @param sessionId the login session of the token; null for a token issued before issue #200 */
+    record User(UUID userId, UUID sessionId, Set<String> authorities, Instant expiresAt) implements Identity {
         @Override
         public boolean expiredAt(Instant now) {
             return !expiresAt.isAfter(now);

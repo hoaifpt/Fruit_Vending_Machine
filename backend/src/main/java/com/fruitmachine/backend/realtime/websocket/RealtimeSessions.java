@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -77,24 +78,30 @@ public class RealtimeSessions implements SmartLifecycle {
 
     // ---- ending ----
 
-    /** Changes with every {@link #endUser} and {@link #endKiosk}: an AUTH that read the account or key before the change and is bound after it has to check again. */
+    /** Changes with every {@link #endUser}, {@link #endReplaced} and {@link #endKiosk}: an AUTH that read the account or key before the change and is bound after it has to check again. */
     long endings() {
         return endings.get();
     }
 
     public void endUser(UUID userId) {
-        endAll(who -> who instanceof RealtimeConnection.User user && user.userId().equals(userId));
+        endAll(who -> who instanceof RealtimeConnection.User user && user.userId().equals(userId), RealtimeCloseStatus.UNAUTHENTICATED);
+    }
+
+    /** Issue #200: only the connections of these login sessions. */
+    public void endReplaced(Set<UUID> sessionIds) {
+        endAll(who -> who instanceof RealtimeConnection.User user && user.sessionId() != null && sessionIds.contains(user.sessionId()),
+                RealtimeCloseStatus.SESSION_REPLACED);
     }
 
     public void endKiosk(UUID credentialId) {
-        endAll(who -> who instanceof RealtimeConnection.Kiosk kiosk && kiosk.credentialId().equals(credentialId));
+        endAll(who -> who instanceof RealtimeConnection.Kiosk kiosk && kiosk.credentialId().equals(credentialId), RealtimeCloseStatus.UNAUTHENTICATED);
     }
 
-    private void endAll(Predicate<RealtimeConnection.Identity> ended) {
+    private void endAll(Predicate<RealtimeConnection.Identity> ended, CloseStatus status) {
         endings.incrementAndGet();
         for (var connection : connections.values()) {
             var who = connection.identity;
-            if (who != null && ended.test(who)) end(connection, RealtimeCloseStatus.UNAUTHENTICATED);
+            if (who != null && ended.test(who)) end(connection, status);
         }
     }
 
