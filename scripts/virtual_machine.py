@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
 """Virtual vending machine: plays the ESP32 (firmware 0.5.0) over MQTT so every backend flow can be exercised without hardware.
 
-It speaks api-contract/mqtt-contract.md (1.10.1) like the firmware: status ONLINE + Last Will OFFLINE, heartbeat every 30 s (with
-lastError), telemetry, answers to DISPENSE / MAINTENANCE_* / RESET, and FAULT / FAULT_CLEARED / BOOT / LIMIT_SWITCH_TRIGGERED events.
-Commands are answered at once like the firmware: a resend of the running command gets ACCEPTED again, a resend of a finished one
-its remembered result (last 16), a new command while one runs REJECTED BUSY. A console changes its behaviour while it runs.
+It speaks api-contract/mqtt-contract.md (1.12.1) like the firmware: BOOT with the open gates, status ONLINE + Last Will OFFLINE,
+heartbeat every 30 s, telemetry, answers to DISPENSE / MAINTENANCE_* / RESET, FAULT / FAULT_CLEARED and contact events. One gate command
+moves one servo (OPEN_LOWER, CLOSE_LOWER, OPEN_UPPER, CLOSE_UPPER); the backend sends "open all", "close all" and "feed one" as such steps.
+A resend of the running command gets ACCEPTED again, a finished one its remembered result (last 16), a new command while one runs
+REJECTED BUSY. Open gates are remembered between runs, a lost connection is retried every 5 s and events wait for it.
 Development only. Standard library only (Python 3.9+): it carries a minimal MQTT 3.1.1 client, no pip install needed.
 
     python scripts/virtual_machine.py --code TEST-AB12CD           # asks for the machine's broker password
-    python scripts/virtual_machine.py --code TEST-AB12CD --cycle 3 --temp 4.5
-    python scripts/virtual_machine.py --code TEST-AB12CD --firmware 0.4.0   # older firmware: only OPEN/CLOSE_UPPER are sent
     python scripts/virtual_machine.py --code FV-SIM-01 --host mqtt.<staging-domain> --tls   # staging, port 8883
+    python scripts/virtual_machine.py                              # everything from scripts/.env (copy scripts/.env.example)
 
-The broker account must exist (username = machine code): ./infra/mosquitto/add-user.ps1 <code>. The password comes from
-FVM_MQTT_PASSWORD or is prompted; it is never printed or stored. Type "help" in the console for the commands.
-scripts/virtual_machine_faulty.py is the same machine with failures armed in advance (counted dispense / maintenance failures).
+The broker account must exist (username = machine code): the Admin API POST /machines/{id}/mqtt-account, or infra/mosquitto/add-user.ps1
+<code>. The password comes from FVM_MQTT_PASSWORD (environment or scripts/.env) or is prompted; it is never printed or stored by this
+script. Never run two machines, or a machine and the real board, with one code: the broker keeps only the newest connection.
+Type "help" in the console for the commands. scripts/virtual_machine_faulty.py is the same machine with failures armed in advance.
 
 Flows to try (web as Admin / Staff, machine here):
-  sale            kiosk order + payment -> DISPENSE -> COMPLETED (order COMPLETED). "mode abort" / "next abort": unsafe failure,
-                  bowl DISPENSE_FAILED, machine MAINTENANCE; "mode reject CONTROLLER_FAULT": safe failure; "mode multi": 2 bowls
-  staff work      accept + check-in (machine MAINTENANCE) -> column controls: OPEN_LOWER / CLOSE_LOWER (sensor count: "bowls A 3"
-                  before the close), OPEN_UPPER / CLOSE_UPPER (restock loads), OPEN_ALL / CLOSE_ALL, FEED_ONE -> check-out
-                  (refused while a gate is open: GATES_OPEN). Task result / inspection compare the reported count with bowlCount
-  jammed bowl     "next abort" on a sale, then REMOVE_JAMMED: OPEN_LOWER, CLOSE_LOWER with the bowl handed to its customer
-  reconciliation  "mmode accept-only" (or "stop" during a command): NEEDS_RECONCILIATION, Staff decides; "mmode reject BUSY": resent
-  faults          "fault CONTROLLER_FAULT" (commands REJECTED until RESET from the web), "sensor off", "temp 12", "boot WATCHDOG"
-                  (a command running at boot is ABORTED INTERRUPTED_BY_REBOOT), "quiet" / "offline" (WARNING 60 s, OFFLINE 180 s)
+  sale            kiosk order + payment -> DISPENSE -> COMPLETED at the first switch press, gates closed after about 3.8 s
+  jammed bowl     "jam", then sell: NO_BOWL_DETECTED, bowl DISPENSE_FAILED, machine MAINTENANCE. No RESET needed: Staff opens the lower
+                  gate from the work order, then closes it with the bowl handed to its customer, put back or discarded
+  staff work      check-in (machine MAINTENANCE) -> open / close lower, open / close upper, open all, close all, feed one -> check-out
+                  (refused while a gate is open: GATES_OPEN)
+  STOP / reboot   "stop" or "boot WATCHDOG" during a command: ABORTED, then controller FAULT: every command is REJECTED until RESET (web)
+  reconciliation  "mmode accept-only": NEEDS_RECONCILIATION after 90 s; "mmode reject BUSY": resent
+  faults          "fault CONTROLLER_FAULT", "sensor off", "temp 12", "quiet" / "offline" (WARNING 60 s, OFFLINE 180 s / at once)
 """
 import argparse
 import getpass
@@ -38,21 +38,21 @@ import socket
 import ssl
 import struct
 import sys
+import tempfile
 import threading
 import time
 
 FIRMWARE = "0.5.0-sim"
 LIMIT_SWITCHES = ["A_TOP", "A_BOTTOM", "B_TOP", "B_BOTTOM"]
-DISPENSE_REASONS_ABORT = ["MANUAL_STOP", "NO_BOWL_DETECTED", "INTERRUPTED_BY_REBOOT"]
-REJECT_REASONS = ["BUSY", "CONTROLLER_FAULT", "INVALID_COMMAND_ID", "INVALID_COLUMN", "UNSUPPORTED_SCHEMA", "COLUMN_OPEN", "GATE_OPEN"]
 FAULT_CODES = ["SERVO_INIT_FAILED", "GATE_POSITION_UNKNOWN", "CONTROLLER_FAULT", "IR_SENSOR_STUCK", "IR_SENSOR_DISCONNECTED",
                "UNEXPECTED_BOWL_DETECTED", "TEMP_SENSOR_ERROR"]
 BOOT_REASONS = ["POWERON", "SOFTWARE", "WATCHDOG", "PANIC", "BROWNOUT", "UNKNOWN"]
-# Issue #118: the gates each command opens (True) or closes (False); FEED_ONE drops one bowl and leaves both closed.
+# Issue #174: one servo per command: (gate, opens). Every other MAINTENANCE_* type is retired and answered as an unknown command.
 GATES = {"MAINTENANCE_OPEN_LOWER": ("LOWER", True), "MAINTENANCE_CLOSE_LOWER": ("LOWER", False),
-         "MAINTENANCE_OPEN_REFILL": ("UPPER", True), "MAINTENANCE_CLOSE_REFILL": ("UPPER", False),
-         "MAINTENANCE_EMPTY_COLUMN": ("BOTH", True), "MAINTENANCE_CLOSE_COLUMN": ("BOTH", False)}
-MAINTENANCE = list(GATES) + ["MAINTENANCE_FEED_ONE"]
+         "MAINTENANCE_OPEN_UPPER": ("UPPER", True), "MAINTENANCE_CLOSE_UPPER": ("UPPER", False)}
+MAINTENANCE = list(GATES)
+GATE_SECONDS = 0.6          # one servo movement
+RETRY_SECONDS = 5           # reconnect interval of the firmware
 DISPENSE_MODES = ("ok", "abort", "reject", "multi", "silent", "accept-only")
 MAINTENANCE_MODES = ("ok", "abort", "reject", "silent", "accept-only")
 
@@ -66,7 +66,7 @@ def column_controls(firmware):
     return (numbers + [0, 0])[:3] >= [0, 5, 0]
 
 
-# ---------------------------------------------------------------- minimal MQTT 3.1.1 client (QoS 0/1, no TLS)
+# ---------------------------------------------------------------- minimal MQTT 3.1.1 client (QoS 0/1)
 
 class MqttClient:
     def __init__(self, host, port, client_id, username, password, will_topic, will_payload, keepalive=60, tls=None):
@@ -211,7 +211,7 @@ class MqttClient:
         except (OSError, ConnectionError):
             if self.connected:
                 self.connected = False
-                say("! connection lost (type 'online' to reconnect)")
+                say("! connection lost")
 
     def _pinger(self):
         while self.connected:
@@ -251,23 +251,53 @@ class VirtualMachine:
         self.next_mode = None               # applies to the next dispense only
         self.maintenance_mode = ("ok", None)
         self.controller_fault = False
-        self.last_error = None              # heartbeat lastError (firmware 0.4.0)
+        self.last_error = None              # heartbeat lastError
         self.state = threading.RLock()      # decisions on a command happen under this lock (MQTT reader and console threads)
         self.running = None                 # commandId currently running
         self.running_type = None
         self.interrupt = None               # reason set by 'stop' / 'boot' while a cycle runs
         self.wake = threading.Event()
         self.results = {}                   # last results by commandId (firmware keeps 16)
-        self.open_gates = set()             # issue #118: (column, "LOWER" | "UPPER"), kept in NVS by the firmware
+        self.open_gates = set()             # issue #118: (column, "LOWER" | "UPPER"), kept between runs
         self.bowls_counted = {}             # bowls "seen" by the sensor per column with its lower gate open
+        self.moving = None                  # (column, gate, time it starts): counted open when the movement is cut
+        self.load_gates()
         self.client = None
         self.commands = queue.Queue()
+        self.send_lock = threading.Lock()   # message ids stay unique across threads
+        self.connect_lock = threading.Lock()
+        self.pending = []                   # events raised while offline, sent after the reconnect (like the firmware queue)
+        self.keep_connected = True          # False after 'offline'
+        self.connected_at = 0.0
+        self.short_connections = 0
+
+    # -- open gates survive a restart of this script (the firmware keeps them in NVS)
+
+    def gates_file(self):
+        name = "".join(c if c.isalnum() or c in "-_" else "_" for c in self.code)
+        return os.path.join(tempfile.gettempdir(), f"freshvend-virtual-machine-{name}.json")
+
+    def load_gates(self):
+        try:
+            with open(self.gates_file(), encoding="utf-8") as file:
+                self.open_gates = {(g["column"], g["gate"]) for g in json.load(file) if g["column"] in ("A", "B") and g["gate"] in ("LOWER", "UPPER")}
+        except (OSError, ValueError, KeyError, TypeError):
+            self.open_gates = set()
+
+    def set_gate(self, column, gate, is_open):
+        (self.open_gates.add if is_open else self.open_gates.discard)((column, gate))
+        try:
+            with open(self.gates_file(), "w", encoding="utf-8") as file:
+                json.dump(self.reported_gates(), file)
+        except OSError as error:
+            say(f"! open gates not saved: {error}")
 
     # -- envelope
 
     def message_id(self):
-        self.sequence += 1
-        return f"{self.boot_id}-{self.sequence}"
+        with self.send_lock:
+            self.sequence += 1
+            return f"{self.boot_id}-{self.sequence}"
 
     def envelope(self, payload, message_id=None):
         return json.dumps({"schemaVersion": 1, "messageId": message_id or self.message_id(), "machineCode": self.code,
@@ -277,10 +307,18 @@ class VirtualMachine:
         return f"{self.args.root}/{self.code}/{channel}"
 
     def publish(self, channel, payload, quiet=False):
-        if not self.client or not self.client.connected:
-            say(f"  (offline: {channel} not sent)")
+        message = self.envelope(payload)
+        try:
+            if not self.client or not self.client.connected:
+                raise ConnectionError("offline")
+            self.client.publish(self.topic(channel), message, qos=1 if channel == "events" else 0)
+        except OSError:
+            if self.client:
+                self.client.connected = False
+            if channel == "events":
+                self.pending = (self.pending + [message])[-32:]
+                say(f"  (offline: {payload['eventType']} waits for the connection)")
             return
-        self.client.publish(self.topic(channel), self.envelope(payload), qos=1 if channel == "events" else 0)
         if not quiet:
             summary = payload.get("eventType") or payload.get("state") or ", ".join(f"{k}={v}" for k, v in payload.items())
             reason = (payload.get("details") or {}).get("reason")
@@ -292,19 +330,58 @@ class VirtualMachine:
     # -- connection
 
     def connect(self):
+        with self.connect_lock:
+            if self.client and self.client.connected:
+                return
+            self.open_connection()
+
+    def open_connection(self):
         will = self.envelope({"state": "OFFLINE"}, message_id=f"lwt-{self.boot_id}")
         self.client = MqttClient(self.args.host, self.args.port, self.code, self.code, self.password, self.topic("status"), will,
                                  tls=tls_context(self.args))
         self.client.on_message = self.on_command
         self.client.connect()
+        self.connected_at = time.time()
         self.client.subscribe(self.topic("commands"))
         transport = f"TLS {self.client.sock.version()}" if self.args.tls else "plain TCP"
         say(f"connected to {self.args.host}:{self.args.port} ({transport}) as {self.code}, firmware {self.firmware}, "
             f"listening on {self.topic('commands')}")
         if not column_controls(self.firmware):
-            say("  firmware below 0.5.0: the backend sends only OPEN_UPPER / CLOSE_UPPER (409 FIRMWARE_UNSUPPORTED for the rest)")
+            say("  firmware below 0.5.0: the backend sends no gate command (409 FIRMWARE_UNSUPPORTED), RESET only")
         self.publish("status", {"state": "ONLINE", "firmwareVersion": self.firmware, "uptimeSeconds": self.uptime()})
         self.heartbeat(quiet=False)
+        waiting, self.pending = self.pending, []
+        for message in waiting:
+            self.client.publish(self.topic("events"), message, qos=1)
+        if waiting:
+            say(f"-> events: {len(waiting)} waiting event(s) sent")
+
+    def reconnect(self):
+        """Every 5 s like the firmware, unless 'offline' asked for silence or another client keeps taking the connection."""
+        if self.connected_at:
+            self.short_connections = self.short_connections + 1 if time.time() - self.connected_at < 15 else 0
+            self.connected_at = 0.0
+            if self.short_connections >= 3:
+                self.keep_connected = False
+                say(f"! the broker keeps closing the connection: is another machine or the real board using {self.code}? "
+                    "Stop it, then type 'online'")
+                return
+        try:
+            self.connect()
+        except (OSError, ConnectionError) as error:
+            say(f"! reconnect failed: {error}; next try in {RETRY_SECONDS} s")
+
+    def boot(self, reason):
+        """BOOT, then the command the reboot cut (contract 4.2): the backend takes the open gates over from openGates."""
+        with self.state:
+            if self.running and self.moving:
+                self.set_gate(*self.moving_gate(), True)
+            self.event("BOOT", resetReason=reason, firmwareVersion=self.firmware, openGates=self.reported_gates())
+            if self.stop_running("INTERRUPTED_BY_REBOOT"):
+                say("  the running command is aborted with INTERRUPTED_BY_REBOOT; the controller waits in FAULT for a RESET")
+            elif self.controller_fault:
+                self.controller_fault = False   # the FAULT state itself does not survive a reboot
+                say("  controller fault gone with the reboot (its alert stays open: no FAULT_CLEARED)")
 
     def uptime(self):
         return int(time.time() - self.started)
@@ -322,11 +399,15 @@ class VirtualMachine:
     def periodic(self):
         next_heartbeat = time.time() + self.args.heartbeat
         next_telemetry = time.time() + 2
+        next_retry = 0.0
         while True:
             time.sleep(1)
-            if not self.client or not self.client.connected:
-                continue
             now = time.time()
+            if not self.client or not self.client.connected:
+                if self.keep_connected and now >= next_retry:
+                    self.reconnect()
+                    next_retry = time.time() + RETRY_SECONDS
+                continue
             if self.heartbeats and now >= next_heartbeat:
                 self.heartbeat()
                 next_heartbeat = now + self.args.heartbeat
@@ -376,11 +457,7 @@ class VirtualMachine:
 
     def decide(self, command_type, command_id, column):
         with self.state:
-            # A resend: the running command answers ACCEPTED, a finished one its remembered result (contract 4.1).
-            if command_id and command_id == self.running:
-                say(f"  resend of running {command_id}: ACCEPTED again")
-                self.event(self.prefix(command_type) + "ACCEPTED", **self.base(command_type, command_id, column))
-                return
+            # A resend: a finished command gets its remembered result (a sale already at the switch press), the running one ACCEPTED.
             if command_id in self.results:
                 if self.results[command_id] is None:
                     say(f"  resend of {command_id}: still silent")
@@ -389,11 +466,16 @@ class VirtualMachine:
                 say(f"  resend of finished {command_id}: answering {event_type} again")
                 self.event(event_type, **details)
                 return
+            if command_id and command_id == self.running:
+                say(f"  resend of running {command_id}: ACCEPTED again")
+                self.event(self.prefix(command_type) + "ACCEPTED", **self.base(command_type, command_id, column))
+                return
             if command_type == "RESET":
                 self.reset(command_id)
                 return
             if command_type not in ["DISPENSE"] + MAINTENANCE:
-                say(f"! unknown command type {command_type}, ignored")
+                say(f"! unknown command type {command_type} (retired commands included), not run")
+                self.event("ERROR", errorCode="ERR_UNKNOWN_COMMAND", message="Unknown command type received", commandId=command_id)
                 return
             if not command_id or len(command_id) > 39 or not all(c.isalnum() or c in "_-" for c in command_id):
                 self.reject(command_type, command_id, column, "INVALID_COMMAND_ID")
@@ -407,13 +489,10 @@ class VirtualMachine:
             if self.running:
                 # Not remembered: the backend resends a BUSY command and it runs once the controller is free.
                 self.reject(command_type, command_id, column, "BUSY",
-                            state="HOLD_LOWER" if self.running_type == "DISPENSE" else "MAINTENANCE")
+                            state=self.state_name())
                 return
             if command_type == "DISPENSE" and self.open_gates:
                 self.reject(command_type, command_id, column, "COLUMN_OPEN", remember=True)
-                return
-            if command_type == "MAINTENANCE_FEED_ONE" and any(other == column for other, _ in self.open_gates):
-                self.reject(command_type, command_id, column, "GATE_OPEN", remember=True)
                 return
             if command_type == "DISPENSE":
                 mode = self.next_mode or self.dispense_mode
@@ -428,6 +507,7 @@ class VirtualMachine:
                 self.results[command_id] = None
                 return
             self.running, self.running_type, self.interrupt = command_id, command_type, None
+            self.last_error = None
             self.wake.clear()
             self.event(self.prefix(command_type) + "ACCEPTED", **self.base(command_type, command_id, column))
         self.commands.put((command_type, command_id, column, mode))
@@ -444,7 +524,32 @@ class VirtualMachine:
                 say(f"! command failed locally: {error}")
             finally:
                 with self.state:
-                    self.running = self.running_type = None
+                    self.running = self.running_type = self.moving = None
+
+    def state_name(self):
+        if self.controller_fault:
+            return "FAULT"
+        return {None: "IDLE", "DISPENSE": "DISPENSING"}.get(self.running_type, "RUNNING_SEQUENCE")
+
+    def moving_gate(self):
+        column, gate, since = self.moving
+        if self.running_type == "DISPENSE":     # lower gate in the first half of the cycle, upper gate in the second
+            gate = "LOWER" if time.time() - since < self.cycle / 2 else "UPPER"
+        return column, gate
+
+    def cut(self, command_id, event_type, details, reason):
+        """A movement cut by STOP or a reboot: ABORTED, the gate counts as open, and the controller waits in FAULT for RESET."""
+        with self.state:
+            self.set_gate(*self.moving_gate(), True)
+            if event_type:
+                self.finish(command_id, event_type, dict(details, reason=reason))
+            self.enter_fault()
+            say(f"  open gates: {self.reported_gates()}; RESET from the web, then close them")
+
+    def enter_fault(self):
+        self.controller_fault = True
+        self.last_error = "ERR_SYSTEM_FAULT"
+        self.event("FAULT", code="CONTROLLER_FAULT", state="FAULT")
 
     def wait_cycle(self, seconds):
         """Runs the physical cycle; returns the interrupt reason when 'stop' or 'boot' cut it short."""
@@ -466,18 +571,30 @@ class VirtualMachine:
             say("  (accept-only: no result will follow; the backend times out after 60 s)")
             self.results[command_id] = None
             return
-        interrupted = self.wait_cycle(self.cycle)
+        started = time.time()
+        with self.state:
+            self.moving = (column, "LOWER", started)
+        if kind == "abort" and reason != "NO_BOWL_DETECTED":
+            self.cut(command_id, "DISPENSE_ABORTED", details, self.wait_cycle(self.cycle / 4) or reason)
+            return
+        if kind == "ok":
+            interrupted = self.wait_cycle(self.cycle / 4)
+            if interrupted:
+                self.cut(command_id, "DISPENSE_ABORTED", details, interrupted)
+                return
+            # The first press of the drop switch confirms the sale while the gates still close (contract 3.1).
+            self.finish(command_id, "DISPENSE_COMPLETED", dict(details, bowlCount=1))
+            self.event("BOWL_SENSOR_TRIGGERED", columnCode=column, dispenseState="DISPENSING", uptimeMs=self.uptime() * 1000)
+        interrupted = self.wait_cycle(max(0.0, started + self.cycle - time.time()))
         if interrupted:
-            self.last_error = f"ERR_{interrupted}"
-            self.finish(command_id, "DISPENSE_ABORTED", dict(details, reason=interrupted, bowlCount=0))
+            # After the press the sale stands: only the FAULT is reported.
+            self.cut(command_id, None if kind == "ok" else "DISPENSE_ABORTED", details, interrupted)
         elif kind == "abort":
             self.last_error = f"ERR_{reason}"
             self.finish(command_id, "DISPENSE_ABORTED", dict(details, reason=reason, bowlCount=0))
+            say("  stuck bowl: gates closed, no RESET needed; Staff opens the lower gate from the work order")
         elif kind == "multi":
             self.finish(command_id, "DISPENSE_COMPLETED", dict(details, bowlCount=2, reason="MULTIPLE_BOWLS_DETECTED"))
-        else:
-            self.event("BOWL_SENSOR_TRIGGERED", dispenseState="HOLD_LOWER")
-            self.finish(command_id, "DISPENSE_COMPLETED", dict(details, bowlCount=1))
 
     def maintenance(self, command_type, command_id, column, mode):
         kind, reason = mode
@@ -486,40 +603,37 @@ class VirtualMachine:
             say("  (accept-only: no result; the backend marks it NEEDS_RECONCILIATION after 90 s)")
             self.results[command_id] = None
             return
-        interrupted = self.wait_cycle(2 if command_type in ("MAINTENANCE_EMPTY_COLUMN", "MAINTENANCE_CLOSE_COLUMN", "MAINTENANCE_FEED_ONE") else 1)
-        if interrupted or kind == "abort":
-            self.last_error = f"ERR_{interrupted or reason}"
-            self.finish(command_id, command_type + "_ABORTED", dict(details, reason=interrupted or reason))
-            say(f"  gates left as they were: {self.reported_gates() or 'none open'}")
-            return
-        if command_type in GATES:
-            which, opens = GATES[command_type]
-            gates = ["LOWER", "UPPER"] if which == "BOTH" else [which]
-            if opens and "LOWER" in gates:
+        gate, opens = GATES[command_type]
+        with self.state:
+            self.moving = (column, gate, time.time())
+            moves = ((column, gate) in self.open_gates) != opens    # a gate already there does not move: COMPLETED at once
+            if opens and gate == "LOWER":
                 self.bowls_counted[column] = 0
-                say(f"  'bowls {column} <n>' = bowls the sensor counts until the lower gate closes (sent as bowlCount)")
-            for gate in gates:
-                (self.open_gates.add if opens else self.open_gates.discard)((column, gate))
-            result = dict(details)
-            if not opens and "LOWER" in gates:
-                result["bowlCount"] = self.bowls_counted.pop(column, 0)
-            self.finish(command_id, command_type + "_COMPLETED", result)
-            say(f"  open gates: {self.reported_gates() or 'none'}")
-        else:
+        interrupted = self.wait_cycle(GATE_SECONDS) if moves else self.interrupt
+        if interrupted or kind == "abort":
+            self.cut(command_id, command_type + "_ABORTED", details, interrupted or reason)
+            return
+        with self.state:
+            self.set_gate(column, gate, opens)
+            if command_type == "MAINTENANCE_CLOSE_LOWER" and column in self.bowls_counted:
+                details["bowlCount"] = self.bowls_counted.pop(column)
             self.finish(command_id, command_type + "_COMPLETED", details)
-            say(f"  one bowl dropped into the selling position of column {column}")
+        say(f"  open gates: {self.reported_gates() or 'none'}")
 
     def reset(self, command_id):
         """Called under self.state."""
         if self.running:
-            self.event("RESET_REJECTED", commandId=command_id, state="BUSY", reason="BUSY")
+            self.event("RESET_REJECTED", commandId=command_id, state=self.state_name(), reason="BUSY")
             return
         self.remember(command_id, "RESET_ACCEPTED", {"commandId": command_id})
         self.event("RESET_ACCEPTED", commandId=command_id)
+        self.clear_fault()
+
+    def clear_fault(self):
         if self.controller_fault:
             self.controller_fault = False
             self.last_error = None
-            threading.Timer(1, lambda: self.event("FAULT_CLEARED", code="CONTROLLER_FAULT")).start()
+            self.event("FAULT_CLEARED", code="CONTROLLER_FAULT")
 
     def stop_running(self, reason):
         with self.state:
@@ -539,29 +653,33 @@ class VirtualMachine:
     HELP = """commands:
   status                         show the simulated state
   mode ok                        every dispense succeeds (default)
-  mode abort [REASON]            every dispense is ACCEPTED then ABORTED (default NO_BOWL_DETECTED; MANUAL_STOP, INTERRUPTED_BY_REBOOT)
+  jam                            the next sale gets a stuck bowl (= next abort NO_BOWL_DETECTED)
+  mode abort [REASON]            every dispense is ACCEPTED then ABORTED (default NO_BOWL_DETECTED; MANUAL_STOP and
+                                 INTERRUPTED_BY_REBOOT also leave a gate open and the controller in FAULT until RESET)
   mode reject [REASON]           every dispense is REJECTED (BUSY = resent; CONTROLLER_FAULT / INVALID_* / UNSUPPORTED_SCHEMA = safe failure)
-  mode multi                     completed with 2 bowls (MULTIPLE_BOWLS_DETECTED, machine MAINTENANCE)
+  mode multi                     completed with 2 bowls (firmware 0.4.0 only: MULTIPLE_BOWLS_DETECTED, machine MAINTENANCE)
   mode silent                    no answer at all (backend resends every 5 s, times out after 60 s)
   mode accept-only               ACCEPTED, then nothing (unknown outcome, timeout)
   next <mode> [REASON]           same choices, for the next dispense only
   mmode <mode> [REASON]          maintenance commands: ok | abort | reject | silent | accept-only
-                                 (abort / accept-only -> NEEDS_RECONCILIATION; reject BUSY -> resent; reject CONTROLLER_FAULT -> FAILED)
-  stop                           technician STOP: the running command is ABORTED with MANUAL_STOP
+                                 (one step each; abort / accept-only -> NEEDS_RECONCILIATION, abort also FAULT; reject BUSY -> resent; reject CONTROLLER_FAULT -> FAILED)
+  stop                           technician STOP: the running command is ABORTED with MANUAL_STOP, controller FAULT until RESET
   cycle <seconds>                dispense cycle time
   temp <celsius>                 sensor value (telemetry every --telemetry-interval s)
   telemetry                      send a reading now
   sensor off|on                  sensor unreadable (FAULT TEMP_SENSOR_ERROR, no telemetry) / back
   fault <CODE>                   FAULT event (CONTROLLER_FAULT also blocks commands until RESET)
   boot [REASON]                  BOOT event with openGates (WATCHDOG, PANIC, BROWNOUT raise alerts); a running command is
-                                 ABORTED with INTERRUPTED_BY_REBOOT, uptime restarts
+                                 ABORTED with INTERRUPTED_BY_REBOOT (controller FAULT), uptime restarts
   sensor-pass                    BOWL_SENSOR_TRIGGERED event
   limit <A_TOP|A_BOTTOM|B_TOP|B_BOTTOM>   LIMIT_SWITCH_TRIGGERED event
   bowls <A|B> <n>                bowls the sensor counts while the lower gate is open (bowlCount of the close)
-  gates                          show the open gates
+  gates                          show the open gates (remembered between runs)
+  gates clear                    all gates closed by hand, reported with a BOOT so the backend follows
+  reset                          technician RESET at the machine: FAULT_CLEARED, commands run again
   quiet | loud                   stop / resume heartbeats (WARNING after 60 s, OFFLINE after 180 s of silence)
-  offline                        drop the connection without DISCONNECT -> broker sends the Last Will OFFLINE
-  online                         reconnect (status ONLINE + heartbeat)
+  offline                        drop the connection without DISCONNECT -> broker sends the Last Will OFFLINE (no retry)
+  online                         reconnect (status ONLINE + heartbeat + events that waited)
   quit                           disconnect and exit"""
 
     def console(self):
@@ -589,6 +707,16 @@ class VirtualMachine:
                 f"heartbeats={'on' if self.heartbeats else 'off'} controllerFault={self.controller_fault} running={self.running} "
                 f"lastError={self.last_error} "
                 f"openGates={self.reported_gates()}")
+        elif cmd == "jam":
+            self.next_mode = ("abort", "NO_BOWL_DETECTED")
+            say("the next sale gets a stuck bowl")
+        elif cmd == "reset":
+            with self.state:
+                if self.running:
+                    say("a command is running: 'stop' it first")
+                else:
+                    self.clear_fault()
+                    say("controller IDLE")
         elif cmd in ("mode", "next"):
             mode = (rest[0].lower() if rest else "ok")
             defaults = {"abort": "NO_BOWL_DETECTED", "reject": "BUSY"}
@@ -617,26 +745,26 @@ class VirtualMachine:
             self.telemetry(quiet=False)
         elif cmd == "sensor":
             self.sensor_ok = (rest and rest[0].lower() == "on")
+            self.last_error = None if self.sensor_ok else "ERR_TEMP_SENSOR"
             if not self.sensor_ok:
                 self.event("FAULT", code="TEMP_SENSOR_ERROR")
             say(f"sensor {'on' if self.sensor_ok else 'off (no telemetry)'}")
         elif cmd == "fault":
             code = arg or "CONTROLLER_FAULT"
             if code == "CONTROLLER_FAULT":
-                self.controller_fault = True
-                self.last_error = "ERR_CONTROLLER_FAULT"
-                self.event("FAULT", code=code, state="FAULT")
+                with self.state:
+                    self.enter_fault()
             else:
                 self.event("FAULT", code=code)
         elif cmd == "boot":
+            reason = arg or "POWERON"
+            if reason not in BOOT_REASONS:
+                raise ValueError("boot: " + " | ".join(BOOT_REASONS))
             with self.state:
                 self.started = time.time()
-                self.boot_id = secrets.token_hex(4)
-                self.sequence = 0
-                self.event("BOOT", resetReason=arg or "POWERON", firmwareVersion=self.firmware, openGates=self.reported_gates())
-                # The firmware finds the interrupted command in NVS after the reboot and aborts it.
-                if self.stop_running("INTERRUPTED_BY_REBOOT"):
-                    say("  the running command is aborted with INTERRUPTED_BY_REBOOT")
+                with self.send_lock:
+                    self.boot_id, self.sequence = secrets.token_hex(4), 0
+                self.boot(reason)
             self.heartbeat(quiet=False)
         elif cmd == "stop":
             if not self.stop_running("MANUAL_STOP"):
@@ -646,6 +774,14 @@ class VirtualMachine:
                 say("usage: limit " + "|".join(LIMIT_SWITCHES))
             else:
                 self.event("LIMIT_SWITCH_TRIGGERED", limit=arg, dispenseState="IDLE")
+        elif cmd == "gates" and arg == "CLEAR":
+            with self.state:
+                if self.running:
+                    raise ValueError("a command is running")
+                for column, gate in list(self.open_gates):
+                    self.set_gate(column, gate, False)
+                self.boot("POWERON")
+            say("all gates closed")
         elif cmd == "gates":
             say(f"open gates: {self.reported_gates() or 'none'}")
         elif cmd == "bowls":
@@ -655,7 +791,7 @@ class VirtualMachine:
                 self.bowls_counted[rest[0].upper()] = int(rest[1])
                 say(f"column {rest[0].upper()}: {rest[1]} bowl(s) counted")
         elif cmd == "sensor-pass":
-            self.event("BOWL_SENSOR_TRIGGERED", dispenseState="IDLE")
+            self.event("BOWL_SENSOR_TRIGGERED", columnCode="A", dispenseState="IDLE")
         elif cmd == "quiet":
             self.heartbeats = False
             say("heartbeats stopped (telemetry also counts as a sign of life: use 'sensor off' for full silence)")
@@ -663,15 +799,18 @@ class VirtualMachine:
             self.heartbeats = True
             self.heartbeat(quiet=False)
         elif cmd == "offline":
+            self.keep_connected = False
             if self.client:
                 self.client.drop()
             say("connection dropped: the broker publishes the Last Will OFFLINE")
         elif cmd == "online":
+            self.short_connections, self.keep_connected = 0, True
             if self.client and self.client.connected:
                 say("already connected")
             else:
                 self.connect()
         elif cmd in ("quit", "exit"):
+            self.keep_connected = False
             if self.client and self.client.connected:
                 with self.client.lock:
                     self.client.sock.sendall(b"\xe0\x00")  # DISCONNECT: no Last Will
@@ -695,8 +834,21 @@ def tls_context(args):
     return context
 
 
+def load_settings(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")):
+    """FVM_* lines of scripts/.env (ignored by Git); a variable already set in the shell wins."""
+    if not os.path.isfile(path):
+        return
+    with open(path, encoding="utf-8-sig") as file:
+        for line in file:
+            key, separator, value = line.strip().partition("=")
+            if separator and key.strip().startswith("FVM_") and value.strip():
+                os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
 def add_arguments(parser, firmware=FIRMWARE):
-    parser.add_argument("--code", required=True, help="machine code (= broker username)")
+    load_settings()
+    code = os.environ.get("FVM_MACHINE_CODE")
+    parser.add_argument("--code", default=code, required=not code, help="machine code (= broker username), default FVM_MACHINE_CODE")
     parser.add_argument("--host", default=os.environ.get("FVM_MQTT_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=None, help="default 8883 with --tls, otherwise 1883 (or FVM_MQTT_PORT)")
     parser.add_argument("--tls", action="store_true", default=os.environ.get("FVM_MQTT_TLS", "").lower() in ("1", "true", "yes"),
@@ -704,8 +856,8 @@ def add_arguments(parser, firmware=FIRMWARE):
     parser.add_argument("--ca-file", default=os.environ.get("FVM_MQTT_CA_FILE"), help="extra CA certificate (PEM); default: system trust store")
     parser.add_argument("--root", default="vending", help="topic root (MQTT_TOPIC_ROOT of the backend)")
     parser.add_argument("--firmware", default=firmware,
-                        help=f"firmwareVersion reported (default {firmware}); below 0.5.0 the backend sends only OPEN/CLOSE_UPPER")
-    parser.add_argument("--cycle", type=float, default=7.0, help="dispense cycle in seconds (real machine about 7.3)")
+                        help=f"firmwareVersion reported (default {firmware}); below 0.5.0 the backend sends no gate command")
+    parser.add_argument("--cycle", type=float, default=3.8, help="dispense cycle in seconds (real machine about 3.8)")
     parser.add_argument("--temp", type=float, default=4.5)
     parser.add_argument("--heartbeat", type=int, default=30, help="heartbeat interval in seconds")
     parser.add_argument("--telemetry-interval", type=int, default=60)
@@ -714,8 +866,12 @@ def add_arguments(parser, firmware=FIRMWARE):
 def run(machine_class, args, banner=None):
     if args.port is None:
         args.port = int(os.environ.get("FVM_MQTT_PORT") or (8883 if args.tls else 1883))
-    password = os.environ.get("FVM_MQTT_PASSWORD") or getpass.getpass(f"Broker password for {args.code}: ")
+    args.code = args.code.strip().upper()
+    configured = os.environ.get("FVM_MACHINE_CODE", args.code).strip().upper()
+    # The saved password belongs to the saved code: another --code is asked for its own.
+    password = (os.environ.get("FVM_MQTT_PASSWORD") if configured == args.code else None) or getpass.getpass(f"Broker password for {args.code}: ")
     machine = machine_class(args, password)
+    machine.boot("POWERON")     # waits for the connection, like the firmware
     try:
         machine.connect()
     except ssl.SSLCertVerificationError as error:
@@ -726,7 +882,10 @@ def run(machine_class, args, banner=None):
         say(banner(machine))
     threading.Thread(target=machine.worker, daemon=True).start()
     threading.Thread(target=machine.periodic, daemon=True).start()
-    machine.console()
+    try:
+        machine.console()
+    except KeyboardInterrupt:
+        machine.handle(["quit"])
 
 
 def main():

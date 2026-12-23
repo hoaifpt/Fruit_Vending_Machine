@@ -412,14 +412,19 @@ lần dùng cuối. `VITE_KIOSK_API_KEY` sẽ bị bỏ (frontend). Xem [docs/ki
 
 ## Máy ảo khi chưa có phần cứng
 
-`scripts/virtual_machine.py` đóng vai ESP32 qua MQTT (trạng thái, heartbeat, telemetry, nhả hàng, bảo trì, reset, lỗi phần cứng) để đi
-hết các luồng mà không cần máy thật, kể cả sáu nút điều khiển cột của luồng Staff (firmware giả lập 0.5.0). Đầu file có danh sách các luồng
-nên thử; gõ `help` trong console để xem lệnh. `scripts/virtual_machine_faulty.py` là cùng máy đó nhưng đặt lỗi trước (lần nhả hàng đầu
-thất bại, hoặc lệnh bảo trì thất bại theo số lần), `heal` để hết lỗi.
+`scripts/virtual_machine.py` đóng vai ESP32 (firmware 0.5.0, contract MQTT 1.12.1) để đi hết các luồng mà không cần máy thật: bán hàng,
+từng cửa trên/dưới của mỗi cột, reset, lỗi phần cứng, mất mạng. Đầu file có danh sách các luồng nên thử; gõ `help` trong console để xem lệnh.
+`scripts/virtual_machine_faulty.py` là cùng máy đó nhưng đặt lỗi trước (lần nhả hàng đầu bị kẹt hộp, hoặc lệnh bảo trì thất bại theo số
+lần), `heal` để hết lỗi.
+
+Lần đầu: tạo tài khoản MQTT cho máy, chép `scripts/.env.example` thành `scripts/.env` (không commit) rồi điền mã máy, broker và mật khẩu.
+Sau đó chỉ cần:
 
 ```powershell
-python scripts/virtual_machine.py --code TEST-AB12CD
+python scripts/virtual_machine.py
 ```
+
+Chạy máy khác: thêm `--code TEST-AB12CD` (script hỏi mật khẩu). Không chạy hai máy, hoặc máy ảo và máy thật, cùng một mã.
 Khi có máy thật: checklist lắp đặt và điều kiện firmware trong [docs/machine-onboarding.md](docs/machine-onboarding.md).
 
 Ảnh (issue #80): sản phẩm, máy và ảnh phản ánh nằm trong Azure Blob Storage. Backend **không khởi động** nếu thiếu
