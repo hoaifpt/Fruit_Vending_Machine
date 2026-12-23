@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenanceplan.service;
 
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.maintenanceplan.enums.RepeatUnit;
 import java.util.Set;
 import org.springframework.data.domain.Sort;
@@ -70,6 +72,7 @@ public class MaintenancePlanService {
     private final BusinessCalendar calendar;
     private final EntityManager entityManager;
     private final java.time.Clock clock;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     @Transactional
     @PreAuthorize(Permissions.HAS_MAINTENANCE_PLAN_MANAGE)
@@ -105,6 +108,7 @@ public class MaintenancePlanService {
         // Issue #164 (PLAN-1): the templates are saved before the immediate generation (after this transaction).
         if (request.checklist() != null) applyChecklist(actor, plan, request.checklist(), false);
         if (request.tasks() != null) applyTasks(actor, plan, request.tasks(), false);
+        changed(plan.getId());
         return response(plan.getId());
     }
 
@@ -148,6 +152,7 @@ public class MaintenancePlanService {
         // Issue #164 (PLAN-1): null = unchanged, [] = clear.
         if (request.checklist() != null) applyChecklist(actor, plan, request.checklist(), true);
         if (request.tasks() != null) applyTasks(actor, plan, request.tasks(), true);
+        changed(id);
         return response(id);
     }
 
@@ -164,6 +169,7 @@ public class MaintenancePlanService {
             plan.setNextDueDate(PlanSchedule.firstOnOrAfter(plan, plan.getNextDueDate(), calendar.today()));
         plans.flush();
         audit(actor, plan, active ? "MAINTENANCE_PLAN_ACTIVATED" : "MAINTENANCE_PLAN_DEACTIVATED", before, snapshot(plan));
+        changed(id);
         return response(id);
     }
 
@@ -174,6 +180,7 @@ public class MaintenancePlanService {
         User actor = actor();
         MaintenancePlan plan = lock(id);
         applyChecklist(actor, plan, request.items(), true);
+        changed(id);
         return response(id);
     }
 
@@ -212,6 +219,7 @@ public class MaintenancePlanService {
         User actor = actor();
         MaintenancePlan plan = lock(id);
         applyTasks(actor, plan, request.tasks(), true);
+        changed(id);
         return response(id);
     }
 
@@ -398,6 +406,11 @@ public class MaintenancePlanService {
 
     private void audit(User actor, MaintenancePlan plan, String action, ObjectNode before, ObjectNode after) {
         auditWriter.writeAs(actor, action, ENTITY, plan.getId(), before, after, false);
+    }
+
+    /** Issue #189: open plan screens reload. */
+    private void changed(UUID planId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MAINTENANCE_PLAN, planId, null));
     }
 
     private User actor() {

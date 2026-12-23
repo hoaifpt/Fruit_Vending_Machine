@@ -1,5 +1,10 @@
 package com.fruitmachine.backend.audit.service;
 
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.context.ApplicationEventPublisher;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fruitmachine.backend.audit.entity.AuditLog;
 import com.fruitmachine.backend.audit.repository.AuditLogRepository;
@@ -14,11 +19,13 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 /**
- * Issue #137: the one writer of audit_logs. A row is saved in the caller's transaction (it rolls back with the change it records). The actor
+ * Issue #137: the one writer of audit_logs. A row is saved in the caller's transaction (it rolls back with the change it records), or in one of
+ * its own when the caller has none (issue #189: its realtime message is sent after a commit only). The actor
  * is the authenticated user, or nobody (the system); the address is the current request's client (trusted proxies resolved), when there is one. Snapshots stay small: ids,
  * codes, names, statuses, numbers and dates; never secrets, signed URLs, bank details or photo content; text is cut to {@link #MAX_TEXT}.
  */
 @Component
+@Transactional
 @RequiredArgsConstructor
 public class AuditWriter {
     public static final int MAX_TEXT = 200;
@@ -26,6 +33,7 @@ public class AuditWriter {
     private final AuditLogRepository audits;
     private final UserRepository users;
     private final com.fruitmachine.backend.customerreport.ratelimit.ClientIpResolver clientIps;
+    private final ApplicationEventPublisher events;
 
     /** The authenticated user (nobody without one) and the request's address. */
     public void write(String action, String entityType, UUID entityId, JsonNode before, JsonNode after) {
@@ -49,6 +57,7 @@ public class AuditWriter {
         row.setNewValue(after);
         row.setIpAddress(withAddress ? clientIp() : null);
         audits.save(row);
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.AUDIT_LOG, null, null));
     }
 
     /** The authenticated user's id; null without one (scheduler, machine messages). */
@@ -61,6 +70,7 @@ public class AuditWriter {
      * The client of the current request, at most 45 characters; null outside a request. Behind Caddy the remote address is the proxy's: the
      * client comes from X-Forwarded-For, honoured only from trusted proxies (REPORT_TRUSTED_PROXIES), as for the public report form.
      */
+    @Transactional(propagation = Propagation.SUPPORTS)
     public String clientIp() {
         if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes)) return null;
         String address = clientIps.resolve(attributes.getRequest());

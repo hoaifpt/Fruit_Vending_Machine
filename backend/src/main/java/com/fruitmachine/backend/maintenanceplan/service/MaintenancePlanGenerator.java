@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenanceplan.service;
 
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.machine.enums.MachineStatus;
@@ -190,6 +192,8 @@ public class MaintenancePlanGenerator {
     private void record(MaintenancePlan plan, String note, UUID workOrderId) {
         boolean repeat = Objects.equals(note, plan.getLastGenerationNote()) && Objects.equals(plan.getNextDueDate(), plan.getLastGenerationFor());
         plans.recordGeneration(plan.getId(), note, Instant.now(clock).truncatedTo(ChronoUnit.MICROS), plan.getNextDueDate());
+        // Issue #189: open plan screens reload; the hourly repeat of the same refusal is quiet.
+        if (!repeat || workOrderId != null) events.publishEvent(DataChangedEvent.of(RealtimeTopic.MAINTENANCE_PLAN, plan.getId(), null));
         if (!repeat && ANNOUNCED.contains(note)) {
             log.info("Maintenance plan {}: occurrence {} {}", plan.getId(), plan.getNextDueDate(), note);
             events.publishEvent(new MaintenancePlanSkippedEvent(plan.getId(), note, plan.getNextDueDate(), workOrderId));

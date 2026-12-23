@@ -784,7 +784,7 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `TaskScope`: openings need a task (or a restock line), closes never; FEED_ONE is also free while the selling position is empty.
 - `FirmwareVersion`: column controls from 0.5.0; the upper gate from 0.4.0. Issue #128: the loads endpoint works on every firmware again (USE_CLOSE_UPPER removed); CLOSE_UPPER with loads still works.
 
-## Realtime channel (issues #183, #185, #187)
+## Realtime channel (issues #183, #185, #187, #189)
 
 - `realtime/`: native WebSocket `/ws/v1/realtime`, contract in api-contract/realtime.md. It announces topic + id after the commit, never data. All beans exist only with
   `REALTIME_ENABLED=true`; without them the events have no listener.
@@ -804,3 +804,6 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - CATALOG is derived from INVENTORY and MACHINE in `RealtimeEventListener`; services never publish it for a machine. Published directly (id = null) only by
   `ProductService` and `PricingSettingsService`. Anything new that changes GET /kiosk/catalog must publish INVENTORY, MACHINE or CATALOG.
 - `KioskCredentialRevokedEvent` is published in `KioskCredentialService.markRevoked` and closes the connections of the key.
+- USER, PRODUCT, BATCH, MAINTENANCE_PLAN (#189) carry the id and never a machineId. AUDIT_LOG and WEBHOOK_LOG are TOPIC_ONLY for everybody and always published without id.
+- `AuditWriter` is @Transactional as a class: a caller without a transaction (MqttAccountService) gets one for the row, otherwise its realtime event would be dropped.
+  `clientIp()` is SUPPORTS, so reading the address opens no database connection.

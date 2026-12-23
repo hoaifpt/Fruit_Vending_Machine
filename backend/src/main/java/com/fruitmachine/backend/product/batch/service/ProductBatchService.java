@@ -69,6 +69,7 @@ public class ProductBatchService {
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.BATCH_CREATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_BATCH, saved.getId(), null, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
                 .put("batchCode", saved.getBatchCode()).put("productId", product.getId().toString()).put("manufacturedAt", saved.getManufacturedAt().toString())
                 .put("expiresAt", saved.getExpiresAt().toString()).put("quantity", saved.getQuantity()));
+        changed(saved.getId());
         return mapper.toResponse(saved);
     }
 
@@ -95,7 +96,7 @@ public class ProductBatchService {
         batch.setSaleBlockReason(reason);
         batches.flush();
         audit.write(AUDIT_BLOCKED, "ProductBatch", id, null, node(batch, reason));
-        saleChanged();
+        saleChanged(id);
         return batch;
     }
 
@@ -112,13 +113,19 @@ public class ProductBatchService {
         batch.setSaleBlockReason(null);
         batches.flush();
         audit.write(AUDIT_UNBLOCKED, "ProductBatch", id, before, node(batch, request.note()));
-        saleChanged();
+        saleChanged(id);
         return mapper.toResponse(batch);
     }
 
     /** Issue #185: the batch may be in many columns of many machines: "reload the stock". */
-    private void saleChanged() {
+    private void saleChanged(UUID batchId) {
+        changed(batchId);
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, null, null));
+    }
+
+    /** Issue #189: open batch screens reload. */
+    private void changed(UUID batchId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.BATCH, batchId, null));
     }
 
     private static com.fasterxml.jackson.databind.node.ObjectNode node(ProductBatch batch, String reason) {

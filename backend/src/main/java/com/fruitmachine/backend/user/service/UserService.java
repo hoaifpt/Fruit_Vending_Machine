@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.user.service;
 
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.realtime.event.UserSessionsEndedEvent;
 import com.fruitmachine.backend.common.request.OptionQuery;
 import com.fruitmachine.backend.common.exception.BadRequestException;
@@ -117,6 +119,7 @@ public class UserService {
         membership.setRole(staff);
         memberships.saveAndFlush(membership);
         user.getRoleMemberships().add(membership);
+        changed(user.getId());
         return mapper.toResponse(user);
     }
 
@@ -127,6 +130,7 @@ public class UserService {
         user.setFullName(request.fullName().strip());
         user.setPhone(phone(request.phone()));
         users.flush();
+        changed(id);
         return mapper.toResponse(user);
     }
 
@@ -153,8 +157,14 @@ public class UserService {
         }
         user.setStatus(request.status());
         users.flush();
+        changed(id);
         if (request.status() != UserStatus.ACTIVE) events.publishEvent(new UserSessionsEndedEvent(id));
         return mapper.toResponse(user);
+    }
+
+    /** Issue #189: open user screens reload. */
+    private void changed(UUID userId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.USER, userId, null));
     }
 
     private ResourceNotFoundException notFound() {

@@ -109,6 +109,8 @@ public class ProductService {
         // Issue #137.
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_CREATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, saved.getId(), null, com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode()
                 .put("sku", saved.getSku()).put("name", saved.getName()).put("price", saved.getPrice().toPlainString()).put("status", saved.getStatus().name()));
+        // No CATALOG: nothing to sell yet.
+        changed(saved.getId());
         return mapper.toResponse(saved);
     }
 
@@ -135,7 +137,7 @@ public class ProductService {
         product.setImageUrl(request.imageUrl());
         products.flush();
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), before, after);
-        catalogChanged();
+        changedWithCatalog(id);
         return mapper.toResponse(product);
     }
 
@@ -150,7 +152,7 @@ public class ProductService {
         // Issue #137.
         auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.PRODUCT_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.PRODUCT, product.getId(), com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", before.name()),
                 com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("status", product.getStatus().name()));
-        catalogChanged();
+        changedWithCatalog(id);
         return mapper.toResponse(product);
     }
 
@@ -174,7 +176,7 @@ public class ProductService {
         media.softDelete(previous);
         products.flush();
         audit.write(AUDIT_IMAGE_UPDATED, "Product", id, MediaAudit.describe(previous), MediaAudit.describe(stored));
-        catalogChanged();
+        changedWithCatalog(id);
         return mapper.toResponse(product);
     }
 
@@ -196,14 +198,20 @@ public class ProductService {
             media.softDelete(previous);
             products.flush();
             audit.write(AUDIT_IMAGE_REMOVED, "Product", id, MediaAudit.describe(previous), null);
-            catalogChanged();
+            changedWithCatalog(id);
         }
         return mapper.toResponse(product);
     }
 
     /** Issue #187: any machine may sell the product: every kiosk reloads its catalog. */
-    private void catalogChanged() {
+    private void changedWithCatalog(UUID productId) {
+        changed(productId);
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.CATALOG, null, null));
+    }
+
+    /** Issue #189: open product and batch screens reload. */
+    private void changed(UUID productId) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.PRODUCT, productId, null));
     }
 
     private ResourceNotFoundException notFound() {
