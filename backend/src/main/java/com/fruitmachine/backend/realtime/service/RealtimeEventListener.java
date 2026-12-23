@@ -61,4 +61,14 @@ public class RealtimeEventListener {
             log.warn("Realtime connections of user {} not closed: {}", event.userId(), ex.getClass().getSimpleName());
         }
     }
+
+    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void on(com.fruitmachine.backend.realtime.event.SessionsReplacedEvent event) {
+        try {
+            sessions.endReplaced(event.sessionIds());
+        } catch (RuntimeException ex) {
+            log.warn("Realtime connections of the replaced sessions of user {} not closed: {}", event.userId(), ex.getClass().getSimpleName());
+        }
+    }
 }

@@ -20,8 +20,13 @@ public class SecurityErrorHandler {
     private final ObjectMapper mapper;
 
     public AuthenticationEntryPoint entryPoint() {
-        return (request, response, exception) -> write(request, response, HttpStatus.UNAUTHORIZED,
-                "Authentication required or access token invalid");
+        return (request, response, exception) -> {
+            // Issue #200: the one cause of a 401 that is told, so the browser can say why it was signed out.
+            if (exception instanceof com.fruitmachine.backend.security.jwt.SessionReplacedException)
+                write(request, response, HttpStatus.UNAUTHORIZED, com.fruitmachine.backend.common.error.ErrorCode.SESSION_REPLACED,
+                        "SESSION_REPLACED: the account signed in elsewhere; sign in again");
+            else write(request, response, HttpStatus.UNAUTHORIZED, "Authentication required or access token invalid");
+        };
     }
 
     public AccessDeniedHandler accessDeniedHandler() {
@@ -40,6 +45,11 @@ public class SecurityErrorHandler {
 
     private void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status,
             String message) throws IOException {
+        write(request, response, status, com.fruitmachine.backend.common.error.ErrorCodes.forStatus(status.value()), message);
+    }
+
+    private void write(HttpServletRequest request, HttpServletResponse response, HttpStatus status,
+            com.fruitmachine.backend.common.error.ErrorCode code, String message) throws IOException {
         response.setStatus(status.value());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setHeader("Cache-Control", "no-store");
@@ -47,6 +57,6 @@ public class SecurityErrorHandler {
             response.setHeader("WWW-Authenticate", "Bearer");
         }
         mapper.writeValue(response.getOutputStream(), ApiErrorResponse.of(status.value(),
-                status.getReasonPhrase(), com.fruitmachine.backend.common.error.ErrorCodes.forStatus(status.value()), message, request.getRequestURI()));
+                status.getReasonPhrase(), code, message, request.getRequestURI()));
     }
 }

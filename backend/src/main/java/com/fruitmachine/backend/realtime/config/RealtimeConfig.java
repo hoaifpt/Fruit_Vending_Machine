@@ -66,8 +66,8 @@ public class RealtimeConfig {
 
     @Bean
     HandlerMapping realtimeHandlerMapping(RealtimeProperties properties, RealtimeSessions sessions, RealtimeStats stats, ObjectMapper json,
-            JwtService tokens, CustomUserDetailsService users, KioskCredentialService kiosks, KioskLastUsedRecorder lastUsed, ClientIpResolver clientIps) {
-        var handler = new RealtimeWebSocketHandler(properties, sessions, stats, new AccessTokenAuthenticator(tokens, users), kiosks, lastUsed, json);
+            JwtService tokens, CustomUserDetailsService users, com.fruitmachine.backend.auth.repository.RefreshTokenRepository logins, KioskCredentialService kiosks, KioskLastUsedRecorder lastUsed, ClientIpResolver clientIps) {
+        var handler = new RealtimeWebSocketHandler(properties, sessions, stats, new AccessTokenAuthenticator(tokens, users, logins), kiosks, lastUsed, json);
         var endpoint = new WebSocketHttpRequestHandler(handler, new DefaultHandshakeHandler());
         endpoint.setHandshakeInterceptors(List.of(new OriginHandshakeInterceptor(properties.allowedOriginList()), new ClientIpHandshakeInterceptor(clientIps)));
         var mapping = new WebSocketHandlerMapping();

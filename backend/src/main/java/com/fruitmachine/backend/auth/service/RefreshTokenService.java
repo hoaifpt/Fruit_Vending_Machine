@@ -36,6 +36,8 @@ public class RefreshTokenService {
     public static final String ACCOUNT_UNAVAILABLE = "ACCOUNT_UNAVAILABLE";
     /** Issue #155: a successor replaced because its predecessor was sent again within the grace window. */
     public static final String SUPERSEDED = "SUPERSEDED";
+    /** Issue #200: a newer login of the same ADMIN account. */
+    public static final String SIGNED_IN_ELSEWHERE = "SIGNED_IN_ELSEWHERE";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 

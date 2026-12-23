@@ -216,8 +216,8 @@ class AuthorizationIntegrationTest {
         User user = account("ADMIN");
         var principal = details.loadUserById(user.getId());
         String expired = new JwtService(new JwtProperties(KEY, 1),
-                Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal);
-        String otherKey = new JwtService(new JwtProperties(newKey(), 3600), Clock.systemUTC()).generateToken(principal);
+                Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal, java.util.UUID.randomUUID());
+        String otherKey = new JwtService(new JwtProperties(newKey(), 3600), Clock.systemUTC()).generateToken(principal, java.util.UUID.randomUUID());
         for (String invalid : List.of("a.b.c", expired, otherKey)) {
             request("/admin", invalid).andExpect(status().isUnauthorized())
                     .andExpect(jsonPath("$.message").value("Authentication required or access token invalid"))

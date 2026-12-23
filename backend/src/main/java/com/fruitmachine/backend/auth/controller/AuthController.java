@@ -31,7 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Auth", description = "Management authentication. Login is public; GET /me returns the signed-in user with their current permissions. ADMIN holds every "
         + "permission, STAFF a fixed field set; both are set by migrations (issue #104). Issue #141: login returns a 15-minute access token and a refresh "
         + "token (session of 7 days from the login); POST /refresh rotates it, POST /logout ends the session, POST /change-password changes the caller's "
-        + "own password and signs out every other session. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED; 429 TOO_MANY_ATTEMPTS. "
+        + "own password and signs out every other session. Issue #200: an ADMIN account has one session, a new login ends the older ones. 401 codes: INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED, SESSION_REPLACED; 429 TOO_MANY_ATTEMPTS. "
         + "Issue #143: POST /forgot-password, /reset-password/verify and /reset-password reset a forgotten password through an emailed one-time link.")
 public class AuthController {
     private final AuthService auth;
@@ -43,6 +43,7 @@ public class AuthController {
                     + "(issue #141) a refresh token with the end of the session (refreshExpiresAt, login + JWT_REFRESH_EXPIRATION_SECONDS, 7 days by default). "
                     + "Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. "
                     + "Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. "
+                    + "Issue #200: the login of an ADMIN ends every other session of the account at once: 401 SESSION_REPLACED on their next request or refresh. "
                     + "Do not attach an expired/invalid Authorization header to this public endpoint.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Authenticated; response is not cacheable"),
@@ -66,12 +67,12 @@ public class AuthController {
                     + "whole session is ended (a stolen token was replayed) and the newest token stops working too. Issue #155: a used token sent again within "
                     + "JWT_REFRESH_REUSE_GRACE_SECONDS (60) of its use, while the token it was exchanged for was never used (the answer was lost), gets a new "
                     + "pair of the same session instead; that unused token is replaced and refused afterwards (401, the session stays). "
-                    + "401 REFRESH_TOKEN_EXPIRED: the session ended.")
+                    + "401 REFRESH_TOKEN_EXPIRED: the session ended. 401 SESSION_REPLACED (issue #200): the same ADMIN account signed in elsewhere; go to the login page.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "New token pair; response is not cacheable"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Missing refresh token or unknown field",
                 content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "INVALID_REFRESH_TOKEN or REFRESH_TOKEN_EXPIRED",
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED or SESSION_REPLACED",
                 content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "500", description = "Unexpected server error; no internal details",
                 content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
@@ -84,7 +85,7 @@ public class AuthController {
     @PostMapping(value = "/logout", consumes = "application/json")
     @Operation(operationId = "logout", summary = "End the login session of a refresh token",
             description = "Issue #141. Public; the refresh token is the credential. Every refresh token of its session stops working. 204 also for an unknown or "
-                    + "already ended token. The access token keeps working until it expires (at most JWT_EXPIRATION_SECONDS); the client drops it.")
+                    + "already ended token. Its access token is refused at once too (issue #200).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "Session ended (or nothing to end)"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Missing refresh token or unknown field",

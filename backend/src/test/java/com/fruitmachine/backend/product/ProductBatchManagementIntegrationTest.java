@@ -221,9 +221,9 @@ class ProductBatchManagementIntegrationTest {
         doReturn(NOW.plus(Duration.ofDays(4))).when(clock).instant();
         // Mint fresh signed tokens under the advanced clock; old access tokens are expired.
         var principal = new AuthenticatedUser(adminId, "test@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("ADMIN"));
-        String currentToken = tokens.generateToken(principal);
+        String currentToken = tokens.generateToken(principal, java.util.UUID.randomUUID());
         var staffPrincipal = new AuthenticatedUser(staffId, "staff@example.invalid", "", UserStatus.ACTIVE, com.fruitmachine.backend.support.SeededAuthorities.of("STAFF"));
-        for (String token : List.of(currentToken, tokens.generateToken(staffPrincipal))) {
+        for (String token : List.of(currentToken, tokens.generateToken(staffPrincipal, java.util.UUID.randomUUID()))) {
             mvc.perform(auth(get(PATH + "/" + id), token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.createdBy").value(adminId.toString()));
             mvc.perform(auth(get(PATH), token)).andExpect(status().isOk()).andExpect(jsonPath("$.data.totalElements").value(1));
         }

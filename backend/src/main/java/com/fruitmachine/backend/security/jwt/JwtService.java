@@ -22,6 +22,8 @@ import org.springframework.stereotype.Service;
 
 @Service
 public class JwtService {
+    static final String SESSION_ID = "sid";
+
     private final byte[] key;
     private final long expirationSeconds;
     private final long refreshExpirationSeconds;
@@ -52,10 +54,12 @@ public class JwtService {
         }
     }
 
-    public String generateToken(AuthenticatedUser user) {
+    /** @param sessionId the login session (token family) it belongs to: claim sid (issue #200) */
+    public String generateToken(AuthenticatedUser user, UUID sessionId) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         JWTClaimsSet claims = new JWTClaimsSet.Builder().subject(user.getId().toString())
                 .issueTime(Date.from(now)).expirationTime(Date.from(now.plusSeconds(expirationSeconds)))
+                .claim(SESSION_ID, sessionId.toString())
                 .claim("email", user.getUsername())
                 // Roles only: permissions are resolved from the database per request and never travel in the token.
                 .claim("roles", user.getAuthorities().stream().map(GrantedAuthority::getAuthority)
@@ -89,10 +93,18 @@ public class JwtService {
                 throw invalid();
             }
             UUID.fromString(claims.getSubject());
+            sessionId(claims);
             return claims;
         } catch (ParseException | JOSEException | IllegalArgumentException ex) {
             throw invalid();
         }
+    }
+
+    /** The login session of a token; null for a token issued before issue #200. */
+    static UUID sessionId(JWTClaimsSet claims) {
+        if (!claims.getClaims().containsKey(SESSION_ID)) return null;
+        if (!(claims.getClaim(SESSION_ID) instanceof String id)) throw new IllegalArgumentException("sid is not a string");
+        return UUID.fromString(id);
     }
 
     public UUID extractSubject(String token) {

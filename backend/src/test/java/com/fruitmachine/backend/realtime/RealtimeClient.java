@@ -28,6 +28,7 @@ final class RealtimeClient implements WebSocket.Listener, AutoCloseable {
     private final CompletableFuture<Integer> closed = new CompletableFuture<>();
     private final StringBuilder part = new StringBuilder();
     private WebSocket socket;
+    private volatile String closeReason;
 
     static RealtimeClient open(int port) {
         var client = new RealtimeClient();
@@ -92,6 +93,7 @@ final class RealtimeClient implements WebSocket.Listener, AutoCloseable {
 
     @Override
     public CompletionStage<?> onClose(WebSocket ws, int statusCode, String reason) {
+        closeReason = reason;
         closed.complete(statusCode);
         return null;
     }
@@ -103,6 +105,11 @@ final class RealtimeClient implements WebSocket.Listener, AutoCloseable {
 
     int closeCode() {
         return closed.orTimeout(12, TimeUnit.SECONDS).join();
+    }
+
+    /** Code and reason, e.g. "4401 SESSION_REPLACED". */
+    String closeStatus() {
+        return closeCode() + " " + closeReason;
     }
 
     boolean isOpen() {

@@ -184,9 +184,9 @@ class AuthIntegrationTest {
         User user = account(UserStatus.ACTIVE);
         var principal = new AuthenticatedUser(user.getId(), user.getEmail(), user.getPasswordHash(), user.getStatus(), java.util.List.of());
         String expired = new JwtService(new com.fruitmachine.backend.security.jwt.JwtProperties(KEY, 1),
-                Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal);
+                Clock.offset(Clock.systemUTC(), Duration.ofSeconds(-10))).generateToken(principal, java.util.UUID.randomUUID());
         String otherKey = new JwtService(new com.fruitmachine.backend.security.jwt.JwtProperties(newKey(), 3600), Clock.systemUTC())
-                .generateToken(principal);
+                .generateToken(principal, java.util.UUID.randomUUID());
         for (String token : new String[]{"a.b.c", expired, otherKey}) {
             mvc.perform(get("/api/v1/test-only/principal").header("Authorization", "Bearer " + token))
                     .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.error").value("Unauthorized"));

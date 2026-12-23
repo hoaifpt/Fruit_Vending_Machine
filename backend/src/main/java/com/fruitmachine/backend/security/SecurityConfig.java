@@ -43,7 +43,7 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService tokens,
-            CustomUserDetailsService users, KioskCredentialService kioskCredentials, SecurityErrorHandler errors,
+            CustomUserDetailsService users, com.fruitmachine.backend.auth.repository.RefreshTokenRepository sessions, KioskCredentialService kioskCredentials, SecurityErrorHandler errors,
             @Value("${springdoc.api-docs.enabled:false}") boolean docsEnabled, PublicReportProperties publicReports,
             org.springframework.beans.factory.ObjectProvider<com.fruitmachine.backend.machine.kiosk.service.KioskLastUsedRecorder> kioskLastUsed) throws Exception {
         http.csrf(csrf -> csrf.disable()) // Header-only bearer authentication; no cookie/session credentials.
@@ -161,7 +161,7 @@ public class SecurityConfig {
                     authorize.requestMatchers("/api/v1/inventory", "/api/v1/inventory/**").hasAuthority(Permissions.INVENTORY_WRITE);
                     authorize.anyRequest().authenticated();
                 })
-                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, errors), UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new JwtAuthenticationFilter(tokens, users, sessions, errors), UsernamePasswordAuthenticationFilter.class)
                 .addFilterAfter(new KioskAuthenticationFilter(kioskCredentials, errors, kioskLastUsed), JwtAuthenticationFilter.class);
         return http.build();
     }

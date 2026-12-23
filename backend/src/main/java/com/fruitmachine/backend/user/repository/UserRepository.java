@@ -55,6 +55,13 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("select u from User u where u.id = :id")
     Optional<User> findForUpdateById(@Param("id") UUID id);
 
+    /**
+     * Issue #200: logins of one account take turns. NO KEY UPDATE: a refresh that holds a token row may still insert the next one (its foreign key
+     * locks this row FOR KEY SHARE), so the two never wait for each other.
+     */
+    @Query(value = "SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE", nativeQuery = true)
+    UUID lockForLogin(@Param("id") UUID id);
+
     long countByStatusAndRoleMemberships_Role_Name(UserStatus status, String roleName);
 
     /**

@@ -50,11 +50,15 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthService {
     public static final String INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN";
+    /** Issue #200: 401 of a session that a newer login of the same ADMIN account ended. */
+    public static final String SESSION_REPLACED = "SESSION_REPLACED";
     public static final String REFRESH_TOKEN_EXPIRED = "REFRESH_TOKEN_EXPIRED";
     public static final String TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS";
     /** Wrong current passwords allowed per user within {@link #ATTEMPT_WINDOW}; the next attempt is 429 until the window passes. */
     public static final int MAX_WRONG_PASSWORDS = 5;
     public static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(15);
+    /** Issue #200: who may be signed in only once. A property of the role, not a permission. */
+    private static final String SINGLE_SESSION_AUTHORITY = CustomUserDetailsService.ROLE_PREFIX + com.fruitmachine.backend.user.enums.RoleName.ADMIN.name();
 
     private final AuthenticationManager authenticationManager;
     private final JwtService tokens;
@@ -101,9 +105,25 @@ public class AuthService {
         }
         loginAttempts.clear(emailKey);
         var user = (AuthenticatedUser) authentication.getPrincipal();
+        // Issue #200: an ADMIN account has one session. Of two logins at once the later one wins.
+        boolean single = user.getAuthorities().stream().anyMatch(a -> SINGLE_SESSION_AUTHORITY.equals(a.getAuthority()));
+        if (single) users.lockForLogin(user.getId());
         var issued = refreshTokens.startFamily(user.getId());
         sessions.loggedIn(user.getId(), issued.familyId());
+        if (single) endOtherSessions(user.getId(), issued.familyId());
         return pair(user, issued);
+    }
+
+    private void endOtherSessions(UUID userId, UUID current) {
+        var others = refreshRows.openFamilies(userId).stream().filter(family -> !family.equals(current)).collect(java.util.stream.Collectors.toUnmodifiableSet());
+        if (others.isEmpty()) return;
+        refreshRows.lockOpenOf(others);
+        // A session that ended by itself (logout, reuse) while this login waited for its rows keeps its reason and its audit row.
+        var ended = others.stream().filter(family -> refreshRows.revokeFamily(family, RefreshTokenService.SIGNED_IN_ELSEWHERE, refreshTokens.now()) > 0)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        if (ended.isEmpty()) return;
+        sessions.endedByUser(userId, ended, RefreshTokenService.SIGNED_IN_ELSEWHERE);
+        events.publishEvent(new com.fruitmachine.backend.realtime.event.SessionsReplacedEvent(userId, ended));
     }
 
     /**
@@ -115,6 +135,11 @@ public class AuthService {
         var row = refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken()))
                 .orElseThrow(() -> invalid("unknown refresh token"));
         Instant now = refreshTokens.now();
+        // Issue #200: the session, not only this row: a refresh running while the session was ended may have inserted a token that is not revoked.
+        var ended = refreshRows.endReasons(row.getFamilyId());
+        if (ended.contains(RefreshTokenService.SIGNED_IN_ELSEWHERE))
+            throw new UnauthorizedException(SESSION_REPLACED + ": the account signed in elsewhere; sign in again");
+        if (!ended.isEmpty()) throw invalid("the session was ended; sign in again");
         if (row.getUsedAt() != null || row.getRevokedAt() != null) {
             // Issue #155: the answer to the first refresh may have been lost; within the grace window the session goes on.
             LoginResponse again = withinGrace(row, now);
@@ -145,7 +170,6 @@ public class AuthService {
         long grace = tokens.refreshReuseGraceSeconds();
         if (grace == 0 || row.getRevokedAt() != null || row.getUsedAt() == null || row.getReplacedById() == null) return null;
         if (!row.getUsedAt().isAfter(now.minusSeconds(grace)) || !row.getExpiresAt().isAfter(now)) return null;
-        if (refreshRows.familyRevoked(row.getFamilyId())) return null;
         var successor = refreshRows.findForUpdateById(row.getReplacedById()).orElse(null);
         if (successor == null || successor.getUsedAt() != null || successor.getRevokedAt() != null) return null;
         AuthenticatedUser user = load(row.getUserId());
@@ -182,7 +206,8 @@ public class AuthService {
     @Transactional
     public void logout(RefreshTokenRequest request) {
         refreshRows.findForUpdateByTokenHash(RefreshTokenService.hash(request.refreshToken())).ifPresent(row -> {
-            // Issue #155: audited when it ends a session (a repeated logout changes nothing).
+            // Issue #155: audited when it ends a session (a repeated logout, or one of a session ended before, changes nothing).
+            if (!refreshRows.endReasons(row.getFamilyId()).isEmpty()) return;
             if (refreshRows.revokeFamily(row.getFamilyId(), RefreshTokenService.LOGOUT, refreshTokens.now()) > 0)
                 sessions.loggedOut(row.getUserId(), row.getFamilyId());
         });
@@ -252,7 +277,7 @@ public class AuthService {
     }
 
     private LoginResponse pair(AuthenticatedUser user, RefreshTokenService.Issued refresh) {
-        return new LoginResponse(tokens.generateToken(user), "Bearer", tokens.expirationSeconds(), refresh.token(), refresh.familyExpiresAt(),
+        return new LoginResponse(tokens.generateToken(user, refresh.familyId()), "Bearer", tokens.expirationSeconds(), refresh.token(), refresh.familyExpiresAt(),
                 user.isMustChangePassword());
     }
 
