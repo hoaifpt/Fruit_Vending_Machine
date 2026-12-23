@@ -1,5 +1,8 @@
 package com.fruitmachine.backend.payment.service;
 
+import org.springframework.context.ApplicationEventPublisher;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fruitmachine.backend.payment.entity.PaymentWebhookLog;
@@ -21,6 +24,7 @@ public class PaymentWebhookLogWriter {
     static final int REFERENCE_MAX = 64;
     private final PaymentWebhookLogRepository logs;
     private final ObjectMapper mapper;
+    private final ApplicationEventPublisher events;
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(String provider, String rawBody, WebhookVerificationResult result) {
@@ -35,6 +39,7 @@ public class PaymentWebhookLogWriter {
         // order_code stores the untrusted PROVIDER reference hint, not orders.order_code; longer values are dropped, not cut.
         row.setOrderCode(clean(result.referenceHint(), REFERENCE_MAX, false));
         logs.saveAndFlush(row);
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.WEBHOOK_LOG, null, null));
     }
 
     private JsonNode parseJson(String rawBody) {

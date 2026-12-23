@@ -1,6 +1,6 @@
 # Realtime channel (WebSocket)
 
-Issues #183 (phase 1), #185 (phase 2) and #187 (phase 3, kiosks). The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
+Issues #183 (phase 1), #185 (phase 2), #187 (phase 3, kiosks) and #189 (phase 4). The channel tells an open screen **what changed** (topic, id). It never carries the data: the screen reloads it through the
 REST API ([api.yaml](api.yaml)), which decides what the user may see. Nothing depends on the channel: when it is off or broken, REST and polling
 work as before, so **screens keep a slow polling as a fallback**.
 
@@ -71,12 +71,23 @@ Repeats of one change within 300 ms become one message. Order between messages i
 | `INVENTORY` | **slot**; absent = any slot (a batch taken off sale or back on sale) | bowls loaded, reserved, released, sold, jammed, expired, removed | `INVENTORY_READ` and `WORK_ORDER_READ_ALL`: the whole message. `INVENTORY_READ` only (Staff): **without `id` and `machineId`**, see below |
 | `CUSTOMER_REPORT` | report | received, taken into review, resolved, rejected, closed by a refund or a hand-over | `CUSTOMER_REPORT_READ` (Staff is not told) |
 | `CATALOG` | machine; absent = every kiosk | what `GET /kiosk/catalog` shows may have changed: stock, a gate, the status or the connection of the machine; for every kiosk: a product edited, its status or image, a batch taken off or back on sale, the near-expiry discount setting | kiosks only, see §6 |
+| `USER` | user | created, edited, status changed | `USER_READ` (Staff is not told) |
+| `PRODUCT` | product | created, edited, status, image replaced or removed | `PRODUCT_READ` |
+| `BATCH` | batch | created, taken off sale, back on sale | `BATCH_READ` |
+| `MAINTENANCE_PLAN` | plan | created, edited, activated, deactivated; checklist or task templates replaced; a work order generated or refused (a repeat of the same refusal is not told); its work order completed (next due date) or cancelled | `MAINTENANCE_PLAN_READ` |
+| `AUDIT_LOG` | always absent | a row was written | `AUDIT_LOG_READ` (Staff is not told); at most one message every 5 s |
+| `WEBHOOK_LOG` | always absent | a payment webhook was received, also a rejected or repeated one | `PAYMENT_WEBHOOK_LOG_READ` (Staff is not told); at most one message every 5 s |
 
 **Staff and `WORK_ORDER`.** Staff hears only of its own work orders. A message about a work order that REST then answers with 404 means it is no longer
 theirs: remove it from the screen. A user who is both a reader and the assignee may get the same change twice.
 
 **Staff and `INVENTORY`.** Staff may read only the stock of the machines of its open work orders, so the message says that stock changed, not where:
 reload the stock on the screen. At most one such message per connection every 5 s; the last change is told at the end of that time.
+
+**`AUDIT_LOG` and `WEBHOOK_LOG`** are written very often. The first change is told at once, later ones together at the end of 5 s; the last change is always told.
+
+**Screens that need two topics.** A plan's current work order changes with `WORK_ORDER`: the plan screen listens to `MAINTENANCE_PLAN` and `WORK_ORDER`. A
+batch shows the name and SKU of its product: the batch screen listens to `BATCH` and `PRODUCT`.
 
 **Not announced** (screens that show it keep polling):
 

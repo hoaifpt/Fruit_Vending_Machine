@@ -32,7 +32,19 @@ public enum RealtimeTopic {
      * Kiosks only: what GET /kiosk/catalog shows may have changed. id = machine, null = every kiosk. Derived from INVENTORY and MACHINE by
      * RealtimeEventListener; published directly only for what is no change of a machine (product, discount setting).
      */
-    CATALOG;
+    CATALOG,
+    /** id = user. */
+    USER(Permissions.USER_READ),
+    /** id = product. */
+    PRODUCT(Permissions.PRODUCT_READ),
+    /** id = product batch. */
+    BATCH(Permissions.BATCH_READ),
+    /** id = maintenance plan. Its current work order changes with WORK_ORDER. */
+    MAINTENANCE_PLAN(Permissions.MAINTENANCE_PLAN_READ),
+    /** Written with almost every change: only that there is something new. Always published without id. */
+    AUDIT_LOG(Set.of(), Set.of(Permissions.AUDIT_LOG_READ)),
+    /** The webhook endpoint is public: as AUDIT_LOG, so nobody can flood the screens. Always published without id. */
+    WEBHOOK_LOG(Set.of(), Set.of(Permissions.PAYMENT_WEBHOOK_LOG_READ));
 
     /** What a user is told about a change of the topic. */
     public enum Detail {

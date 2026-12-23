@@ -1,5 +1,7 @@
 package com.fruitmachine.backend.maintenanceplan.listener;
 
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.common.time.BusinessCalendar;
 import com.fruitmachine.backend.maintenanceplan.entity.MaintenancePlan;
 import com.fruitmachine.backend.maintenanceplan.event.MaintenancePlanSkippedEvent;
@@ -46,6 +48,7 @@ public class MaintenancePlanWorkOrderListener {
             java.time.LocalDate next = com.fruitmachine.backend.maintenanceplan.service.PlanSchedule.next(plan, base);
             java.time.LocalDate today = calendar.today(clock.instant());
             advance(plan, next.isBefore(today) ? today : next);
+            changed(plan);
         } catch (RuntimeException ex) {
             log.error("Next due date after work order {} could not be computed", event.workOrderId(), ex);
         }
@@ -60,10 +63,16 @@ public class MaintenancePlanWorkOrderListener {
             MaintenancePlan plan = plans.findForUpdateById(order.getMaintenancePlanId()).orElseThrow();
             plans.recordGeneration(plan.getId(), MaintenancePlanGenerator.OCCURRENCE_CANCELLED, clock.instant().truncatedTo(java.time.temporal.ChronoUnit.MICROS),
                     order.getScheduledFor());
+            changed(plan);
             events.publishEvent(new MaintenancePlanSkippedEvent(plan.getId(), MaintenancePlanGenerator.OCCURRENCE_CANCELLED, order.getScheduledFor(), order.getId()));
         } catch (RuntimeException ex) {
             log.error("Plan note after cancelled work order {} could not be recorded", event.workOrderId(), ex);
         }
+    }
+
+    /** Issue #189: open plan screens reload. */
+    private void changed(MaintenancePlan plan) {
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.MAINTENANCE_PLAN, plan.getId(), null));
     }
 
     private void advance(MaintenancePlan plan, LocalDate computed) {

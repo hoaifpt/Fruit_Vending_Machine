@@ -123,7 +123,7 @@ class RealtimeKioskIntegrationTest extends AbstractWebhookIntegrationTest {
         Shop first = shop(1), second = shop(1);
         RealtimeClient client = kiosk(first.key());
         client.authKiosk(first.key());
-        RealtimeClient.waitUntil(() -> client.received.size() == 2, Duration.ofSeconds(2), () -> "no second READY");
+        RealtimeClient.waitUntil(() -> client.received.stream().filter(m -> m.path("type").asText().equals("READY")).count() == 2, Duration.ofSeconds(2), () -> "no second READY");
         assertThat(client.auth(admin.token()).closeCode()).isEqualTo(4401);
         assertThat(kiosk(first.key()).authKiosk(second.key()).closeCode()).isEqualTo(4401);
         assertThat(connect(admin).authKiosk(first.key()).closeCode()).isEqualTo(4401);
