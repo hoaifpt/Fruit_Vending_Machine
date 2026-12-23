@@ -83,7 +83,9 @@ public class MachineController {
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     @Operation(operationId = "createMachine", summary = "Register machine",
             description = "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. "
-                    + "Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. "
+                    + "Only code/name/location/minTemperature/maxTemperature/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. "
+                    + "slotCapacity (issue #191, optional): the columns A and B are created together with the machine, ACTIVE and empty, "
+                    + "both with this capacity; omitted or null: no column is created. Read them with GET /machines/{id}/slots. "
                     + "Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "INACTIVE machine created; Location points to the machine"),

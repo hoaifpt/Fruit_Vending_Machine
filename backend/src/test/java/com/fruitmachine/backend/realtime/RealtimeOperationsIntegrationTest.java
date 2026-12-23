@@ -93,6 +93,17 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
         jdbc.update("UPDATE machines SET last_seen_at = ?, last_offline_at = NULL WHERE id = ?", Timestamp.from(clock.instant()), machine);
     }
 
+    @Test
+    void aMachineRegisteredWithItsColumnsIsAnnouncedOnce() throws Exception {
+        RealtimeClient manager = connect(admin);
+        settle();
+        UUID machine = TestDataFactory.id(fixtures.api("POST", "/api/v1/machines", Map.of("code", "TEST-" + UUID.randomUUID(), "name", "Máy mới",
+                "location", "Tầng 1", "minTemperature", 2, "maxTemperature", 8, "slotCapacity", 6), admin.token(), 201));
+        manager.awaitChange(MACHINE, machine);
+        RealtimeClient.pause(600);
+        assertThat(manager.changes(MACHINE)).isEqualTo(1);
+    }
+
     // ---- 1. work orders ----
 
     private JsonNode workOrder(Rig rig, String type) throws Exception {

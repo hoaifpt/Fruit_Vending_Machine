@@ -17,6 +17,9 @@ public final class SlotRequestDeserializers {
         public Integer deserialize(JsonParser parser, DeserializationContext context) throws IOException {
             if (!parser.hasToken(JsonToken.VALUE_NUMBER_INT))
                 return (Integer) context.handleUnexpectedToken(Integer.class, parser);
+            // Named on its field like every other wrong value; getIntValue would fail as a malformed body.
+            if (parser.getNumberType() != JsonParser.NumberType.INT)
+                return (Integer) context.handleWeirdNumberValue(Integer.class, parser.getNumberValue(), "Out of range");
             return parser.getIntValue();
         }
     }

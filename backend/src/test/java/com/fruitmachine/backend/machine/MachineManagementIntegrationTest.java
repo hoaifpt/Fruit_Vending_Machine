@@ -405,7 +405,7 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_ADMIN", "MACHINE_READ", "MACHINE_WRITE"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceValidationAlsoProtectsNonMvcCalls() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", new BigDecimal("-100.01"), BigDecimal.TEN, null, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
@@ -418,7 +418,7 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_STAFF", "MACHINE_READ"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceWriteBoundaryRequiresAdmin() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN, 6)))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN, null, null)))
                 .isInstanceOf(AccessDeniedException.class);

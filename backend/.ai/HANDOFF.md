@@ -1,3 +1,15 @@
+# Chat handoff - issue #191 columns created with the machine, 2026-12-23
+
+Branch feature/191-create-columns from origin/dev e5fbdf2, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: two full runs of `mvn clean verify` (3 forks, 1226 tests) on the same code, each with ONE different failure:
+MachineEventLoggingIntegrationTest (newest audit row) and KioskPairingIntegrationTest (newest pairing code). Both classes pass when run again.
+Cause measured: the clock of the Docker VM on this PC steps back about 2.4 s every 28 s, so two rows written close together can sort the wrong way. No fully green
+run on this PC yet; CI decides.
+Also: a capacity beyond 32 bits is now reported on its field (was MALFORMED_BODY without a field).
+Not verified: staging, a browser.
+
+---
+
 # Chat handoff - issue #189 realtime channel phase 4, 2026-12-23
 
 Branch feature/189-realtime-phase-4 from origin/dev a90a772, worked in place. Git delivery: see git log; no PR opened.

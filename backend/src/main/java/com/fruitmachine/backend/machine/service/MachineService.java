@@ -12,11 +12,15 @@ import com.fruitmachine.backend.common.exception.ConflictException;
 import com.fruitmachine.backend.common.exception.ResourceNotFoundException;
 import com.fruitmachine.backend.machine.dto.*;
 import com.fruitmachine.backend.machine.entity.Machine;
+import com.fruitmachine.backend.machine.entity.MachineSlot;
 import com.fruitmachine.backend.machine.enums.MachineConnectivity;
 import com.fruitmachine.backend.machine.enums.MachineStatus;
+import com.fruitmachine.backend.machine.enums.SlotColumn;
+import com.fruitmachine.backend.machine.enums.SlotStatus;
 import com.fruitmachine.backend.machine.event.MachineMaintenanceEnteredEvent;
 import com.fruitmachine.backend.machine.mapper.MachineMapper;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
+import com.fruitmachine.backend.machine.repository.MachineSlotRepository;
 import com.fruitmachine.backend.media.entity.MediaFile;
 import com.fruitmachine.backend.media.enums.MediaKind;
 import com.fruitmachine.backend.media.service.MediaAudit;
@@ -49,6 +53,7 @@ public class MachineService {
     public static final String AUDIT_IMAGE_UPDATED = "MACHINE_IMAGE_UPDATED";
     public static final String AUDIT_IMAGE_REMOVED = "MACHINE_IMAGE_REMOVED";
     private final MachineRepository machines;
+    private final MachineSlotRepository slots;
     private final MachineMapper mapper;
     private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
     private final ApplicationEventPublisher events;
@@ -119,8 +124,22 @@ public class MachineService {
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setStatus(MachineStatus.INACTIVE);
         machines.saveAndFlush(machine);
+        if (request.slotCapacity() != null) createColumns(machine, request.slotCapacity());
         changed(machine.getId());
         return mapper.toResponse(machine);
+    }
+
+    /** Issue #191: every column of the hardware, in the transaction of the machine. Their thresholds are inherited. */
+    private void createColumns(Machine machine, int capacity) {
+        for (SlotColumn column : SlotColumn.values()) {
+            var slot = new MachineSlot();
+            slot.setMachine(machine);
+            slot.setSlotCode(column.name());
+            slot.setCapacity(capacity);
+            slot.setStatus(SlotStatus.ACTIVE);
+            slots.save(slot);
+        }
+        slots.flush();
     }
 
     @Transactional

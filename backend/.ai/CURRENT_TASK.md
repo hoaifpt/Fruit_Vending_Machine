@@ -1,17 +1,17 @@
-# Issue #189: realtime channel phase 4 (management topics)
+# Issue #191: create columns A and B together with a new machine
 
-Branch: feature/189-realtime-phase-4 from origin/dev a90a772. No migration, no change to REST endpoints or DTOs.
+Branch: feature/191-create-columns from origin/dev e5fbdf2. No migration, no firmware change.
 
 ## Scope delivered
-- Topics USER, PRODUCT, BATCH, MAINTENANCE_PLAN (with id) and AUDIT_LOG, WEBHOOK_LOG (no id, at most one message every 5 s).
-- AuditWriter always writes in a transaction (the caller's, or its own).
+- `POST /api/v1/machines` accepts the optional `slotCapacity`: columns A and B are created in the same transaction, ACTIVE, empty, thresholds inherited.
+- `SlotColumn { A, B }` in `machine/enums`, compared with the request pattern and the database CHECK by a test.
 
 ## Decisions
-- PATCH of a plan, and replacing its checklist or tasks, always announces the plan, also when the new values equal the old ones.
-- AuditWriter.clientIp() is excluded from the class-level transaction (SUPPORTS).
+- `slotCapacity` uses the strict integer parsing of the slot capacity. It is not part of `MachineResponse` and is rejected by `PUT /machines/{id}`.
+- Columns created with the machine write no audit row, as machine and column creation did before.
 
 ## Open
-- Off on staging until REALTIME_ENABLED=true and REALTIME_ALLOWED_ORIGINS are set. Frontend not started.
+- Frontend: send `slotCapacity` and drop the column code field.
 
 ## Status and verification
 See HANDOFF.md.
