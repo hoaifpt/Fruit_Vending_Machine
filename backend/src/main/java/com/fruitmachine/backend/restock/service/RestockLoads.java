@@ -88,7 +88,7 @@ public class RestockLoads {
             loads.add(load);
             chosen.add(batch);
         }
-        problem(slot, loads, byId(chosen)).ifPresent(p -> { throw new ConflictException(p); });
+        problem(slot, loads, byId(chosen)).ifPresent(p -> { throw p.exception(); });
         return loads;
     }
 
@@ -100,17 +100,19 @@ public class RestockLoads {
         return byId(ids.stream().map(id -> batches.findForUpdateById(id).orElseThrow()).toList());
     }
 
-    /** Why the column cannot hold these bowls (code first), with all of them counted together; never throws. */
+    /** Why the column cannot hold these bowls, with all of them counted together; never throws. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<String> problem(MachineSlot slot, List<MaintenanceCommandLoad> loads, Map<UUID, ProductBatch> locked) {
+    public Optional<InventoryLoader.Problem> problem(MachineSlot slot, List<MaintenanceCommandLoad> loads, Map<UUID, ProductBatch> locked) {
         int total = 0;
-        UUID product = null;
+        com.fruitmachine.backend.product.entity.Product product = null;
         var perBatch = new HashMap<UUID, Integer>();
         for (MaintenanceCommandLoad load : loads) {
             ProductBatch batch = locked.get(load.getBatchId());
-            if (product != null && !product.equals(batch.getProduct().getId()))
-                return Optional.of(InventoryLoader.SLOT_HOLDS_ANOTHER_PRODUCT + ": the loads are of different products; a slot holds one product");
-            product = batch.getProduct().getId();
+            if (product != null && !product.getId().equals(batch.getProduct().getId()))
+                return Optional.of(new InventoryLoader.Problem(com.fruitmachine.backend.common.error.ErrorCode.SLOT_HOLDS_ANOTHER_PRODUCT,
+                        Map.of("slotCode", slot.getSlotCode(), "products", List.of(product.getName())),
+                        InventoryLoader.SLOT_HOLDS_ANOTHER_PRODUCT + ": the loads are of different products; a slot holds one product"));
+            product = batch.getProduct();
             total += load.getQuantity();
             var found = loader.problem(batch, slot, total, perBatch.merge(batch.getId(), load.getQuantity(), Integer::sum));
             if (found.isPresent()) return found;

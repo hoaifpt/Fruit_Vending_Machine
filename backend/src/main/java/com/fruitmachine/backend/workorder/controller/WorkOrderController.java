@@ -62,11 +62,12 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_MANAGE)
     @Operation(operationId = "createWorkOrder", summary = "Create a work order",
             description = "WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be "
-                    + "INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past.")
+                    + "INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past."
+                    + " Restock lines follow the rules of POST /work-orders/{id}/restock-lines; an EMPTY_COLUMN task sent in tasks counts (issue #193).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Work order created"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Machine not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Machine inactive", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Machine inactive, or a restock line refused (SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT, DUPLICATE_LINE, ...)", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<WorkOrderResponse>> create(@RequestBody CreateWorkOrderRequest request) {
         return created("Work order created", service.create(request));

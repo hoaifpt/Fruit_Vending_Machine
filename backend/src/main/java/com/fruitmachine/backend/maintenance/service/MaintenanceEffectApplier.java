@@ -137,7 +137,7 @@ public class MaintenanceEffectApplier {
         }
         if (!loads.isEmpty()) {
             var problem = restockLoads.problem(slot, loads, batches);
-            if (problem.isPresent()) return new Effect(Result.LOADS_REFUSED, problem.get());
+            if (problem.isPresent()) return new Effect(Result.LOADS_REFUSED, problem.get().message());
             restockLoads.apply(command, slot, loads, batches, now);
         }
 

@@ -813,3 +813,10 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - `machine/enums/SlotColumn` is the one definition of the columns (A, B = the firmware's columnCode). `POST /machines` with `slotCapacity` creates all of them in the
   machine's transaction, with one MACHINE event. The request pattern of `CreateMachineSlotRequest` and the CHECK `ck_machine_slots_column` are compared with it by
   `MachineColumnsIntegrationTest`: a third column needs all three and the firmware.
+
+## One product per column (issue #193)
+
+- `InventoryLoader.otherProduct` is the one rule "the column holds bowls of another product", used by every load and by `RestockPlanningService.requireOneProduct`.
+  `InventoryLoader.problem` returns a `Problem` (code, params, message); throw its `exception()` so the params are not lost.
+- Planning accepts another product only when the work order has an OPEN or DONE EMPTY_COLUMN task for the column, and never two products for one column.
+  Loading remains the final check: a skipped or deleted emptying is found there.

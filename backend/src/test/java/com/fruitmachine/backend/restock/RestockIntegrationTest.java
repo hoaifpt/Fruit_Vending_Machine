@@ -608,7 +608,9 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(empty.path("instructions").asText()).isEqualTo("Xả ngăn trước khi nạp");
         assertThat(empty.path("createdBy").isNull()).isTrue();
         UUID melon = createProduct("Dưa lưới 130", "35000");
-        fixtures.api("POST", wo(order, "restock-lines"), line(rig.a(), melon, 1), admin.token(), 201);
+        // Issue #193: the column takes one product, also after it was emptied.
+        assertThat(conflictCode(fixtures.response("POST", wo(order, "restock-lines"), line(rig.a(), melon, 1), admin.token(), 409)))
+                .isEqualTo("SLOT_PLANNED_FOR_ANOTHER_PRODUCT");
         assertThat(tasks(order, rig.a(), "EMPTY_COLUMN")).hasSize(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM work_order_events WHERE work_order_id = ? AND type = 'TASK_ADDED'", Long.class,
                 UUID.fromString(order.path("id").asText()))).isEqualTo(1);

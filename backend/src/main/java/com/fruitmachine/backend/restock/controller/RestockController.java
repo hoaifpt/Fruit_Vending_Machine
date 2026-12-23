@@ -84,11 +84,15 @@ public class RestockController {
     @Operation(operationId = "addRestockLine", summary = "Add a restock line", description = "RESTOCK_PLAN. RESTOCK work order not DONE / CANCELLED. "
             + "Issue #130: a column that must be emptied (expired, failed, expiring-today, off-sale or blocking head bowls) gets its EMPTY_COLUMN task "
             + "(system) unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED / REMOVE_DAMAGED task on it; it may then be planned up to its "
-            + "capacity. Any other column only up to its free space (capacity minus the bowls in it now): 400 with fieldErrors.plannedQuantity.")
+            + "capacity. Any other column only up to its free space (capacity minus the bowls in it now): 400 with fieldErrors.plannedQuantity."
+            + " Issue #193: one product per column: 409 SLOT_HOLDS_ANOTHER_PRODUCT (params.slotCode, params.products) while the "
+            + "column holds bowls of another product and this work order has no OPEN or DONE EMPTY_COLUMN task for it (emptyColumn: "
+            + "true adds one; REMOVE_EXPIRED / REMOVE_DAMAGED do not count); 409 SLOT_PLANNED_FOR_ANOTHER_PRODUCT (params.slotCode, "
+            + "params.product) when another line of the work order plans another product for it.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Line after the change"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, line, slot or product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Finished work order, line already loaded, duplicate line, inactive slot or product", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Finished work order, line already loaded, duplicate line, inactive slot or product, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<RestockLineResponse>> addLine(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @RequestBody RestockLineInput request) {
@@ -99,11 +103,13 @@ public class RestockController {
     @PreAuthorize(Permissions.HAS_RESTOCK_PLAN)
     @Operation(operationId = "updateRestockLine", summary = "Change a restock line", description = "RESTOCK_PLAN. Only while nothing was loaded against it (409 LINE_ALREADY_LOADED). "
             + "Issue #130: a new plannedQuantity follows the rule of adding a line (the column's removal task is added when needed; else 400 "
-            + "fieldErrors.plannedQuantity above the free space).")
+            + "fieldErrors.plannedQuantity above the free space)."
+            + " Issue #193: a new productId or plannedQuantity also follows its one-product-per-column rule (409 "
+            + "SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT).")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Line after the change"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Work order, line, slot or product not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Finished work order, line already loaded, duplicate line, inactive slot or product", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Finished work order, line already loaded, duplicate line, inactive slot or product, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<RestockLineResponse>> updateLine(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @PathVariable @Parameter(description = "Line UUID.") UUID lineId, @RequestBody UpdateRestockLineRequest request) {

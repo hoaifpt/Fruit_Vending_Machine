@@ -1,3 +1,11 @@
+# Chat handoff - issue #193 one product per column when planning, 2026-12-23
+
+Branch feature/193-one-product-per-column from origin/dev 69e44ff, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1239 tests, 0 failures, BUILD SUCCESS.
+Not verified: staging, a browser.
+
+---
+
 # Chat handoff - issue #191 columns created with the machine, 2026-12-23
 
 Branch feature/191-create-columns from origin/dev e5fbdf2, worked in place. Git delivery: see git log; no PR opened.
