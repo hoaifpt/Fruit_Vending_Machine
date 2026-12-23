@@ -45,7 +45,7 @@ public enum ErrorCode {
     // ---- Authentication and accounts ----
     INVALID_CREDENTIALS("Login failed: wrong email or password, or the account is unavailable."),
     INVALID_REFRESH_TOKEN("The refresh token is unknown, used or revoked."),
-    SESSION_REPLACED("401: the same ADMIN account signed in elsewhere and this session was ended. Do not refresh; go to the login page."),
+    SESSION_REPLACED("401: the same account signed in elsewhere and this session was ended. Do not refresh; go to the login page."),
     REFRESH_TOKEN_EXPIRED("The session ended; sign in again."),
     INVALID_RESET_TOKEN("The password reset link is invalid, used or expired."),
     TOO_MANY_ATTEMPTS("Too many wrong current passwords; see Retry-After."),

@@ -833,8 +833,9 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - One image limit: `ImageProcessor.MAX_INPUT_BYTES`, checked in `MediaService.prepare`. The multipart limits only bound the request (55 MB): a lower per-file limit
   there would answer 413 without the limit.
 
-## Login sessions (issue #200)
+## Login sessions (issues #200, #202)
 
+- An account has one session, whatever its role: every login ends the others (`AuthService.endOtherSessions`).
 - A session is a refresh token family. It is ended when any of its tokens is revoked for a reason other than SUPERSEDED (`RefreshTokenRepository.endReasons`): always
   ask about the family, never about one row, because a refresh running at that moment can leave a token that is not revoked.
 - `AccessTokenAuthenticator` reads it on every request (claim `sid`, partial index of V59, no cache). SIGNED_IN_ELSEWHERE is the only reason told: SESSION_REPLACED.

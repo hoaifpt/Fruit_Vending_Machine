@@ -21,6 +21,8 @@ import java.util.concurrent.Executors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,11 +34,11 @@ import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Issue #200: a new login of an ADMIN ends the older sessions of the account: access token, refresh token and realtime connections. */
+/** Issues #200, #202: a new login ends the older sessions of the account, whatever its role: access token, refresh token and realtime connections. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"spring.config.import=", "app.realtime.enabled=true",
         "app.realtime.allowed-origins=" + RealtimeClient.ORIGIN})
 @ExtendWith(OutputCaptureExtension.class)
-class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
+class SingleSessionIntegrationTest extends AbstractWebhookIntegrationTest {
     private static final String NEW_PASSWORD = "Another-test-passphrase-200!";
 
     @LocalServerPort int port;
@@ -72,6 +74,10 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         var account = staffAccount();
         jdbc.update("INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE name = 'ADMIN'", account.id());
         return account;
+    }
+
+    private Account account(String role) throws Exception {
+        return role.equals("ADMIN") ? adminAccount() : staffAccount();
     }
 
     private Session login(Account account) throws Exception {
@@ -125,10 +131,11 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         }
     }
 
-    @Test
-    void aNewAdminLoginEndsTheOlderSessionAtOnce(CapturedOutput output) throws Exception {
-        var account = adminAccount();
-        var other = adminAccount();
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "STAFF"})
+    void aNewLoginEndsTheOlderSessionAtOnce(String role, CapturedOutput output) throws Exception {
+        var account = account(role);
+        var other = account(role);
         var stranger = login(other);
         var a = login(account);
         assertThat(use(a.access())).isEqualTo("OK");
@@ -140,7 +147,7 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(use(a.access())).isEqualTo("SESSION_REPLACED");
         assertThat(refreshCode(a)).isEqualTo("SESSION_REPLACED");
         assertThat(use(b.access())).isEqualTo("OK");
-        assertThat(use(stranger.access())).as("another admin").isEqualTo("OK");
+        assertThat(use(stranger.access())).as("another user").isEqualTo("OK");
         assertThat(revocations(account)).containsExactly("SIGNED_IN_ELSEWHERE " + a.sid() + " " + account.id());
 
         var next = refreshed(b);
@@ -159,9 +166,10 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(output.getAll()).doesNotContain(a.access(), a.refresh(), a.sid(), b.access(), b.refresh(), c.access(), c.refresh());
     }
 
-    @Test
-    void aReplacedSessionIsNoReuseWhateverTokenIsSent() throws Exception {
-        var account = adminAccount();
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "STAFF"})
+    void aReplacedSessionIsNoReuseWhateverTokenIsSent(String role) throws Exception {
+        var account = account(role);
         var used = login(account);
         var newest = refreshed(used);
         login(account);
@@ -219,14 +227,12 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
-    void staffStaysSignedInAtSeveralPlacesAndLogoutEndsOnlyItsSession() throws Exception {
+    void aLogoutRefusesTheAccessTokensOfItsSessionOnly() throws Exception {
         var account = staffAccount();
+        var b = login(staffAccount());
         var a = login(account);
-        var b = login(account);
-        assertThat(use(a.access())).isEqualTo("OK");
-        assertThat(use(b.access())).isEqualTo("OK");
         var a2 = refreshed(a);
-        assertThat(use(refreshed(b).access())).isEqualTo("OK");
+        assertThat(use(a2.access())).isEqualTo("OK");
         assertThat(revocations(account)).isEmpty();
 
         assertThat(send("/api/v1/auth/logout", Map.of("refreshToken", a2.refresh())).getStatus()).isEqualTo(204);
@@ -234,6 +240,21 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(use(a2.access())).isEqualTo("UNAUTHORIZED");
         assertThat(refreshCode(a2)).isEqualTo("INVALID_REFRESH_TOKEN");
         assertThat(use(b.access())).isEqualTo("OK");
+    }
+
+    @Test
+    void workInProgressGoesOnAtTheNewPlace() throws Exception {
+        var worker = staffAccount();
+        var a = login(worker);
+        UUID machine = fixtures.machine(admin.token());
+        String order = fixtures.api("POST", "/api/v1/work-orders", Map.of("type", "MAINTENANCE", "machineId", machine, "title", "Lau máy", "assigneeId", worker.id()),
+                admin.token(), 201).path("id").asText();
+        fixtures.startWork(order, a.access());
+        var b = login(worker);
+        assertThat(use(a.access())).isEqualTo("SESSION_REPLACED");
+        var row = jdbc.queryForMap("SELECT status, assignee_id FROM work_orders WHERE id = ?", UUID.fromString(order));
+        assertThat(row).containsEntry("status", "IN_PROGRESS").containsEntry("assignee_id", worker.id());
+        assertThat(fixtures.finishWork(order, "Xong", b.access()).path("status").asText()).isEqualTo("DONE");
     }
 
     @Test
@@ -276,10 +297,11 @@ class SingleAdminSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         return jwt.serialize();
     }
 
-    @Test
-    void theRealtimeConnectionsOfTheOlderSessionAreClosedWithTheirReason() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"ADMIN", "STAFF"})
+    void theRealtimeConnectionsOfTheOlderSessionAreClosedWithTheirReason(String role) throws Exception {
         Shop shop = shop(1);
-        var account = adminAccount();
+        var account = account(role);
         var a = login(account);
         RealtimeClient tab = connect(a.access()), otherTab = connect(a.access()), someoneElse = connect(login(adminAccount()).access()),
                 kiosk = keep(RealtimeClient.readyKiosk(port, shop.key()));

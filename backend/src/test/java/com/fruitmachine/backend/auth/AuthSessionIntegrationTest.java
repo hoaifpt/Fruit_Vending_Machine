@@ -56,6 +56,12 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
                 accessToken, expected);
     }
 
+    /** A second session, as accounts may still have from before issue #202: a login ends the older ones since. */
+    void reopen(JsonNode session) {
+        jdbc.update("UPDATE refresh_tokens SET revoked_at = NULL, revoke_reason = NULL WHERE token_hash = ? AND revoke_reason = 'SIGNED_IN_ELSEWHERE'",
+                com.fruitmachine.backend.auth.service.RefreshTokenService.hash(session.path("refreshToken").asText()));
+    }
+
     String code(JsonNode error) {
         return error.path("message").asText().split(":")[0];
     }
@@ -137,6 +143,8 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         var account = account();
         var other = login(account, PASSWORD, 200).path("data");
         var here = login(account, PASSWORD, 200).path("data");
+        reopen(other);
+        assertThat(me(other.path("accessToken").asText())).isEqualTo(200);
         String access = here.path("accessToken").asText();
 
         assertThat(com.fruitmachine.backend.support.ErrorBodies.byField(change(access, "Wrong-passphrase-123!", NEW_PASSWORD, NEW_PASSWORD, 400)).has("currentPassword")).isTrue();
@@ -306,6 +314,7 @@ class AuthSessionIntegrationTest extends AbstractWebhookIntegrationTest {
         // A password change ends every open session: one row per session.
         var a = login(account, PASSWORD, 200).path("data");
         login(account, PASSWORD, 200);
+        reopen(a);
         change(a.path("accessToken").asText(), PASSWORD, NEW_PASSWORD, NEW_PASSWORD, 200);
         assertThat(audits(account.id(), "SESSION_REVOKED").stream().filter(r -> r.contains("PASSWORD_CHANGED"))).hasSize(2);
 
