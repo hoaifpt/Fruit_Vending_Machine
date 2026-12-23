@@ -49,6 +49,7 @@ public class InventoryService {
     private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
     private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
     private final com.fruitmachine.backend.order.service.ManualDeliveryService handOver;
+    private final com.fruitmachine.backend.order.repository.OrderItemAllocationRepository allocations;
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
     private final Clock clock;
@@ -130,6 +131,7 @@ public class InventoryService {
             item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
             append(item, machineId, slotId, InventoryTransactionType.REMOVE,
                     reference, actor, reason.length() > 500 ? reason.substring(0, 500) : reason, before, InventoryStatus.REMOVED);
+            allocations.removeLiveOf(id, now);
         }
         items.flush(); history.flush();
         // Issue #118: an empty column has nothing to move into the selling position.
@@ -229,19 +231,22 @@ public class InventoryService {
     }
     static final Set<InventoryTransactionType> STOCK_MOVEMENTS = java.util.EnumSet.of(InventoryTransactionType.LOAD, InventoryTransactionType.SALE,
             InventoryTransactionType.EXPIRE, InventoryTransactionType.REMOVE, InventoryTransactionType.ADJUSTMENT);
+    /** Issue #197 (HIST-1): the only RETURN people see: a jammed bowl put back for sale. */
+    private static final String PUT_BACK = com.fruitmachine.backend.maintenance.service.MaintenanceEffectApplier.JAM_CLEARED;
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_INVENTORY_READ)
     public InventoryTransactionPageResponse listInventoryTransactions(int page, int size, UUID itemId, UUID machineId, UUID slotId, UUID referenceId, InventoryTransactionType type) {
-        // Issue #124: stock movements only; reservations and their returns stay written but are not history for people.
-        if (type != null && !STOCK_MOVEMENTS.contains(type))
-            throw new BadRequestException("type must be a stock movement", Map.of("type", "LOAD, SALE, EXPIRE, REMOVE or ADJUSTMENT"));
+        // Issue #124: stock movements only; reservations and the returns of cancelled or expired orders stay written but are not history for people.
+        if (type != null && type != InventoryTransactionType.RETURN && !STOCK_MOVEMENTS.contains(type))
+            throw new BadRequestException("type must be a stock movement", Map.of("type", "LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT or RETURN"));
         var pageable = page(page, size, null, Set.of("createdAt"));
         if (machineId != null) scope.require(machineId);
         var inScope = machineId == null ? scope.current().orElse(null) : null;
         if (inScope != null && inScope.isEmpty()) return new InventoryTransactionPageResponse(List.of(), page, size, 0, 0);
         Specification<InventoryTransaction> filter = (root, query, cb) -> {
             var predicates = new ArrayList<jakarta.persistence.criteria.Predicate>();
-            predicates.add(root.get("type").in(STOCK_MOVEMENTS));
+            predicates.add(cb.or(root.get("type").in(STOCK_MOVEMENTS),
+                    cb.and(cb.equal(root.get("type"), InventoryTransactionType.RETURN), cb.equal(root.get("reason"), PUT_BACK))));
             if (inScope != null) predicates.add(root.get("machineId").in(inScope));
             if (itemId != null) predicates.add(cb.equal(root.get("inventoryItem").get("id"), itemId));
             if (machineId != null) predicates.add(cb.equal(root.get("machineId"), machineId));

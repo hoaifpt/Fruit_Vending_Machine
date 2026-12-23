@@ -1,3 +1,11 @@
+# Chat handoff - issue #197 removed bowls, rejected reports, 10 MB photos, 2026-12-23
+
+Branch feature/197-six-fixes from origin/dev b7c725c, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1283 tests, 0 failures, BUILD SUCCESS.
+Not verified: staging, a browser.
+
+---
+
 # Chat handoff - issue #195 register a machine, 2026-12-23
 
 Branch feature/195-register-machine from origin/dev 4dd8078, worked in place. Git delivery: see git log; no PR opened.

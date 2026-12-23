@@ -64,7 +64,8 @@ public class OrderController {
     @GetMapping("/api/v1/orders/{id}")
     @Operation(operationId = "getOrder", summary = "Get order details",
             description = "ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that "
-                    + "they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status).")
+                    + "they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status). "
+                    + "Allocation status, issue #197: RELEASED = the bowl went back on sale, REMOVED = it was thrown away; releasedAt is that moment.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Order details"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Order not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))

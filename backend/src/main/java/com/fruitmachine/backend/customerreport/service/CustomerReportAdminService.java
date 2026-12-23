@@ -27,6 +27,10 @@ import com.fruitmachine.backend.customerreport.repository.CustomerReportReposito
 import com.fruitmachine.backend.order.enums.OrderStatus;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.user.entity.User;
+import com.fruitmachine.backend.workorder.entity.WorkOrder;
+import com.fruitmachine.backend.workorder.enums.WorkOrderSource;
+import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
+import com.fruitmachine.backend.workorder.service.WorkOrderService;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.validation.Valid;
@@ -78,6 +82,8 @@ public class CustomerReportAdminService {
     private final ReportBankCipher bankCipher;
     private final Clock clock;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final WorkOrderRepository workOrders;
+    private final WorkOrderService workOrderService;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_READ)
@@ -164,7 +170,8 @@ public class CustomerReportAdminService {
         // Issue #134 (X6c): "Đã hoàn tiền" only from a recorded refund.
         if (request.resolution() == ReportResolution.REFUNDED)
             throw new BadRequestException("Request validation failed", Map.of("resolution", "ghi nhận hoàn tiền bằng POST /customer-reports/{id}/confirm-refund"));
-        return close(id, request, ReportResolution.RESOLVE, ReportStatus.RESOLVED, AUDIT_RESOLVED);
+        close(id, request, ReportResolution.RESOLVE, ReportStatus.RESOLVED, AUDIT_RESOLVED);
+        return reload(id);
     }
 
     /** Issue #134 (X6c): the order failed to dispense, was paid (a SUCCESS payment, not refunded) and the bowl was not handed over. */
@@ -180,7 +187,14 @@ public class CustomerReportAdminService {
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     public CustomerReportDetailResponse reject(UUID id, @Valid ReportDecisionRequest request) {
         if (request.note() == null) throw new BadRequestException("Request validation failed", Map.of("note", "note is required to reject a report"));
-        return close(id, request, ReportResolution.REJECT, ReportStatus.REJECTED, AUDIT_REJECTED);
+        // The work order before the report, as a refund does.
+        WorkOrder workOrder = reports.findWorkOrderIdById(id).flatMap(workOrders::findForUpdateById).orElse(null);
+        CustomerReport report = close(id, request, ReportResolution.REJECT, ReportStatus.REJECTED, AUDIT_REJECTED);
+        // Issue #197 (RPT-1): nobody needs to go to the machine for it any more, unless another report or an alert still does.
+        if (workOrder != null && workOrder.getSource() == WorkOrderSource.CUSTOMER_REPORT
+                && !reports.existsByWorkOrderIdAndStatusIn(workOrder.getId(), ReportStatus.OPEN))
+            workOrderService.cancelNotStarted(workOrder, audit.actor(), "Phản ánh " + report.getCode() + " bị từ chối: " + request.note());
+        return reload(id);
     }
 
     /** Issue #72 link: a recorded refund closes the open reports of that order as REFUNDED by the refunding administrator. */
@@ -207,7 +221,7 @@ public class CustomerReportAdminService {
         return closed;
     }
 
-    private CustomerReportDetailResponse close(UUID id, ReportDecisionRequest request, Set<ReportResolution> allowed, ReportStatus target, String action) {
+    private CustomerReport close(UUID id, ReportDecisionRequest request, Set<ReportResolution> allowed, ReportStatus target, String action) {
         if (!allowed.contains(request.resolution()))
             throw new BadRequestException("resolution must be one of " + allowed.stream().map(Enum::name).sorted().toList());
         CustomerReport report = lock(id);
@@ -220,7 +234,7 @@ public class CustomerReportAdminService {
         applyToAll(report, target, request.resolution(), request.note(), audit.actor());
         reports.flush();
         audit.write(action, "CustomerReport", report.getId(), state(before, null), state(target, request.resolution()));
-        return reload(id);
+        return report;
     }
 
     /** Issue #113: one decision for the report and everything added to it. */

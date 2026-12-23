@@ -99,7 +99,7 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
             assertThat(form.path("requiredFields").path(type)).extracting(JsonNode::asText).containsExactly("description", "consent");
         assertThat(form.path("consentText").asText()).isNotBlank().doesNotContain("ngân hàng");
         assertThat(form.path("maxPhotos").asInt()).isEqualTo(3);
-        assertThat(form.path("maxPhotoBytes").asInt()).isEqualTo(2 * 1024 * 1024);
+        assertThat(form.path("maxPhotoBytes").asInt()).isEqualTo(10 * 1024 * 1024);
 
         PlacedOrder order = failedOrder();
         List<String> codes = new ArrayList<>();
@@ -205,9 +205,12 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
 
         var text = new MockMultipartFile("photos", "photo.jpg", "image/jpeg", "this is not an image".getBytes(StandardCharsets.UTF_8));
         submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400, text);
-        byte[] big = new byte[2 * 1024 * 1024 + 1];
-        System.arraycopy(png, 0, big, 0, png.length);
-        submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400, new MockMultipartFile("photos", "big.png", "image/png", big));
+        // Issue #197 (IMG-1): 10 MB, with the codes of every other image.
+        byte[] big = java.util.Arrays.copyOf(png, 10 * 1024 * 1024 + 1);
+        JsonNode tooLarge = com.fruitmachine.backend.support.ErrorBodies.field(submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400,
+                new MockMultipartFile("photos", "big.png", "image/png", big)), "photos");
+        assertThat(tooLarge.path("code").asText()).isEqualTo("IMAGE_TOO_LARGE");
+        assertThat(tooLarge.path("params").path("maxBytes").asInt()).isEqualTo(10_485_760);
         limiter.reset();
         var four = new MockMultipartFile[4];
         for (int i = 0; i < 4; i++) four[i] = new MockMultipartFile("photos", "p" + i + ".png", "image/png", png);
@@ -215,8 +218,8 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         // Issue #80: more than 25 megapixels is refused before decoding (larger sides are resized now, not refused).
         var thirtyMp = new ByteArrayOutputStream();
         ImageIO.write(new BufferedImage(6000, 5000, BufferedImage.TYPE_BYTE_BINARY), "png", thirtyMp);
-        submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400,
-                new MockMultipartFile("photos", "huge.png", "image/png", thirtyMp.toByteArray()));
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(submitWithPhotos(token, withoutContact(report("OTHER", null, "x")), 400,
+                new MockMultipartFile("photos", "huge.png", "image/png", thirtyMp.toByteArray())), "photos").path("code").asText()).isEqualTo("IMAGE_TOO_MANY_PIXELS");
     }
 
     @Test
@@ -1127,5 +1130,121 @@ class CustomerReportIntegrationTest extends AbstractWebhookIntegrationTest {
         UUID workOrder = (UUID) column(code, "work_order_id");
         assertThat(jdbc.queryForObject("SELECT source FROM work_orders WHERE id=?", String.class, workOrder)).isEqualTo("CUSTOMER_REPORT");
         assertThat(count("SELECT count(*) FROM work_order_tasks WHERE work_order_id=?", workOrder)).isZero();
+    }
+
+    // ---- issue #197 ----
+
+    @Test
+    void threePhotosOfAlmostTenMegabytesAreAcceptedOnBothForms() throws Exception {
+        MockMultipartFile[] photos = new MockMultipartFile[3];
+        // Bytes after the end of a JPEG are ignored: a large file, quick to decode.
+        for (int i = 0; i < 3; i++) photos[i] = new MockMultipartFile("photos", "p" + i + ".jpg", "image/jpeg",
+                java.util.Arrays.copyOf(image("jpg", 60, 40), 10 * 1024 * 1024 - i * 100_000));
+        PlacedOrder order = completedOrder();
+        for (String code : List.of(
+                submitWithPhotos(token(fixtures.machine(admin.token())), withoutContact(report("MACHINE_FAULT", null, "Kẹt")), 201, photos).path("data").path("reportCode").asText(),
+                submitForOrder(orderToken(order), orderReport("SPOILED_FRUIT", "Dập"), 201, photos).path("data").path("reportCode").asText()))
+            assertThat(fixtures.api("GET", "/api/v1/customer-reports/" + reportId(code), null, admin.token(), 200).path("photos")).hasSize(3);
+        assertThat(fixtures.api("GET", ORDER_FORM + orderToken(placeOrder()), null, null, 200).path("maxPhotoBytes").asInt()).isEqualTo(10_485_760);
+    }
+
+    private JsonNode reject(String code, String note) throws Exception {
+        return fixtures.api("POST", "/api/v1/customer-reports/" + reportId(code) + "/reject", Map.of("resolution", "NOT_VALID", "note", note), admin.token(), 200);
+    }
+
+    private String machineReport(UUID machine) throws Exception {
+        limiter.reset();
+        return submit(token(machine), withoutContact(report("MACHINE_FAULT", null, "Máy kêu")), 201).path("data").path("reportCode").asText();
+    }
+
+    private Map<String, Object> workOrderRow(UUID id) {
+        return jdbc.queryForMap("SELECT status, cancel_reason, cancelled_by FROM work_orders WHERE id=?", id);
+    }
+
+    private void assign(UUID workOrder) throws Exception {
+        fixtures.api("POST", "/api/v1/work-orders/" + workOrder + "/assign", Map.of("assigneeId", staff.id(), "version",
+                jdbc.queryForObject("SELECT version FROM work_orders WHERE id=?", Long.class, workOrder)), admin.token(), 200);
+    }
+
+    @Test
+    void rejectingAReportCancelsItsWorkOrderNobodyStarted() throws Exception {
+        for (String state : List.of("OPEN", "ASSIGNED", "ACCEPTED")) {
+            String code = machineReport(fixtures.machine(admin.token()));
+            UUID workOrder = (UUID) column(code, "work_order_id");
+            if (!state.equals("OPEN")) assign(workOrder);
+            if (state.equals("ACCEPTED")) fixtures.accept(workOrder.toString(), staff.token());
+            assertThat(workOrderRow(workOrder)).containsEntry("status", state);
+            // A note as long as allowed is cut to fit the reason.
+            String note = state.equals("OPEN") ? "x".repeat(500) : "Máy chạy bình thường";
+            JsonNode rejected = reject(code, note);
+            assertThat(rejected.path("status").asText()).isEqualTo("REJECTED");
+            assertThat(rejected.path("workOrder").path("status").asText()).isEqualTo("CANCELLED");
+            String expected = "Phản ánh " + code + " bị từ chối: " + note;
+            expected = expected.substring(0, Math.min(500, expected.length()));
+            assertThat(workOrderRow(workOrder)).containsEntry("status", "CANCELLED").containsEntry("cancel_reason", expected).containsEntry("cancelled_by", admin.id());
+            assertThat(jdbc.queryForMap("SELECT note, status_before, actor_id FROM work_order_events WHERE work_order_id=? AND type='CANCELLED'", workOrder))
+                    .containsEntry("note", expected).containsEntry("status_before", state).containsEntry("actor_id", admin.id());
+            if (!state.equals("OPEN"))
+                await().atMost(Duration.ofSeconds(10)).until(() -> count("SELECT count(*) FROM notifications WHERE user_id=? AND type='WORK_ORDER_CANCELLED' AND work_order_id=?",
+                        staff.id(), workOrder) == 1);
+        }
+    }
+
+    @Test
+    void rejectingAReportLeavesWorkThatIsStillNeeded() throws Exception {
+        String started = machineReport(fixtures.machine(admin.token()));
+        UUID inProgress = (UUID) column(started, "work_order_id");
+        assign(inProgress);
+        fixtures.startWork(inProgress, staff.token());
+        reject(started, "Không đúng");
+        assertThat(workOrderRow(inProgress)).containsEntry("status", "IN_PROGRESS");
+
+        // Two reports of one machine share the work order: the last rejection cancels it.
+        UUID machine = fixtures.machine(admin.token());
+        String first = machineReport(machine), second = machineReport(machine);
+        UUID shared = (UUID) column(first, "work_order_id");
+        assertThat(column(second, "work_order_id")).isEqualTo(shared);
+        reject(first, "Không đúng");
+        assertThat(workOrderRow(shared)).containsEntry("status", "OPEN");
+        reject(second, "Không đúng");
+        assertThat(workOrderRow(shared)).containsEntry("status", "CANCELLED");
+
+        String byAlert = machineReport(fixtures.machine(admin.token()));
+        UUID alertWork = (UUID) column(byAlert, "work_order_id");
+        jdbc.update("UPDATE work_orders SET source='ALERT' WHERE id=?", alertWork);
+        reject(byAlert, "Không đúng");
+        assertThat(workOrderRow(alertWork)).containsEntry("status", "OPEN");
+
+        for (boolean resolved : List.of(false, true)) {
+            UUID faulty = fixtures.machine(admin.token());
+            String code = machineReport(faulty);
+            UUID linked = (UUID) column(code, "work_order_id");
+            UUID alert = jdbc.queryForObject("INSERT INTO alerts (machine_id, type, severity, dedupe_key, title, message, status, triggered_at, resolved_at)"
+                    + " VALUES (?, 'HARDWARE_FAULT', 'WARNING', ?, 'Lỗi', 'Lỗi', ?, now(), CASE WHEN ? THEN now() END) RETURNING id", UUID.class, faulty, "T197:" + faulty,
+                    resolved ? "RESOLVED" : "OPEN", resolved);
+            jdbc.update("INSERT INTO work_order_alerts (work_order_id, alert_id) VALUES (?, ?)", linked, alert);
+            reject(code, "Không đúng");
+            assertThat(workOrderRow(linked)).containsEntry("status", resolved ? "CANCELLED" : "OPEN");
+        }
+
+        // Resolving does not cancel.
+        String real = machineReport(fixtures.machine(admin.token()));
+        fixtures.api("POST", "/api/v1/customer-reports/" + reportId(real) + "/resolve", Map.of("resolution", "NO_ACTION_NEEDED", "note", "Ổn"), admin.token(), 200);
+        assertThat(workOrderRow((UUID) column(real, "work_order_id"))).containsEntry("status", "OPEN");
+    }
+
+    @Test
+    void theRefundTextsAreVietnamese() throws Exception {
+        PlacedOrder failed = failedOrder();
+        String code = submitForOrder(orderToken(failed), orderReport("PAID_NOT_RECEIVED", null), 201).path("data").path("reportCode").asText();
+        UUID workOrder = (UUID) column(code, "work_order_id");
+        String orderCode = jdbc.queryForObject("SELECT order_code FROM orders WHERE id=?", String.class, failed.orderId());
+        var amount = new java.math.BigDecimal(orderTotal(failed.orderId()));
+        fixtures.api("POST", "/api/v1/payments/" + paymentId(referenceOf(failed.orderId())) + "/refund", Map.of("reason", "DISPENSE_FAILED",
+                "transferReference", "FT-197-TXT", "workOrderId", workOrder), admin.token(), 200);
+        assertThat(column(code, "resolution_note")).isEqualTo("Đã hoàn tiền cho đơn " + orderCode + " (Nhả hàng thất bại)");
+        String money = String.format(java.util.Locale.ROOT, "%,d", amount.longValueExact()).replace(',', '.');
+        assertThat(jdbc.queryForList("SELECT note FROM work_order_events WHERE work_order_id=? AND type='NOTE'", String.class, workOrder))
+                .contains("Đã hoàn " + money + " đ cho đơn " + orderCode + " (Nhả hàng thất bại, mã giao dịch FT-197-TXT)");
     }
 }

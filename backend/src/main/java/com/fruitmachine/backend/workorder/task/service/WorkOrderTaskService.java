@@ -624,8 +624,6 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
             String text = bowl.getStatus() == InventoryStatus.DISPENSE_FAILED ? MaintenanceReason.DISPENSE_FAILED.name()
                     : bowl.getStatus() == InventoryStatus.RESERVED ? ORPHAN_RESERVATION : why;
             if (bowl.getStatus() == InventoryStatus.RESERVED) {
-                // The bowl is gone with the column; its finished order no longer holds it.
-                allocations.releaseReservedOf(bowl.getId(), now);
                 log.warn("Work order {}: reserved bowl {} of a finished order removed with column {}", order.getCode(), bowl.getId(), slot.getSlotCode());
             }
             remove(bowl, slot, task, actor, text.length() > 500 ? text.substring(0, 500) : text, now);
@@ -675,6 +673,8 @@ public class WorkOrderTaskService implements WorkOrderTaskHooks, WorkOrderCreati
         event.setStatusBefore(before);
         event.setStatusAfter(InventoryStatus.REMOVED);
         history.save(event);
+        // Issue #197: the order that was given this bowl (jammed, or reserved by a finished order) no longer holds it.
+        allocations.removeLiveOf(bowl.getId(), bowl.getRemovedAt());
     }
 
     /** Issue #158: an EMPTY_COLUMN task, or the removal of a blocked batch: the column is cleared. */

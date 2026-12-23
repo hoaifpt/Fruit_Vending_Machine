@@ -102,12 +102,33 @@ class EntityMappingTest {
         assertThat(http.getForEntity("/actuator/configprops", String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     }
 
+    /** Issue #197 (IMG-1): over real HTTP, where the container's own limits apply. */
+    @Test
+    void aPhotoOverTenMegabytesGetsTheLimitNotABare413() throws Exception {
+        String token = jdbc.queryForObject("INSERT INTO machines (code, name, status) VALUES ('IMG-197', 'IMG-197', 'ACTIVE') RETURNING report_token", String.class);
+        var parts = new org.springframework.util.LinkedMultiValueMap<String, Object>();
+        var headers = new org.springframework.http.HttpHeaders();
+        headers.setContentType(org.springframework.http.MediaType.APPLICATION_JSON);
+        parts.add("report", new org.springframework.http.HttpEntity<>("{\"type\":\"MACHINE_FAULT\",\"description\":\"x\",\"consent\":true}", headers));
+        parts.add("photos", new org.springframework.core.io.ByteArrayResource(new byte[10 * 1024 * 1024 + 1]) {
+            @Override
+            public String getFilename() {
+                return "big.jpg";
+            }
+        });
+        var response = http.postForEntity("/api/v1/public/report-forms/" + token + "/reports", parts, String.class);
+        assertThat(response.getStatusCode()).as(response.getBody()).isEqualTo(HttpStatus.BAD_REQUEST);
+        var field = com.fruitmachine.backend.support.ErrorBodies.field(objectMapper.readTree(response.getBody()), "photos");
+        assertThat(field.path("code").asText()).isEqualTo("IMAGE_TOO_LARGE");
+        assertThat(field.path("params").path("maxBytes").asInt()).isEqualTo(10_485_760);
+    }
+
     @Test
     void validatesFlywaySchemaAndMapsEveryBusinessTableAndColumn() {
         assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(environment.getProperty("spring.jpa.generate-ddl")).isEqualTo("false");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history WHERE success", Integer.class))
-                .isEqualTo(57);
+                .isEqualTo(58);
 
         var entities = entityManagerFactory.getMetamodel().getEntities();
         assertThat(entities).hasSize(43);

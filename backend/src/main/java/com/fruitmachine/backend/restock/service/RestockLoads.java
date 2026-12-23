@@ -128,12 +128,12 @@ public class RestockLoads {
         for (MaintenanceCommandLoad load : loads) {
             RestockLine line = lines.findForUpdateById(load.getRestockLineId()).orElseThrow();
             ProductBatch batch = locked.get(load.getBatchId());
-            loader.load(batch, slot, command.getMachineId(), load.getQuantity(), command.getRequestedBy(), line.getId(), "Restock " + order.getCode(), at, true);
+            loader.load(batch, slot, command.getMachineId(), load.getQuantity(), command.getRequestedBy(), line.getId(), "Nạp hàng theo phiếu " + order.getCode(), at, true);
             // Strictly increasing over the whole command, so the first load is sold first.
             at = at.plusNanos(1000L * load.getQuantity());
             line.setLoadedQuantity(line.getLoadedQuantity() + load.getQuantity());
             lines.flush();
-            workOrderService.recordNote(order, command.getRequestedBy(), "Loaded " + load.getQuantity() + " x batch " + batch.getBatchCode() + " into " + slot.getSlotCode(),
+            workOrderService.recordNote(order, command.getRequestedBy(), "Đã nạp " + load.getQuantity() + " hộp lô " + batch.getBatchCode() + " vào ngăn " + slot.getSlotCode(),
                     JsonNodeFactory.instance.objectNode().put("lineId", line.getId().toString()).put("batchId", batch.getId().toString())
                             .put("batchCode", batch.getBatchCode()).put("quantity", load.getQuantity()).put("slotCode", slot.getSlotCode())
                             .put("commandId", command.getId().toString()));

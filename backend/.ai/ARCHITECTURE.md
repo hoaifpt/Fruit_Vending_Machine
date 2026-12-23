@@ -824,3 +824,11 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
   `InventoryLoader.problem` returns a `Problem` (code, params, message); throw its `exception()` so the params are not lost.
 - Planning accepts another product only when the work order has an OPEN or DONE EMPTY_COLUMN task for the column, and never two products for one column.
   Loading remains the final check: a skipped or deleted emptying is found there.
+
+## Issue #197
+
+- Allocations: RELEASED = the bowl sells again, REMOVED = thrown away. Whatever sets a bowl REMOVED must call `OrderItemAllocationRepository.removeLiveOf`.
+- `AlertAcknowledger` is the one place an alert becomes ACKNOWLEDGED (by hand, from an assigned work order, or by linking to one). Lock order: alerts, then the work order.
+- `WorkOrderService.cancelNotStarted` cancels the work order of a rejected report. Lock order: work order, then report (as a refund with workOrderId).
+- One image limit: `ImageProcessor.MAX_INPUT_BYTES`, checked in `MediaService.prepare`. The multipart limits only bound the request (55 MB): a lower per-file limit
+  there would answer 413 without the limit.

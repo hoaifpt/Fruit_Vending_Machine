@@ -238,7 +238,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(history).hasSize(2).allSatisfy(row -> {
             assertThat(row.get("performed_by")).isEqualTo(staff.id());
             assertThat(row.get("type")).isEqualTo("LOAD");
-            assertThat((String) row.get("reason")).startsWith("Restock WO-");
+            assertThat((String) row.get("reason")).startsWith("Nạp hàng theo phiếu WO-");
         });
         var times = jdbc.queryForList("SELECT loaded_at FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id", Timestamp.class, rig.a());
         assertThat(times.get(1).toInstant()).isAfter(times.get(0).toInstant());
@@ -460,7 +460,7 @@ class RestockIntegrationTest extends AbstractWebhookIntegrationTest {
                 .containsEntry("lower_open", false).containsEntry("upper_open", false).containsEntry("head_ready", true);
         assertThat(jdbc.queryForObject("SELECT status FROM work_order_tasks WHERE id = ?", String.class, refill)).isEqualTo("DONE");
         assertThat(fixtures.api("GET", wo(order, "events") + "?size=100", null, admin.token(), 200).path("content").findValuesAsText("note"))
-                .filteredOn(n -> n.startsWith("Loaded ")).hasSize(2);
+                .filteredOn(n -> n.matches("Đã nạp [23] hộp lô \\S+ vào ngăn A")).hasSize(2);
 
         // The gate may also be closed without loading.
         assertThat(fill(rig, rig.b(), woId, List.of()).path("status").asText()).isEqualTo("COMPLETED");

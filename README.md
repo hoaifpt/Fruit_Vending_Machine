@@ -311,6 +311,15 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Máy và ngăn dùng version sửa riêng: chỉ tăng khi Admin sửa qua API; heartbeat, trạng thái cửa, đầu cột, firmware không làm form bị cũ.
   Sản phẩm, lô, phản ánh: mọi thay đổi (cả của hệ thống, ví dụ phản ánh chuyển IN_REVIEW) đều tăng version.
 
+## Hộp bỏ đi, phản ánh bị từ chối, ảnh 10 MB — Issue #197
+
+- Phân bổ của đơn có trạng thái `REMOVED`: hộp đã bị bỏ, không tới tay khách (`RELEASED` = hộp được bán lại). Đơn vẫn `DISPENSE_FAILED` chờ hoàn tiền.
+- Từ chối phản ánh thì hủy luôn phiếu của nó nếu chưa ai check-in, không còn phản ánh mở nào khác và không có cảnh báo chưa xử lý.
+- `GET /inventory/transactions` có thêm `RETURN` lý do `JAM_CLEARED` (hộp kẹt được đặt lại để bán); các `RETURN` khác vẫn ẩn.
+- Giao phiếu, hoặc gắn cảnh báo vào phiếu đã có người làm: cảnh báo `OPEN` thành `ACKNOWLEDGED`.
+- Ảnh phản ánh tối đa 10 MB, 25 megapixel, mã lỗi như mọi ảnh khác (`IMAGE_TOO_LARGE`, `IMAGE_TOO_MANY_PIXELS`…). Ảnh quá 10 MB ở mọi API tải ảnh
+  trả 400 có `params.maxBytes`; chỉ request quá 55 MB mới là 413.
+
 ## Phản ánh, nạp hàng, hộp hết hạn, lịch bảo trì — Issue #164
 
 - Mỗi đơn chỉ một phản ánh: gửi lần hai → 409 `REPORT_ALREADY_EXISTS` (`params.reportCode`), không lưu gì (cả ảnh). Trang phản ánh của đơn có

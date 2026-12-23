@@ -249,6 +249,8 @@ public class MaintenanceEffectApplier {
         event.setStatusBefore(before);
         event.setStatusAfter(InventoryStatus.REMOVED);
         history.save(event);
+        // Issue #197: the order of a jammed bowl no longer holds it.
+        allocations.removeLiveOf(bowl.getId(), bowl.getRemovedAt());
     }
 
     /** e.g. "CLOSE_ALL DAMAGED: lid cracked"; at most 500 characters. */

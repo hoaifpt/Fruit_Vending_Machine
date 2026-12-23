@@ -335,7 +335,7 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         fixtures.finishWork(idOf(fromAlert), "Đã nạp 5 tô", staff.token());
         var resolved = jdbc.queryForMap("SELECT status, resolved_by, resolution_note FROM alerts WHERE id = ?", lowStock);
         assertThat(resolved).containsEntry("status", "RESOLVED").containsEntry("resolved_by", staff.id())
-                .containsEntry("resolution_note", "Resolved by " + fromAlert.path("code").asText());
+                .containsEntry("resolution_note", "Đã xử lý qua phiếu " + fromAlert.path("code").asText());
         assertThat(jdbc.queryForObject("SELECT status FROM alerts WHERE id = ?", String.class, fault)).isEqualTo("RESOLVED");
         assertThat(fixtures.api("GET", "/api/v1/alerts/" + lowStock, null, admin.token(), 200).path("workOrderId").isNull()).isTrue();
         fixtures.response("POST", "/api/v1/alerts/" + lowStock + "/work-orders", null, admin.token(), 409);
@@ -447,5 +447,65 @@ class WorkOrderIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(eventTypes(others)).containsExactly("CREATED", "UPDATED");
         assertThat(TestDataFactory.class).isNotNull();
         assertThat(Instant.now()).isNotNull();
+    }
+
+    // ---- issue #197 (ALERT-1) ----
+
+    java.util.Map<String, Object> alertRow(UUID id) {
+        return jdbc.queryForMap("SELECT status, acknowledged_by, acknowledged_at FROM alerts WHERE id = ?", id);
+    }
+
+    long acknowledgements(UUID alert) {
+        return jdbc.queryForObject("SELECT count(*) FROM audit_logs WHERE action = 'ALERT_ACKNOWLEDGED' AND entity_id = ?", Long.class, alert);
+    }
+
+    @Test
+    void assigningTheWorkOrderAcknowledgesItsOpenAlertsAsTheOneWhoAssigned() throws Exception {
+        UUID machine = machine();
+        UUID open = raise(machine, AlertType.HARDWARE_FAULT, AlertSeverity.CRITICAL), seen = raise(machine, AlertType.LOW_STOCK, AlertSeverity.WARNING),
+                gone = raise(machine, AlertType.LOW_TEMPERATURE, AlertSeverity.WARNING);
+        var system = transactions.execute(s -> service.createBySystem(WorkOrderType.INCIDENT, WorkOrderSource.ALERT, machine, "Lỗi servo", null,
+                WorkOrderPriority.HIGH, null, List.of(open, seen, gone)));
+        assertThat(alertRow(open)).containsEntry("status", "OPEN");
+        // Somebody else acknowledged this one before.
+        jdbc.update("UPDATE alerts SET status = 'ACKNOWLEDGED', acknowledged_by = ?, acknowledged_at = GREATEST(now(), triggered_at) WHERE id = ?", staff.id(), seen);
+        fixtures.api("POST", "/api/v1/alerts/" + gone + "/resolve", Map.of(), admin.token(), 200);
+        var order = fixtures.api("GET", BASE + "/" + system.getId(), null, admin.token(), 200);
+
+        fixtures.api("POST", path(order, "assign"), Map.of("assigneeId", staff.id(), "version", version(order)), admin.token(), 200);
+        assertThat(alertRow(open)).containsEntry("status", "ACKNOWLEDGED").containsEntry("acknowledged_by", admin.id());
+        assertThat(alertRow(open).get("acknowledged_at")).isNotNull();
+        assertThat(acknowledgements(open)).isEqualTo(1);
+        assertThat(alertRow(seen)).containsEntry("status", "ACKNOWLEDGED").containsEntry("acknowledged_by", staff.id());
+        assertThat(acknowledgements(seen)).isZero();
+        assertThat(alertRow(gone)).containsEntry("status", "RESOLVED");
+        assertThat(acknowledgements(gone)).isZero();
+
+        // Linked later: the work already has someone. Unassigning does not undo it; without an assignee a linked alert stays OPEN.
+        UUID later = raise(machine, AlertType.HIGH_TEMPERATURE, AlertSeverity.WARNING);
+        fixtures.api("POST", path(order, "alerts"), Map.of("alertId", later), admin.token(), 200);
+        assertThat(alertRow(later)).containsEntry("status", "ACKNOWLEDGED").containsEntry("acknowledged_by", admin.id());
+        fixtures.api("POST", path(order, "unassign"), Map.of("version", version(order)), admin.token(), 200);
+        assertThat(alertRow(open)).containsEntry("status", "ACKNOWLEDGED");
+        UUID waiting = raise(machine, AlertType.PRODUCT_EXPIRING, AlertSeverity.WARNING);
+        fixtures.api("POST", path(order, "alerts"), Map.of("alertId", waiting), admin.token(), 200);
+        assertThat(alertRow(waiting)).containsEntry("status", "OPEN");
+        // An Admin taking the work themself.
+        fixtures.api("POST", path(order, "assign"), Map.of("assigneeId", admin.id(), "version", version(order)), admin.token(), 200);
+        assertThat(alertRow(waiting)).containsEntry("status", "ACKNOWLEDGED").containsEntry("acknowledged_by", admin.id());
+    }
+
+    @Test
+    void anAlertTheSystemAddsToAssignedWorkIsAcknowledgedByTheOneWhoAssignedIt() throws Exception {
+        UUID machine = machine();
+        UUID first = raise(machine, AlertType.HARDWARE_FAULT, AlertSeverity.CRITICAL);
+        var created = service.openForMachineStoppingAlert(first).orElseThrow();
+        assertThat(alertRow(first)).containsEntry("status", "OPEN");
+        var order = fixtures.api("GET", BASE + "/" + created.getId(), null, admin.token(), 200);
+        fixtures.api("POST", path(order, "assign"), Map.of("assigneeId", staff.id(), "version", version(order)), admin.token(), 200);
+        UUID second = raise(machine, AlertType.HIGH_TEMPERATURE, AlertSeverity.CRITICAL);
+        assertThat(service.openForMachineStoppingAlert(second).orElseThrow().getId()).isEqualTo(created.getId());
+        assertThat(alertRow(second)).containsEntry("status", "ACKNOWLEDGED").containsEntry("acknowledged_by", admin.id());
+        assertThat(acknowledgements(second)).isEqualTo(1);
     }
 }

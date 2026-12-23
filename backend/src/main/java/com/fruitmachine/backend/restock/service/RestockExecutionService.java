@@ -119,11 +119,11 @@ public class RestockExecutionService {
             }
         }
         var actor = users.findById(currentUser()).orElseThrow();
-        var loaded = loader.load(batch, slot, machine.getId(), request.quantity(), actor, line.getId(), "Restock " + order.getCode(), now, true);
+        var loaded = loader.load(batch, slot, machine.getId(), request.quantity(), actor, line.getId(), "Nạp hàng theo phiếu " + order.getCode(), now, true);
         line.setLoadedQuantity(line.getLoadedQuantity() + loaded.size());
         lines.flush();
         taskProgress.slotChanged(slot.getId(), now);
-        workOrders.recordNote(order, "Loaded " + loaded.size() + " x batch " + batch.getBatchCode() + " into " + slot.getSlotCode(),
+        workOrders.recordNote(order, "Đã nạp " + loaded.size() + " hộp lô " + batch.getBatchCode() + " vào ngăn " + slot.getSlotCode(),
                 JsonNodeFactory.instance.objectNode().put("lineId", line.getId().toString()).put("batchId", batch.getId().toString())
                         .put("batchCode", batch.getBatchCode()).put("quantity", loaded.size()).put("slotCode", slot.getSlotCode()));
         return new RestockLoadResponse(views.line(line.getId()), loaded.size(), loaded.stream().map(InventoryItem::getId).toList());

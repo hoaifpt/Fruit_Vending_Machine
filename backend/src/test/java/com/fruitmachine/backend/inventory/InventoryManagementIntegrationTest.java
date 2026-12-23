@@ -403,7 +403,18 @@ class InventoryManagementIntegrationTest {
         assertThat(page.path("content").findValuesAsText("type")).containsExactlyInAnyOrder("LOAD","SALE");
         assertThat(page.path("totalElements").asLong()).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory_transactions WHERE inventory_item_id=?",Long.class,id)).isEqualTo(4);
-        for (String type : List.of("RESERVE","RETURN","FLY"))
+        // Issue #197 (HIST-1): a jammed bowl put back for sale is listed; the return of a cancelled order is not.
+        jdbc.update("INSERT INTO inventory_transactions (inventory_item_id, machine_id, slot_id, type, reason, status_before, status_after) VALUES (?, ?, ?, 'RETURN', 'JAM_CLEARED', 'DISPENSE_FAILED', 'AVAILABLE')",
+                id, machine.getId(), slot.getId());
+        var all=json.readTree(mvc.perform(auth(get(PATH+"/transactions"),adminToken).param("inventoryItemId",id.toString())).andReturn().getResponse().getContentAsString()).path("data");
+        assertThat(all.path("content").findValuesAsText("type")).containsExactlyInAnyOrder("LOAD","SALE","RETURN");
+        var returns=json.readTree(mvc.perform(auth(get(PATH+"/transactions"),adminToken).param("inventoryItemId",id.toString()).param("type","RETURN")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("data").path("content");
+        assertThat(returns).hasSize(1);
+        assertThat(returns.get(0).path("reason").asText()).isEqualTo("JAM_CLEARED");
+        assertThat(returns.get(0).path("statusBefore").asText()).isEqualTo("DISPENSE_FAILED");
+        assertThat(returns.get(0).path("statusAfter").asText()).isEqualTo("AVAILABLE");
+        for (String type : List.of("RESERVE","FLY"))
             mvc.perform(auth(get(PATH+"/transactions"),adminToken).param("type",type)).andExpect(status().isBadRequest());
         mvc.perform(auth(get(PATH+"/transactions"),staffToken).param("type","SALE")).andExpect(status().isOk());
     }

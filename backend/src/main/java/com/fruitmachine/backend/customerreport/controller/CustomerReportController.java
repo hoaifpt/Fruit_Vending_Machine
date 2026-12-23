@@ -178,7 +178,8 @@ public class CustomerReportController {
     @PostMapping(path = "/api/v1/customer-reports/{id}/reject", consumes = "application/json", produces = "application/json")
     @PreAuthorize(Permissions.HAS_CUSTOMER_REPORT_MANAGE)
     @Operation(operationId = "rejectCustomerReport", summary = "Reject a report",
-            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.")
+            description = "CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID (\"Không đúng sự thật\", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited. "
+                    + "Issue #197: its CUSTOMER_REPORT work order that nobody checked in to yet is CANCELLED with it, unless another open report or an unresolved alert is linked to it.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Report detail"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Report not found", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

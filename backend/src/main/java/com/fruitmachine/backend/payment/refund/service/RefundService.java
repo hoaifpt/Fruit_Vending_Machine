@@ -137,12 +137,12 @@ public class RefundService {
         events.publishEvent(DataChangedEvent.of(RealtimeTopic.REFUND, orderId, machineId));
         if (orderRefunded) events.publishEvent(DataChangedEvent.of(RealtimeTopic.ORDER, orderId, machineId));
         // Issue #74: open customer reports of this order are closed as REFUNDED (synchronous listener, same transaction).
-        events.publishEvent(new com.fruitmachine.backend.payment.refund.event.PaymentRefundedEvent(payment.getId(), orderId, actor.getId(), request.reason()));
+        events.publishEvent(new com.fruitmachine.backend.payment.refund.event.PaymentRefundedEvent(payment.getId(), orderId, order.getOrderCode(), actor.getId(), request.reason()));
         if (workOrder != null) {
             var details = JsonNodeFactory.instance.objectNode().put("paymentId", payment.getId().toString())
                     .put("orderCode", order.getOrderCode()).put("reason", request.reason().name());
-            workOrderService.recordNote(workOrder, "Refunded " + payment.getAmount().toPlainString() + " for order " + order.getOrderCode()
-                    + " (" + request.reason() + ", ref " + reference + ")", details);
+            workOrderService.recordNote(workOrder, "Đã hoàn " + com.fruitmachine.backend.notification.text.NotificationTexts.digits(payment.getAmount())
+                    + " đ cho đơn " + order.getOrderCode() + " (" + request.reason().label() + ", mã giao dịch " + reference + ")", details);
         }
         log.info("Refund recorded for payment {} of order {} ({})", payment.getId(), order.getOrderCode(), request.reason());
         entityManager.flush();

@@ -35,11 +35,11 @@ spring:
   sql:
     init:
       mode: never
-  # Issue #74: public report form uploads (3 photos x 2 MB + JSON, checked by the service); issue #80: product / machine images up
-  # to 10 MB. Larger requests are 413.
+  # Requests above 55 MB are 413. One image may have 10 MB (ImageProcessor.MAX_INPUT_BYTES); issue #197: the service checks that, not the
+  # container, so a larger file gets 400 IMAGE_TOO_LARGE with the limit instead of a bare 413.
   servlet:
     multipart:
-      max-file-size: 10MB
+      max-file-size: 55MB
       max-request-size: 55MB
 
 server:
