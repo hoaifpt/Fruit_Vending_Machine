@@ -3,12 +3,14 @@
 
 By default the first dispense fails (ACCEPTED, then DISPENSE_ABORTED / NO_BOWL_DETECTED) and every later one succeeds, so a demo
 can sell, fail once and show what the backend does: order DISPENSE_FAILED, bowl DISPENSE_FAILED (blocks its column), machine
-MAINTENANCE, refund, then the Staff REMOVE_JAMMED work (OPEN_LOWER, CLOSE_LOWER with the bowl handed to its customer).
-Maintenance failures can be armed the same way (NEEDS_RECONCILIATION, resent BUSY, FAILED). Every other behaviour, the column
+MAINTENANCE, refund, then the Staff work order (open the lower gate, close it with the bowl handed over, put back or discarded).
+Maintenance failures can be armed the same way, one per step (NEEDS_RECONCILIATION, resent BUSY, FAILED); an aborted step also
+leaves the controller in FAULT until RESET (web, or "reset" / "heal" here). Every other behaviour, the column
 controls of the Staff flows included, is the normal machine. Development only. Standard library only; it reuses
 virtual_machine.py, keep both files in scripts/.
 
     python scripts/virtual_machine_faulty.py --code TEST-AB12CD                       # 1st dispense aborted, then healthy
+    python scripts/virtual_machine_faulty.py                                          # code and broker from scripts/.env
     python scripts/virtual_machine_faulty.py --code TEST-AB12CD --fail-mode silent    # no result: backend times out after 60 s
     python scripts/virtual_machine_faulty.py --code TEST-AB12CD --fail-count 0        # every dispense fails until 'heal'
     python scripts/virtual_machine_faulty.py --code TEST-AB12CD --fault IR_SENSOR_STUCK   # also raise a FAULT after the failure
@@ -16,7 +18,7 @@ virtual_machine.py, keep both files in scripts/.
                                                                                       # maintenance command ABORTED
 
 Console extras (type "help" for the rest): "fail <mode> [REASON] [count]" and "mfail <mode> [REASON] [count]" arm failures,
-"heal" makes everything succeed again.
+"heal" makes everything succeed again and clears a controller FAULT.
 """
 import argparse
 
@@ -65,7 +67,7 @@ class FaultyMachine(VirtualMachine):
         injected = None
         with self.state:
             fresh = command_id != self.running and command_id not in self.results and not self.running and not self.controller_fault
-            if fresh and command_type == "DISPENSE" and self.fail_left > 0 and self.next_mode is None:
+            if fresh and command_type == "DISPENSE" and not self.open_gates and self.fail_left > 0 and self.next_mode is None:
                 self.fail_left -= 1
                 self.next_mode = self.fail_mode   # consumed by VirtualMachine.decide
                 injected = self.fail_mode
@@ -91,7 +93,7 @@ class FaultyMachine(VirtualMachine):
 faulty extras:
   fail <mode> [REASON] [count]   arm dispense failures: abort | reject | multi | silent | accept-only; count 0 = until 'heal' (default 1)
   mfail <mode> [REASON] [count]  arm maintenance failures: abort | reject | silent | accept-only (same counting)
-  heal                           stop failing: every dispense and maintenance command succeeds again"""
+  heal                           stop failing: every dispense and maintenance command succeeds again, FAULT cleared"""
 
     def handle(self, parts):
         cmd, rest = parts[0].lower(), parts[1:]
@@ -109,6 +111,9 @@ faulty extras:
             self.fail_left = self.mfail_left = 0
             self.next_mode = None
             self.dispense_mode = self.maintenance_mode = ("ok", None)
+            with self.state:
+                if not self.running:
+                    self.clear_fault()
             say("healed: dispense and maintenance succeed again")
             return True
         if cmd == "status":
