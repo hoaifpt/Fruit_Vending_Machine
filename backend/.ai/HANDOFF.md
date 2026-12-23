@@ -1,3 +1,12 @@
+# Chat handoff - issue #202 one session per account, 2026-12-23
+
+Branch feature/202-single-session from origin/dev 741f972, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1295 tests, 0 failures, BUILD SUCCESS.
+Tests: signing any account in again ends its earlier token and realtime connection; use a refresh for a newer token.
+Not verified: staging, a browser.
+
+---
+
 # Chat handoff - issue #200 one session per Admin account, 2026-12-23
 
 Branch feature/200-single-admin-session from origin/dev a153e68, worked in place. Git delivery: see git log; no PR opened.

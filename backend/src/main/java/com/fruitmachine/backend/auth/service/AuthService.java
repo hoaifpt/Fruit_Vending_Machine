@@ -50,15 +50,13 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class AuthService {
     public static final String INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN";
-    /** Issue #200: 401 of a session that a newer login of the same ADMIN account ended. */
+    /** Issue #200: 401 of a session that a newer login of the same account ended. */
     public static final String SESSION_REPLACED = "SESSION_REPLACED";
     public static final String REFRESH_TOKEN_EXPIRED = "REFRESH_TOKEN_EXPIRED";
     public static final String TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS";
     /** Wrong current passwords allowed per user within {@link #ATTEMPT_WINDOW}; the next attempt is 429 until the window passes. */
     public static final int MAX_WRONG_PASSWORDS = 5;
     public static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(15);
-    /** Issue #200: who may be signed in only once. A property of the role, not a permission. */
-    private static final String SINGLE_SESSION_AUTHORITY = CustomUserDetailsService.ROLE_PREFIX + com.fruitmachine.backend.user.enums.RoleName.ADMIN.name();
 
     private final AuthenticationManager authenticationManager;
     private final JwtService tokens;
@@ -105,12 +103,11 @@ public class AuthService {
         }
         loginAttempts.clear(emailKey);
         var user = (AuthenticatedUser) authentication.getPrincipal();
-        // Issue #200: an ADMIN account has one session. Of two logins at once the later one wins.
-        boolean single = user.getAuthorities().stream().anyMatch(a -> SINGLE_SESSION_AUTHORITY.equals(a.getAuthority()));
-        if (single) users.lockForLogin(user.getId());
+        // Issue #202: an account has one session, whatever its role. Of two logins at once the later one wins.
+        users.lockForLogin(user.getId());
         var issued = refreshTokens.startFamily(user.getId());
         sessions.loggedIn(user.getId(), issued.familyId());
-        if (single) endOtherSessions(user.getId(), issued.familyId());
+        endOtherSessions(user.getId(), issued.familyId());
         return pair(user, issued);
     }
 

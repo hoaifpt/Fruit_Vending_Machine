@@ -33,7 +33,7 @@ public class AccessTokenAuthenticator {
         if (user.getPasswordChangedAt() != null && claims.getIssueTime().toInstant().isBefore(user.getPasswordChangedAt())) {
             throw new BadCredentialsException("Access token issued before the last password change");
         }
-        // Issue #200: the session itself, read every time: a logout or a newer login of an ADMIN ends the access token at once.
+        // Issue #200: the session itself, read every time: a logout or a newer login ends the access token at once.
         UUID sessionId = JwtService.sessionId(claims);
         if (sessionId != null) {
             var ended = sessions.endReasons(sessionId);

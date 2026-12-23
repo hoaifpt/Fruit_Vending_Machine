@@ -29,15 +29,16 @@
 5. `POST /api/v1/auth/logout` `{ refreshToken }` → 204 ends the session (also for an unknown or already ended token). Its access token is
    refused at once too (issue #200).
 
-## One session per Admin account (issue #200)
+## One session per account (issues #200, #202)
 
-- The login of an account with the role ADMIN ends every other session of that account in the same transaction (reason `SIGNED_IN_ELSEWHERE`), also
-  one of the same browser. A failed login ends nothing. Staff may stay signed in at several places; kiosk keys are not affected.
+- A login (Admin or Staff) ends every other session of that account in the same transaction (reason `SIGNED_IN_ELSEWHERE`), also
+  one of the same browser. A failed login ends nothing. Work in progress goes on: a work order keeps its status and assignee. Kiosk keys are not affected.
+- Sessions open at the release are not ended by it; the next login of each account ends them.
 - The access token carries its session (`sid` = the token family). Every request reads whether the session was ended: replaced by a newer login →
   `401 SESSION_REPLACED`, ended otherwise → `401 UNAUTHORIZED`. `POST /auth/refresh` answers `401 SESSION_REPLACED` too, without `REUSE_DETECTED`.
 - Realtime connections of the ended sessions are closed with 4401, reason `SESSION_REPLACED`.
 - Tokens issued before this release have no `sid`: accepted until they expire (at most 15 minutes).
-- A script that signs in with an Admin account signs out the browser of that account: give scripts an Admin account of their own.
+- A script that signs in with an account signs out the browser of that account: give scripts an account of their own.
 
 Refresh tokens are opaque (43 characters, base64url), stored only as SHA-256 hashes (`refresh_tokens`), never logged or audited.
 Issue #155: the audit log records `LOGIN`, `LOGIN_FAILED` (existing accounts only: WRONG_PASSWORD, DISABLED, LOCKED), `LOGOUT` and

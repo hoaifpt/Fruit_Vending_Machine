@@ -32,7 +32,7 @@ server → { "type": "READY", "heartbeatSeconds": 25 }
 
 | Close code | Meaning | What the client does |
 |---|---|---|
-| 4401, reason `SESSION_REPLACED` | the same Admin account signed in elsewhere (issue #200) | do **not** refresh and do **not** reconnect: go to the login page and say why |
+| 4401, reason `SESSION_REPLACED` | the same account signed in elsewhere (issue #202) | do **not** refresh and do **not** reconnect: go to the login page and say why |
 | 4401, reason `UNAUTHENTICATED` | not authenticated, invalid or expired token, or the session was ended (locked account, password changed or reset; kiosk key revoked, unpaired or replaced). Which of these is not told | refresh the token **only if it has expired**, then connect again; otherwise go to the login page. Kiosk: see §6 |
 | 4403 | the password has to be changed first | open the change password page; do not reconnect before |
 | 4429 | too many connections (10 per user, 3 per kiosk key, 10 unauthenticated per address) | stay on polling; try again after minutes |

@@ -258,10 +258,10 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 - Mỗi thao tác một dòng, cùng transaction với thay đổi: người làm (null = hệ thống), mã thao tác, đối tượng, ảnh chụp trước / sau ngắn (không URL,
   không thông tin ngân hàng, chữ dài cắt 200 ký tự), IP. Danh sách mã: schema `AuditAction` / `AuditEntityType` trong `api.yaml`.
 
-## Admin chỉ có một phiên đăng nhập — Issue #200
+## Mỗi tài khoản chỉ có một phiên đăng nhập — Issue #200, #202
 
-- Admin đăng nhập ở nơi mới → mọi phiên cũ của tài khoản đó kết thúc ngay: request kế tiếp và refresh trả 401 `SESSION_REPLACED`, kết nối realtime đóng
-  4401 lý do `SESSION_REPLACED`. Staff vẫn đăng nhập được nhiều nơi, kiosk không ảnh hưởng.
+- Đăng nhập ở nơi mới (Admin hay Staff) → mọi phiên cũ của tài khoản đó kết thúc ngay: request kế tiếp và refresh trả 401 `SESSION_REPLACED`, kết nối realtime đóng
+  4401 lý do `SESSION_REPLACED`. Phiếu đang làm giữ nguyên, làm tiếp ở nơi mới; kiosk không ảnh hưởng.
 - Đăng xuất thì access token của phiên đó cũng bị từ chối ngay. Script đăng nhập bằng tài khoản Admin (ví dụ `scripts/payment_test_data.py`) sẽ đăng xuất
   trình duyệt đang dùng tài khoản đó: nên dùng tài khoản Admin riêng cho script.
 

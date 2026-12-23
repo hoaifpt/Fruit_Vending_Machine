@@ -105,15 +105,18 @@ class RealtimeIntegrationTest extends AbstractWebhookIntegrationTest {
 
     @Test
     void anExpiredTokenEndsTheConnectionUnlessTheClientSentANewOne() throws Exception {
-        RealtimeClient renewed = connect(staff), forgotten = connect(staff);
-        assertThat(renewed.received.getFirst()).isEqualTo(json.readTree("{\"type\":\"READY\",\"heartbeatSeconds\":25}"));
         String email = jdbc.queryForObject("SELECT email FROM users WHERE id = ?", String.class, staff.id());
+        var session = fixtures.api("POST", "/api/v1/auth/login", Map.of("email", email, "password", PASSWORD), null, 200);
+        String token = session.path("accessToken").asText();
+        RealtimeClient renewed = keep(RealtimeClient.ready(port, token)), forgotten = keep(RealtimeClient.ready(port, token));
+        assertThat(renewed.received.getFirst()).isEqualTo(json.readTree("{\"type\":\"READY\",\"heartbeatSeconds\":25}"));
         clock.advance(Duration.ofMinutes(10));
-        renewed.auth(fixtures.login(email, PASSWORD).token());
+        // The same session: signing in again would end both connections (issue #202).
+        renewed.auth(fixtures.api("POST", "/api/v1/auth/refresh", Map.of("refreshToken", session.path("refreshToken").asText()), null, 200).path("accessToken").asText());
         RealtimeClient.waitUntil(() -> renewed.received.size() == 2, Duration.ofSeconds(2), () -> "no second READY");
         clock.advance(Duration.ofMinutes(8));
         assertThat(forgotten.closeCode()).isEqualTo(4401);
-        assertThat(anonymous().auth(staff.token()).closeCode()).isEqualTo(4401);
+        assertThat(anonymous().auth(token).closeCode()).isEqualTo(4401);
         assertThat(renewed.isOpen()).isTrue();
         clock.reset();
     }
