@@ -1806,6 +1806,7 @@ paths:
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "supported": true
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "capacity": 6
                   "updatedAt": "2026-10-10T00:00:00Z"
@@ -1820,7 +1821,7 @@ paths:
       "tags":
         - "Machine Slots"
       "summary": "Replace slot configuration"
-      "description": "ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management."
+      "description": "ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock, but it cannot be lowered below the bowls physically in the column: 409 CAPACITY_BELOW_STOCK (issue #195)."
       "operationId": "updateMachineSlot"
       "parameters":
         -
@@ -1936,6 +1937,7 @@ paths:
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "supported": true
                   "lowStockThreshold": 3
                   "refillTarget": 8
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
@@ -2116,6 +2118,7 @@ paths:
                       "capacity": 6
                       "slotCode": "A"
                       "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                      "supported": true
                       "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                       "createdAt": "2026-10-10T00:00:00Z"
                       "status": "ACTIVE"
@@ -2128,7 +2131,7 @@ paths:
       "tags":
         - "Machine Slots"
       "summary": "Configure a new machine slot"
-      "description": "ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates ACTIVE slot. Accepts only slotCode (the physical column A or B, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). Code is immutable and unique per machine, so a machine has at most two slots; another machine may reuse it. Dispense commands send it as columnCode. DB UNIQUE protects concurrent creates. No fixed capacity or inventory checks."
+      "description": "ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates the next column: ACTIVE when the machine can run it (supportedColumns), else INACTIVE. Accepts only slotCode (optional, issue #195: omitted or null: the first free letter A to Z; sent: must be that letter, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). Code is immutable and unique per machine, without gaps, at most 26; another machine may reuse it. Dispense commands send it as columnCode. Concurrent creates wait for each other. No fixed capacity or inventory checks."
       "operationId": "createMachineSlot"
       "parameters":
         -
@@ -2150,7 +2153,7 @@ paths:
         "required": true
       "responses":
         "201":
-          "description": "ACTIVE slot created; Location points to the scoped slot"
+          "description": "Slot created; Location points to the scoped slot"
           "headers":
             "Cache-Control":
               "schema":
@@ -2169,6 +2172,7 @@ paths:
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "supported": true
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "updatedAt": "2026-10-10T00:00:00Z"
                   "capacity": 6
@@ -2176,7 +2180,7 @@ paths:
                   "status": "ACTIVE"
                 "timestamp": "2026-10-10T00:00:00Z"
         "409":
-          "description": "Slot code already exists in this machine or concurrent UNIQUE conflict"
+          "description": "DUPLICATE: the slot code exists in this machine; SLOT_CODE_OUT_OF_ORDER: not the next letter (params.expected); SLOT_LIMIT_REACHED: 26 columns"
           "content":
             "application/json":
               "schema":
@@ -2267,7 +2271,7 @@ paths:
       "tags":
         - "Machine Slots"
       "summary": "Change slot status"
-      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118)."
+      "description": "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118), 409 COLUMN_NOT_SUPPORTED when the machine cannot run the column (issue #195)."
       "operationId": "updateMachineSlotStatus"
       "parameters":
         -
@@ -2381,6 +2385,7 @@ paths:
                 "data":
                   "createdAt": "2026-10-10T00:00:00Z"
                   "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03"
+                  "supported": true
                   "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04"
                   "capacity": 6
                   "updatedAt": "2026-10-10T00:00:00Z"
@@ -2441,6 +2446,7 @@ paths:
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "supportedColumns": 2
                   "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
@@ -2578,6 +2584,7 @@ paths:
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "supportedColumns": 2
                   "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
@@ -2835,6 +2842,7 @@ paths:
                       "lastSeenAt": null
                       "code": "FV-HCM-001"
                       "freeHeapBytes": null
+                      "supportedColumns": 2
                       "lowStockThreshold": 3
                       "lastHeartbeatAt": null
                       "uptimeSeconds": null
@@ -2860,7 +2868,7 @@ paths:
       "tags":
         - "Machines"
       "summary": "Register machine"
-      "description": "ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. slotCapacity (issue #191, optional): the columns A and B are created together with the machine, ACTIVE and empty, both with this capacity; omitted or null: no column is created. Read them with GET /machines/{id}/slots. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
+      "description": "ADMIN only. Creates INACTIVE machine with null lastSeenAt. code (issue #195, optional): omitted or null: generated, FV-yyMMdd-XXXX; sent: stripped, uppercased, 1 to 32 of A-Z 0-9 _ -. Only code/name/location/minTemperature/maxTemperature/slotCount/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. slotCount (1 to 26, optional): that many empty columns A, B, C... are created together with the machine, each with slotCapacity (default 6). slotCapacity alone: A and B. Neither: no column. Columns beyond supportedColumns (2 until the machine reports more) are INACTIVE. Read them with GET /machines/{id}/slots. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates."
       "operationId": "createMachine"
       "requestBody":
         "content":
@@ -2869,7 +2877,7 @@ paths:
               "$ref": "#/components/schemas/CreateMachineRequest"
             "example":
               "maxTemperature": 8.0
-              "code": "FV-HCM-001"
+              "slotCount": 4
               "slotCapacity": 6
               "minTemperature": 2.0
               "name": "Fruit Machine - Campus A"
@@ -2898,6 +2906,7 @@ paths:
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "supportedColumns": 2
                   "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
@@ -3032,6 +3041,7 @@ paths:
                   "lastSeenAt": null
                   "code": "FV-HCM-001"
                   "freeHeapBytes": null
+                  "supportedColumns": 2
                   "lowStockThreshold": 3
                   "lastHeartbeatAt": null
                   "uptimeSeconds": null
@@ -17325,7 +17335,7 @@ components:
         "capacity":
           "type": "integer"
           "format": "int32"
-          "description": "Maximum physical capacity, not current stock. Positive 32-bit integer. Inventory occupancy checks are deferred to Inventory Management."
+          "description": "Maximum physical capacity, not current stock. Positive 32-bit integer. Issue #195: it cannot be lowered below the bowls in the column (409 CAPACITY_BELOW_STOCK)."
           "example": 8
           "exclusiveMinimum": 0
           "maximum": 2147483647
@@ -17378,11 +17388,9 @@ components:
           "description": "Immutable owning machine UUID."
         "slotCode":
           "type": "string"
-          "description": "Immutable physical column of the machine: A or B, unique within the machine."
-          "enum":
-            - "A"
-            - "B"
+          "description": "Immutable physical column of the machine: one letter A to Z in hardware order, unique within the machine."
           "example": "A"
+          "pattern": "[A-Z]"
         "capacity":
           "type": "integer"
           "format": "int32"
@@ -17416,6 +17424,9 @@ components:
             - "ACTIVE"
             - "INACTIVE"
             - "ERROR"
+        "supported":
+          "type": "boolean"
+          "description": "Issue #195: the machine can run the column (its position is within supportedColumns of the machine). false: it cannot be activated."
         "lowerOpen":
           "type": "boolean"
           "description": "Issue #118: the lower gate is open. While any gate of the machine is open it sells nothing, and no slot or machine can be activated."
@@ -17454,23 +17465,22 @@ components:
         - "machineId"
         - "slotCode"
         - "status"
+        - "supported"
         - "updatedAt"
         - "upperOpen"
         - "version"
     "CreateMachineSlotRequest":
       "type": "object"
       "additionalProperties": false
-      "description": "Configure a slot on an existing machine; initial status ACTIVE. A slot is one physical column of the machine, so a machine has at most two slots."
+      "description": "Add the next column to an existing machine: ACTIVE when the machine can run it, else INACTIVE. A slot is one physical column; a machine has at most 26."
       "properties":
         "slotCode":
-          "type": "string"
-          "description": "Physical column of the machine: A or B, unique within the parent machine. Stripped and uppercased using Locale.ROOT before validation. Sent to the machine as columnCode of dispense commands."
-          "enum":
-            - "A"
-            - "B"
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #195: omitted or null: the first free letter of the machine. Sent: must be that letter. Stripped and uppercased using Locale.ROOT before validation. Sent to the machine as columnCode of dispense commands."
           "example": "A"
-          "minLength": 1
-          "pattern": "[AB]"
+          "pattern": "[A-Z]"
         "capacity":
           "type": "integer"
           "format": "int32"
@@ -17481,7 +17491,6 @@ components:
           "minimum": 1
       "required":
         - "capacity"
-        - "slotCode"
     "UpdateMachineSlotStatusRequest":
       "type": "object"
       "additionalProperties": false
@@ -17699,6 +17708,13 @@ components:
           "format": "int64"
           "description": "Free controller heap in bytes from the last heartbeat; null when not reported. Read-only."
           "example": 18240
+        "supportedColumns":
+          "type": "integer"
+          "format": "int32"
+          "description": "Issue #195: how many columns the machine can run, from A: as it reported (columnCount), else 2. The columns beyond can be configured but not activated. Read-only."
+          "example": 2
+          "maximum": 26
+          "minimum": 1
         "imageUrl":
           "type":
             - "string"
@@ -17731,6 +17747,7 @@ components:
         - "minTemperature"
         - "name"
         - "status"
+        - "supportedColumns"
         - "updatedAt"
         - "version"
     "CreateMachineRequest":
@@ -17739,11 +17756,12 @@ components:
       "description": "Register machine, initial status INACTIVE and lastSeenAt null."
       "properties":
         "code":
-          "type": "string"
-          "description": "Stable unique code, stripped and uppercased with Locale.ROOT."
-          "example": "FV-HCM-001"
-          "maxLength": 64
-          "minLength": 1
+          "type":
+            - "string"
+            - "null"
+          "description": "Issue #195: omitted or null: the backend generates FV-yyMMdd-XXXX. Sent: stripped and uppercased with Locale.ROOT, then checked. Unique; it never changes afterwards (broker account and firmware use it)."
+          "example": "FV-261223-K7QF"
+          "pattern": "[A-Z0-9_-]{1,32}"
         "name":
           "type": "string"
           "description": "Nonblank machine name, stripped."
@@ -17770,18 +17788,26 @@ components:
           "maximum": 100
           "minimum": -100
           "multipleOf": 0.01
+        "slotCount":
+          "type":
+            - "integer"
+            - "null"
+          "format": "int32"
+          "description": "Issue #195: how many columns to create with the machine, named A, B, C... in order. Those the machine can run (2 until it reports more) are ACTIVE, the others INACTIVE. Omitted or null: A and B when slotCapacity is sent, else none."
+          "example": 4
+          "maximum": 26
+          "minimum": 1
         "slotCapacity":
           "type":
             - "integer"
             - "null"
           "format": "int32"
-          "description": "Issue #191: bowls per column. Present: the columns A and B are created with the machine, ACTIVE, both with this capacity. Omitted or null: no column is created. Positive 32-bit integer."
+          "description": "Issue #191: bowls per column, the same for every column created with the machine. Omitted or null: 6 when slotCount is sent. Positive 32-bit integer."
           "example": 6
           "exclusiveMinimum": 0
           "maximum": 2147483647
           "minimum": 1
       "required":
-        - "code"
         - "location"
         - "maxTemperature"
         - "minTemperature"
@@ -19513,7 +19539,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "Slot code (A or B) for slot alerts; null otherwise."
+          "description": "Slot code (A to Z) for slot alerts; null otherwise."
           "example": "A"
         "type":
           "type": "string"
@@ -20062,7 +20088,7 @@ components:
           "type":
             - "string"
             - "null"
-          "description": "A or B; null for RESET."
+          "description": "Column, A to Z; null for RESET."
         "operation":
           "type": "string"
           "enum":
@@ -25167,6 +25193,7 @@ components:
         - "BATCH_SALE_UNBLOCKED"
         - "MACHINE_MAINTENANCE_AUTO"
         - "MACHINE_ACTIVATED_AUTO"
+        - "MACHINE_COLUMNS_DEACTIVATED_AUTO"
         - "MACHINE_IMAGE_UPDATED"
         - "MACHINE_IMAGE_REMOVED"
         - "MACHINE_REPORT_TOKEN_ROTATED"
@@ -25361,7 +25388,7 @@ components:
         - "email"
     "ErrorCode":
       "type": "string"
-      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product (params.slotCode, params.products).\n- `SLOT_PLANNED_FOR_ANOTHER_PRODUCT`: The work order already plans another product for the column (params.slotCode, params.product).\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `MQTT_ACCOUNT_EXISTS`: The machine already has an account on the MQTT broker; reset its password instead (params.machineCode).\n- `MQTT_ACCOUNT_NOT_FOUND`: The machine has no account on the MQTT broker.\n- `MACHINE_CODE_NOT_USABLE`: The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode).\n- `MQTT_ACCOUNTS_UNAVAILABLE`: Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later.\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_TYPE_NOT_ALLOWED`: Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed).\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing (fieldErrors name them).\n- `CHECKLIST_INCOMPLETE`: Issue #170: required checklist items are not checked (params.items: their labels).\n- `CHECKLIST_PHOTO_REQUIRED`: Issue #170: checklist items that ask for a photo have none (params.items: their labels).\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open).\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: Deprecated (issue #168): never returned; all six controls are allowed on every task column.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_ALREADY_EXISTS`: The order already has a report: one report per order (params.reportCode).\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
+      "description": "Issue #147: stable machine code of an error or a field error. Codes are a contract: renaming one is a breaking change. Show text by code and params, never by message.\n\n- `BAD_REQUEST`: 400 with no more specific code.\n- `UNAUTHORIZED`: 401: authentication required or the access token is invalid or expired.\n- `FORBIDDEN`: 403: the caller lacks the permission.\n- `NOT_FOUND`: 404: the resource does not exist or is not visible to the caller.\n- `METHOD_NOT_ALLOWED`: 405: the HTTP method is not supported on this path.\n- `NOT_ACCEPTABLE`: 406: no acceptable response type.\n- `CONFLICT`: 409 with no more specific code, also a database foreign-key or check rule.\n- `GONE`: 410: the link was valid once and has expired.\n- `PAYLOAD_TOO_LARGE`: 413: the request body is too large.\n- `UNSUPPORTED_MEDIA_TYPE`: 415: the request content type is not supported.\n- `TOO_MANY_REQUESTS`: 429: too many requests; see Retry-After (params.retryAfterSeconds).\n- `INTERNAL_ERROR`: 500: unexpected error; details stay in the server log.\n- `PAYMENT_PROVIDER_ERROR`: 502: the payment provider is unavailable or rejected the request.\n- `STORAGE_UNAVAILABLE`: 503 with no more specific code.\n- `VALIDATION_FAILED`: Top-level code of a 400 whose fieldErrors list the wrong fields.\n- `MALFORMED_BODY`: The request body is missing or is not readable JSON.\n- `UNKNOWN_FIELD`: The body has a property the operation does not accept (params.field).\n- `REQUIRED`: Field: a value is required.\n- `TOO_LONG`: Field: longer than params.max (characters or items).\n- `TOO_SHORT`: Field: shorter than params.min (characters or items).\n- `MIN`: Field: smaller than params.min.\n- `MAX`: Field: larger than params.max.\n- `POSITIVE`: Field: must be positive (or zero where allowed).\n- `EMAIL`: Field: not a valid email address.\n- `PATTERN`: Field: does not match the expected format.\n- `DECIMAL_PLACES`: Field: too many digits (params.integer, params.fraction).\n- `INVALID_VALUE`: Field: not a valid value (params.allowed for enums).\n- `INVALID_ID`: Field: not a valid UUID.\n- `DUPLICATE`: Field: the value is already in use (e.g. sku, batchCode, email).\n- `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).\n- `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.\n- `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.\n- `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.\n- `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.\n- `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.\n- `SELF_STATUS_CHANGE`: An administrator cannot disable or lock their own account.\n- `LAST_ADMIN`: The last active administrator cannot be disabled or locked.\n- `SELF_PASSWORD_RESET`: An administrator resets other users' passwords; use change password for the own account.\n- `USER_INACTIVE`: The account is INACTIVE.\n- `MAIL_NOT_CONFIGURED`: Email is not configured on the server; use a temporary password.\n- `PASSWORD_CHANGE_REQUIRED`: The password was reset by an administrator: change it first (only change-password, me, logout and refresh work).\n- `CURRENT_PASSWORD_WRONG`: Field currentPassword: the current password is wrong.\n- `PASSWORD_MISMATCH`: Field confirmNewPassword: the two new passwords differ.\n- `PASSWORD_UNCHANGED`: Field newPassword: the new password equals the current one.\n- `PRODUCT_NOT_FOUND`: The product does not exist.\n- `PRODUCT_INACTIVE`: The product is not ACTIVE.\n- `EXPIRY_BEFORE_MANUFACTURE`: The batch expires before (or when) it was prepared.\n- `BATCH_EXPIRED`: The batch is expired (params.expiresAt) or expires within the reservation hold.\n- `BATCH_ALREADY_BLOCKED`: The batch is already off sale.\n- `BATCH_NOT_BLOCKED`: The batch is on sale; there is nothing to unblock.\n- `BATCH_SALE_BLOCKED`: The batch is off sale.\n- `BATCH_PRODUCT_MISMATCH`: The batch is of another product than the line.\n- `BATCH_NOT_LINE_BATCH`: The line is loaded from its chosen batch only.\n- `BATCH_REQUIRED`: No batch of the product can be loaded; choose one.\n- `BATCH_QUANTITY_EXCEEDED`: More bowls than the batch has left (params.remaining).\n- `EXPIRY_INVERSION`: The batch expires earlier than bowls already in the column; acknowledge to load it.\n- `MACHINE_INACTIVE`: The machine is INACTIVE.\n- `MACHINE_OFFLINE`: The machine is not online (params.machineCode for a refused order).\n- `MACHINE_NOT_ACCEPTING_ORDERS`: The machine takes no order: it is in MAINTENANCE or INACTIVE (params.reason).\n- `MACHINE_NOT_IN_MAINTENANCE`: The operation needs the machine in MAINTENANCE.\n- `MACHINE_HAS_ACTIVE_ORDERS`: A customer order is still open on the machine.\n- `MACHINE_COMMAND_IN_PROGRESS`: Another maintenance command of the machine is not finished.\n- `FIRMWARE_UNSUPPORTED`: The machine firmware is too old for the operation.\n- `THRESHOLD_ORDER`: The minimum must be below the maximum (params.min, params.max).\n- `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.\n- `SLOT_INACTIVE`: The slot is INACTIVE.\n- `SLOT_EMPTY`: The column holds no bowl.\n- `HEAD_NOT_READY`: A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all).\n- `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.\n- `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product (params.slotCode, params.products).\n- `SLOT_PLANNED_FOR_ANOTHER_PRODUCT`: The work order already plans another product for the column (params.slotCode, params.product).\n- `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).\n- `SLOT_CODE_OUT_OF_ORDER`: Columns are added in order without gaps: the next one is params.expected.\n- `SLOT_LIMIT_REACHED`: The machine has the maximum number of columns (params.max).\n- `COLUMN_NOT_SUPPORTED`: The machine cannot run the column, so it cannot be activated (params.slotCode; params.supported: how many columns it runs).\n- `CAPACITY_BELOW_STOCK`: The new capacity is below the bowls in the column (params.slotCode, params.capacity, params.physical).\n- `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.\n- `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.\n- `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).\n- `MQTT_ACCOUNT_EXISTS`: The machine already has an account on the MQTT broker; reset its password instead (params.machineCode).\n- `MQTT_ACCOUNT_NOT_FOUND`: The machine has no account on the MQTT broker.\n- `MACHINE_CODE_NOT_USABLE`: The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode).\n- `MQTT_ACCOUNTS_UNAVAILABLE`: Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later.\n- `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).\n- `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).\n- `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).\n- `MEDIA_STORAGE_UNAVAILABLE`: Media storage is unavailable; the request was rolled back. Retry later.\n- `EXCEEDS_FREE_SPACE`: Planned bowls do not fit next to the bowls that stay (params.free, params.capacity, params.staying).\n- `LINE_EXCEEDS_FREE_SPACE`: A restock line needs the space the emptying frees (params.slotCode, params.free).\n- `DUPLICATE_LINE`: The work order already plans that product for that slot.\n- `LINE_ALREADY_LOADED`: Bowls were loaded against the line.\n- `NOTHING_TO_RESTOCK`: No slot of the machine needs restocking.\n- `RESTOCK_WITHOUT_LINES`: Plan at least one restock line before starting.\n- `RESTOCK_VARIANCE_REASON_REQUIRED`: A line loaded differently from the plan needs a reason.\n- `REMOVAL_RESULT_REQUIRED`: Record the bowls taken out of the column before loading (params.taskId).\n- `CONCURRENT_UPDATE`: Someone else changed the data meanwhile; reload and try again.\n- `ASSIGNEE_INVALID`: The assignee must be an ACTIVE user holding WORK_ORDER_EXECUTE (field assigneeId).\n- `ASSIGNEE_CANNOT_OPERATE`: The assignee cannot operate the columns the work order needs.\n- `NOT_ASSIGNEE`: Only the assignee can do this.\n- `INVALID_WORK_ORDER_TRANSITION`: The work order status does not allow the action.\n- `WORK_ORDER_IN_PROGRESS`: A work order of the machine is IN_PROGRESS.\n- `WORK_ORDER_NOT_IN_PROGRESS`: The work order is not IN_PROGRESS.\n- `WORK_ORDER_NOT_FINISHED`: The work log is available once the work order is DONE or CANCELLED.\n- `WORK_ORDER_OTHER_MACHINE`: The work order belongs to another machine.\n- `WORK_ORDER_REQUIRED`: Column operations are done under an IN_PROGRESS work order of the machine.\n- `STOP_MACHINE_REQUIRED`: The work order has column tasks; the machine must stop sales.\n- `TASKS_INCOMPLETE`: Finish or skip every task first.\n- `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).\n- `TASK_DUPLICATE`: The work order already has a task of that type on that slot.\n- `TASK_TYPE_NOT_ALLOWED`: Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed).\n- `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.\n- `TASK_NOT_OPEN`: The task is not OPEN.\n- `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.\n- `TASK_TYPE_RETIRED`: Tasks of this type cannot be reopened.\n- `RESULT_REQUIRED`: Record the task result (bowls taken out) first.\n- `RESULT_NOT_NEEDED`: The task type takes no result.\n- `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.\n- `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.\n- `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.\n- `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing (fieldErrors name them).\n- `CHECKLIST_INCOMPLETE`: Issue #170: required checklist items are not checked (params.items: their labels).\n- `CHECKLIST_PHOTO_REQUIRED`: Issue #170: checklist items that ask for a photo have none (params.items: their labels).\n- `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.\n- `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.\n- `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.\n- `CHECK_OUT_PHOTO_REQUIRED`: Field photos: the check-out needs at least one photo taken at the machine.\n- `HAND_OVER_NOT_ALLOWED`: The work order cannot be handed over now.\n- `ORDER_SCOPE_RESTRICTED`: Staff lists only the orders of their work.\n- `DEFAULT_ASSIGNEE_REQUIRED`: Choose the Staff member who receives the plan's work orders.\n- `DEFAULT_ASSIGNEE_NOT_VALID`: The plan's default assignee lacks the needed permission.\n- `MAINTENANCE_PLAN_INACTIVE`: The maintenance plan is inactive.\n- `PLAN_HAS_OPEN_WORK_ORDER`: The plan's previous work order is not finished.\n- `OCCURRENCE_ALREADY_GENERATED`: The occurrence already has a work order that is not CANCELLED.\n- `STALE_VERSION`: The data was changed meanwhile; reload and try again.\n- `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.\n- `OPERATION_RETIRED`: The operation was replaced by newer ones.\n- `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open).\n- `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.\n- `COLUMN_OPEN`: Close the gates of the column first.\n- `JAM_LOWER_GATE_ONLY`: Deprecated (issue #168): never returned; all six controls are allowed on every task column.\n- `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.\n- `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.\n- `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.\n- `IDEMPOTENCY_KEY_REUSED`: The Idempotency-Key was already used for a different request.\n- `DISPENSE_IN_PROGRESS`: The order is being dispensed.\n- `REFUND_REQUIRED`: The order failed to dispense and is paid; refund it first.\n- `ALERT_ALREADY_HANDLED`: The alert is handled by another work order.\n- `ALERT_RESOLVED`: The alert is already resolved.\n- `PAYMENT_ALREADY_REFUNDED`: The payment was already refunded.\n- `PAYMENT_NOT_REFUNDABLE`: The payment cannot be refunded.\n- `REFUND_REASON_MISMATCH`: The refund reason does not match the case.\n- `REFUND_TRANSFER_REF_USED`: The bank transfer reference was already used.\n- `REPORT_ALREADY_CLOSED`: The report is already closed.\n- `REPORT_ALREADY_EXISTS`: The order already has a report: one report per order (params.reportCode).\n- `REPORT_HAS_NO_BATCH`: The report has no batch.\n- `REPORT_HAS_NO_ORDER`: The report has no order.\n- `REPORT_IS_FOLLOW_UP`: The report is a follow-up of another report.\n- `REPORT_LINK_NOT_CONFIGURED`: The public report link is not configured.\n- `REPORT_NOT_NEW`: The report is no longer NEW.\n- `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form."
       "enum":
         - "BAD_REQUEST"
         - "UNAUTHORIZED"
@@ -25435,6 +25462,10 @@ components:
         - "SLOT_HOLDS_ANOTHER_PRODUCT"
         - "SLOT_PLANNED_FOR_ANOTHER_PRODUCT"
         - "SLOT_CAPACITY_EXCEEDED"
+        - "SLOT_CODE_OUT_OF_ORDER"
+        - "SLOT_LIMIT_REACHED"
+        - "COLUMN_NOT_SUPPORTED"
+        - "CAPACITY_BELOW_STOCK"
         - "INVALID_PAIRING_CODE"
         - "PAIRING_CODE_CLOSED"
         - "KIOSK_ORDER_IN_PROGRESS"
@@ -25592,6 +25623,10 @@ components:
         - "The column still holds bowls of another product (params.slotCode, params.products)."
         - "The work order already plans another product for the column (params.slotCode, params.product)."
         - "More bowls than the slot holds (params.capacity, params.physical, params.requested)."
+        - "Columns are added in order without gaps: the next one is params.expected."
+        - "The machine has the maximum number of columns (params.max)."
+        - "The machine cannot run the column, so it cannot be activated (params.slotCode; params.supported: how many columns it runs)."
+        - "The new capacity is below the bowls in the column (params.slotCode, params.capacity, params.physical)."
         - "The kiosk pairing code is wrong or expired."
         - "The pairing code was used or revoked."
         - "The machine already has an order waiting for payment (params.orderId, params.status)."

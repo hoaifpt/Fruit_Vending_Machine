@@ -1,3 +1,12 @@
+# Chat handoff - issue #195 register a machine, 2026-12-23
+
+Branch feature/195-register-machine from origin/dev 4dd8078, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1273 tests, 0 failures, BUILD SUCCESS.
+Tests: machine codes are at most 32 characters now, and columns are created in order (A before B) in fixtures.
+Not verified: staging, a browser, a real machine that sends columnCount.
+
+---
+
 # Chat handoff - issue #193 one product per column when planning, 2026-12-23
 
 Branch feature/193-one-product-per-column from origin/dev 69e44ff, worked in place. Git delivery: see git log; no PR opened.

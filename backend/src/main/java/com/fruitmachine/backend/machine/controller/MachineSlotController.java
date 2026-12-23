@@ -65,12 +65,12 @@ public class MachineSlotController {
     @PostMapping(consumes = "application/json")
     @PreAuthorize(Permissions.HAS_MACHINE_WRITE)
     @Operation(operationId = "createMachineSlot", summary = "Configure a new machine slot",
-            description = "ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates ACTIVE slot. "
-                    + "Accepts only slotCode (the physical column A or B, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). "
-                    + "Code is immutable and unique per machine, so a machine has at most two slots; another machine may reuse it. Dispense commands send it as columnCode. DB UNIQUE protects concurrent creates. No fixed capacity or inventory checks.")
+            description = "ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates the next column: ACTIVE when the machine can run it (supportedColumns), else INACTIVE. "
+                    + "Accepts only slotCode (optional, issue #195: omitted or null: the first free letter A to Z; sent: must be that letter, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). "
+                    + "Code is immutable and unique per machine, without gaps, at most 26; another machine may reuse it. Dispense commands send it as columnCode. Concurrent creates wait for each other. No fixed capacity or inventory checks.")
     @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "ACTIVE slot created; Location points to the scoped slot"),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "Slot code already exists in this machine or concurrent UNIQUE conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "Slot created; Location points to the scoped slot"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "DUPLICATE: the slot code exists in this machine; SLOT_CODE_OUT_OF_ORDER: not the next letter (params.expected); SLOT_LIMIT_REACHED: 26 columns", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<MachineSlotResponse>> create(
             @PathVariable @Parameter(description = "Owning machine UUID.") UUID machineId,
@@ -85,7 +85,7 @@ public class MachineSlotController {
     @Operation(operationId = "updateMachineSlot", summary = "Replace slot configuration",
             description = "ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. "
                     + "slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. "
-                    + "Capacity is not stock; current occupancy validation is deferred to Inventory Management.")
+                    + "Capacity is not stock, but it cannot be lowered below the bowls physically in the column: 409 CAPACITY_BELOW_STOCK (issue #195).")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Updated slot configuration")
     public ResponseEntity<ApiResponse<MachineSlotResponse>> update(
             @PathVariable @Parameter(description = "Owning machine UUID.") UUID machineId,
@@ -99,7 +99,7 @@ public class MachineSlotController {
     @Operation(operationId = "updateMachineSlotStatus", summary = "Change slot status",
             description = "ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. "
                     + "Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. "
-                    + "Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118).")
+                    + "Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118), 409 COLUMN_NOT_SUPPORTED when the machine cannot run the column (issue #195).")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Slot with current status")
     public ResponseEntity<ApiResponse<MachineSlotResponse>> status(
             @PathVariable @Parameter(description = "Owning machine UUID.") UUID machineId,

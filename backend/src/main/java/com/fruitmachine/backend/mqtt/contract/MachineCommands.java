@@ -8,7 +8,7 @@ public final class MachineCommands {
     private MachineCommands() {
     }
 
-    /** @param columnCode slot code of the column that holds the bowl, "A" or "B" */
+    /** @param columnCode slot code of the column that holds the bowl, one letter A to Z */
     public static Map<String, Object> dispense(String machineCode, String commandId, String columnCode) {
         return Map.of(
                 MqttContract.SCHEMA_VERSION_FIELD, MqttContract.SCHEMA_VERSION,

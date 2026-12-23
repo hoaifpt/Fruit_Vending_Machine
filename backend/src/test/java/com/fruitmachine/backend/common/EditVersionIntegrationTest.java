@@ -98,7 +98,7 @@ class EditVersionIntegrationTest extends AbstractOrderIntegrationTest {
         // Heartbeats every 30 s and a system write through JPA while the Admin has the form open.
         Instant at = clock.instant().truncatedTo(ChronoUnit.MICROS);
         for (int i = 1; i <= 3; i++)
-            presence.heartbeat(machine, code, new MachinePresenceService.Heartbeat(30L * i, "1.2.3", (short) -60, 100_000L), at.plusSeconds(30L * i));
+            presence.heartbeat(machine, code, new MachinePresenceService.Heartbeat(30L * i, "1.2.3", (short) -60, 100_000L, 1 + i), at.plusSeconds(30L * i));
         transactions.executeWithoutResult(s -> machines.findById(machine).orElseThrow().setFirmwareVersion("1.2.4"));
         assertThat(fixtures.api("GET", path, null, admin.token(), 200).path("version").asLong()).isEqualTo(read);
         var saved = fixtures.api("PUT", path, machineBody("Máy sảnh", read), admin.token(), 200);

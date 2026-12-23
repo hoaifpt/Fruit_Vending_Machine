@@ -75,6 +75,7 @@ class MachineManagementIntegrationTest {
     @Autowired UserRepository users;
     @Autowired PasswordEncoder encoder;
     @MockitoSpyBean MachineRepository machines;
+    @Autowired com.fruitmachine.backend.common.time.BusinessCalendar calendar;
     @Autowired MachineService service;
     String adminToken, staffToken;
     UUID adminId;
@@ -138,7 +139,7 @@ class MachineManagementIntegrationTest {
         var data = mapper.readTree(response.getContentAsString()).path("data");
         assertThat(data.fieldNames()).toIterable().containsExactlyInAnyOrder("id", "code", "name", "location", "status",
                 "minTemperature", "maxTemperature", "lowStockThreshold", "effectiveLowStockThreshold", "connectivity", "lastSeenAt", "lastHeartbeatAt",
-                "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt", "version");
+                "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes", "supportedColumns", "imageUrl", "thumbnailUrl", "createdAt", "updatedAt", "version");
         assertThat(data.path("lastSeenAt").isNull()).isTrue();
         assertThat(data.path("connectivity").asText()).isEqualTo("NEVER_SEEN");
         for (String diagnostic : List.of("lastHeartbeatAt", "firmwareVersion", "uptimeSeconds", "wifiRssi", "freeHeapBytes"))
@@ -176,23 +177,52 @@ class MachineManagementIntegrationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"code", "name", "location", "minTemperature", "maxTemperature"})
+    @ValueSource(strings = {"name", "location", "minTemperature", "maxTemperature"})
     void requiredFieldsRejectMissingNullBlankOrOversizedValues(String field) throws Exception {
         for (boolean missing : List.of(true, false)) {
             var input = body("NEW");
             if (missing) input.remove(field); else input.putNull(field);
-            if (field.equals("code")) {
-                mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(input.toString())).andExpect(status().isBadRequest());
-            } else invalidCreateAndUpdate(input);
+            invalidCreateAndUpdate(input);
         }
-        if (List.of("code", "name", "location").contains(field)) {
-            for (String value : List.of("  ", "A".repeat(field.equals("code") ? 65 : field.equals("name") ? 201 : 501))) {
-                var input = body("NEW").put(field, value);
-                if (field.equals("code"))
-                    mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(input.toString())).andExpect(status().isBadRequest());
-                else invalidCreateAndUpdate(input);
-            }
+        if (List.of("name", "location").contains(field)) {
+            for (String value : List.of("  ", "A".repeat(field.equals("name") ? 201 : 501))) invalidCreateAndUpdate(body("NEW").put(field, value));
         }
+    }
+
+    /** Issue #195: only what the broker account and the firmware accept, named on its field. */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  ", "FV 001", "FV/001", "FV#001", "FV+001", "MÁY-01", "FV.001", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
+    void aSentCodeThatABrokerAccountCannotUseIsRejectedOnItsField(String code) throws Exception {
+        mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(body(code).toString())).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors", hasSize(1))).andExpect(jsonPath("$.fieldErrors[0].field").value("code"));
+        assertThat(machines.count()).isEqualTo(1);
+    }
+
+    @Test
+    void aCodeOf32CharactersIsAccepted() throws Exception {
+        mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(body("a_-9".repeat(8)).toString()))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.code").value("A_-9".repeat(8)));
+    }
+
+    /** Issue #195. */
+    @Test
+    void withoutACodeOneIsGeneratedAndATakenOneIsRetried() throws Exception {
+        String today = java.time.format.DateTimeFormatter.ofPattern("yyMMdd").format(calendar.today());
+        var asked = new java.util.concurrent.CopyOnWriteArrayList<String>();
+        org.mockito.Mockito.doAnswer(call -> {
+            asked.add(call.getArgument(0));
+            return asked.size() == 1;
+        }).when(machines).existsByCode(org.mockito.ArgumentMatchers.startsWith("FV-"));
+        var missing = body("X");
+        missing.remove("code");
+        for (var input : List.of(missing, body("X").putNull("code"))) {
+            var response = mvc.perform(admin(post("/api/v1/machines")).contentType("application/json").content(input.toString()))
+                    .andExpect(status().isCreated()).andReturn().getResponse();
+            String code = mapper.readTree(response.getContentAsString()).at("/data/code").asText();
+            assertThat(code).matches("FV-" + today + "-[2-9A-HJ-NP-Z]{4}").isEqualTo(asked.getLast());
+        }
+        assertThat(asked).hasSize(3).doesNotHaveDuplicates();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM machines WHERE code = ?", Long.class, asked.getFirst())).isZero();
     }
 
     @ParameterizedTest
@@ -213,7 +243,7 @@ class MachineManagementIntegrationTest {
 
     @ParameterizedTest
     // Issue #87: the removed environment range fields are unknown fields now (spelled in two parts for the repository check).
-    @ValueSource(strings = {"id", "status", "lastSeenAt", "createdAt", "updatedAt", "slotCode", "slotCapacity", "motorNumber", "GPIO", "inventory", "temperature",
+    @ValueSource(strings = {"id", "status", "lastSeenAt", "createdAt", "updatedAt", "slotCode", "slotCapacity", "slotCount", "columnCount", "supportedColumns", "motorNumber", "GPIO", "inventory", "temperature",
             "minHum" + "idity", "maxHum" + "idity"})
     void createAndConfigurationUpdateRejectReadOnlyAndUnrelatedFields(String field) throws Exception {
         invalidCreateAndUpdate(body("NEW").put(field, "forbidden"));
@@ -405,7 +435,7 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_ADMIN", "MACHINE_READ", "MACHINE_WRITE"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceValidationAlsoProtectsNonMvcCalls() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN, null)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("BAD", "Name", "Location", new BigDecimal("1.001"), BigDecimal.TEN, null, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", new BigDecimal("-100.01"), BigDecimal.TEN, null, null)))
                 .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
@@ -418,7 +448,7 @@ class MachineManagementIntegrationTest {
     @Test
     @WithMockUser(authorities = {"ROLE_STAFF", "MACHINE_READ"}, setupBefore = org.springframework.security.test.context.support.TestExecutionEvent.TEST_EXECUTION)
     void serviceWriteBoundaryRequiresAdmin() {
-        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN, 6)))
+        assertThatThrownBy(() -> service.createMachine(new CreateMachineRequest("DENIED", "Name", "Location", BigDecimal.ONE, BigDecimal.TEN, null, 6)))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.updateMachine(campus.getId(), new UpdateMachineRequest("Name", "Location", BigDecimal.ONE, BigDecimal.TEN, null, null)))
                 .isInstanceOf(AccessDeniedException.class);

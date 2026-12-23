@@ -10,7 +10,7 @@ import jakarta.validation.constraints.*;
 public record UpdateMachineSlotRequest(
         @NotNull @Positive
         @JsonDeserialize(using = SlotRequestDeserializers.Capacity.class)
-        @Schema(description = "Maximum physical capacity, not current stock. Positive 32-bit integer. Inventory occupancy checks are deferred to Inventory Management.",
+        @Schema(description = "Maximum physical capacity, not current stock. Positive 32-bit integer. Issue #195: it cannot be lowered below the bowls in the column (409 CAPACITY_BELOW_STOCK).",
                 minimum = "1", maximum = "2147483647", example = "8") Integer capacity,
         @Min(0) @JsonDeserialize(using = SlotRequestDeserializers.Capacity.class)
         @Schema(description = "Issue #110: the slot is low at this many sellable bowls or fewer, 0 to capacity. null: the machine's threshold, else the system default.",

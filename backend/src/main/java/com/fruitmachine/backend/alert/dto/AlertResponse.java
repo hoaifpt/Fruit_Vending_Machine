@@ -13,7 +13,7 @@ public record AlertResponse(
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Machine UUID.") UUID machineId,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Machine code.", example = "FV-DEV-001") String machineCode,
         @Schema(description = "Slot UUID for slot alerts (stock, expiry, dispense); null for machine alerts.", types = {"string", "null"}, format = "uuid") UUID slotId,
-        @Schema(description = "Slot code (A or B) for slot alerts; null otherwise.", types = {"string", "null"}, example = "A") String slotCode,
+        @Schema(description = "Slot code (A to Z) for slot alerts; null otherwise.", types = {"string", "null"}, example = "A") String slotCode,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Alert type.") AlertType type,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "INFO, WARNING or CRITICAL.") AlertSeverity severity,
         @Schema(description = "Error code for HARDWARE_FAULT (contract codes, REBOOT_<REASON>, MULTIPLE_BOWLS_DETECTED, UNKNOWN_FAULT) and the "

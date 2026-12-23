@@ -271,6 +271,7 @@ public class OpenApiConfig {
             machine.put("uptimeSeconds", null);
             machine.put("wifiRssi", null);
             machine.put("freeHeapBytes", null);
+            machine.put("supportedColumns", 2);
             machine.put("imageUrl", null);
             machine.put("thumbnailUrl", null);
             machine.put("createdAt", "2026-10-10T00:00:00Z");
@@ -285,7 +286,7 @@ public class OpenApiConfig {
                         fields.put("location", "Building A - Ground Floor");
                         fields.put("minTemperature", new java.math.BigDecimal("2.00"));
                         fields.put("maxTemperature", new java.math.BigDecimal("8.00"));
-                        if (id.equals("createMachine")) fields.put("code", "FV-HCM-001");
+                        if (id.equals("createMachine")) fields.put("slotCount", 4);
                         if (id.equals("createMachine")) fields.put("slotCapacity", 6);
                         if (id.equals("updateMachine")) fields.put("lowStockThreshold", 3);
                     }
@@ -493,7 +494,7 @@ public class OpenApiConfig {
             if (!List.of("/api/v1/machines/{machineId}/slots", "/api/v1/machines/{machineId}/slots/{slotId}",
                     "/api/v1/machines/{machineId}/slots/{slotId}/status").contains(name)) return;
             var slot = Map.of("id", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
-                    "machineId", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03", "slotCode", "A", "capacity", 6, "status", "ACTIVE",
+                    "machineId", "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03", "slotCode", "A", "capacity", 6, "status", "ACTIVE", "supported", true,
                     "createdAt", "2026-10-10T00:00:00Z", "updatedAt", "2026-10-10T00:00:00Z");
             path.readOperations().forEach(operation -> {
                 String id = operation.getOperationId();

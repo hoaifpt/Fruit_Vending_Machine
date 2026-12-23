@@ -59,8 +59,8 @@ class MachineSlotManagementDocumentationTest {
                     .isEqualTo(canonical(expected.at("/components/schemas/" + schema)));
         var create = actual.at("/components/schemas/CreateMachineSlotRequest");
         assertThat(create.path("additionalProperties").asBoolean(true)).isFalse();
-        assertThat(create.path("required")).hasSize(2);
-        assertThat(create.at("/properties/slotCode/enum")).containsExactly(mapper.getNodeFactory().textNode("A"), mapper.getNodeFactory().textNode("B"));
+        assertThat(create.path("required")).containsExactly(mapper.getNodeFactory().textNode("capacity"));
+        assertThat(create.at("/properties/slotCode/pattern").asText()).isEqualTo("[A-Z]");
         assertThat(create.at("/properties/capacity/type").asText()).isEqualTo("integer");
         assertThat(create.at("/properties/capacity/minimum").asInt()).isEqualTo(1);
         assertThat(create.at("/properties/capacity/maximum").asLong()).isEqualTo(Integer.MAX_VALUE);
@@ -69,7 +69,7 @@ class MachineSlotManagementDocumentationTest {
                 mapper.getNodeFactory().textNode("ACTIVE"), mapper.getNodeFactory().textNode("INACTIVE"), mapper.getNodeFactory().textNode("ERROR"));
         assertThat(actual.at("/components/schemas/MachineSlotResponse/properties").fieldNames()).toIterable()
                 .containsExactlyInAnyOrder("id", "machineId", "slotCode", "capacity", "lowStockThreshold",
-                        "effectiveLowStockThreshold", "refillTarget", "effectiveRefillTarget", "status", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt", "version");
+                        "effectiveLowStockThreshold", "refillTarget", "effectiveRefillTarget", "status", "supported", "lowerOpen", "upperOpen", "headReady", "gateOpenedAt", "createdAt", "updatedAt", "version");
         validateReferences(expected, expected);
         assertThat(body).doesNotContain(KEY, "passwordHash", "/test-only/");
     }

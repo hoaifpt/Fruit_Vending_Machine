@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fruitmachine.backend.alert.service.AlertService;
 import com.fruitmachine.backend.dispense.service.DispenseReport;
 import com.fruitmachine.backend.dispense.service.DispenseService;
+import com.fruitmachine.backend.machine.enums.SlotColumn;
 import com.fruitmachine.backend.machine.repository.MachineRepository;
 import com.fruitmachine.backend.machine.service.MachineEventRecorder;
 import com.fruitmachine.backend.machine.service.MachinePresenceService;
@@ -77,7 +78,7 @@ public class MachineMessageHandler {
             switch (channel) {
                 case MachineChannel.EVENTS -> event(machineId, envelope, now);
                 case MachineChannel.STATUS -> status(machineId, envelope, now);
-                case MachineChannel.HEARTBEAT -> presence.heartbeat(machineId, topicMachineCode, heartbeat(envelope.payload()), now);
+                case MachineChannel.HEARTBEAT -> presence.heartbeat(machineId, topicMachineCode, heartbeat(envelope.payload(), topicMachineCode), now);
                 case MachineChannel.TELEMETRY -> telemetry.record(machineId, topicMachineCode, envelope.messageId(), envelope.payload(), now);
                 default -> throw new MachineEnvelope.Invalid("unknown channel");
             }
@@ -164,7 +165,7 @@ public class MachineMessageHandler {
                 String firmware = optionalFirmware(payload);
                 Long uptime = optionalUptime(payload);
                 record(machineId, envelope, MachineEventRecorder.STATUS_ONLINE, now);
-                presence.online(machineId, envelope.machineCode(), firmware, uptime, now);
+                presence.online(machineId, envelope.machineCode(), firmware, uptime, columnCount(payload, envelope.machineCode()), now);
             }
             case OFFLINE -> {
                 record(machineId, envelope, MachineEventRecorder.STATUS_OFFLINE, now);
@@ -184,8 +185,8 @@ public class MachineMessageHandler {
         }
     }
 
-    /** Contract §5.2: state ONLINE, uptimeSeconds and firmwareVersion required; wifiRssi and freeHeap optional. */
-    static Heartbeat heartbeat(JsonNode payload) throws MachineEnvelope.Invalid {
+    /** Contract §5.2: state ONLINE, uptimeSeconds and firmwareVersion required; wifiRssi, freeHeap and columnCount optional. */
+    static Heartbeat heartbeat(JsonNode payload, String machineCode) throws MachineEnvelope.Invalid {
         if (!ONLINE.equals(payload.path(STATE_FIELD).asText(null)) || !payload.path(STATE_FIELD).isTextual())
             throw new MachineEnvelope.Invalid("heartbeat state must be ONLINE");
         Long uptime = optionalUptime(payload);
@@ -205,7 +206,18 @@ public class MachineMessageHandler {
                 throw new MachineEnvelope.Invalid("freeHeap must be a non-negative integer");
             heap = heapNode.asLong();
         }
-        return new Heartbeat(uptime, firmware, rssi, heap);
+        return new Heartbeat(uptime, firmware, rssi, heap, columnCount(payload, machineCode));
+    }
+
+    /** Issue #195: how many columns the machine can run. A wrong value is ignored, not a reason to drop the message. */
+    private static Integer columnCount(JsonNode payload, String machineCode) {
+        JsonNode node = payload.path("columnCount");
+        if (!present(node)) return null;
+        if (!node.isIntegralNumber() || !node.canConvertToInt() || node.asInt() < 1 || node.asInt() > SlotColumn.MAX) {
+            log.warn("Machine {} sent a columnCount that is not an integer from 1 to {}: ignored", machineCode, SlotColumn.MAX);
+            return null;
+        }
+        return node.asInt();
     }
 
     private static Long optionalUptime(JsonNode payload) throws MachineEnvelope.Invalid {

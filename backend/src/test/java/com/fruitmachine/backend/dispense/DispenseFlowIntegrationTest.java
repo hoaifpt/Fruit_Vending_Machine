@@ -79,6 +79,105 @@ class DispenseFlowIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(transport.sent).containsExactly(machineCode(first) + " " + commandCode(first) + " A", machineCode(second) + " " + commandCode(second) + " B");
     }
 
+    // ---- issue #195: columns the machine cannot run ----
+
+    private int reports;
+
+    private void report(UUID machine, String channel, Object columnCount) {
+        clock.advance(Duration.ofSeconds(1));
+        String code = jdbc.queryForObject("SELECT code FROM machines WHERE id=?", String.class, machine);
+        String payload = channel.equals("heartbeat") ? "{\"state\":\"ONLINE\",\"uptimeSeconds\":" + (1000 + reports) + ",\"firmwareVersion\":\"0.6.0\"" : "{\"state\":\"ONLINE\"";
+        if (columnCount != null) payload += ",\"columnCount\":" + columnCount;
+        messages.handle(code, channel, ("{\"schemaVersion\":1,\"messageId\":\"c-" + (++reports) + "\",\"machineCode\":\"" + code + "\",\"payload\":" + payload + "}}")
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private Integer columnCount(UUID machine) {
+        return jdbc.queryForObject("SELECT column_count FROM machines WHERE id=?", Integer.class, machine);
+    }
+
+    private java.util.Map<String, String> statuses(UUID machine) {
+        var out = new java.util.TreeMap<String, String>();
+        jdbc.query("SELECT slot_code, status FROM machine_slots WHERE machine_id=?", rs -> { out.put(rs.getString(1), rs.getString(2)); }, machine);
+        return out;
+    }
+
+    private long deactivations(UUID machine) {
+        return count("SELECT count(*) FROM audit_logs WHERE action='MACHINE_COLUMNS_DEACTIVATED_AUTO' AND entity_id=?", machine);
+    }
+
+    @Test
+    void aColumnTheMachineCannotRunSellsOnlyAfterTheMachineReportsItAndTheAdminActivatesIt() throws Exception {
+        UUID machine = fixtures.machine(admin.token()), product = createProduct("Column C bowl", "35000"), batch = fixtures.batch(product, 2, admin.token());
+        createSlot(machine, "A", 6);
+        createSlot(machine, "B", 6);
+        UUID c = createSlot(machine, "C", 6);
+        String status = "/api/v1/machines/" + machine + "/slots/" + c + "/status";
+        Shop shop = new Shop(machine, c, product, issueKey(machine));
+
+        var refused = fixtures.response("PATCH", status, java.util.Map.of("status", "ACTIVE"), admin.token(), 409);
+        assertThat(refused.path("code").asText()).isEqualTo("COLUMN_NOT_SUPPORTED");
+        assertThat(refused.path("params")).isEqualTo(json.readTree("{\"slotCode\":\"C\",\"supported\":2}"));
+        // Bowls in it (data the API would not create) are never offered nor reserved.
+        loadMixed(batch, c, 2);
+        assertThat(kioskData("GET", "/api/v1/kiosk/catalog", shop.key(), null, 200).path("products")).isEmpty();
+        kioskJson("POST", "/api/v1/kiosk/orders", shop.key(), orderBody(product), 409);
+
+        report(machine, "heartbeat", 4);
+        assertThat(columnCount(machine)).isEqualTo(4);
+        assertThat(statuses(machine)).as("a larger number activates nothing").containsEntry("C", "INACTIVE");
+        var activated = fixtures.api("PATCH", status, java.util.Map.of("status", "ACTIVE"), admin.token(), 200);
+        assertThat(activated.path("supported").asBoolean()).isTrue();
+        PlacedOrder order = paid(placeOrder(shop));
+        assertThat(slotCode(order)).isEqualTo("C");
+        assertThat(transport.sent).containsExactly(machineCode(order) + " " + commandCode(order) + " C");
+    }
+
+    @Test
+    void fewerColumnsStopTheOnesBeyondOnceAndAreAudited() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        report(machine, "status", 4);
+        assertThat(columnCount(machine)).isEqualTo(4);
+        for (String code : List.of("A", "B", "C", "D")) createSlot(machine, code, 6);
+        assertThat(statuses(machine).values()).containsOnly("ACTIVE");
+        long versions = count("SELECT sum(edit_version) FROM machine_slots WHERE machine_id=?", machine);
+
+        report(machine, "heartbeat", 2);
+        report(machine, "heartbeat", 2);
+        assertThat(statuses(machine)).isEqualTo(java.util.Map.of("A", "ACTIVE", "B", "ACTIVE", "C", "INACTIVE", "D", "INACTIVE"));
+        assertThat(count("SELECT sum(edit_version) FROM machine_slots WHERE machine_id=?", machine)).isEqualTo(versions);
+        assertThat(deactivations(machine)).isEqualTo(1);
+        var row = jdbc.queryForMap("SELECT user_id, old_value::text AS old, new_value::text AS new FROM audit_logs WHERE action='MACHINE_COLUMNS_DEACTIVATED_AUTO' AND entity_id=?", machine);
+        assertThat(row.get("user_id")).isNull();
+        assertThat(json.readTree((String) row.get("old")).path("supportedColumns").asInt()).isEqualTo(4);
+        assertThat(json.readTree((String) row.get("new")).path("supportedColumns").asInt()).isEqualTo(2);
+        assertThat(json.readTree((String) row.get("new")).path("slotCodes")).extracting(com.fasterxml.jackson.databind.JsonNode::asText).containsExactly("C", "D");
+
+        // The first number ever reported may be below the default of two; a column in ERROR keeps its status.
+        UUID small = fixtures.machine(admin.token());
+        createSlot(small, "A", 6);
+        createSlot(small, "B", 6);
+        report(small, "heartbeat", 1);
+        assertThat(statuses(small)).isEqualTo(java.util.Map.of("A", "ACTIVE", "B", "INACTIVE"));
+        report(small, "heartbeat", 3);
+        assertThat(statuses(small)).containsEntry("B", "INACTIVE");
+        assertThat(deactivations(small)).isEqualTo(1);
+    }
+
+    @Test
+    void aMissingOrInvalidColumnCountChangesNothingAndTheMessageStillCounts() throws Exception {
+        UUID machine = fixtures.machine(admin.token());
+        report(machine, "heartbeat", 3);
+        for (String channel : List.of("heartbeat", "status")) {
+            for (String wrong : java.util.Arrays.asList(null, "null", "0", "27", "-1", "2.5", "\"4\"", "true", "[4]", "99999999999")) {
+                var before = instant("SELECT last_seen_at FROM machines WHERE id=?", machine);
+                report(machine, channel, wrong);
+                assertThat(columnCount(machine)).as("%s %s", channel, wrong).isEqualTo(3);
+                assertThat(instant("SELECT last_seen_at FROM machines WHERE id=?", machine)).as("%s %s", channel, wrong).isAfter(before);
+            }
+        }
+    }
+
     // ---- results ----
 
     @Test

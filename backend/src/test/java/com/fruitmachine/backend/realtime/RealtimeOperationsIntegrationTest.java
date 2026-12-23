@@ -97,8 +97,8 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
     void aMachineRegisteredWithItsColumnsIsAnnouncedOnce() throws Exception {
         RealtimeClient manager = connect(admin);
         settle();
-        UUID machine = TestDataFactory.id(fixtures.api("POST", "/api/v1/machines", Map.of("code", "TEST-" + UUID.randomUUID(), "name", "Máy mới",
-                "location", "Tầng 1", "minTemperature", 2, "maxTemperature", 8, "slotCapacity", 6), admin.token(), 201));
+        UUID machine = TestDataFactory.id(fixtures.api("POST", "/api/v1/machines", Map.of("code", "TEST-" + UUID.randomUUID().toString().substring(0, 18), "name", "Máy mới",
+                "location", "Tầng 1", "minTemperature", 2, "maxTemperature", 8, "slotCount", 4, "slotCapacity", 6), admin.token(), 201));
         manager.awaitChange(MACHINE, machine);
         RealtimeClient.pause(600);
         assertThat(manager.changes(MACHINE)).isEqualTo(1);
@@ -278,11 +278,12 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
     void onlyWhatAScreenShowsDifferentlyIsAnnouncedOfAMachine() throws Exception {
         Rig rig = rig(0);
         jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", rig.machine());
+        jdbc.update("UPDATE machines SET column_count = 2 WHERE id = ?", rig.machine());
         RealtimeClient manager = connect(admin), worker = connect(staff);
         settle();
         for (int i = 0; i < 10; i++) {
             clock.advance(Duration.ofSeconds(5));
-            presence.heartbeat(rig.machine(), rig.code(), new MachinePresenceService.Heartbeat(100 + i, "0.5.0", (short) -60, 90_000L), clock.instant());
+            presence.heartbeat(rig.machine(), rig.code(), new MachinePresenceService.Heartbeat(100 + i, "0.5.0", (short) -60, 90_000L, 2), clock.instant());
             presence.touch(rig.machine(), rig.code(), clock.instant());
         }
         RealtimeClient.pause(600);
@@ -300,8 +301,17 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
         manager.awaitChange(MACHINE, rig.machine());
         settle();
         clock.advance(Duration.ofSeconds(1));
-        presence.online(rig.machine(), rig.code(), "0.5.1", 1L, clock.instant());
+        presence.online(rig.machine(), rig.code(), "0.5.1", 1L, null, clock.instant());
         manager.awaitChange(MACHINE, rig.machine());
+        settle();
+        // Issue #195: another number of columns, once.
+        for (int i = 0; i < 2; i++) {
+            clock.advance(Duration.ofSeconds(1));
+            presence.online(rig.machine(), rig.code(), "0.5.1", 2L + i, 4, clock.instant());
+        }
+        manager.awaitChange(MACHINE, rig.machine());
+        RealtimeClient.pause(600);
+        assertThat(manager.changes(MACHINE)).isEqualTo(1);
         settle();
 
         // Silence writes nothing; the health check announces it once.

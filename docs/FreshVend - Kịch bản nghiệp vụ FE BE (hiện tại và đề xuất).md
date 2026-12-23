@@ -254,7 +254,7 @@ Firmware 0.4.0 đã chạy được 2 nút: Mở/Đóng ngăn trên (`MAINTENANC
 
 #### Chi tiết lệnh firmware cho 6 nút
 
-Cả 6 lệnh dùng chung envelope (`schemaVersion` 1, `messageId`, `machineCode`), topic `vending/<mãMáy>/commands`, QoS 1, `commandId` dạng `MC-<32 hex>`, `columnCode` `A` hoặc `B`. Không lệnh nào tự đóng cổng: servo quay liên tục không biết vị trí, nên cổng đã mở thì giữ mở cho tới khi có lệnh đóng.
+Cả 6 lệnh dùng chung envelope (`schemaVersion` 1, `messageId`, `machineCode`), topic `vending/<mãMáy>/commands`, QoS 1, `commandId` dạng `MC-<32 hex>`, `columnCode` một chữ cái A–Z theo thứ tự phần cứng (firmware 0.5.0: chỉ `A` hoặc `B`). Không lệnh nào tự đóng cổng: servo quay liên tục không biết vị trí, nên cổng đã mở thì giữ mở cho tới khi có lệnh đóng.
 
 | Nút | Lệnh MQTT | Chu trình vật lý | NVS sau khi xong | Firmware 0.4.0 |
 | --- | --- | --- | --- | --- |
