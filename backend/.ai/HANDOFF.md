@@ -1,3 +1,14 @@
+# Chat handoff - gate command asks again for a lost result, 2026-12-25
+
+Branch fix/resend-accepted-gate-command from origin/dev ae98c33, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks): 1296 tests, 1 failure,
+AzuriteMediaStorageTest.privateBlobsNeedASignedUrlThatExpires; alone it passed once and failed once. Cause: the Docker clock of this PC
+steps back about 2.5 s, the test waits 1.5 s past the expiry. Not related to this change.
+The IDE rewrites target/ during a long run: run the suite in a copy of the sources.
+Not verified: staging, a real machine.
+
+---
+
 # Chat handoff - issue #202 one session per account, 2026-12-23
 
 Branch feature/202-single-session from origin/dev 741f972, worked in place. Git delivery: see git log; no PR opened.

@@ -22,6 +22,8 @@ làm nhập mình đã lấy ra, nạp vào hay giao cho khách; máy xác nhậ
   khi máy báo bước trước `COMPLETED`: `OPEN_ALL` = OPEN_LOWER rồi OPEN_UPPER, hai cửa mở tới khi `CLOSE_ALL`; `CLOSE_ALL` = CLOSE_UPPER rồi
   CLOSE_LOWER; `FEED_ONE` = OPEN_UPPER, chờ `feed-hold` 0,7 s (`MAINT_CMD_FEED_HOLD`), CLOSE_UPPER. Kho chỉ đổi khi bước cuối `COMPLETED`
   (contract MQTT 1.12.0 §3.2).
+- Mất tin trên đường: bước đang chờ, kể cả bước đầu mà máy đã `ACCEPTED`, được gửi lại cùng mã mỗi 5 s (`MAINT_CMD_RESEND`) cho tới khi máy báo
+  `COMPLETED`; máy chỉ trả lời lại kết quả đã nhớ, servo không quay thêm. Sau 90 s vẫn không có kết quả thì lệnh chuyển `NEEDS_RECONCILIATION`.
 - `reason` bỏ trống thì lấy theo công việc. `OTHER` phải có `note`. `loads` cần quyền `RESTOCK_EXECUTE`.
 - `batchId` bỏ trống: lô còn bán được, hết hạn sớm nhất và còn tô; lô đó không đủ số thì `409 BATCH_REQUIRED`.
 - Issue #168 (SENSOR-1): mỗi cột có công tắc rơi riêng, chỉ dùng để xác nhận bán. Nhiều cửa dưới có thể mở cùng lúc; số hộp khi bảo trì
