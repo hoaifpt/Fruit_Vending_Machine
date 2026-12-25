@@ -121,4 +121,23 @@ class PaymentWebhookRaceIntegrationTest extends AbstractWebhookIntegrationTest {
         assertThat(count("SELECT count(*) FROM orders WHERE machine_id IN (?,?,?) AND status='PAID'", machines.toArray())).isEqualTo(6);
         assertThat(count("SELECT count(*) FROM audit_logs a JOIN payments p ON p.id=a.entity_id JOIN orders o ON o.id=p.order_id WHERE o.machine_id IN (?,?,?)", machines.toArray())).isZero();
     }
+
+    @Test
+    void morePaymentsAtTheSameMomentThanDatabaseConnectionsAllApplyWithoutWaitingForEachOther() throws Exception {
+        int payments = 3 * jdbc.getDataSource().unwrap(com.zaxxer.hikari.HikariDataSource.class).getMaximumPoolSize();
+        List<Callable<Integer>> tasks = new java.util.ArrayList<>();
+        var references = new java.util.ArrayList<String>();
+        for (int i = 0; i < payments; i++) {
+            var order = payable();
+            String reference = referenceOf(order.orderId());
+            String body = webhookBody(reference, "TXN-BURST-" + i, orderTotal(order.orderId()), "SUCCESS");
+            references.add(reference);
+            tasks.add(() -> webhook(WEBHOOK, body, sign(body)).getResponse().getStatus());
+        }
+        long started = System.nanoTime();
+        assertThat(parallel(tasks)).containsOnly(200);
+        // Webhooks that hold one connection and wait for a second one stand still until the connection timeout (30 s).
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(20));
+        assertThat(references).allSatisfy(reference -> assertThat(paymentStatus(reference)).isEqualTo("SUCCESS"));
+    }
 }

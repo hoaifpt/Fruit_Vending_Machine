@@ -1,0 +1,62 @@
+# Isolated performance environment (issue #47): database and broker. The backend JVM is started by scripts/perfctl.py, the simulated
+# machines by scripts/machine_sim.py. Never point JMeter at shared, demo or production systems.
+# Start:  docker compose --env-file performance/env/perf.env -f performance/env/compose.perf.yaml up -d
+# Stop:   docker compose --env-file performance/env/perf.env -f performance/env/compose.perf.yaml down        (add -v to drop the perf DB)
+name: fvm-perf
+
+services:
+  postgres:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: fvm_perf
+      POSTGRES_USER: fvm_perf
+      POSTGRES_PASSWORD: ${PERF_DB_PASSWORD:?Set PERF_DB_PASSWORD in performance/env/perf.env}
+    # Perf-only monitoring: slow query log and pg_stat_statements (never part of the production configuration).
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+      - -c
+      - log_min_duration_statement=${PERF_SLOW_QUERY_MS:-200}
+      - -c
+      - max_connections=200
+    ports:
+      - "127.0.0.1:${PERF_DB_PORT:-55432}:5432"
+    volumes:
+      - perf_db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fvm_perf -d fvm_perf"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    deploy:
+      resources:
+        limits:
+          cpus: "${PERF_DB_CPUS:-2}"
+          memory: ${PERF_DB_MEMORY:-2g}
+
+  # Dispense goes Backend -> MQTT -> machine (#46). The perf broker carries dispense commands and the simulated machines' events.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    environment:
+      PERF_MQTT_BACKEND_PASSWORD: ${PERF_MQTT_BACKEND_PASSWORD:?Set PERF_MQTT_BACKEND_PASSWORD}
+      PERF_MQTT_SIM_PASSWORD: ${PERF_MQTT_SIM_PASSWORD:?Set PERF_MQTT_SIM_PASSWORD}
+    entrypoint: ["sh", "/perf/start-broker.sh"]
+    ports:
+      - "127.0.0.1:${PERF_MQTT_PORT:-51883}:1883"
+    volumes:
+      - ./mosquitto:/perf:ro
+
+  # Image storage: the backend does not start without it. No scenario reads or writes images.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.33.0
+    command: azurite-blob --blobHost 0.0.0.0 --loose --inMemoryPersistence
+    environment:
+      AZURITE_ACCOUNTS: perfstore:${PERF_STORAGE_KEY:?Set PERF_STORAGE_KEY}
+    ports:
+      - "127.0.0.1:${PERF_STORAGE_PORT:-51000}:10000"
+
+volumes:
+  perf_db:

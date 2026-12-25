@@ -150,6 +150,10 @@ class MqttTlsIntegrationTest extends AbstractCoreIntegrationTest {
     MqttMachineGateway gatewayTo(String brokerUrl, String truststore) throws Exception {
         @SuppressWarnings("unchecked")
         ObjectProvider<MachineMessageHandler> handler = mock(ObjectProvider.class);
+        return gatewayTo(brokerUrl, truststore, handler);
+    }
+
+    MqttMachineGateway gatewayTo(String brokerUrl, String truststore, ObjectProvider<MachineMessageHandler> handler) throws Exception {
         var properties = new MqttProperties(true, brokerUrl, "tls-test", "backend", BACKEND_PASSWORD, "vending", true, truststore, TRUST_PASSWORD);
         return new MqttMachineGateway(properties, handler, json);
     }
@@ -169,6 +173,40 @@ class MqttTlsIntegrationTest extends AbstractCoreIntegrationTest {
         assertThat(command.at("/payload/commandId").asText()).isEqualTo("D-7F3A91C2E4B05D18");
         assertThat(command.at("/payload/columnCode").asText()).isEqualTo("A");
         assertNoSecrets(output);
+    }
+
+    @Test
+    void aCommandIsSentWhileIncomingMessagesWaitForALockOfTheSender() throws Exception {
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var waiting = new java.util.concurrent.CountDownLatch(1);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<MachineMessageHandler> handler = mock(ObjectProvider.class);
+        // Stands for a handler that waits for the machine row, which the sender of the command holds.
+        org.mockito.Mockito.when(handler.getObject()).thenAnswer(call -> {
+            waiting.countDown();
+            release.await(60, java.util.concurrent.TimeUnit.SECONDS);
+            return mock(MachineMessageHandler.class);
+        });
+        var busy = gatewayTo(url("ssl://", 8883), TRUSTSTORE, handler);
+        try {
+            busy.start();
+            waitFor("connected", busy::isConnected);
+            byte[] heartbeat = Files.readAllBytes(Path.of("../api-contract/mqtt/examples/heartbeat.json"));
+            Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
+            while (waiting.getCount() > 0 && Instant.now().isBefore(deadline)) {
+                device.publish("vending/" + MACHINE + "/heartbeat", new MqttMessage(heartbeat));
+                Thread.sleep(50);
+            }
+            // More messages than the client keeps for a busy callback: from here on it reads nothing more from the broker.
+            for (int i = 0; i < 30; i++) device.publish("vending/" + MACHINE + "/heartbeat", new MqttMessage(heartbeat));
+            Thread.sleep(500);
+            var sent = java.util.concurrent.CompletableFuture.supplyAsync(() -> busy.sendDispense(MACHINE, "D-7F3A91C2E4B05D20", "A"));
+            assertThat(sent.get(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            waitFor("the command reaches the machine", () -> !commands.isEmpty());
+        } finally {
+            release.countDown();
+            busy.stop();
+        }
     }
 
     @Test
