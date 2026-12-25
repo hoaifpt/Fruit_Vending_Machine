@@ -180,7 +180,8 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
     /**
      * Issue #107: every column of a machine with its present bowls per product and its head (the rule of {@link #findHeadCandidates}),
      * one row per column and product. Sellable follows {@link #counts}. No row: no such machine; one row without slot: no columns.
-     * lowStockSellable is the count the LOW_STOCK alert compares (HealthCheckQueries): 0 unless the head can be sold until {@code holdDeadline}.
+     * lowStockSellable is the count the LOW_STOCK alert compares (HealthCheckQueries, issue #162): the bowls still to be sold until
+     * {@code holdDeadline}, a reserved one included, whatever the state of the head.
      */
     @Query(value = """
         with present as (
@@ -206,9 +207,8 @@ public interface InventoryItemRepository extends JpaRepository<InventoryItem, UU
                h.batch_code as "headBatchCode", h.expires_at as "headExpiresAt",
                s.low_stock_threshold as "slotThreshold", m.low_stock_threshold as "machineThreshold", s.refill_target as "refillTarget",
                (select default_low_stock_threshold from inventory_settings) as "systemThreshold",
-               (select count(*) from present x where x.slot_id = s.id and s.status = 'ACTIVE' and h.status = 'AVAILABLE' and h.expires_at > :holdDeadline
-                   and h.product_status = 'ACTIVE' and not h.sale_blocked and x.status = 'AVAILABLE' and x.product_id = h.product_id and x.expires_at > :holdDeadline
-                   and not x.sale_blocked) as "lowStockSellable"
+               (select count(*) from present x where x.slot_id = s.id and s.status = 'ACTIVE' and x.product_status = 'ACTIVE'
+                   and x.status in ('AVAILABLE', 'RESERVED') and x.expires_at > :holdDeadline and not x.sale_blocked) as "lowStockSellable"
         from machines m left join machine_slots s on s.machine_id = m.id
         left join stock k on k.slot_id = s.id left join heads h on h.slot_id = s.id
         where m.id = :machineId

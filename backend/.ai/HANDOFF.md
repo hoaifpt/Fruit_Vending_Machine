@@ -1,3 +1,13 @@
+# Chat handoff - audit rows for machines and accounts, low stock with a held bowl, 2026-12-25
+
+Branch fix/audit-and-low-stock from origin/dev 2dda676, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks), run in a copy that also held the uncommitted unit tests
+of test/report5-missing-tests: 1508 tests, 1 failure, AzuriteMediaStorageTest.privateBlobsNeedASignedUrlThatExpires (Docker clock of this PC
+steps back; not related, see the entry below).
+Frontend: labels for the 9 new audit actions. Not verified: staging.
+
+---
+
 # Chat handoff - gate command asks again for a lost result, 2026-12-25
 
 Branch fix/resend-accepted-gate-command from origin/dev ae98c33, worked in place. Git delivery: see git log; no PR opened.

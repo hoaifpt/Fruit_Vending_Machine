@@ -38,6 +38,7 @@ public class MachineSlotService {
     private final Gates gates;
     private final com.fruitmachine.backend.inventory.service.ThresholdResolver thresholds;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_MACHINE_READ)
@@ -78,6 +79,8 @@ public class MachineSlotService {
         slot.setCapacity(request.capacity());
         slot.setStatus(machine.supports(next) ? SlotStatus.ACTIVE : SlotStatus.INACTIVE);
         slots.saveAndFlush(slot);
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.MACHINE_SLOT_CREATED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, machineId, null,
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("slotCode", next).put("capacity", slot.getCapacity()).put("status", slot.getStatus().name()));
         changed(machineId);
         return response(slot);
     }
@@ -91,10 +94,13 @@ public class MachineSlotService {
         atMostCapacity("lowStockThreshold", request.lowStockThreshold(), request.capacity());
         atMostCapacity("refillTarget", request.refillTarget(), request.capacity());
         requireRoomForStock(slot, request.capacity());
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("capacity", slot.getCapacity(), request.capacity())
+                .field("lowStockThreshold", slot.getLowStockThreshold(), request.lowStockThreshold()).field("refillTarget", slot.getRefillTarget(), request.refillTarget());
         slot.setCapacity(request.capacity());
         slot.setLowStockThreshold(request.lowStockThreshold());
         slot.setRefillTarget(request.refillTarget());
         slots.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.MACHINE_SLOT_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, machineId, slot.getSlotCode());
         edited(slot);
         return response(slot);
     }
@@ -112,8 +118,10 @@ public class MachineSlotService {
                     "COLUMN_NOT_SUPPORTED: the machine runs " + machine.supportedColumns() + " column(s); " + slot.getSlotCode() + " cannot be activated");
         // Issues #91, #118: any open gate of the machine blocks activation (the columns share the bowl sensor).
         if (activate) gates.requireClosed(machineId);
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("status", slot.getStatus(), request.status());
         slot.setStatus(request.status());
         slots.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.MACHINE_SLOT_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, machineId, slot.getSlotCode());
         edited(slot);
         return response(slot);
     }

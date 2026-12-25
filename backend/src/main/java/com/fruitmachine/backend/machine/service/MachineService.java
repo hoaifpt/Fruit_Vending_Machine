@@ -134,6 +134,10 @@ public class MachineService {
         if (request.slotCount() != null || request.slotCapacity() != null)
             createColumns(machine, request.slotCount() == null ? SlotColumn.DEFAULT_SUPPORTED : request.slotCount(),
                     request.slotCapacity() == null ? DEFAULT_SLOT_CAPACITY : request.slotCapacity());
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.MACHINE_CREATED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, machine.getId(), null,
+                JsonNodeFactory.instance.objectNode().put("code", code).put("name", com.fruitmachine.backend.audit.service.AuditWriter.text(machine.getName()))
+                        .put("location", com.fruitmachine.backend.audit.service.AuditWriter.text(machine.getLocation())).put("status", machine.getStatus().name())
+                        .put("columns", slots.findCodesByMachineId(machine.getId()).size()));
         changed(machine.getId());
         return mapper.toResponse(machine);
     }
@@ -156,9 +160,13 @@ public class MachineService {
     public MachineResponse updateMachine(UUID id, @Valid UpdateMachineRequest request) {
         Machine machine = machines.findForUpdateById(id).orElseThrow(this::notFound);
         com.fruitmachine.backend.common.error.Versions.require(request.version(), machine.getEditVersion());
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("name", machine.getName(), request.name()).field("location", machine.getLocation(), request.location())
+                .field("temperatureMin", machine.getTemperatureMin(), request.minTemperature()).field("temperatureMax", machine.getTemperatureMax(), request.maxTemperature())
+                .field("lowStockThreshold", machine.getLowStockThreshold(), request.lowStockThreshold());
         applyConfiguration(machine, request.name(), request.location(), request.minTemperature(), request.maxTemperature());
         machine.setLowStockThreshold(request.lowStockThreshold());
         machines.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.MACHINE_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, id, null);
         edited(machine);
         return mapper.toResponse(machine);
     }
@@ -174,8 +182,10 @@ public class MachineService {
             throw new ConflictException("WORK_ORDER_IN_PROGRESS: a work order of this machine is IN_PROGRESS; check out of it or cancel it first");
         // Issues #91, #118: every gate must be closed before the machine sells again.
         if (request.status() == MachineStatus.ACTIVE && machine.getStatus() != MachineStatus.ACTIVE) gates.requireClosed(id);
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("status", machine.getStatus(), request.status());
         machine.setStatus(request.status());
         machines.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.MACHINE_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.MACHINE, id, null);
         edited(machine);
         return mapper.toResponse(machine);
     }

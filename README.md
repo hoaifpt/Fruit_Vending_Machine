@@ -257,6 +257,9 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
   nhận, từ chối, check-in, check-out, huỷ, gắn / gỡ cảnh báo), task theo cột, dòng nạp hàng, xác nhận / xử lý cảnh báo bằng tay.
 - Mỗi thao tác một dòng, cùng transaction với thay đổi: người làm (null = hệ thống), mã thao tác, đối tượng, ảnh chụp trước / sau ngắn (không URL,
   không thông tin ngân hàng, chữ dài cắt 200 ký tự), IP. Danh sách mã: schema `AuditAction` / `AuditEntityType` trong `api.yaml`.
+- Từ 25/12/2026 ghi thêm: đăng ký / sửa / đổi trạng thái máy (`MACHINE_CREATED`, `MACHINE_UPDATED`, `MACHINE_STATUS_CHANGED`), thêm / sửa / đổi trạng
+  thái ngăn (`MACHINE_SLOT_*`, đối tượng là máy, ngăn ở `newValue.slotCode`), tạo / sửa / khoá tài khoản (`USER_CREATED`, `USER_UPDATED`,
+  `USER_STATUS_CHANGED`; không ghi email, số điện thoại, mật khẩu, chỉ có `phoneChanged`). Sửa mà không đổi gì thì không có dòng nào.
 
 ## Mỗi tài khoản chỉ có một phiên đăng nhập — Issue #200, #202
 

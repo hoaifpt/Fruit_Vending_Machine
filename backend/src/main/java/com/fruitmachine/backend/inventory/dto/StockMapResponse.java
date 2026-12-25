@@ -16,8 +16,8 @@ public record StockMapResponse(UUID machineId, String machineCode,
             @Schema(nullable = true, description = "Issue #110: threshold set for the slot; null = inherited.") Integer lowStockThreshold,
             @Schema(description = "Issue #110: slot threshold, else the machine's, else the system default.") int effectiveLowStockThreshold,
             @Schema(nullable = true, description = "Issue #110: refill target set for the slot; null = capacity.") Integer refillTarget, int effectiveRefillTarget,
-            @Schema(description = "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls it could sell now are at most the effective threshold. "
-                    + "Unlike counts.sellable it does not depend on the machine being ACTIVE.") boolean belowThreshold,
+            @Schema(description = "Issue #110: the LOW_STOCK condition: the column is ACTIVE and the bowls still to be sold (a bowl reserved for an open order included) are at most the effective threshold. "
+                    + "Unlike counts.sellable it does not depend on the machine being ACTIVE or on the head bowl.") boolean belowThreshold,
             boolean lowerOpen, boolean upperOpen,
             @Schema(description = "Issue #118: false when the column holds bowls but none lies in the selling position: not sellable until FEED_ONE.") boolean headReady,
             StockMapCounts counts,
