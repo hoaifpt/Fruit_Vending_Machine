@@ -6,7 +6,7 @@ import { conflict, created, fixedPage, Form, MockHttpError, notFound, ok } from 
 import type { Reply } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
 import { planTemplates } from './plan-templates.ts'
-import { headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
+import { dropAllocation, headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
 import type { MockAlert, MockItem, MockStore, MockUser } from './seed.ts'
 import type { components } from '../schema'
 import { addDays, addPeriod, isDateString, vietnamDate } from '../../admin/maintenance-schedules.ts'
@@ -85,6 +85,8 @@ export interface MockPlan {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const STATUSES: readonly Status[] = ['OPEN', 'ASSIGNED', 'ACCEPTED', 'IN_PROGRESS', 'DONE', 'CANCELLED']
 const TYPES: readonly WorkOrderType[] = ['RESTOCK', 'MAINTENANCE', 'INCIDENT']
+/** Alerts whose work order is an incident by default (BE #158). */
+const INCIDENT_ALERTS: readonly string[] = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'DISPENSE_FAILED', 'HARDWARE_FAULT']
 const SOURCES: readonly Source[] = ['MANUAL', 'ALERT', 'SCHEDULE', 'CUSTOMER_REPORT']
 const PRIORITIES: readonly Priority[] = ['LOW', 'NORMAL', 'HIGH', 'URGENT']
 const PRIORITY_RANK: Record<Priority, number> = { URGENT: 0, HIGH: 1, NORMAL: 2, LOW: 3 }
@@ -348,7 +350,7 @@ export function workOrderFromAlert(ctx: HandlerContext, alert: MockAlert): Reply
   if (active) throw conflict(`ALERT_ALREADY_HANDLED: the alert is handled by work order ${active.code}`)
   const restock = alert.type === 'LOW_STOCK' || alert.type === 'PRODUCT_EXPIRED' || alert.type === 'PRODUCT_EXPIRING'
   const order = createWorkOrder(ctx.store, {
-    type: type ?? (restock ? 'RESTOCK' : 'MAINTENANCE'), source: 'ALERT', machineId: alert.machineId!, title: title ?? alert.title ?? 'Cảnh báo', description,
+    type: type ?? (restock ? 'RESTOCK' : INCIDENT_ALERTS.includes(alert.type ?? '') ? 'INCIDENT' : 'MAINTENANCE'), source: 'ALERT', machineId: alert.machineId!, title: title ?? alert.title ?? 'Cảnh báo', description,
     priority: priority ?? (alert.severity === 'CRITICAL' ? 'URGENT' : alert.severity === 'WARNING' ? 'HIGH' : 'NORMAL'),
     assigneeId: assignee?.id ?? null, dueAt: dueAt ?? null, createdById: ctx.user!.id, alertIds: [alert.id!], selfAssign,
   }, ctx.now)
@@ -1058,6 +1060,7 @@ function applyGateEffect(store: MockStore, command: MockMaintenanceCommand, now:
     for (const item of taken) {
       const before = item.status
       setItemStatus(item, 'REMOVED', now)
+      dropAllocation(store, item, now)
       item.removedAt = iso(now)
       history(store, item, 'REMOVE', now, { referenceId: command.id, performedBy: command.requestedById, reason: `${command.removed.reason} (${command.commandCode})`, statusBefore: before, statusAfter: 'REMOVED' })
     }
@@ -1151,6 +1154,7 @@ function applyEffect(store: MockStore, command: MockMaintenanceCommand, now: num
     for (const item of items) {
       const before = item.status
       setItemStatus(item, 'REMOVED', now)
+      dropAllocation(store, item, now)
       item.removedAt = iso(now)
       history(store, item, 'REMOVE', now, { referenceId: command.id, performedBy: command.requestedById, reason: `${reason} (${command.commandCode})`, statusBefore: before, statusAfter: 'REMOVED' })
     }
@@ -1353,6 +1357,7 @@ export const workOrderRoutes: Route[] = [
     form.done()
     const machine = store.machines.find(candidate => candidate.id === machineId)
     if (!machine) throw notFound('Machine not found')
+    if (machine.status === 'INACTIVE') throw conflict('MACHINE_INACTIVE: work orders need an ACTIVE or MAINTENANCE machine')
     if (Array.isArray(lines) && lines.length && !has(ctx, 'RESTOCK_PLAN')) throw new MockHttpError(403, 'Access denied')
     const draft = { id: newId(), machineId }
     const planned: MockRestockLine[] = []

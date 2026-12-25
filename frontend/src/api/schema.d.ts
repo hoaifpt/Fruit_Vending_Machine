@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * List append-only per-item inventory history
-         * @description ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; type RESERVE / RETURN: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.
+         * @description ADMIN or STAFF. Issue #136: Staff (without WORK_ORDER_READ_ALL) reads only machines of their ASSIGNED / ACCEPTED / IN_PROGRESS work orders: another machine (or its item) is 404 (not found), lists without machineId are filtered to those machines (none: empty). DB pagination page0/size20/max100, createdAt,desc with UUID tie-break; optional exact filters; issue #124: stock movements only (LOAD, SALE, EXPIRE, REMOVE, ADJUSTMENT; issue #197: also RETURN with reason JAM_CLEARED, a jammed bowl put back for sale; other returns are never listed; type RESERVE: 400). N loaded boxes produce N LOAD rows sharing referenceId. Snapshot location/actor/status/reason returned, nullable for legacy rows; each row represents one box. No history mutation endpoints.
          */
         get: operations["listInventoryTransactions"];
         put?: never;
@@ -222,7 +222,7 @@ export interface paths {
         get: operations["getMachineSlot"];
         /**
          * Replace slot configuration
-         * @description ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock; current occupancy validation is deferred to Inventory Management.
+         * @description ADMIN only. lowStockThreshold (0..capacity) and refillTarget (1..capacity) (issue #110) are part of the replacement: omitted or null clears them. Capacity must be a positive 32-bit JSON integer token; fractional numbers and numeric strings are rejected. slotCode/machineId/status/id/timestamps and unknown fields are rejected. Cross-machine access is 404. Preserves related records. Capacity is not stock, but it cannot be lowered below the bowls physically in the column: 409 CAPACITY_BELOW_STOCK (issue #195).
          */
         put: operations["updateMachineSlot"];
         post?: never;
@@ -247,7 +247,7 @@ export interface paths {
         put?: never;
         /**
          * Configure a new machine slot
-         * @description ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates ACTIVE slot. Accepts only slotCode (the physical column A or B, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). Code is immutable and unique per machine, so a machine has at most two slots; another machine may reuse it. Dispense commands send it as columnCode. DB UNIQUE protects concurrent creates. No fixed capacity or inventory checks.
+         * @description ADMIN only. Parent must exist; INACTIVE/MAINTENANCE machines may be provisioned. Creates the next column: ACTIVE when the machine can run it (supportedColumns), else INACTIVE. Accepts only slotCode (optional, issue #195: omitted or null: the first free letter A to Z; sent: must be that letter, stripped and uppercased first) and capacity (positive 32-bit JSON integer token; no string or decimal coercion). Code is immutable and unique per machine, without gaps, at most 26; another machine may reuse it. Dispense commands send it as columnCode. Concurrent creates wait for each other. No fixed capacity or inventory checks.
          */
         post: operations["createMachineSlot"];
         delete?: never;
@@ -271,7 +271,7 @@ export interface paths {
         head?: never;
         /**
          * Change slot status
-         * @description ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118).
+         * @description ADMIN only. Accepts only status string ACTIVE, INACTIVE or ERROR; numeric ordinals are rejected. Cross-machine access is 404. Same-status requests are idempotent. Does not change parent machine status, capacity, identity or related history. No automatic hardware detection or hard deletion. Activating: 409 GATES_OPEN while a gate of the machine is open (issue #118), 409 COLUMN_NOT_SUPPORTED when the machine cannot run the column (issue #195).
          */
         patch: operations["updateMachineSlotStatus"];
         trace?: never;
@@ -315,7 +315,7 @@ export interface paths {
         put?: never;
         /**
          * Register machine
-         * @description ADMIN only. Creates INACTIVE machine with stripped/uppercased unique code and null lastSeenAt. Only code/name/location/minTemperature/maxTemperature are accepted. Status/id/lastSeenAt/timestamps/slot fields are rejected. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.
+         * @description ADMIN only. Creates INACTIVE machine with null lastSeenAt. code (issue #195, optional): omitted or null: generated, FV-yyMMdd-XXXX; sent: stripped, uppercased, 1 to 32 of A-Z 0-9 _ -. Only code/name/location/minTemperature/maxTemperature/slotCount/slotCapacity are accepted. Status/id/lastSeenAt/timestamps/other slot fields are rejected. slotCount (1 to 26, optional): that many empty columns A, B, C... are created together with the machine, each with slotCapacity (default 6). slotCapacity alone: A and B. Neither: no column. Columns beyond supportedColumns (2 until the machine reports more) are INACTIVE. Read them with GET /machines/{id}/slots. Temperature bounds -100 to 100 Celsius; minimum strictly below maximum; at most two decimal places, never rounded. Database UNIQUE protects concurrent creates.
          */
         post: operations["createMachine"];
         delete?: never;
@@ -355,7 +355,7 @@ export interface paths {
         put?: never;
         /**
          * Login using email and password
-         * @description Public endpoint. Only ACTIVE accounts may login. Returns an access token (JWT, JWT_EXPIRATION_SECONDS, 900 by default) and (issue #141) a refresh token with the end of the session (refreshExpiresAt, login + JWT_REFRESH_EXPIRATION_SECONDS, 7 days by default). Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. Do not attach an expired/invalid Authorization header to this public endpoint.
+         * @description Public endpoint. Only ACTIVE accounts may login. Returns an access token (JWT, JWT_EXPIRATION_SECONDS, 900 by default) and (issue #141) a refresh token with the end of the session (refreshExpiresAt, login + JWT_REFRESH_EXPIRATION_SECONDS, 7 days by default). Send it as `Authorization: Bearer YOUR_ACCESS_TOKEN` for protected APIs. Existing users must have BCrypt password hashes. Unknown email, incorrect password, INACTIVE and LOCKED accounts return the same generic 401. Issue #200: the login of an ADMIN ends every other session of the account at once: 401 SESSION_REPLACED on their next request or refresh. Do not attach an expired/invalid Authorization header to this public endpoint.
          */
         post: operations["login"];
         delete?: never;
@@ -693,7 +693,7 @@ export interface paths {
         };
         /**
          * Get order details
-         * @description ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status).
+         * @description ADMIN or STAFF. Issue #136: Staff only for an order of a machine of their open work orders that is DISPENSE_FAILED or that they handed over by hand; otherwise 404. Items with immutable price snapshots and the physical-bowl allocations of each line (slot code, batch code and expiry, status). Allocation status, issue #197: RELEASED = the bowl went back on sale, REMOVED = it was thrown away; releasedAt is that moment.
          */
         get: operations["getOrder"];
         put?: never;
@@ -1099,7 +1099,7 @@ export interface paths {
         put?: never;
         /**
          * Send a maintenance command to one column
-         * @description MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee (issue #132) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. OPEN_LOWER, CLOSE_LOWER, OPEN_ALL, CLOSE_ALL and FEED_ONE need firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED). Opening: the gates it moves are closed, no bowl of the column is RESERVED, no other column has its lower gate open (409 GATES_OPEN: the columns share the bowl-count sensor at the chute), and an OPEN task of the work order on this slot allows it (REFILL or a restock line: OPEN_UPPER; REMOVE: OPEN_ALL, OPEN_LOWER; CLEAR_JAM: OPEN_LOWER), else 409 OPERATION_NOT_IN_TASKS. FEED_ONE: both gates closed, at least one bowl; also without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount (0 or 1) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. The sensor count is only compared (countMismatch). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.
+         * @description MAINTENANCE_COMMAND_EXECUTE (Staff or Admin): workOrderId required, the caller must be the assignee (issue #132) of that IN_PROGRESS work order of this machine (missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 WORK_ORDER_OTHER_MACHINE; not IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). The machine is in MAINTENANCE and online, without an unfinished maintenance or running dispense command. Every gate operation needs firmware 0.5.0 (409 FIRMWARE_UNSUPPORTED): issue #174, it is sent to the machine as MAINTENANCE_OPEN_/CLOSE_ LOWER / UPPER steps, one servo each (MQTT contract 1.12.0 §3.2). Opening: the gates it moves are closed, no bowl of the column is RESERVED, and the work order has an OPEN task (any type: issue #168, all six controls) or a restock line on this slot, else 409 OPERATION_NOT_IN_TASKS; OPEN_UPPER and FEED_ONE are also accepted without a task while the selling position is empty. Closing is always allowed and says what was done: CLOSE_LOWER removedCount 1 (the jammed bowl discarded) or 0 (issue #168: the jammed bowl put back for sale: AVAILABLE, its allocation RELEASED, RETURN JAM_CLEARED, the order still waits for its refund) or handedToCustomer, CLOSE_ALL removedCount, CLOSE_UPPER loads per restock line. Issue #168: the drop switch count (bowlCount) is kept for reference, never compared; countMismatch only says the stock held fewer bowls than entered. CLOSE_UPPER / CLOSE_ALL leaving both gates closed bring the stack down (headReady true); a bowl taken out with CLOSE_LOWER empties the selling position (headReady false). Same Idempotency-Key and body: 200 with the existing command; same key, other body: 409 IDEMPOTENCY_KEY_REUSED.
          */
         post: operations["createMaintenanceCommand"];
         delete?: never;
@@ -1203,7 +1203,7 @@ export interface paths {
         put?: never;
         /**
          * Create a work order
-         * @description WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past.
+         * @description WORK_ORDER_MANAGE. Source MANUAL; OPEN without assignee, ASSIGNED (assignee notified) with one, ACCEPTED by the caller with selfAssign. Machine must exist and not be INACTIVE (409 MACHINE_INACTIVE); dueAt not in the past. Restock lines follow the rules of POST /work-orders/{id}/restock-lines; an EMPTY_COLUMN task sent in tasks counts (issue #193).
          */
         post: operations["createWorkOrder"];
         delete?: never;
@@ -1287,7 +1287,7 @@ export interface paths {
         put?: never;
         /**
          * Assign or reassign
-         * @description WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified.
+         * @description WORK_ORDER_MANAGE. OPEN, ASSIGNED and ACCEPTED -> ASSIGNED (the new assignee accepts again); IN_PROGRESS keeps its status. The new and the previous assignee are notified. Issue #197: linked OPEN alerts become ACKNOWLEDGED by the caller.
          */
         post: operations["assignWorkOrder"];
         delete?: never;
@@ -1367,7 +1367,7 @@ export interface paths {
         put?: never;
         /**
          * Link an alert
-         * @description WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order.
+         * @description WORK_ORDER_MANAGE. An unresolved alert of the same machine (another machine: 400) not handled by another unfinished work order. Issue #197: an OPEN alert becomes ACKNOWLEDGED when the work order has an assignee.
          */
         post: operations["linkWorkOrderAlert"];
         delete?: never;
@@ -1467,7 +1467,7 @@ export interface paths {
         put?: never;
         /**
          * Add a restock line
-         * @description RESTOCK_PLAN. RESTOCK work order not DONE / CANCELLED. Issue #130: a column that must be emptied (expired, failed, expiring-today, off-sale or blocking head bowls) gets its EMPTY_COLUMN task (system) unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED / REMOVE_DAMAGED task on it; it may then be planned up to its capacity. Any other column only up to its free space (capacity minus the bowls in it now): 400 with fieldErrors.plannedQuantity.
+         * @description RESTOCK_PLAN. RESTOCK work order not DONE / CANCELLED. Issue #130: a column that must be emptied (expired, failed, expiring-today, off-sale or blocking head bowls) gets its EMPTY_COLUMN task (system) unless the work order has an OPEN or DONE EMPTY_COLUMN / REMOVE_EXPIRED / REMOVE_DAMAGED task on it; it may then be planned up to its capacity. Any other column only up to its free space (capacity minus the bowls in it now): 400 with fieldErrors.plannedQuantity. Issue #193: one product per column: 409 SLOT_HOLDS_ANOTHER_PRODUCT (params.slotCode, params.products) while the column holds bowls of another product and this work order has no OPEN or DONE EMPTY_COLUMN task for it (emptyColumn: true adds one; REMOVE_EXPIRED / REMOVE_DAMAGED do not count); 409 SLOT_PLANNED_FOR_ANOTHER_PRODUCT (params.slotCode, params.product) when another line of the work order plans another product for it.
          */
         post: operations["addRestockLine"];
         delete?: never;
@@ -1495,7 +1495,7 @@ export interface paths {
         head?: never;
         /**
          * Change a restock line
-         * @description RESTOCK_PLAN. Only while nothing was loaded against it (409 LINE_ALREADY_LOADED). Issue #130: a new plannedQuantity follows the rule of adding a line (the column's removal task is added when needed; else 400 fieldErrors.plannedQuantity above the free space).
+         * @description RESTOCK_PLAN. Only while nothing was loaded against it (409 LINE_ALREADY_LOADED). Issue #130: a new plannedQuantity follows the rule of adding a line (the column's removal task is added when needed; else 400 fieldErrors.plannedQuantity above the free space). Issue #193: a new productId or plannedQuantity also follows its one-product-per-column rule (409 SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT).
          */
         patch: operations["updateRestockLine"];
         trace?: never;
@@ -1799,7 +1799,7 @@ export interface paths {
         put?: never;
         /**
          * Submit a customer incident report
-         * @description Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 2 MB and 4000 x 4000 px each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation.
+         * @description Public, multipart/form-data: part `report` (application/json) and 0..3 `photos` (JPEG or PNG by content, at most 10 MB and 25 megapixels each; re-encoded without metadata). Types MACHINE_FAULT, SCREEN_FAULT and OTHER (issue #114; a type of the order form is 400 REPORT_TYPE_NOT_ALLOWED); description is required, contact optional; consent must be true; every wrong field is named in fieldErrors; unknown fields are 400. Every accepted submission gets the same 201 body, whatever the order state; a filled honeypot (website) is accepted and not stored. 5 submissions / minute / source and 60 / hour / machine, counted before validation.
          */
         post: operations["submitCustomerReport"];
         delete?: never;
@@ -1939,7 +1939,7 @@ export interface paths {
         put?: never;
         /**
          * Reject a report
-         * @description CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID ("Không đúng sự thật", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited.
+         * @description CUSTOMER_REPORT_MANAGE (ADMIN). resolution SPAM, DUPLICATE or NOT_VALID ("Không đúng sự thật", issue #164); note is required (issue #114); REJECTED is final (409 REPORT_ALREADY_CLOSED). Audited. Issue #197: its CUSTOMER_REPORT work order that nobody checked in to yet is CANCELLED with it, unless another open report or an unresolved alert is linked to it.
          */
         post: operations["rejectCustomerReport"];
         delete?: never;
@@ -2379,7 +2379,7 @@ export interface paths {
         put?: never;
         /**
          * Add a task to a work order
-         * @description WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED.
+         * @description WORK_ORDER_MANAGE. Work order not DONE or CANCELLED (409 INVALID_WORK_ORDER_TRANSITION); slot of its machine (400); issue #168: a type the work order type takes (RESTOCK: REMOVE_EXPIRED, EMPTY_COLUMN, REFILL; MAINTENANCE: GATE_SERVICE, EMPTY_COLUMN; INCIDENT: REMOVE_JAMMED, REMOVE_DAMAGED), else 400 TASK_TYPE_NOT_ALLOWED with params workOrderType, taskType, allowed and fieldErrors.type; one task per slot and type (409 TASK_DUPLICATE); an assignee without MAINTENANCE_COMMAND_EXECUTE is 400 ASSIGNEE_CANNOT_OPERATE. Added to an IN_PROGRESS work order, the assignee is notified. Issue #118: types REFILL, REMOVE (optional reasonHint) and CLEAR_JAM; issue #125: REFILL, REMOVE_EXPIRED, REMOVE_DAMAGED (reasonHint BATCH_BLOCKED: a batch taken off sale), EMPTY_COLUMN, REMOVE_JAMMED, GATE_SERVICE; REMOVE and CLEAR_JAM are 400 TASK_TYPE_RETIRED.
          */
         post: operations["addWorkOrderTask"];
         delete?: never;
@@ -2643,7 +2643,7 @@ export interface paths {
         put?: never;
         /**
          * Check out and finish the work order
-         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data (issue #124): `photos` (1 to 5 JPEG or PNG, each at most 10 MB; none: 400 CHECK_OUT_PHOTO_REQUIRED; they count toward the photos of the work order, 409 EVIDENCE_LIMIT_REACHED), `note` (required, at most 2000 characters), optional `version` (stale: 409 STALE_VERSION), `resolveLinkedAlerts` (default true; false keeps them open) and `lineVariances` (a JSON string [{lineId, reason}] for RESTOCK lines loaded differently than planned). The response carries machineStatus. 409 COLUMN_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE (checklist of a work order from a maintenance plan; fieldErrors CHECKLIST_INCOMPLETE, CHECKLIST_PHOTO_REQUIRED). Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.
+         * @description WORK_ORDER_EXECUTE, the assignee. Issue #109: IN_PROGRESS -> DONE at once. multipart/form-data (issue #124): `photos` (1 to 5 JPEG or PNG, each at most 10 MB; none: 400 CHECK_OUT_PHOTO_REQUIRED; they count toward the photos of the work order, 409 EVIDENCE_LIMIT_REACHED), `note` (required, at most 2000 characters), optional `version` (stale: 409 STALE_VERSION), `resolveLinkedAlerts` (default true; false keeps them open) and `lineVariances` (a JSON string [{lineId, reason}] for RESTOCK lines loaded differently than planned). The response carries machineStatus. 409 COLUMN_OPEN while a gate of the machine is open and / or HEAD_NOT_READY while a column has bowls but none in the selling position (issue #118; both as keys of fieldErrors), MACHINE_COMMAND_IN_PROGRESS while a maintenance command runs, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED, EVIDENCE_INCOMPLETE. Issue #170, the same for RESTOCK, MAINTENANCE and INCIDENT: an OPEN column task: 409 TASKS_INCOMPLETE with params.tasks [{taskId, slotCode, type, remaining}]; a gate open: 409 COLUMN_OPEN; an empty selling position: 409 HEAD_NOT_READY with params.slotCodes; a required checklist item unchecked or its required photo missing (any work order with checklist items, whatever its source): 409 EVIDENCE_INCOMPLETE with fieldErrors {field checklist, code CHECKLIST_INCOMPLETE or CHECKLIST_PHOTO_REQUIRED, params.items: the labels}; no checklist: no evidence check. Effects: linked alerts resolved, the machine back to ACTIVE unless another work order of it is IN_PROGRESS, RESTOCK health check, maintenance plan next due date; the creator and the managers are notified.
          */
         post: operations["checkOutWorkOrder"];
         delete?: never;
@@ -2847,7 +2847,7 @@ export interface paths {
         put?: never;
         /**
          * Enter the bowls taken out for a task (once)
-         * @description Issue #125. WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404); IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 RESULT_NOT_NEEDED). Issue #158: no inspection needed; expectedCount of REMOVE_DAMAGED (damaged bowls) = the inspection when there is one, else the sensor count of the column's CLOSE_LOWER / CLOSE_ALL under this work order, else null (no comparison). Every gate of the column closed (409 COLUMN_OPEN), no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column, for EMPTY_COLUMN and BATCH_BLOCKED also its DISPENSE_FAILED bowls and the RESERVED bowls of finished orders, taken first (issue #158; a live order's bowl never) (400 fieldErrors.count); a count other than expectedCount needs a note (400 fieldErrors.note, code REQUIRED). Effect: count bowls REMOVED (the task's own first, then from the head), the task DONE with expectedCount, reportedCount and countMismatch (sensor count of the lower-gate closes, information only); bowls left after the lower gate was the last to close: headReady false (drop one bowl).
+         * @description Issue #125. WORK_ORDER_EXECUTE, the assignee (issue #132; another caller: 403 NOT_ASSIGNEE or 404); IN_PROGRESS; task OPEN; REMOVE_EXPIRED, REMOVE_DAMAGED and EMPTY_COLUMN only (409 RESULT_NOT_NEEDED). Issue #168 (SENSOR-1): expectedCount from stock only (REMOVE_EXPIRED: expired bowls; EMPTY_COLUMN and BATCH_BLOCKED: removable bowls); damaged bowls (REMOVE_DAMAGED) are counted by the person: no comparison, note optional, the stored expectedCount is the count. Every gate of the column closed (409 COLUMN_OPEN), no command of the machine running (409 MACHINE_COMMAND_IN_PROGRESS). count at most the AVAILABLE and EXPIRED bowls of the column, for EMPTY_COLUMN and BATCH_BLOCKED also its DISPENSE_FAILED bowls and the RESERVED bowls of finished orders, taken first (issue #158; a live order's bowl never) (400 fieldErrors.count); a count other than expectedCount needs a note (400 fieldErrors.note, code REQUIRED). Effect: count bowls REMOVED (the task's own first, then from the head), the task DONE with expectedCount, reportedCount and countMismatch false; bowls left after CLOSE_LOWER was the column's last close: headReady false (open and close the upper gate). Issue #168 (FLOW-4e): task types per work order type: RESTOCK REMOVE_EXPIRED, EMPTY_COLUMN, REFILL; MAINTENANCE GATE_SERVICE, EMPTY_COLUMN; INCIDENT REMOVE_JAMMED, REMOVE_DAMAGED (else 400 TASK_TYPE_NOT_ALLOWED on adding).
          */
         post: operations["resultWorkOrderTask"];
         delete?: never;
@@ -2927,7 +2927,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a refresh token for a new access and refresh token
-         * @description Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. 401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the whole session is ended (a stolen token was replayed) and the newest token stops working too. Issue #155: a used token sent again within JWT_REFRESH_REUSE_GRACE_SECONDS (60) of its use, while the token it was exchanged for was never used (the answer was lost), gets a new pair of the same session instead; that unused token is replaced and refused afterwards (401, the session stays). 401 REFRESH_TOKEN_EXPIRED: the session ended.
+         * @description Issue #141. Public; the refresh token is the credential (send no Authorization header). Each refresh token works once: the answer carries the next one of the same session, whose end (refreshExpiresAt) does not move, so the user signs in again after 7 days. 401 INVALID_REFRESH_TOKEN: unknown token, account disabled or locked (the session is ended), or a token already used or revoked: then the whole session is ended (a stolen token was replayed) and the newest token stops working too. Issue #155: a used token sent again within JWT_REFRESH_REUSE_GRACE_SECONDS (60) of its use, while the token it was exchanged for was never used (the answer was lost), gets a new pair of the same session instead; that unused token is replaced and refused afterwards (401, the session stays). 401 REFRESH_TOKEN_EXPIRED: the session ended. 401 SESSION_REPLACED (issue #200): the same ADMIN account signed in elsewhere; go to the login page.
          */
         post: operations["refreshToken"];
         delete?: never;
@@ -2947,7 +2947,7 @@ export interface paths {
         put?: never;
         /**
          * End the login session of a refresh token
-         * @description Issue #141. Public; the refresh token is the credential. Every refresh token of its session stops working. 204 also for an unknown or already ended token. The access token keeps working until it expires (at most JWT_EXPIRATION_SECONDS); the client drops it.
+         * @description Issue #141. Public; the refresh token is the credential. Every refresh token of its session stops working. 204 also for an unknown or already ended token. Its access token is refused at once too (issue #200).
          */
         post: operations["logout"];
         delete?: never;
@@ -3050,6 +3050,54 @@ export interface paths {
          * @description Issue #160, ADMIN only (USER_WRITE). Both methods end every session of the user (refresh tokens revoked, reason PASSWORD_RESET), invalidate the user's open reset links, clear the failed-login limit of the email and write the audit action USER_PASSWORD_RESET (method only). EMAIL: a reset link valid 24 hours is emailed ("Quản trị viên đã yêu cầu đặt lại mật khẩu"); the password is unchanged until the link is used; 202 { method, expiresAt }; 409 MAIL_NOT_CONFIGURED when the server cannot send email. TEMPORARY: a 16-character password (letters and digits without look-alikes) is set and returned once in temporaryPassword (never stored in clear, never logged); the user must change it at the next login (mustChangePassword, 403 PASSWORD_CHANGE_REQUIRED elsewhere); 200. Own account: 400 SELF_PASSWORD_RESET (use change password). INACTIVE user: 409 USER_INACTIVE; a LOCKED user stays LOCKED.
          */
         post: operations["resetUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/{machineId}/mqtt-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the machine has a broker account
+         * @description MACHINE_WRITE (ADMIN). Asks the broker; accounts created on the server with add-user are listed too. exists = false when there is none.
+         */
+        get: operations["getMachineMqttAccount"];
+        put?: never;
+        /**
+         * Create the machine's broker account
+         * @description MACHINE_WRITE (ADMIN). Usable at once, without a broker restart; the account only reaches the machine's own topics. Without a body the password is generated. The password is in this response only. 409 MQTT_ACCOUNT_EXISTS (reset the password instead) or MACHINE_CODE_NOT_USABLE. Audited without the password.
+         */
+        post: operations["createMachineMqttAccount"];
+        /**
+         * Remove the machine's broker account
+         * @description MACHINE_WRITE (ADMIN). The machine is disconnected at once and cannot connect any more. 404 MQTT_ACCOUNT_NOT_FOUND. Audited.
+         */
+        delete: operations["deleteMachineMqttAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/machines/{machineId}/mqtt-account/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a new broker password
+         * @description MACHINE_WRITE (ADMIN). The old password stops working at once and the machine is disconnected: it stays OFFLINE until the new password is typed in its staff portal. Without a body the password is generated. 404 MQTT_ACCOUNT_NOT_FOUND. Audited without the password.
+         */
+        post: operations["resetMachineMqttPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3338,7 +3386,7 @@ export interface components {
         UpdateMachineSlotRequest: {
             /**
              * Format: int32
-             * @description Maximum physical capacity, not current stock. Positive 32-bit integer. Inventory occupancy checks are deferred to Inventory Management.
+             * @description Maximum physical capacity, not current stock. Positive 32-bit integer. Issue #195: it cannot be lowered below the bowls in the column (409 CAPACITY_BELOW_STOCK).
              * @example 8
              */
             capacity: number;
@@ -3379,11 +3427,10 @@ export interface components {
              */
             machineId: string;
             /**
-             * @description Immutable physical column of the machine: A or B, unique within the machine.
+             * @description Immutable physical column of the machine: one letter A to Z in hardware order, unique within the machine.
              * @example A
-             * @enum {string}
              */
-            slotCode: "A" | "B";
+            slotCode: string;
             /**
              * Format: int32
              * @description Maximum physical capacity, not inventory quantity.
@@ -3414,6 +3461,8 @@ export interface components {
              * @enum {string}
              */
             status: "ACTIVE" | "INACTIVE" | "ERROR";
+            /** @description Issue #195: the machine can run the column (its position is within supportedColumns of the machine). false: it cannot be activated. */
+            supported: boolean;
             /** @description Issue #118: the lower gate is open. While any gate of the machine is open it sells nothing, and no slot or machine can be activated. */
             lowerOpen: boolean;
             /** @description Issue #118: the upper gate is open. */
@@ -3441,14 +3490,13 @@ export interface components {
              */
             version: number;
         };
-        /** @description Configure a slot on an existing machine; initial status ACTIVE. A slot is one physical column of the machine, so a machine has at most two slots. */
+        /** @description Add the next column to an existing machine: ACTIVE when the machine can run it, else INACTIVE. A slot is one physical column; a machine has at most 26. */
         CreateMachineSlotRequest: {
             /**
-             * @description Physical column of the machine: A or B, unique within the parent machine. Stripped and uppercased using Locale.ROOT before validation. Sent to the machine as columnCode of dispense commands.
+             * @description Issue #195: omitted or null: the first free letter of the machine. Sent: must be that letter. Stripped and uppercased using Locale.ROOT before validation. Sent to the machine as columnCode of dispense commands.
              * @example A
-             * @enum {string}
              */
-            slotCode: "A" | "B";
+            slotCode?: string | null;
             /**
              * Format: int32
              * @description Maximum physical capacity, not current stock. Positive 32-bit integer.
@@ -3613,6 +3661,12 @@ export interface components {
              * @example 18240
              */
             freeHeapBytes?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #195: how many columns the machine can run, from A: as it reported (columnCount), else 2. The columns beyond can be configured but not activated. Read-only.
+             * @example 2
+             */
+            supportedColumns: number;
             /** @description Issue #80: public URL of the uploaded machine image (PUT /machines/{id}/image); null without one. */
             imageUrl?: string | null;
             /** @description Issue #80: public URL of the 400 px thumbnail of the machine image; null without one. */
@@ -3636,10 +3690,10 @@ export interface components {
         /** @description Register machine, initial status INACTIVE and lastSeenAt null. */
         CreateMachineRequest: {
             /**
-             * @description Stable unique code, stripped and uppercased with Locale.ROOT.
-             * @example FV-HCM-001
+             * @description Issue #195: omitted or null: the backend generates FV-yyMMdd-XXXX. Sent: stripped and uppercased with Locale.ROOT, then checked. Unique; it never changes afterwards (broker account and firmware use it).
+             * @example FV-261223-K7QF
              */
-            code: string;
+            code?: string | null;
             /**
              * @description Nonblank machine name, stripped.
              * @example Fruit Machine - Campus A
@@ -3660,6 +3714,18 @@ export interface components {
              * @example 8
              */
             maxTemperature: number;
+            /**
+             * Format: int32
+             * @description Issue #195: how many columns to create with the machine, named A, B, C... in order. Those the machine can run (2 until it reports more) are ACTIVE, the others INACTIVE. Omitted or null: A and B when slotCapacity is sent, else none.
+             * @example 4
+             */
+            slotCount?: number | null;
+            /**
+             * Format: int32
+             * @description Issue #191: bowls per column, the same for every column created with the machine. Omitted or null: 6 when slotCount is sent. Positive 32-bit integer.
+             * @example 6
+             */
+            slotCapacity?: number | null;
         };
         /** @description Set administrative machine status without deleting histories. */
         UpdateMachineStatusRequest: {
@@ -4030,11 +4096,11 @@ export interface components {
             status: number;
             /** @example Conflict */
             error: string;
-            /** @example JAM_LOWER_GATE_ONLY */
+            /** @example COLUMN_OPEN */
             code: components["schemas"]["ErrorCode"];
             /**
              * @description English, for logs and developers; may change. A code prefix stays in front where it was.
-             * @example JAM_LOWER_GATE_ONLY: column A1 only has a jammed-bowl task; use the lower gate
+             * @example COLUMN_OPEN: close the gates of column A1 first
              */
             message: string;
             /**
@@ -4409,7 +4475,7 @@ export interface components {
             /** Format: date-time */
             batchExpiresAt?: string;
             /** @enum {string} */
-            status?: "RESERVED" | "DISPENSED" | "RELEASED";
+            status?: "RESERVED" | "DISPENSED" | "RELEASED" | "REMOVED";
             /** Format: date-time */
             releasedAt?: string;
         };
@@ -4834,7 +4900,7 @@ export interface components {
              */
             slotId?: string | null;
             /**
-             * @description Slot code (A or B) for slot alerts; null otherwise.
+             * @description Slot code (A to Z) for slot alerts; null otherwise.
              * @example A
              */
             slotCode?: string | null;
@@ -5114,7 +5180,7 @@ export interface components {
             operation: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE";
             /**
              * Format: int32
-             * @description CLOSE_ALL: required, the bowls taken out (the head first). CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise.
+             * @description CLOSE_ALL: required, the bowls taken out (the head first). CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise. Issue #172: on a column with a jammed bowl and an OPEN REMOVE_JAMMED task, CLOSE_LOWER or CLOSE_ALL with 0 puts the bowl back for sale and 1 (reason DISPENSE_FAILED) discards it first, also when another task of the column finishes through its result (else 409 USE_TASK_RESULT).
              * @example 3
              */
             removedCount?: number | null;
@@ -5163,7 +5229,7 @@ export interface components {
             machineCode?: string;
             /** Format: uuid */
             slotId?: string | null;
-            /** @description A or B; null for RESET. */
+            /** @description Column, A to Z; null for RESET. */
             slotCode?: string | null;
             /** @enum {string} */
             operation?: "OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM";
@@ -7071,7 +7137,7 @@ export interface components {
             countMismatch?: boolean;
             /** @description Column controls the command endpoint would accept on this column right now (empty when none). */
             allowedOperations?: ("OPEN_LOWER" | "CLOSE_LOWER" | "OPEN_UPPER" | "CLOSE_UPPER" | "OPEN_ALL" | "CLOSE_ALL" | "FEED_ONE" | "RESET" | "REMOVE_ITEM")[];
-            /** @description Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, GATES_OPEN (another column has its lower gate open; one lower gate at a time: the columns share the bowl-count sensor), SLOT_HAS_RESERVED_ITEM; (INSPECTION_REQUIRED of issue #125 is no longer returned since issue #158.) */
+            /** @description Why nothing is allowed now: TASK_CLOSED, WORK_ORDER_NOT_IN_PROGRESS, MACHINE_NOT_IN_MAINTENANCE, MACHINE_OFFLINE, MACHINE_COMMAND_IN_PROGRESS, FIRMWARE_UNSUPPORTED, SLOT_HAS_RESERVED_ITEM (issue #168: GATES_OPEN and the jam-only rule are gone; the six controls whatever the task type, FEED_ONE no longer offered); (INSPECTION_REQUIRED of issue #125 is no longer returned since issue #158.) */
             blockedReason?: string | null;
             /** @description Maintenance commands done for this task, oldest first. */
             commands?: components["schemas"]["TaskCommand"][];
@@ -8014,10 +8080,10 @@ export interface components {
             freeSpace?: number;
         };
         /**
-         * @description Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).
+         * @description Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines, their broker accounts (MACHINE_MQTT_*) and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).
          * @enum {string}
          */
-        AuditAction: "PRODUCT_CREATED" | "PRODUCT_UPDATED" | "PRODUCT_STATUS_CHANGED" | "PRODUCT_IMAGE_UPDATED" | "PRODUCT_IMAGE_REMOVED" | "BATCH_CREATED" | "BATCH_SALE_BLOCKED" | "BATCH_SALE_UNBLOCKED" | "MACHINE_MAINTENANCE_AUTO" | "MACHINE_ACTIVATED_AUTO" | "MACHINE_IMAGE_UPDATED" | "MACHINE_IMAGE_REMOVED" | "MACHINE_REPORT_TOKEN_ROTATED" | "KIOSK_PAIRING_CODE_CREATED" | "KIOSK_PAIRING_CODE_CANCELLED" | "KIOSK_PAIRED" | "INVENTORY_SETTINGS_UPDATED" | "PRICING_NEAR_EXPIRY_UPDATED" | "MAINTENANCE_COMMAND_RECONCILED" | "MAINTENANCE_PLAN_CREATED" | "MAINTENANCE_PLAN_UPDATED" | "MAINTENANCE_PLAN_ACTIVATED" | "MAINTENANCE_PLAN_DEACTIVATED" | "MAINTENANCE_PLAN_CHECKLIST_UPDATED" | "MAINTENANCE_PLAN_TASKS_UPDATED" | "WORK_ORDER_CREATED" | "WORK_ORDER_UPDATED" | "WORK_ORDER_ASSIGNED" | "WORK_ORDER_UNASSIGNED" | "WORK_ORDER_ACCEPTED" | "WORK_ORDER_DECLINED" | "WORK_ORDER_CHECKED_IN" | "WORK_ORDER_CHECKED_OUT" | "WORK_ORDER_CANCELLED" | "WORK_ORDER_ALERT_LINKED" | "WORK_ORDER_ALERT_UNLINKED" | "WORK_ORDER_TASK_ADDED" | "WORK_ORDER_TASK_UPDATED" | "WORK_ORDER_TASK_DELETED" | "WORK_ORDER_TASK_DONE" | "WORK_ORDER_TASK_SKIPPED" | "WORK_ORDER_TASK_REOPENED" | "WORK_ORDER_TASK_INSPECTED" | "WORK_ORDER_TASK_RESULT" | "RESTOCK_LINE_ADDED" | "RESTOCK_LINE_UPDATED" | "RESTOCK_LINE_DELETED" | "ALERT_ACKNOWLEDGED" | "ALERT_RESOLVED" | "DISPENSE_LATE_RESULT_CONFLICT" | "DISPENSE_SUCCESS_AFTER_REFUND" | "PAYMENT_REFUNDED" | "PAYMENT_LATE" | "PAYMENT_DUPLICATE" | "PAYMENT_AMOUNT_MISMATCH" | "PAYMENT_TRANSACTION_CONFLICT" | "CUSTOMER_REPORT_REVIEWED" | "CUSTOMER_REPORT_RESOLVED" | "CUSTOMER_REPORT_REJECTED" | "CUSTOMER_REPORT_FOLLOW_UP" | "REPORT_EXPORTED" | "PASSWORD_CHANGED" | "PASSWORD_RESET" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "SESSION_REVOKED" | "USER_PASSWORD_RESET" | "ROLE_PERMISSIONS_CHANGED";
+        AuditAction: "PRODUCT_CREATED" | "PRODUCT_UPDATED" | "PRODUCT_STATUS_CHANGED" | "PRODUCT_IMAGE_UPDATED" | "PRODUCT_IMAGE_REMOVED" | "BATCH_CREATED" | "BATCH_SALE_BLOCKED" | "BATCH_SALE_UNBLOCKED" | "MACHINE_MAINTENANCE_AUTO" | "MACHINE_ACTIVATED_AUTO" | "MACHINE_COLUMNS_DEACTIVATED_AUTO" | "MACHINE_IMAGE_UPDATED" | "MACHINE_IMAGE_REMOVED" | "MACHINE_REPORT_TOKEN_ROTATED" | "KIOSK_PAIRING_CODE_CREATED" | "KIOSK_PAIRING_CODE_CANCELLED" | "KIOSK_PAIRED" | "MACHINE_MQTT_ACCOUNT_CREATED" | "MACHINE_MQTT_PASSWORD_RESET" | "MACHINE_MQTT_ACCOUNT_DELETED" | "INVENTORY_SETTINGS_UPDATED" | "PRICING_NEAR_EXPIRY_UPDATED" | "MAINTENANCE_COMMAND_RECONCILED" | "MAINTENANCE_PLAN_CREATED" | "MAINTENANCE_PLAN_UPDATED" | "MAINTENANCE_PLAN_ACTIVATED" | "MAINTENANCE_PLAN_DEACTIVATED" | "MAINTENANCE_PLAN_CHECKLIST_UPDATED" | "MAINTENANCE_PLAN_TASKS_UPDATED" | "WORK_ORDER_CREATED" | "WORK_ORDER_UPDATED" | "WORK_ORDER_ASSIGNED" | "WORK_ORDER_UNASSIGNED" | "WORK_ORDER_ACCEPTED" | "WORK_ORDER_DECLINED" | "WORK_ORDER_CHECKED_IN" | "WORK_ORDER_CHECKED_OUT" | "WORK_ORDER_CANCELLED" | "WORK_ORDER_ALERT_LINKED" | "WORK_ORDER_ALERT_UNLINKED" | "WORK_ORDER_TASK_ADDED" | "WORK_ORDER_TASK_UPDATED" | "WORK_ORDER_TASK_DELETED" | "WORK_ORDER_TASK_DONE" | "WORK_ORDER_TASK_SKIPPED" | "WORK_ORDER_TASK_REOPENED" | "WORK_ORDER_TASK_INSPECTED" | "WORK_ORDER_TASK_RESULT" | "RESTOCK_LINE_ADDED" | "RESTOCK_LINE_UPDATED" | "RESTOCK_LINE_DELETED" | "ALERT_ACKNOWLEDGED" | "ALERT_RESOLVED" | "DISPENSE_LATE_RESULT_CONFLICT" | "DISPENSE_SUCCESS_AFTER_REFUND" | "PAYMENT_REFUNDED" | "PAYMENT_LATE" | "PAYMENT_DUPLICATE" | "PAYMENT_AMOUNT_MISMATCH" | "PAYMENT_TRANSACTION_CONFLICT" | "CUSTOMER_REPORT_REVIEWED" | "CUSTOMER_REPORT_RESOLVED" | "CUSTOMER_REPORT_REJECTED" | "CUSTOMER_REPORT_FOLLOW_UP" | "REPORT_EXPORTED" | "PASSWORD_CHANGED" | "PASSWORD_RESET" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "SESSION_REVOKED" | "USER_PASSWORD_RESET" | "ROLE_PERMISSIONS_CHANGED";
         /**
          * @description Issue #137: the kind of record an audit entry is about (entityType).
          * @enum {string}
@@ -8117,6 +8183,7 @@ export interface components {
          *     - `PASSWORD_POLICY`: Field: the password breaks the policy (params.minLength, params.maxBytes).
          *     - `INVALID_CREDENTIALS`: Login failed: wrong email or password, or the account is unavailable.
          *     - `INVALID_REFRESH_TOKEN`: The refresh token is unknown, used or revoked.
+         *     - `SESSION_REPLACED`: 401: the same ADMIN account signed in elsewhere and this session was ended. Do not refresh; go to the login page.
          *     - `REFRESH_TOKEN_EXPIRED`: The session ended; sign in again.
          *     - `INVALID_RESET_TOKEN`: The password reset link is invalid, used or expired.
          *     - `TOO_MANY_ATTEMPTS`: Too many wrong current passwords; see Retry-After.
@@ -8152,13 +8219,22 @@ export interface components {
          *     - `CREDENTIAL_PREFIX_RETRY`: No free kiosk credential prefix was found; try again.
          *     - `SLOT_INACTIVE`: The slot is INACTIVE.
          *     - `SLOT_EMPTY`: The column holds no bowl.
-         *     - `HEAD_NOT_READY`: A column has bowls but none in the selling position (params name the columns).
+         *     - `HEAD_NOT_READY`: A column has bowls but none in the selling position (params.slotCodes): open then close its upper gate (or Close all).
          *     - `SLOT_HAS_RESERVED_ITEM`: A bowl of the column is reserved for an order.
-         *     - `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product.
+         *     - `SLOT_HOLDS_ANOTHER_PRODUCT`: The column still holds bowls of another product (params.slotCode, params.products).
+         *     - `SLOT_PLANNED_FOR_ANOTHER_PRODUCT`: The work order already plans another product for the column (params.slotCode, params.product).
          *     - `SLOT_CAPACITY_EXCEEDED`: More bowls than the slot holds (params.capacity, params.physical, params.requested).
+         *     - `SLOT_CODE_OUT_OF_ORDER`: Columns are added in order without gaps: the next one is params.expected.
+         *     - `SLOT_LIMIT_REACHED`: The machine has the maximum number of columns (params.max).
+         *     - `COLUMN_NOT_SUPPORTED`: The machine cannot run the column, so it cannot be activated (params.slotCode; params.supported: how many columns it runs).
+         *     - `CAPACITY_BELOW_STOCK`: The new capacity is below the bowls in the column (params.slotCode, params.capacity, params.physical).
          *     - `INVALID_PAIRING_CODE`: The kiosk pairing code is wrong or expired.
          *     - `PAIRING_CODE_CLOSED`: The pairing code was used or revoked.
          *     - `KIOSK_ORDER_IN_PROGRESS`: The machine already has an order waiting for payment (params.orderId, params.status).
+         *     - `MQTT_ACCOUNT_EXISTS`: The machine already has an account on the MQTT broker; reset its password instead (params.machineCode).
+         *     - `MQTT_ACCOUNT_NOT_FOUND`: The machine has no account on the MQTT broker.
+         *     - `MACHINE_CODE_NOT_USABLE`: The machine code cannot be a broker account: only letters, digits, - and _ (params.machineCode).
+         *     - `MQTT_ACCOUNTS_UNAVAILABLE`: Broker accounts cannot be managed right now: the broker does not answer or the feature is off. Retry later.
          *     - `IMAGE_TOO_LARGE`: The image file is too large (params.maxBytes).
          *     - `IMAGE_TOO_MANY_PIXELS`: The image has too many pixels (params.maxPixels).
          *     - `IMAGE_TYPE_UNSUPPORTED`: The file is not a supported image (params.allowed).
@@ -8185,6 +8261,7 @@ export interface components {
          *     - `TASKS_INCOMPLETE`: Finish or skip every task first.
          *     - `TASK_CONDITION_NOT_MET`: The task cannot be finished yet (e.g. gates open).
          *     - `TASK_DUPLICATE`: The work order already has a task of that type on that slot.
+         *     - `TASK_TYPE_NOT_ALLOWED`: Issue #168: the work order type does not take this column task type (params.workOrderType, taskType, allowed).
          *     - `TASK_IN_USE`: Bowls were removed or commands sent for the task; skip it instead.
          *     - `TASK_NOT_OPEN`: The task is not OPEN.
          *     - `TASK_NOT_REOPENABLE`: Only a SKIPPED task or one marked DONE by hand can be reopened.
@@ -8194,7 +8271,9 @@ export interface components {
          *     - `INSPECTION_REQUIRED`: Deprecated since issue #158 (no longer returned): damaged bowls are counted after opening.
          *     - `INSPECTION_NOT_NEEDED`: Only a REMOVE_DAMAGED task of damaged bowls is inspected.
          *     - `USE_TASK_RESULT`: The column's task is finished through its result; close the gate without counts.
-         *     - `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing.
+         *     - `EVIDENCE_INCOMPLETE`: Required photos or checklist items are missing (fieldErrors name them).
+         *     - `CHECKLIST_INCOMPLETE`: Issue #170: required checklist items are not checked (params.items: their labels).
+         *     - `CHECKLIST_PHOTO_REQUIRED`: Issue #170: checklist items that ask for a photo have none (params.items: their labels).
          *     - `EVIDENCE_LIMIT_REACHED`: The work order holds the maximum number of attachments.
          *     - `CHECK_PHOTO_KEPT`: Check-in and check-out photos stay with the work order.
          *     - `CHECK_IN_PHOTO_REQUIRED`: Field photo: the check-in needs a photo taken at the machine.
@@ -8209,10 +8288,10 @@ export interface components {
          *     - `STALE_VERSION`: The data was changed meanwhile; reload and try again.
          *     - `OPERATION_NOT_IN_TASKS`: The column has no open task or restock line in the work order for the operation.
          *     - `OPERATION_RETIRED`: The operation was replaced by newer ones.
-         *     - `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them); one lower gate at a time.
+         *     - `GATES_OPEN`: Close the open gates first (params.GATES_OPEN lists them): activating a machine or a column. Issue #168: no longer returned by maintenance commands (several lower gates may be open).
          *     - `GATE_ALREADY_OPEN`: The operation needs the gates it moves closed.
          *     - `COLUMN_OPEN`: Close the gates of the column first.
-         *     - `JAM_LOWER_GATE_ONLY`: The column only has a jammed-bowl task; use the lower gate.
+         *     - `JAM_LOWER_GATE_ONLY`: Deprecated (issue #168): never returned; all six controls are allowed on every task column.
          *     - `REMOVED_COUNT_EXCEEDS_STOCK`: More bowls than the column holds.
          *     - `EFFECT_NOT_POSSIBLE`: The command's effect can no longer be applied.
          *     - `NOT_RECONCILABLE`: Only a NEEDS_RECONCILIATION command can be reconciled.
@@ -8235,7 +8314,7 @@ export interface components {
          *     - `REPORT_TYPE_NOT_ALLOWED`: The report type is not allowed for this form.
          * @enum {string}
          */
-        ErrorCode: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "PAYMENT_PROVIDER_ERROR" | "STORAGE_UNAVAILABLE" | "VALIDATION_FAILED" | "MALFORMED_BODY" | "UNKNOWN_FIELD" | "REQUIRED" | "TOO_LONG" | "TOO_SHORT" | "MIN" | "MAX" | "POSITIVE" | "EMAIL" | "PATTERN" | "DECIMAL_PLACES" | "INVALID_VALUE" | "INVALID_ID" | "DUPLICATE" | "PASSWORD_POLICY" | "INVALID_CREDENTIALS" | "INVALID_REFRESH_TOKEN" | "REFRESH_TOKEN_EXPIRED" | "INVALID_RESET_TOKEN" | "TOO_MANY_ATTEMPTS" | "SELF_STATUS_CHANGE" | "LAST_ADMIN" | "SELF_PASSWORD_RESET" | "USER_INACTIVE" | "MAIL_NOT_CONFIGURED" | "PASSWORD_CHANGE_REQUIRED" | "CURRENT_PASSWORD_WRONG" | "PASSWORD_MISMATCH" | "PASSWORD_UNCHANGED" | "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "EXPIRY_BEFORE_MANUFACTURE" | "BATCH_EXPIRED" | "BATCH_ALREADY_BLOCKED" | "BATCH_NOT_BLOCKED" | "BATCH_SALE_BLOCKED" | "BATCH_PRODUCT_MISMATCH" | "BATCH_NOT_LINE_BATCH" | "BATCH_REQUIRED" | "BATCH_QUANTITY_EXCEEDED" | "EXPIRY_INVERSION" | "MACHINE_INACTIVE" | "MACHINE_OFFLINE" | "MACHINE_NOT_ACCEPTING_ORDERS" | "MACHINE_NOT_IN_MAINTENANCE" | "MACHINE_HAS_ACTIVE_ORDERS" | "MACHINE_COMMAND_IN_PROGRESS" | "FIRMWARE_UNSUPPORTED" | "THRESHOLD_ORDER" | "CREDENTIAL_PREFIX_RETRY" | "SLOT_INACTIVE" | "SLOT_EMPTY" | "HEAD_NOT_READY" | "SLOT_HAS_RESERVED_ITEM" | "SLOT_HOLDS_ANOTHER_PRODUCT" | "SLOT_CAPACITY_EXCEEDED" | "INVALID_PAIRING_CODE" | "PAIRING_CODE_CLOSED" | "KIOSK_ORDER_IN_PROGRESS" | "IMAGE_TOO_LARGE" | "IMAGE_TOO_MANY_PIXELS" | "IMAGE_TYPE_UNSUPPORTED" | "MEDIA_STORAGE_UNAVAILABLE" | "EXCEEDS_FREE_SPACE" | "LINE_EXCEEDS_FREE_SPACE" | "DUPLICATE_LINE" | "LINE_ALREADY_LOADED" | "NOTHING_TO_RESTOCK" | "RESTOCK_WITHOUT_LINES" | "RESTOCK_VARIANCE_REASON_REQUIRED" | "REMOVAL_RESULT_REQUIRED" | "CONCURRENT_UPDATE" | "ASSIGNEE_INVALID" | "ASSIGNEE_CANNOT_OPERATE" | "NOT_ASSIGNEE" | "INVALID_WORK_ORDER_TRANSITION" | "WORK_ORDER_IN_PROGRESS" | "WORK_ORDER_NOT_IN_PROGRESS" | "WORK_ORDER_NOT_FINISHED" | "WORK_ORDER_OTHER_MACHINE" | "WORK_ORDER_REQUIRED" | "STOP_MACHINE_REQUIRED" | "TASKS_INCOMPLETE" | "TASK_CONDITION_NOT_MET" | "TASK_DUPLICATE" | "TASK_IN_USE" | "TASK_NOT_OPEN" | "TASK_NOT_REOPENABLE" | "TASK_TYPE_RETIRED" | "RESULT_REQUIRED" | "RESULT_NOT_NEEDED" | "INSPECTION_REQUIRED" | "INSPECTION_NOT_NEEDED" | "USE_TASK_RESULT" | "EVIDENCE_INCOMPLETE" | "EVIDENCE_LIMIT_REACHED" | "CHECK_PHOTO_KEPT" | "CHECK_IN_PHOTO_REQUIRED" | "CHECK_OUT_PHOTO_REQUIRED" | "HAND_OVER_NOT_ALLOWED" | "ORDER_SCOPE_RESTRICTED" | "DEFAULT_ASSIGNEE_REQUIRED" | "DEFAULT_ASSIGNEE_NOT_VALID" | "MAINTENANCE_PLAN_INACTIVE" | "PLAN_HAS_OPEN_WORK_ORDER" | "OCCURRENCE_ALREADY_GENERATED" | "STALE_VERSION" | "OPERATION_NOT_IN_TASKS" | "OPERATION_RETIRED" | "GATES_OPEN" | "GATE_ALREADY_OPEN" | "COLUMN_OPEN" | "JAM_LOWER_GATE_ONLY" | "REMOVED_COUNT_EXCEEDS_STOCK" | "EFFECT_NOT_POSSIBLE" | "NOT_RECONCILABLE" | "IDEMPOTENCY_KEY_REUSED" | "DISPENSE_IN_PROGRESS" | "REFUND_REQUIRED" | "ALERT_ALREADY_HANDLED" | "ALERT_RESOLVED" | "PAYMENT_ALREADY_REFUNDED" | "PAYMENT_NOT_REFUNDABLE" | "REFUND_REASON_MISMATCH" | "REFUND_TRANSFER_REF_USED" | "REPORT_ALREADY_CLOSED" | "REPORT_ALREADY_EXISTS" | "REPORT_HAS_NO_BATCH" | "REPORT_HAS_NO_ORDER" | "REPORT_IS_FOLLOW_UP" | "REPORT_LINK_NOT_CONFIGURED" | "REPORT_NOT_NEW" | "REPORT_TYPE_NOT_ALLOWED";
+        ErrorCode: "BAD_REQUEST" | "UNAUTHORIZED" | "FORBIDDEN" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "NOT_ACCEPTABLE" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "TOO_MANY_REQUESTS" | "INTERNAL_ERROR" | "PAYMENT_PROVIDER_ERROR" | "STORAGE_UNAVAILABLE" | "VALIDATION_FAILED" | "MALFORMED_BODY" | "UNKNOWN_FIELD" | "REQUIRED" | "TOO_LONG" | "TOO_SHORT" | "MIN" | "MAX" | "POSITIVE" | "EMAIL" | "PATTERN" | "DECIMAL_PLACES" | "INVALID_VALUE" | "INVALID_ID" | "DUPLICATE" | "PASSWORD_POLICY" | "INVALID_CREDENTIALS" | "INVALID_REFRESH_TOKEN" | "SESSION_REPLACED" | "REFRESH_TOKEN_EXPIRED" | "INVALID_RESET_TOKEN" | "TOO_MANY_ATTEMPTS" | "SELF_STATUS_CHANGE" | "LAST_ADMIN" | "SELF_PASSWORD_RESET" | "USER_INACTIVE" | "MAIL_NOT_CONFIGURED" | "PASSWORD_CHANGE_REQUIRED" | "CURRENT_PASSWORD_WRONG" | "PASSWORD_MISMATCH" | "PASSWORD_UNCHANGED" | "PRODUCT_NOT_FOUND" | "PRODUCT_INACTIVE" | "EXPIRY_BEFORE_MANUFACTURE" | "BATCH_EXPIRED" | "BATCH_ALREADY_BLOCKED" | "BATCH_NOT_BLOCKED" | "BATCH_SALE_BLOCKED" | "BATCH_PRODUCT_MISMATCH" | "BATCH_NOT_LINE_BATCH" | "BATCH_REQUIRED" | "BATCH_QUANTITY_EXCEEDED" | "EXPIRY_INVERSION" | "MACHINE_INACTIVE" | "MACHINE_OFFLINE" | "MACHINE_NOT_ACCEPTING_ORDERS" | "MACHINE_NOT_IN_MAINTENANCE" | "MACHINE_HAS_ACTIVE_ORDERS" | "MACHINE_COMMAND_IN_PROGRESS" | "FIRMWARE_UNSUPPORTED" | "THRESHOLD_ORDER" | "CREDENTIAL_PREFIX_RETRY" | "SLOT_INACTIVE" | "SLOT_EMPTY" | "HEAD_NOT_READY" | "SLOT_HAS_RESERVED_ITEM" | "SLOT_HOLDS_ANOTHER_PRODUCT" | "SLOT_PLANNED_FOR_ANOTHER_PRODUCT" | "SLOT_CAPACITY_EXCEEDED" | "SLOT_CODE_OUT_OF_ORDER" | "SLOT_LIMIT_REACHED" | "COLUMN_NOT_SUPPORTED" | "CAPACITY_BELOW_STOCK" | "INVALID_PAIRING_CODE" | "PAIRING_CODE_CLOSED" | "KIOSK_ORDER_IN_PROGRESS" | "MQTT_ACCOUNT_EXISTS" | "MQTT_ACCOUNT_NOT_FOUND" | "MACHINE_CODE_NOT_USABLE" | "MQTT_ACCOUNTS_UNAVAILABLE" | "IMAGE_TOO_LARGE" | "IMAGE_TOO_MANY_PIXELS" | "IMAGE_TYPE_UNSUPPORTED" | "MEDIA_STORAGE_UNAVAILABLE" | "EXCEEDS_FREE_SPACE" | "LINE_EXCEEDS_FREE_SPACE" | "DUPLICATE_LINE" | "LINE_ALREADY_LOADED" | "NOTHING_TO_RESTOCK" | "RESTOCK_WITHOUT_LINES" | "RESTOCK_VARIANCE_REASON_REQUIRED" | "REMOVAL_RESULT_REQUIRED" | "CONCURRENT_UPDATE" | "ASSIGNEE_INVALID" | "ASSIGNEE_CANNOT_OPERATE" | "NOT_ASSIGNEE" | "INVALID_WORK_ORDER_TRANSITION" | "WORK_ORDER_IN_PROGRESS" | "WORK_ORDER_NOT_IN_PROGRESS" | "WORK_ORDER_NOT_FINISHED" | "WORK_ORDER_OTHER_MACHINE" | "WORK_ORDER_REQUIRED" | "STOP_MACHINE_REQUIRED" | "TASKS_INCOMPLETE" | "TASK_CONDITION_NOT_MET" | "TASK_DUPLICATE" | "TASK_TYPE_NOT_ALLOWED" | "TASK_IN_USE" | "TASK_NOT_OPEN" | "TASK_NOT_REOPENABLE" | "TASK_TYPE_RETIRED" | "RESULT_REQUIRED" | "RESULT_NOT_NEEDED" | "INSPECTION_REQUIRED" | "INSPECTION_NOT_NEEDED" | "USE_TASK_RESULT" | "EVIDENCE_INCOMPLETE" | "CHECKLIST_INCOMPLETE" | "CHECKLIST_PHOTO_REQUIRED" | "EVIDENCE_LIMIT_REACHED" | "CHECK_PHOTO_KEPT" | "CHECK_IN_PHOTO_REQUIRED" | "CHECK_OUT_PHOTO_REQUIRED" | "HAND_OVER_NOT_ALLOWED" | "ORDER_SCOPE_RESTRICTED" | "DEFAULT_ASSIGNEE_REQUIRED" | "DEFAULT_ASSIGNEE_NOT_VALID" | "MAINTENANCE_PLAN_INACTIVE" | "PLAN_HAS_OPEN_WORK_ORDER" | "OCCURRENCE_ALREADY_GENERATED" | "STALE_VERSION" | "OPERATION_NOT_IN_TASKS" | "OPERATION_RETIRED" | "GATES_OPEN" | "GATE_ALREADY_OPEN" | "COLUMN_OPEN" | "JAM_LOWER_GATE_ONLY" | "REMOVED_COUNT_EXCEEDS_STOCK" | "EFFECT_NOT_POSSIBLE" | "NOT_RECONCILABLE" | "IDEMPOTENCY_KEY_REUSED" | "DISPENSE_IN_PROGRESS" | "REFUND_REQUIRED" | "ALERT_ALREADY_HANDLED" | "ALERT_RESOLVED" | "PAYMENT_ALREADY_REFUNDED" | "PAYMENT_NOT_REFUNDABLE" | "REFUND_REASON_MISMATCH" | "REFUND_TRANSFER_REF_USED" | "REPORT_ALREADY_CLOSED" | "REPORT_ALREADY_EXISTS" | "REPORT_HAS_NO_BATCH" | "REPORT_HAS_NO_ORDER" | "REPORT_IS_FOLLOW_UP" | "REPORT_LINK_NOT_CONFIGURED" | "REPORT_NOT_NEW" | "REPORT_TYPE_NOT_ALLOWED";
         /** @description Issue #147: one wrong request field. `code` is stable (see ErrorCode); `message` is English for logs. */
         FieldErrorItem: {
             /**
@@ -8291,6 +8370,55 @@ export interface components {
             timestamp?: string;
             message?: string;
             data?: components["schemas"]["AdminPasswordResetResponse"];
+        };
+        /** @description Optional body: without a password the server generates one (recommended). */
+        MqttAccountPasswordRequest: {
+            /**
+             * @description The password to set: 1..64 visible ASCII characters without spaces. Omit it or send null to get a generated one (12 characters).
+             * @example k7m2xq9tfw4a
+             */
+            password?: string | null;
+        };
+        ApiResponseMqttAccountSecretResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["MqttAccountSecretResponse"];
+        };
+        /** @description What to type in the machine's staff portal. The password is shown this once: the backend does not store it. */
+        MqttAccountSecretResponse: {
+            /** Format: uuid */
+            machineId: string;
+            /**
+             * @description Broker username = machine code.
+             * @example FV-HCM-001
+             */
+            username: string;
+            /**
+             * @description MQTT password, shown once.
+             * @example k7m2xq9tfw4a
+             */
+            password: string;
+        };
+        ApiResponseMqttAccountResponse: {
+            /** Format: date-time */
+            timestamp?: string;
+            message?: string;
+            data?: components["schemas"]["MqttAccountResponse"];
+        };
+        /** @description The machine's account on the MQTT broker, as the broker has it now. Never holds the password. */
+        MqttAccountResponse: {
+            /** Format: uuid */
+            machineId: string;
+            /**
+             * @description Broker username = machine code (typed in the machine's staff portal).
+             * @example FV-HCM-001
+             */
+            username: string;
+            /** @description The broker has the account. */
+            exists: boolean;
+            /** @description The account exists and may connect. */
+            enabled: boolean;
         };
     };
     responses: never;
@@ -10029,6 +10157,7 @@ export interface operations {
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "supported": true,
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *         "capacity": 6,
                      *         "updatedAt": "2026-10-10T00:00:00Z",
@@ -10177,6 +10306,7 @@ export interface operations {
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "supported": true,
                      *         "lowStockThreshold": 3,
                      *         "refillTarget": 8,
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
@@ -10355,6 +10485,7 @@ export interface operations {
                      *             "capacity": 6,
                      *             "slotCode": "A",
                      *             "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *             "supported": true,
                      *             "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *             "createdAt": "2026-10-10T00:00:00Z",
                      *             "status": "ACTIVE"
@@ -10487,7 +10618,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description ACTIVE slot created; Location points to the scoped slot */
+            /** @description Slot created; Location points to the scoped slot */
             201: {
                 headers: {
                     "Cache-Control"?: "no-store";
@@ -10502,6 +10633,7 @@ export interface operations {
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "supported": true,
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *         "updatedAt": "2026-10-10T00:00:00Z",
                      *         "capacity": 6,
@@ -10591,7 +10723,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Slot code already exists in this machine or concurrent UNIQUE conflict */
+            /** @description DUPLICATE: the slot code exists in this machine; SLOT_CODE_OUT_OF_ORDER: not the next letter (params.expected); SLOT_LIMIT_REACHED: 26 columns */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10667,6 +10799,7 @@ export interface operations {
                      *       "data": {
                      *         "createdAt": "2026-10-10T00:00:00Z",
                      *         "machineId": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a03",
+                     *         "supported": true,
                      *         "id": "c6a33ea7-0c1c-4bbf-a890-3b7286d10a04",
                      *         "capacity": 6,
                      *         "updatedAt": "2026-10-10T00:00:00Z",
@@ -10826,6 +10959,7 @@ export interface operations {
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "supportedColumns": 2,
                      *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
@@ -10987,6 +11121,7 @@ export interface operations {
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "supportedColumns": 2,
                      *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
@@ -11173,6 +11308,7 @@ export interface operations {
                      *             "lastSeenAt": null,
                      *             "code": "FV-HCM-001",
                      *             "freeHeapBytes": null,
+                     *             "supportedColumns": 2,
                      *             "lowStockThreshold": 3,
                      *             "lastHeartbeatAt": null,
                      *             "uptimeSeconds": null,
@@ -11289,7 +11425,8 @@ export interface operations {
                 /**
                  * @example {
                  *       "maxTemperature": 8,
-                 *       "code": "FV-HCM-001",
+                 *       "slotCount": 4,
+                 *       "slotCapacity": 6,
                  *       "minTemperature": 2,
                  *       "name": "Fruit Machine - Campus A",
                  *       "location": "Building A - Ground Floor"
@@ -11316,6 +11453,7 @@ export interface operations {
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "supportedColumns": 2,
                      *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
@@ -11473,6 +11611,7 @@ export interface operations {
                      *         "lastSeenAt": null,
                      *         "code": "FV-HCM-001",
                      *         "freeHeapBytes": null,
+                     *         "supportedColumns": 2,
                      *         "lowStockThreshold": 3,
                      *         "lastHeartbeatAt": null,
                      *         "uptimeSeconds": null,
@@ -17404,7 +17543,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Machine inactive */
+            /** @description Machine inactive, or a restock line refused (SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT, DUPLICATE_LINE, ...) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18488,7 +18627,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Finished work order, line already loaded, duplicate line, inactive slot or product */
+            /** @description Finished work order, line already loaded, duplicate line, inactive slot or product, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -18650,7 +18789,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Finished work order, line already loaded, duplicate line, inactive slot or product */
+            /** @description Finished work order, line already loaded, duplicate line, inactive slot or product, SLOT_HOLDS_ANOTHER_PRODUCT, SLOT_PLANNED_FOR_ANOTHER_PRODUCT */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -20200,7 +20339,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Request larger than 7 MB */
+            /** @description Request larger than 55 MB */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -24776,7 +24915,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description Request larger than 7 MB */
+            /** @description Request larger than 55 MB */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -25612,7 +25751,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description INVALID_REFRESH_TOKEN or REFRESH_TOKEN_EXPIRED */
+            /** @description INVALID_REFRESH_TOKEN, REFRESH_TOKEN_EXPIRED or SESSION_REPLACED */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -26072,6 +26211,331 @@ export interface operations {
                      *       "path": "/api/v1/users/{id}/reset-password"
                      *     }
                      */
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    getMachineMqttAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The account as the broker has it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMqttAccountResponse"];
+                };
+            };
+            /** @description Invalid machine UUID or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found, or MQTT_ACCOUNT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    createMachineMqttAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MqttAccountPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description The account with its password (shown once) */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMqttAccountSecretResponse"];
+                };
+            };
+            /** @description Invalid machine UUID or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found, or MQTT_ACCOUNT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MQTT_ACCOUNT_EXISTS or MACHINE_CODE_NOT_USABLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteMachineMqttAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The machine without an account (exists = false) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMqttAccountResponse"];
+                };
+            };
+            /** @description Invalid machine UUID or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found, or MQTT_ACCOUNT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    resetMachineMqttPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Machine UUID. */
+                machineId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MqttAccountPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description The account with its new password (shown once) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseMqttAccountSecretResponse"];
+                };
+            };
+            /** @description Invalid machine UUID or body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing/invalid/expired Bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Missing MACHINE_WRITE */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Machine not found, or MQTT_ACCOUNT_NOT_FOUND */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Unexpected server error; no internal details */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description MQTT_ACCOUNTS_UNAVAILABLE: the broker does not answer, or its Dynamic Security plugin or MQTT is off. After a timeout read the account before retrying */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };

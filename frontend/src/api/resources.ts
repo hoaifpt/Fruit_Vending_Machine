@@ -11,7 +11,7 @@ import type {
   RefundCandidateReportV33, RefundReasonV33, RejectReportBody,
 } from './drafts/incident-refund'
 import type {
-  AlertWithDetails, InventorySettings, NotificationPage, NotificationQuery, NotificationWithTarget, SlotWithStock, StockMap, UpdateSlotWithStock,
+  AlertWithDetails, InventorySettings, NotificationPage, NotificationQuery, NotificationWithTarget, SlotWithStock, StockMap, UpdateInventorySettingsBody, UpdateSlotWithStock,
 } from './drafts/notifications-stock'
 import type {
   GateCommandBody, MaintenanceCommandV33, MaintenanceOperationV33, OptionRow, OptionsQuery, OrderDeliveredManually, SlotGates,
@@ -118,6 +118,17 @@ export const kioskCredentialsApi = {
   list: (machineId: string, signal?: AbortSignal) => api.get<KioskCredential[]>(`/machines/${id(machineId)}/kiosk-credentials`, undefined, signal),
   issue: (machineId: string) => api.post<IssuedKioskCredential>(`/machines/${id(machineId)}/kiosk-credentials`),
   revoke: (machineId: string, credentialId: string) => api.post<KioskCredential>(`/machines/${id(machineId)}/kiosk-credentials/${id(credentialId)}/revoke`),
+}
+
+/** Broker account of a machine (BE PR 199, MACHINE_WRITE): its username is the machine code; a password is answered once, never read again. */
+export type MqttAccount = S['MqttAccountResponse']
+export type MqttAccountSecret = S['MqttAccountSecretResponse']
+export const mqttAccountApi = {
+  get: (machineId: string, signal?: AbortSignal) => api.get<MqttAccount>(`/machines/${id(machineId)}/mqtt-account`, undefined, signal),
+  /** No body: the server generates the password. */
+  create: (machineId: string) => api.post<MqttAccountSecret>(`/machines/${id(machineId)}/mqtt-account`),
+  resetPassword: (machineId: string) => api.post<MqttAccountSecret>(`/machines/${id(machineId)}/mqtt-account/reset-password`),
+  remove: (machineId: string) => api.delete<MqttAccount>(`/machines/${id(machineId)}/mqtt-account`),
 }
 
 // Kiosk pairing of backend #78 (docs/kiosk-setup.md): the admin creates a one-time code (KIOSK_PAIRING_MANAGE), the
@@ -499,7 +510,7 @@ export type NearExpiryDiscount = S['NearExpiryDiscountResponse']
 export type UpdateNearExpiryDiscountBody = S['UpdateNearExpiryDiscountRequest']
 // Đợt 2 (ĐX-8): portal notifications of the signed-in user, each with the page that handles it (actionPath).
 export type Notification = NotificationWithTarget
-export type { NotificationPage, NotificationQuery, InventorySettings, StockMap }
+export type { NotificationPage, NotificationQuery, InventorySettings, StockMap, UpdateInventorySettingsBody }
 export type { OrderReportType, MachineReportType, ReportFormKind, OrderReportBody, OrderReportForm, OrderReportSubmitted, ReportBankAccount, ReportBatchV33, CheckBatchResult } from './drafts/incident-refund'
 export type { NotificationType, NotificationTargetType, StockMapSlot, LowStockDetails, UpdateSlotWithStock } from './drafts/notifications-stock'
 export const notificationsApi = {
@@ -512,7 +523,7 @@ export const notificationsApi = {
 // Đợt 2 (ĐX-4): the system-wide low-stock threshold (ADMIN).
 export const inventorySettingsApi = {
   get: (signal?: AbortSignal) => api.get<InventorySettings>('/inventory-settings', undefined, signal),
-  update: (body: { defaultLowStockThreshold: number }) => api.put<InventorySettings>('/inventory-settings', body),
+  update: (body: UpdateInventorySettingsBody) => api.put<InventorySettings>('/inventory-settings', body),
 }
 
 export const pricingApi = {

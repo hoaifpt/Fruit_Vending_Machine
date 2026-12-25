@@ -6,7 +6,8 @@
 // their status but no slotId). The backend has no read endpoint for the dispense commands of an order, so dispensing is
 // read from the order status and the allocations (docs/order-management.md, api-contract/mqtt-contract.md §4.1): a
 // dispensed bowl's allocation is DISPENSED; a bowl that failed unsafely (ABORTED, TIMEOUT) keeps its allocation RESERVED
-// and the bowl DISPENSE_FAILED (it blocks its slot); a safe failure (REJECTED) returns the bowl: allocation RELEASED.
+// and the bowl DISPENSE_FAILED (it blocks its slot) until staff put it back for sale (RELEASED) or throw it away (REMOVED,
+// BE #197); a safe failure (REJECTED) returns the bowl: allocation RELEASED.
 // The commands themselves are in the machine's event history (tab "Cảm biến & Sự kiện" of the machine).
 import type { OrderDetail, Slot } from '../api/resources.ts'
 import { formatDateTime } from '../lib/format.ts'
@@ -99,15 +100,17 @@ export function allocationRows(order: OrderDetail, slotIds: Readonly<Record<stri
 
 /**
  * How far dispensing got: `dispensed` bowls handed out (DISPENSED), `held` still RESERVED (waiting for the machine on a
- * live order; on a finished order a bowl that failed and blocks its slot), `released` given back to the slot.
+ * live order; on a finished order a bowl that failed and blocks its slot), `released` given back to the slot, `removed` thrown away
+ * after it failed (neither held nor handed out).
  */
-export interface DispenseTally { total: number; dispensed: number; held: number; released: number }
+export interface DispenseTally { total: number; dispensed: number; held: number; released: number; removed: number }
 export function dispenseTally(order: Pick<OrderDetail, 'items'>): DispenseTally {
-  const tally = { total: 0, dispensed: 0, held: 0, released: 0 }
+  const tally = { total: 0, dispensed: 0, held: 0, released: 0, removed: 0 }
   for (const allocation of (order.items ?? []).flatMap(line => line.allocations ?? [])) {
     tally.total += 1
     if (allocation.status === 'DISPENSED') tally.dispensed += 1
     else if (allocation.status === 'RELEASED') tally.released += 1
+    else if (allocation.status === 'REMOVED') tally.removed += 1
     else tally.held += 1
   }
   return tally
@@ -146,18 +149,22 @@ function dispenseStep(order: OrderDetail): TimelineStep {
       // keeps its allocation RESERVED, blocks its slot and was not served.
       if (tally.held) return { key: 'dispense', label: 'Nhả hàng có hộp lỗi', state: 'failed', at: order.completedAt,
         detail: `${tally.held} hộp nhả lỗi đang chặn ngăn và khách chưa nhận hộp đó, dù đơn ghi nhận hoàn tất.${counted}` }
+      if (tally.removed) return { key: 'dispense', label: 'Nhả hàng có hộp lỗi', state: 'failed', at: order.completedAt,
+        detail: `${tally.removed} hộp nhả lỗi đã được lấy ra bỏ đi và khách chưa nhận hộp đó, dù đơn ghi nhận hoàn tất.${counted}` }
       return { key: 'dispense', label: 'Đã nhả hàng', state: 'done', at: order.completedAt, detail: `Máy đã nhả hộp cho khách.${counted}` }
     }
     case 'DISPENSE_FAILED': {
       const blocked = tally.held ? ` ${tally.held} hộp bị đánh dấu nhả lỗi và chặn ngăn cho tới khi nhân viên kiểm tra.` : ''
       const returned = tally.released ? ` ${tally.released} hộp đã được trả lại ngăn để bán tiếp.` : ''
-      return { key: 'dispense', label: 'Nhả hàng thất bại', state: 'failed', detail: `Máy không nhả được hộp (hoặc không báo kết quả trong 60 giây).${blocked}${returned}${counted}` }
+      const removed = tally.removed ? ` ${tally.removed} hộp lỗi đã được lấy ra bỏ đi.` : ''
+      return { key: 'dispense', label: 'Nhả hàng thất bại', state: 'failed', detail: `Máy không nhả được hộp (hoặc không báo kết quả trong 60 giây).${blocked}${returned}${removed}${counted}` }
     }
     default: {
       // REFUNDED (or a status the web does not know yet): only what the allocations say, if anything.
       if (!tally.total) return { key: 'dispense', label: 'Nhả hàng', state: 'stopped', detail: 'Không có thông tin nhả hàng của đơn này.' }
       if (tally.dispensed === tally.total) return { key: 'dispense', label: 'Đã nhả hàng', state: 'done', detail: `Máy đã nhả hộp cho khách.${counted}` }
       if (tally.held) return { key: 'dispense', label: 'Nhả hàng thất bại', state: 'failed', detail: `Máy không nhả được hộp.${counted}` }
+      if (tally.removed) return { key: 'dispense', label: 'Nhả hàng thất bại', state: 'failed', detail: `Máy không nhả được hộp; ${tally.removed} hộp lỗi đã được lấy ra bỏ đi.${counted}` }
       return { key: 'dispense', label: 'Nhả hàng', state: 'stopped', detail: `Hộp chưa nhả đã được trả lại ngăn.${counted}` }
     }
   }
@@ -197,7 +204,8 @@ export function orderTimeline(order: OrderDetail): TimelineStep[] {
     case 'COMPLETED':
       return [created, paid, dispenseStep(order), { ...completion, state: 'done', at: order.completedAt,
         detail: order.deliveredManually ? `Nhân viên mở ngăn dưới và giao tay hộp kẹt cho khách. ${manualHandoverText(order)}`
-          : failedBowls(order) ? 'Đơn hoàn tất vì máy đã nhả được hộp sau cùng; hộp nhả lỗi vẫn cần xử lý.' : 'Khách đã nhận hộp.' }]
+          : failedBowls(order) ? 'Đơn hoàn tất vì máy đã nhả được hộp sau cùng; hộp nhả lỗi vẫn cần xử lý.'
+            : dispenseTally(order).removed ? 'Đơn hoàn tất vì máy đã nhả được hộp sau cùng; hộp nhả lỗi đã được bỏ đi.' : 'Khách đã nhận hộp.' }]
     case 'DISPENSE_FAILED':
       return [created, paid, dispenseStep(order)]
     case 'REFUNDED':
@@ -221,10 +229,13 @@ export function orderAttention(order: OrderDetail): Attention[] {
   const result: Attention[] = []
   const successes = (order.payments ?? []).filter(payment => payment.status === 'SUCCESS')
   const failed = order.status === 'COMPLETED' ? failedBowls(order) : 0
+  const removed = order.status === 'COMPLETED' ? dispenseTally(order).removed : 0
   if (order.status === 'DISPENSE_FAILED') {
-    result.push({ key: 'dispense-failed', paymentId: successes[0]?.id, text: 'Khách đã trả tiền nhưng máy chưa nhả được hộp. Kiểm tra ngăn tại máy (hộp nhả lỗi đang chặn ngăn), rồi hoàn tiền thủ công cho khách (chuyển khoản) và ghi nhận ở màn Hoàn tiền.' })
+    result.push({ key: 'dispense-failed', paymentId: successes[0]?.id, text: `Khách đã trả tiền nhưng máy chưa nhả được hộp. ${failedBowls(order) ? 'Kiểm tra ngăn tại máy (hộp nhả lỗi đang chặn ngăn), rồi hoàn' : 'Hoàn'} tiền thủ công cho khách (chuyển khoản) và ghi nhận ở màn Hoàn tiền.` })
   } else if (failed) {
     result.push({ key: 'box-failed', paymentId: successes[0]?.id, text: `${failed} hộp của đơn nhả lỗi dù đơn đã hoàn tất: hộp đó chặn ngăn và khách chưa nhận. Kiểm tra ngăn tại máy, rồi hoàn tiền thủ công phần hộp lỗi.` })
+  } else if (removed && successes.length) {
+    result.push({ key: 'box-removed', paymentId: successes[0].id, text: `${removed} hộp của đơn nhả lỗi và đã được bỏ đi; khách chưa nhận hộp đó. Hoàn tiền thủ công phần hộp lỗi nếu chưa hoàn.` })
   }
   if ((order.status === 'CANCELLED' || order.status === 'PAYMENT_FAILED') && successes.length) {
     result.push({ key: 'late-payment', text: 'Có thanh toán thành công trên đơn không còn được phục vụ: cần đối soát và hoàn tiền thủ công.', paymentId: successes[0].id })

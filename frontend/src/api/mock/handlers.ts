@@ -125,6 +125,12 @@ export function history(store: MockStore, item: MockItem, type: MockStore['trans
   store.transactions.push({ id: newId(), inventoryItemId: item.id, batchId: item.batchId, batchCode: item.batchCode, machineId: item.machineId, slotId: item.slotId, type, createdAt: iso(at), ...extra })
 }
 
+/** BE #197 (ORD-1): the allocation of a bowl thrown away is REMOVED, no longer held. */
+export function dropAllocation(store: MockStore, item: MockItem, at: number) {
+  for (const order of store.orders) for (const line of order.items) for (const allocation of line.allocations) {
+    if (allocation.inventoryItemId === item.id && allocation.status === 'RESERVED') Object.assign(allocation, { status: 'REMOVED', releasedAt: iso(at) })
+  }
+}
 export function setItemStatus(item: MockItem, status: MockItem['status'], at: number) {
   item.status = status
   item.updatedAt = iso(at)
@@ -301,7 +307,7 @@ function optionRows<T>(rows: readonly T[], query: URLSearchParams, view: (row: T
   return ok(rows.map(view).filter(row => !q || fold(`${row.code ?? ''} ${row.name}`).includes(q)).sort((a, b) => a.name.localeCompare(b.name, 'vi')).slice(0, 20))
 }
 const OPTION_ROUTES: Route[] = [
-  route('GET', '/machines/options', 'any', ctx => optionRows(ctx.store.machines, ctx.query, machine => ({ id: machine.id!, code: machine.code, name: machine.name ?? machine.code ?? '' }))),
+  route('GET', '/machines/options', 'any', ctx => optionRows(ctx.store.machines.filter(machine => ctx.query.get('includeInactive') === 'true' || machine.status !== 'INACTIVE'), ctx.query, machine => ({ id: machine.id!, code: machine.code, name: machine.name ?? machine.code ?? '' }))),
   route('GET', '/products/options', 'any', ctx => optionRows(ctx.store.products.filter(product => ctx.query.get('includeInactive') === 'true' || product.status === 'ACTIVE'), ctx.query,
     product => ({ id: product.id!, code: product.sku, name: product.name ?? '' }))),
   route('GET', '/product-batches/options', 'any', ctx => {
@@ -357,6 +363,13 @@ function issuePair(store: object, user: MockUser, now: number, endsAt: number, f
     accessToken: `${base64Url(JSON.stringify({ alg: 'none', typ: 'JWT' }))}.${base64Url(JSON.stringify(claims))}.mock`,
     tokenType: 'Bearer' as const, expiresIn, refreshToken, refreshExpiresAt: new Date(endsAt).toISOString(), mustChangePassword: !!user.mustChangePassword,
   }
+}
+
+/** The two seed machines that have connected have an account; machines registered since start without one. */
+const mqttAccounts = (ctx: HandlerContext): string[] => ctx.store.mqttAccounts ?? ctx.store.machines.slice(0, 2).map(machine => machine.id)
+const mqttAccountView = (ctx: HandlerContext, machine: { id: string; code: string }) => {
+  const exists = mqttAccounts(ctx).includes(machine.id)
+  return { machineId: machine.id, username: machine.code, exists, enabled: exists }
 }
 
 export const routes: Route[] = [
@@ -557,14 +570,23 @@ export const routes: Route[] = [
   }),
   route('GET', '/machines/:machineId', 'any', ctx => ok(machineView(ctx.store, findMachine(ctx), ctx.now))),
   route('POST', '/machines', 'admin', ctx => {
-    const { form, values } = machineForm(ctx.body, ['code', ...MACHINE_FIELDS])
-    const code = form.text('code', 64).toUpperCase()
+    // BE #195: every one optional. The code is generated; slotCount columns (A and B with slotCapacity alone) come with the machine.
+    const { form, values } = machineForm(ctx.body, ['code', 'slotCount', 'slotCapacity', ...MACHINE_FIELDS])
+    const given = (field: string) => { const value = (ctx.body as Record<string, unknown> | null)?.[field]; return value !== undefined && value !== null }
+    const day = iso(ctx.now + 7 * 3600_000).slice(2, 10).replaceAll('-', '')
+    const code = given('code') ? form.text('code', 32).toUpperCase() : `FV-${day}-${randomCode(4)}`
+    const slotCount = given('slotCount') ? form.integer('slotCount', 1, 26) : given('slotCapacity') ? 2 : 0
+    const slotCapacity = given('slotCapacity') ? form.integer('slotCapacity', 1, 2_147_483_647) : 6
     form.done()
     checkThresholdOrder(values)
     if (ctx.store.machines.some(machine => machine.code === code)) throw conflict('Machine code is already in use')
     const at = iso(ctx.now)
-    const machine = { id: newId(), code, ...values, status: 'INACTIVE' as const, lastSeenAt: null, connectivity: 'NEVER_SEEN' as const, createdAt: at, updatedAt: at, version: 0 }
+    const machine = { id: newId(), code, ...values, status: 'INACTIVE' as const, lastSeenAt: null, connectivity: 'NEVER_SEEN' as const, supportedColumns: 2, createdAt: at, updatedAt: at, version: 0 }
     ctx.store.machines.push(machine)
+    for (let position = 1; position <= slotCount; position += 1) {
+      const supported = position <= machine.supportedColumns
+      ctx.store.slots.push({ id: newId(), machineId: machine.id, slotCode: String.fromCharCode(64 + position), capacity: slotCapacity, status: supported ? 'ACTIVE' : 'INACTIVE', supported, refillGateOpen: false, columnOpen: false, createdAt: at, updatedAt: at, version: 0 })
+    }
     return created(machineView(ctx.store, machine, ctx.now))
   }),
   route('PUT', '/machines/:machineId', 'admin', ctx => {
@@ -603,7 +625,7 @@ export const routes: Route[] = [
     form.done()
     if (ctx.store.slots.some(slot => slot.machineId === machine.id && slot.slotCode === slotCode)) throw conflict('Slot code is already in use for this machine') // MachineSlotService, English as the backend sends it
     const at = iso(ctx.now)
-    const slot = { id: newId(), machineId: machine.id, slotCode, capacity, status: 'ACTIVE' as const, refillGateOpen: false, columnOpen: false, createdAt: at, updatedAt: at, version: 0 }
+    const slot = { id: newId(), machineId: machine.id, slotCode, capacity, status: 'ACTIVE' as const, supported: true, refillGateOpen: false, columnOpen: false, createdAt: at, updatedAt: at, version: 0 }
     ctx.store.slots.push(slot)
     return created(slot)
   }),
@@ -615,6 +637,8 @@ export const routes: Route[] = [
     const stock = readSlotStockFields(form, ctx.body, capacity)
     form.done()
     checkOptionalVersion(ctx.body, slot, `slot ${slot.slotCode}`)
+    const physical = presentItems(ctx.store, slot.id).length
+    if (capacity < physical) throw conflict(`CAPACITY_BELOW_STOCK: slot ${slot.slotCode} holds ${physical} bowls`)
     Object.assign(slot, { capacity, ...stock, updatedAt: iso(ctx.now) })
     bumpVersion(slot)
     return ok(slot)
@@ -623,6 +647,7 @@ export const routes: Route[] = [
     const slot = findSlot(ctx)
     const status = statusForm(ctx, SLOT_STATUSES)
     checkOptionalVersion(ctx.body, slot, `slot ${slot.slotCode}`)
+    if (status === 'ACTIVE' && !slot.supported) throw conflict(`COLUMN_NOT_SUPPORTED: the machine cannot run column ${slot.slotCode}`)
     if (slot.status !== status) bumpVersion(slot)
     Object.assign(slot, { status, updatedAt: iso(ctx.now) })
     return ok(slot)
@@ -667,6 +692,26 @@ export const routes: Route[] = [
     if (!credential) throw notFound('Kiosk credential not found')
     if (credential.status === 'ACTIVE') Object.assign(credential, { status: 'REVOKED', revokedAt: iso(ctx.now), revokedBy: ctx.user!.id })
     return ok(credentialView(credential))
+  }),
+
+  // ---- broker account of a machine (BE PR 199): the username is the machine code, the password is answered once
+  route('GET', '/machines/:machineId/mqtt-account', { permission: 'MACHINE_WRITE' }, ctx => ok(mqttAccountView(ctx, findMachine(ctx)))),
+  route('POST', '/machines/:machineId/mqtt-account', { permission: 'MACHINE_WRITE' }, ctx => {
+    const machine = findMachine(ctx)
+    if (mqttAccounts(ctx).includes(machine.id)) throw conflict('MQTT_ACCOUNT_EXISTS: The machine already has a broker account')
+    ctx.store.mqttAccounts = [...mqttAccounts(ctx), machine.id]
+    return created({ machineId: machine.id, username: machine.code, password: randomCode(12).toLowerCase() })
+  }),
+  route('POST', '/machines/:machineId/mqtt-account/reset-password', { permission: 'MACHINE_WRITE' }, ctx => {
+    const machine = findMachine(ctx)
+    if (!mqttAccounts(ctx).includes(machine.id)) throw notFound('MQTT_ACCOUNT_NOT_FOUND: the machine has no broker account')
+    return ok({ machineId: machine.id, username: machine.code, password: randomCode(12).toLowerCase() })
+  }),
+  route('DELETE', '/machines/:machineId/mqtt-account', { permission: 'MACHINE_WRITE' }, ctx => {
+    const machine = findMachine(ctx)
+    if (!mqttAccounts(ctx).includes(machine.id)) throw notFound('MQTT_ACCOUNT_NOT_FOUND: the machine has no broker account')
+    ctx.store.mqttAccounts = mqttAccounts(ctx).filter(id => id !== machine.id)
+    return ok(mqttAccountView(ctx, machine))
   }),
 
   // ---- telemetry and events (backend #53, #56; api.yaml). MACHINE_READ; invalid parameters are 400 before the machine.
@@ -742,13 +787,17 @@ export const routes: Route[] = [
   // ---- inventory
   route('GET', '/inventory', 'any', ctx => {
     const { query, now } = ctx
-    const rows = ctx.store.items.filter(item => eq(query, 'machineId', item.machineId) && eq(query, 'slotId', item.slotId) && eq(query, 'batchId', item.batchId) && eq(query, 'status', item.status) && flag(query, 'expired', isExpired(item, now)))
+    // BE #136: without WORK_ORDER_READ_ALL only the machines of the caller's open work orders.
+    const own = permissionsOfUser(ctx.store, ctx.user!).includes('WORK_ORDER_READ_ALL') ? undefined
+      : new Set(ctx.store.workOrders.filter(order => order.assigneeId === ctx.user?.id && ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'].includes(order.status)).map(order => order.machineId))
+    if (own && query.get('machineId') && !own.has(query.get('machineId')!)) throw notFound('Machine not found')
+    const rows = ctx.store.items.filter(item => (!own || own.has(item.machineId!)) && eq(query, 'machineId', item.machineId) && eq(query, 'slotId', item.slotId) && eq(query, 'batchId', item.batchId) && eq(query, 'status', item.status) && flag(query, 'expired', isExpired(item, now)))
     return ok(paginate(rows.map(item => itemView(item, now, ctx.store)), query, { sorts: { id: row => row.id, status: row => row.status, loadedAt: row => row.loadedAt, createdAt: row => row.createdAt, updatedAt: row => row.updatedAt }, defaultSort: 'createdAt,desc' }))
   }),
   route('GET', '/inventory/transactions', 'any', ctx => {
     const { query } = ctx
-    // Draft (BE spec 9d): RESERVE / RETURN (a hold while the kiosk waits for payment, and its release) are not listed.
-    const rows = ctx.store.transactions.filter(row => row.type !== 'RESERVE' && row.type !== 'RETURN' && eq(query, 'inventoryItemId', row.inventoryItemId) && eq(query, 'machineId', row.machineId) && eq(query, 'slotId', row.slotId) && eq(query, 'referenceId', row.referenceId) && eq(query, 'type', row.type))
+    // BE #124, #197: RESERVE / RETURN (a hold while the kiosk waits for payment, and its release) are not listed, except a jammed bowl put back for sale.
+    const rows = ctx.store.transactions.filter(row => row.type !== 'RESERVE' && (row.type !== 'RETURN' || row.reason === 'JAM_CLEARED') && eq(query, 'inventoryItemId', row.inventoryItemId) && eq(query, 'machineId', row.machineId) && eq(query, 'slotId', row.slotId) && eq(query, 'referenceId', row.referenceId) && eq(query, 'type', row.type))
     return ok(paginate(rows, query, { sorts: { createdAt: row => row.createdAt }, defaultSort: 'createdAt,desc', fixedSort: true }))
   }),
   // Direct load without a work order: ADMIN only since backend #68 (INVENTORY_LOAD_DIRECT); STAFF load through a restock.

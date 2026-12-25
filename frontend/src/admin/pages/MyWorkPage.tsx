@@ -14,11 +14,10 @@ import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { alertTypeLabel } from '../alerts.ts'
 import { loadMachineMap, mapColumns } from '../inventory-map.ts'
-import { ErrorState, Link, Loading, PageHead } from '../kit.tsx'
+import { ErrorState, Link, Loading, OpenButton, PageHead } from '../kit.tsx'
 import { MY_WORK_POLL_MS, loadMyWork, slotChores, sortTasks, taskFlags, taskMachines } from '../my-work.ts'
 import type { Chore, TaskMachine } from '../my-work.ts'
 import { inventoryPath } from '../overview.ts'
-import { LINK } from '../payment-parts.tsx'
 import { restockPath } from '../restock.ts'
 import { canOpenPath } from '../routes.ts'
 import { isRestock, nextStepText, priorityLabel, ticketPath, ticketTypeLabel } from '../tickets.ts'
@@ -26,7 +25,7 @@ import { errorMessage, useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 import { useTicketViewer } from '../useTicketViewer.ts'
 
-const CARD = 'flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4'
+const CARD = 'flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 shadow-card'
 
 function MyWorkPage() {
   const [tick, setTick] = useState(0)
@@ -53,8 +52,8 @@ function MyWorkPage() {
         <h2 id="my-work-todo" className="text-base font-semibold">Phiếu cần làm <span className="font-normal text-muted-foreground tabular-nums">({todo.length})</span></h2>
         {todo.length
           ? <ul className="grid gap-3" aria-label="Phiếu cần làm">{todo.map(task => <li key={task.id} className="flex min-w-0"><TaskCard task={task} /></li>)}</ul>
-          : <p className="flex items-start gap-2 rounded-xl border bg-card p-4 text-[13px]"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-success-foreground" />Chưa có phiếu nào giao cho bạn. Khi quản trị viên giao việc, phiếu sẽ hiện ở đây.</p>}
-        {state.data.totalElements > state.data.content.length && <Link to="/admin/tickets" className={cn(LINK, 'text-[13px]')}>Xem tất cả {state.data.totalElements} phiếu của bạn</Link>}
+          : <p className="flex items-start gap-2 rounded-card border bg-card p-4 shadow-card text-[13px]"><CircleCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-status-success-foreground" />Chưa có phiếu nào giao cho bạn. Khi quản trị viên giao việc, phiếu sẽ hiện ở đây.</p>}
+        {state.data.totalElements > state.data.content.length && <OpenButton to="/admin/tickets">Xem tất cả {state.data.totalElements} phiếu của bạn</OpenButton>}
       </section>
 
       {machines.length > 0 && <section aria-labelledby="my-work-machines" className="grid gap-3">
@@ -79,7 +78,7 @@ function TaskCard({ task }: { task: WorkOrder }) {
     <header className="flex items-start gap-3">
       <span aria-hidden="true" className={cn('grid size-9 shrink-0 place-items-center rounded-lg', task.overdue ? 'bg-status-danger text-status-danger-foreground' : 'bg-muted text-muted-foreground')}><ClipboardList className="size-4.5" /></span>
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <h3 className="text-[15px] font-semibold break-words"><Link to={ticketPath(task.id)} className={LINK}>{task.title}</Link></h3>
+        <h3 className="text-[15px] font-semibold break-words">{task.title}</h3>
         <p className="text-xs text-muted-foreground"><span className="font-mono">{task.code}</span> · {ticketTypeLabel(task.type)} · <span className={cn(urgent && 'font-medium text-destructive')}>Ưu tiên {priorityLabel(task.priority).toLowerCase()}</span></p>
       </div>
       <StatusBadge domain="ticket" value={task.status} describe={false} />
@@ -92,7 +91,10 @@ function TaskCard({ task }: { task: WorkOrder }) {
     {flags.length > 0 && <p className="flex items-start gap-1.5 text-xs font-medium text-destructive"><TriangleAlert aria-hidden="true" className="mt-px size-3.5 shrink-0" />{flags.join(' · ')}</p>}
     {task.status === 'ASSIGNED' && <p className="rounded-md bg-muted px-2.5 py-1.5 text-xs">Mở phiếu và bấm “Nhận việc” (hoặc “Từ chối” kèm lý do) trước khi tới máy.</p>}
     <p className="text-xs text-muted-foreground">{nextStepText(task, viewer)}</p>
-    <Link to={action.to} className={cn(buttonVariants({ size: 'sm' }), 'mt-auto w-fit no-underline max-sm:h-11')}>{action.label}</Link>
+    <div className="mt-auto flex flex-wrap gap-2">
+      <OpenButton to={action.to} variant="default">{action.label}</OpenButton>
+      {action.to !== ticketPath(task.id) && <OpenButton to={ticketPath(task.id)} label={`Chi tiết phiếu ${task.code ?? ''}`}>Chi tiết phiếu</OpenButton>}
+    </div>
   </article>
 }
 
@@ -126,7 +128,7 @@ function MachineChores({ machine, refresh }: { machine: TaskMachine; refresh: nu
         <h3 className="text-[15px] font-semibold break-words"><span className="font-mono">{machine.code}</span> · {machine.name}</h3>
         <p className="text-xs text-muted-foreground">{machine.tasks.map(task => task.code).join(', ')}{data?.machine.status ? ' · ' : ''}{data?.machine.status && <StatusBadge domain="machine" value={data.machine.status} describe={false} className="align-middle" />}</p>
       </div>
-      <Link to={mapPath} className={cn(LINK, 'text-[13px]')}>Sơ đồ ngăn</Link>
+      <OpenButton to={mapPath} label={`Sơ đồ ngăn của máy ${machine.code}`}>Sơ đồ ngăn</OpenButton>
     </header>
     {body}
     {data && state.error && <p role="status" className="text-xs text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số liệu lần trước.</p>}

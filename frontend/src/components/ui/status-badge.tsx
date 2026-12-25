@@ -46,7 +46,7 @@ export function StatusBadge({ domain, value, explain = false, describe = true, c
   const badge = <span
     data-status={value}
     title={explain || !describe ? undefined : meta.description}
-    className={cn('inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', TONES[meta.tone], !explain && className)}
+    className={cn('inline-flex w-fit items-center gap-1 rounded-full px-2.5 py-0.5 text-caption font-bold whitespace-nowrap', TONES[meta.tone], !explain && className)}
   >
     <Icon aria-hidden="true" className="size-3.5 shrink-0" />
     {meta.label}

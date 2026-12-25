@@ -8,6 +8,9 @@ import QRCode from 'qrcode'
 import { ApiError } from '../api/client'
 import { kioskPairingApi } from '../api/resources'
 import { Icon } from '../components/Icon'
+import { BrandLogo } from '../components/BrandLogo'
+import { configuredRealtimeAddress, createRealtime } from '../api/realtime'
+import { createLiveTrigger } from '../lib/live-trigger'
 import { configuredKioskKey, createKioskApi } from '../kiosk/api'
 import type { KioskApi, KioskIdentity, KioskOrder, KioskProduct } from '../kiosk/api'
 import {
@@ -57,6 +60,8 @@ type Screen =
   | { kind: 'paid'; product: KioskProduct; order: KioskOrder }
   | { kind: 'ended'; reason: 'cancelled' | 'expired' | 'dispense-failed' | 'dispense-stuck'; product: KioskProduct; order: KioskOrder }
 
+/** At most one catalog read per 2 s from announced changes (the key's rate limit is shared with the order polling). */
+const LIVE_CATALOG_GAP_MS = 2000
 type PaymentProblem = '' | 'provider' | 'network' | 'conflict' | 'busy'
 /** A 429 (backend #78 per-key limits): the action stays disabled until Retry-After has passed (client clock). */
 type Cooldown = { action: 'order' | 'payment' | 'cancel'; until: number }
@@ -392,6 +397,41 @@ export default function PurchasePage() {
     return () => clearInterval(timer)
   }, [retrying, screen.kind, serviceState, key, api, loadCatalog, rememberMachine, startSelling, toSetup])
 
+  // Realtime channel (api-contract/realtime.md §6): the machine's orders and its catalog are told at once. It only makes the
+  // polling below run earlier and never replaces it, so a kiosk without the channel works as before.
+  const pollOrderNow = useRef<(changedId?: string) => void>(() => {})
+  useEffect(() => {
+    const url = key ? configuredRealtimeAddress() : ''
+    if (!url) return
+    const catalog = createLiveTrigger({
+      run: async () => { if (machineRef.current && ['service', 'catalog'].includes(screenRef.current.kind)) await loadCatalog(); return true },
+      gapMs: () => LIVE_CATALOG_GAP_MS,
+    })
+    const connection = createRealtime({
+      url,
+      credential: async () => ({ kioskKey: key }),
+      onReady: () => { catalog.poke(); pollOrderNow.current() },
+      onChange: change => { if (change.topic === 'CATALOG') catalog.poke(); else if (change.topic === 'ORDER') pollOrderNow.current(change.id) },
+      onRefused: async () => {
+        try { await api.me(); return true } catch (error) {
+          if (!isAuthError(error)) return true
+          toSetup('rejected')
+          return false
+        }
+      },
+    })
+    const offline = () => connection.disconnect()
+    const online = () => connection.authenticate()
+    window.addEventListener('offline', offline)
+    window.addEventListener('online', online)
+    connection.authenticate()
+    return () => {
+      window.removeEventListener('offline', offline)
+      window.removeEventListener('online', online)
+      connection.dispose(); catalog.dispose()
+    }
+  }, [key, api, loadCatalog, toSetup])
+
   // Automatically create the first payment attempt when the order has none.
   const orderId = screen.kind === 'order' || screen.kind === 'dispensing' ? screen.order.id : undefined
   const polling = screen.kind === 'order' || screen.kind === 'dispensing'
@@ -407,10 +447,11 @@ export default function PurchasePage() {
   useEffect(() => {
     if ((screen.kind !== 'order' && screen.kind !== 'dispensing') || !orderId) return
     const product = screen.product
-    let failures = 0, timer: ReturnType<typeof setTimeout>, stopped = false
+    let failures = 0, timer: ReturnType<typeof setTimeout>, stopped = false, reading = false, again = false, resumeAt = 0
     const controller = new AbortController()
     const tick = async () => {
       let wait: number | undefined
+      reading = true; again = false
       try {
         const result = await api.getOrder(orderId, controller.signal)
         if (stopped) return
@@ -424,12 +465,18 @@ export default function PurchasePage() {
         if (isAuthError(error)) { toSetup('rejected'); return }
         if (error instanceof ApiError && error.status === 404) { goHome(); return }
         failures += 1; setReconnecting(true)
-        if (isRateLimited(error)) wait = retryAfterMs(error)
-      }
-      if (!stopped && (screenRef.current.kind === 'order' || screenRef.current.kind === 'dispensing')) timer = setTimeout(tick, nextPollDelay(failures, wait))
+        if (isRateLimited(error)) { wait = retryAfterMs(error); resumeAt = Date.now() + wait }
+      } finally { reading = false }
+      if (!stopped && (screenRef.current.kind === 'order' || screenRef.current.kind === 'dispensing')) timer = setTimeout(tick, again && !failures ? 0 : nextPollDelay(failures, wait))
     }
     timer = setTimeout(tick, nextPollDelay(0))
-    return () => { stopped = true; controller.abort(); clearTimeout(timer) }
+    // Told that this order changed: read it now, or right after the read under way (never during a Retry-After).
+    pollOrderNow.current = changedId => {
+      if (stopped || (changedId && changedId !== orderId) || Date.now() < resumeAt) return
+      if (reading) { again = true; return }
+      clearTimeout(timer); void tick()
+    }
+    return () => { stopped = true; pollOrderNow.current = () => {}; controller.abort(); clearTimeout(timer) }
     // Restart only when the order changes, not on every poll result.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [orderId, polling])
@@ -533,9 +580,9 @@ export default function PurchasePage() {
       {/* Hidden technician gesture (backend #78 setup): hold the logo 5 s or tap it 5 times. Not a control for customers. */}
       <div className="buy-brand" onContextMenu={event => event.preventDefault()} onPointerUp={stopHold} onPointerLeave={stopHold} onPointerCancel={stopHold}
         onPointerDown={() => { stopHold(); if (tapCounter(Date.now())) { openSettings(); return } holdTimer.current = setTimeout(openSettings, HOLD_TO_OPEN_MS) }}>
-        <Icon name="leaf" /><span>Fruit<span>Vending</span></span>
+        <BrandLogo on="light" className="buy-logo" />
       </div>
-      <div className="buy-machine">{machine ? <><strong>Máy {machine.machineCode}</strong><span>{machine.machineName}</span></> : <strong>Fruit Vending</strong>}</div>
+      {machine && <div className="buy-machine"><strong>Máy {machine.machineCode}</strong><span>{machine.machineName}</span></div>}
       <button className="buy-help" onClick={() => setDialog('help')}>Trợ giúp</button>
     </header>
     <main className="buy-main">
@@ -618,7 +665,7 @@ export default function PurchasePage() {
 
       {screen.kind === 'paid' && <section className="buy-result buy-result-success" aria-labelledby="buy-result-title">
         <div className="buy-result-icon" aria-hidden="true"><Icon name="bag" /></div>
-        <p className="buy-kicker">Cảm ơn bạn đã chọn Fruit Vending</p>
+        <p className="buy-kicker">Cảm ơn bạn đã chọn FreshVend</p>
         <h1 id="buy-result-title" ref={heading} tabIndex={-1}>Mời bạn lấy trái cây</h1>
         <div role="status" className="buy-result-description"><p>Hộp <strong>{screen.product.name?.toLowerCase()}</strong> đã ở khay bên dưới. Chúc bạn ngon miệng!</p></div>
         <OrderCode code={screen.order.orderCode} />

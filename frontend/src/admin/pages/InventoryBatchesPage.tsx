@@ -13,14 +13,13 @@ import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
 import { BATCH_STOCK_FILTER_KEYS, BATCH_STOCK_SORT, STOCK_FILTERS, batchStockQuery, boxes, readBatchStockFilters, stockView } from '../batch-stock.ts'
 import type { StockTone } from '../batch-stock.ts'
-import { Badge, DataTable, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter } from '../kit.tsx'
+import { Badge, DataTable, OpenButton, PAGE_SIZE, PageHead, Pagination, SelectFilter } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useProductOptions } from '../options.ts'
 import { useApi } from '../useApi.ts'
 import { InventoryTabs } from './InventoryPage.tsx'
 
 const BAR: Record<StockTone, string> = { ok: 'bg-primary', soon: 'bg-status-warning-foreground', expired: 'bg-destructive', empty: 'bg-muted-foreground/40' }
-const NOTE: Record<StockTone, string> = { ok: 'text-muted-foreground', soon: 'text-status-warning-foreground', expired: 'text-destructive', empty: 'text-muted-foreground' }
 
 function InventoryBatchesPage() {
   const { params, update } = useQueryParams()
@@ -51,7 +50,7 @@ function InventoryBatchesPage() {
 
   const empty = filterCount
     ? <>Không có lô nào khớp bộ lọc. <Button type="button" variant="link" className="h-auto p-0" onClick={clear}>Xóa bộ lọc</Button></>
-    : <>Chưa có lô hàng nào. Tạo lô ở trang <Link to="/admin/batches">Lô hàng</Link>.</>
+    : <>Chưa có lô hàng nào. <OpenButton to="/admin/batches" className="mx-auto mt-3 flex">Tạo ở trang Lô hàng</OpenButton></>
 
   return <>
     <PageHead title="Tồn kho" />
@@ -72,16 +71,15 @@ function StockCell({ row, now }: { row: BatchStock; now: number }) {
   return <span className="grid min-w-44 gap-1" data-stock={view.tone}>
     <span className="font-medium tabular-nums">{view.text}</span>
     <span aria-hidden="true" className="h-1.5 w-full overflow-hidden rounded-full bg-muted"><span className={cn('block h-full rounded-full', BAR[view.tone])} style={{ width: `${view.percent}%` }} /></span>
-    <span className={cn('text-xs', NOTE[view.tone])}>{view.note}</span>
   </span>
 }
 
 function Summary({ state }: { state: ReturnType<typeof useApi<import('../../api/resources.ts').BatchStockSummary>> }) {
   const data = state.data
-  const tiles: { label: string; value: string; hint: string; tone?: 'warning' | 'danger' }[] = data ? [
-    { label: 'Hộp còn trong kho', value: boxes(data.boxesInStock), hint: `Của ${data.batchesInStock} lô còn hạn, chưa nạp vào máy.` },
-    { label: 'Sắp hết hạn', value: boxes(data.boxesExpiringSoon), hint: 'Hạn dùng trong 2 ngày tới: nạp trước.', tone: data.boxesExpiringSoon ? 'warning' : undefined },
-    { label: 'Hết hạn trong kho', value: boxes(data.boxesExpired), hint: 'Không nạp được nữa, cần hủy.', tone: data.boxesExpired ? 'danger' : undefined },
+  const tiles: { label: string; value: string; hint?: string; tone?: 'warning' | 'danger' }[] = data ? [
+    { label: 'Hộp còn trong kho', value: boxes(data.boxesInStock), hint: `${data.batchesInStock} lô` },
+    { label: 'Sắp hết hạn', value: boxes(data.boxesExpiringSoon), hint: 'Trong 2 ngày tới', tone: data.boxesExpiringSoon ? 'warning' : undefined },
+    { label: 'Hết hạn trong kho', value: boxes(data.boxesExpired), tone: data.boxesExpired ? 'danger' : undefined },
   ] : []
   if (state.error) return <p role="alert" className="mb-4 text-[13px] text-destructive">Không tải được số tổng của kho. <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={state.reload}>Thử lại</Button></p>
   return <section aria-label="Tổng quan kho lô hàng" aria-busy={state.loading} className="mb-5 grid grid-cols-3 gap-3 max-md:grid-cols-1">
@@ -89,8 +87,8 @@ function Summary({ state }: { state: ReturnType<typeof useApi<import('../../api/
       tile?.tone === 'warning' && 'border-status-warning-foreground/40', tile?.tone === 'danger' && 'border-destructive/40')}>
       {tile ? <>
         <p className="text-[13px] text-muted-foreground">{tile.label}</p>
-        <p className={cn('text-xl font-semibold tabular-nums', tile.tone === 'warning' && 'text-status-warning-foreground', tile.tone === 'danger' && 'text-destructive')}>{tile.value}</p>
-        <p className="text-xs text-muted-foreground">{tile.hint}</p>
+        <p className={cn('text-xl font-extrabold tabular-nums', tile.tone === 'warning' && 'text-status-warning-foreground', tile.tone === 'danger' && 'text-destructive')}>{tile.value}</p>
+        {tile.hint && <p className="text-xs text-muted-foreground">{tile.hint}</p>}
       </> : <p className="h-16 animate-pulse rounded bg-muted" />}
     </div>)}
   </section>

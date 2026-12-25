@@ -102,13 +102,13 @@ export function machineSummary(machines: DashboardOverview['machines']): { statu
 
 /** Tone of a count: red when someone must act, amber when it should be looked at, neutral at zero. */
 export type CountTone = 'danger' | 'warning' | 'neutral'
-export interface CountRow { key: string; label: string; value: number; to: string; tone: CountTone; hint?: string }
+export interface CountRow { key: string; label: string; value: number; to: string; tone: CountTone }
 
 export function stockRows(stock: DashboardOverview['stock']): CountRow[] {
   return [
-    { key: 'lowStockSlots', label: 'Ngăn sắp hết hàng', value: n(stock?.lowStockSlots), to: inventoryPath(), tone: n(stock?.lowStockSlots) ? 'warning' : 'neutral', hint: 'Ngăn đang hoạt động còn từ 2 hộp sẵn bán trở xuống.' },
-    { key: 'blockedSlots', label: 'Ngăn bị chặn', value: n(stock?.blockedSlots), to: inventoryPath(), tone: n(stock?.blockedSlots) ? 'danger' : 'neutral', hint: 'Ngăn lỗi, hoặc hộp đầu ngăn nhả hàng lỗi: máy không bán được từ ngăn này.' },
-    { key: 'bowlsExpiringToday', label: 'Hộp hết hạn trong hôm nay', value: n(stock?.bowlsExpiringToday), to: inventoryPath(), tone: n(stock?.bowlsExpiringToday) ? 'warning' : 'neutral', hint: 'Hộp còn hạn nhưng sẽ hết hạn trước 24:00 hôm nay.' },
+    { key: 'lowStockSlots', label: 'Ngăn sắp hết hàng', value: n(stock?.lowStockSlots), to: inventoryPath(), tone: n(stock?.lowStockSlots) ? 'warning' : 'neutral' },
+    { key: 'blockedSlots', label: 'Ngăn bị chặn', value: n(stock?.blockedSlots), to: inventoryPath(), tone: n(stock?.blockedSlots) ? 'danger' : 'neutral' },
+    { key: 'bowlsExpiringToday', label: 'Hộp hết hạn trong hôm nay', value: n(stock?.bowlsExpiringToday), to: inventoryPath(), tone: n(stock?.bowlsExpiringToday) ? 'warning' : 'neutral' },
   ]
 }
 export function alertRows(alerts: DashboardOverview['alerts']): CountRow[] {
@@ -121,7 +121,7 @@ export function alertRows(alerts: DashboardOverview['alerts']): CountRow[] {
 export function workOrderRows(workOrders: DashboardOverview['workOrders']): CountRow[] {
   return [
     { key: 'overdue', label: 'Quá hạn', value: n(workOrders?.overdue), to: OVERDUE_TICKETS_PATH, tone: n(workOrders?.overdue) ? 'danger' : 'neutral' },
-    { key: 'open', label: 'Chờ làm (mới, đã giao, đã nhận)', value: n(workOrders?.open), to: TICKETS_PATH, tone: 'neutral' },
+    { key: 'open', label: 'Chờ làm', value: n(workOrders?.open), to: TICKETS_PATH, tone: 'neutral' },
     { key: 'inProgress', label: 'Đang làm', value: n(workOrders?.inProgress), to: IN_PROGRESS_TICKETS_PATH, tone: 'neutral' },
     { key: 'assignedToMe', label: 'Giao cho tôi, chưa xong', value: n(workOrders?.assignedToMe), to: TICKETS_PATH, tone: n(workOrders?.assignedToMe) ? 'warning' : 'neutral' },
   ]

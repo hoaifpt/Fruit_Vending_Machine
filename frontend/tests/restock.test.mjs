@@ -170,6 +170,12 @@ test('planning lines: client checks (1..capacity), bodies of POST and PATCH (onl
   assert.deepEqual(updateLineBody({ plannedQuantity: 4, productId: 'p' }, { plannedQuantity: '6', productId: 'q' }), { plannedQuantity: 6, productId: 'q' })
   assert.match(describePlanError(new ApiError(409, 'LINE_ALREADY_LOADED: x')).error.message, /đã có hộp được nạp/)
   assert.equal(describePlanError(new ApiError(409, 'DUPLICATE_LINE: x')).stale, true)
+  // Backend #193, one product per column: says which one and how to go on; the form stays open.
+  const holds = describePlanError(new ApiError(409, 'x', {}, undefined, { code: 'SLOT_HOLDS_ANOTHER_PRODUCT', params: { slotCode: 'A', products: ['Ổi'] } }))
+  assert.equal(holds.stale, false)
+  assert.match(holds.error.message, /^Ngăn A đang còn hộp Ổi, .*Xả cả cột trước khi nạp/)
+  assert.match(planConflictText('SLOT_HOLDS_ANOTHER_PRODUCT'), /^Ngăn này đang còn hộp của sản phẩm khác/)
+  assert.match(planConflictText('SLOT_PLANNED_FOR_ANOTHER_PRODUCT', { slotCode: 'B', product: 'Ổi' }), /^Phiếu này đã có dòng nạp Ổi cho ngăn B, /)
 })
 
 test('errors: capacity like FE 4.3, expiry inversion to confirm, wrong batch, stale work order, not the assignee; completion blockers', () => {
@@ -341,6 +347,7 @@ test('restock planned by hand: rows checked (filled, 1..capacity, no duplicate),
   assert.match(manualRestockLines([{ slotId: A2, productId: WATERMELON, plannedQuantity: '7' }], cap).error, /^Dòng 1: Tối đa 6/)
   const row = { slotId: A2, productId: WATERMELON, plannedQuantity: '4' }
   assert.equal(manualRestockLines([row, { ...row }], cap).error, `Dòng 2: ${planConflictText('DUPLICATE_LINE')}`)
+  assert.equal(manualRestockLines([row, { ...row, productId: 'other' }], cap).error, `Dòng 2: ${planConflictText('SLOT_PLANNED_FOR_ANOTHER_PRODUCT')}`)
   const { lines } = manualRestockLines([row], cap)
   assert.deepEqual(lines, [{ slotId: A2, productId: WATERMELON, plannedQuantity: 4 }])
   const values = { type: 'RESTOCK', machineId: MACHINE_1, title: 'Nạp ngăn trống', description: '', priority: 'NORMAL', dueAt: '', assigneeId: '' }

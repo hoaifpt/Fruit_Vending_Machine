@@ -2,99 +2,136 @@
    landing/login variables in index.css (which still own --muted, --border, ...). See docs/design/redesign-brief.md. */
 @import 'tailwindcss';
 @import 'tw-animate-css';
+/* Self-hosted (the kiosk may lose its network): latin, latin-ext and vietnamese subsets of each weight in use. */
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import '@fontsource/be-vietnam-pro/800.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --radius: 0.625rem;
-  --ui-background: oklch(0.993 0.001 160);
-  --ui-foreground: oklch(0.22 0.02 162);
+  --radius: 0.75rem;
+  --ui-background: oklch(0.982 0.002 158);
+  --ui-foreground: oklch(0.242 0.01 158);
   --ui-card: oklch(1 0 0);
   --ui-card-foreground: var(--ui-foreground);
   --ui-popover: oklch(1 0 0);
   --ui-popover-foreground: var(--ui-foreground);
-  --ui-primary: oklch(0.5 0.1 152);
-  --ui-primary-foreground: oklch(0.99 0.01 152);
+  --ui-primary: oklch(0.449 0.118 148);
+  --ui-primary-foreground: oklch(1 0 0);
   /* Hover goes darker, never lighter: white text keeps (and gains) contrast. Locked by tests/button-contrast.test.mjs. */
-  --ui-primary-hover: oklch(0.44 0.095 152);
-  --ui-secondary: oklch(0.962 0.003 160);
-  --ui-secondary-foreground: var(--ui-foreground);
-  --ui-muted: oklch(0.965 0.003 160);
-  --ui-muted-foreground: oklch(0.47 0.012 160);
-  --ui-accent: oklch(0.955 0.006 158);
-  --ui-accent-foreground: oklch(0.26 0.04 158);
-  --ui-destructive: oklch(0.55 0.2 27);
-  --ui-destructive-foreground: oklch(0.99 0 0);
-  --ui-destructive-hover: oklch(0.49 0.19 27);
-  --ui-success: oklch(0.52 0.12 152);
-  --ui-warning: oklch(0.6 0.13 70);
+  --ui-primary-hover: oklch(0.371 0.095 148);
+  --ui-secondary: var(--ui-card);
+  --ui-secondary-foreground: var(--ui-primary);
+  --ui-muted: oklch(0.972 0.004 158);
+  --ui-muted-foreground: oklch(0.512 0.014 158);
+  --ui-accent: oklch(0.971 0.013 158);
+  --ui-accent-foreground: oklch(0.449 0.118 148);
+  --ui-destructive: oklch(0.535 0.195 26.5);
+  --ui-destructive-foreground: oklch(1 0 0);
+  --ui-destructive-hover: oklch(0.444 0.161 27);
+  --ui-success: oklch(0.533 0.121 148);
+  --ui-warning: oklch(0.461 0.096 77);
   --ui-info: oklch(0.55 0.13 250);
-  --ui-border: oklch(0.925 0.004 160);
-  --ui-input: oklch(0.88 0.008 160);
-  --ui-ring: oklch(0.62 0.11 152);
-  --ui-sidebar: oklch(0.985 0.002 160);
-  --ui-sidebar-foreground: oklch(0.3 0.02 162);
-  --ui-sidebar-accent: oklch(0.945 0.006 158);
-  --ui-sidebar-border: oklch(0.925 0.004 160);
+  /* Yellow accent button (sun): dark green text on it. */
+  --ui-highlight: oklch(0.932 0.135 99);
+  --ui-highlight-hover: oklch(0.833 0.152 77);
+  --ui-highlight-foreground: oklch(0.313 0.081 148);
+  /* Palest text allowed, on card or background only: on --ui-muted it drops below 4.5:1. */
+  --ui-subtle-foreground: oklch(0.549 0.012 158);
+  --ui-border-strong: oklch(0.8 0.01 158);
+  --ui-border: oklch(0.913 0.004 158);
+  --ui-input: oklch(0.867 0.009 158);
+  --ui-ring: oklch(0.533 0.121 148);
+  --ui-sidebar: oklch(1 0 0);
+  --ui-sidebar-foreground: oklch(0.512 0.014 158);
+  --ui-sidebar-active: var(--ui-primary);
+  --ui-sidebar-active-foreground: var(--ui-primary-foreground);
+  --ui-sidebar-accent: oklch(0.971 0.013 158);
+  --ui-sidebar-border: oklch(0.913 0.004 158);
   /* Status badges: opaque pairs so contrast never depends on the surface below (locked by tests/status.test.mjs). */
-  --ui-status-success: oklch(0.95 0.04 152);
-  --ui-status-success-foreground: oklch(0.36 0.09 152);
-  --ui-status-warning: oklch(0.95 0.06 85);
-  --ui-status-warning-foreground: oklch(0.4 0.09 70);
-  --ui-status-danger: oklch(0.95 0.03 27);
-  --ui-status-danger-foreground: oklch(0.42 0.17 27);
-  --ui-status-info: oklch(0.95 0.03 240);
-  --ui-status-info-foreground: oklch(0.4 0.11 250);
-  --ui-status-neutral: oklch(0.94 0.005 160);
-  --ui-status-neutral-foreground: oklch(0.38 0.02 160);
+  --ui-status-success: oklch(0.941 0.034 148);
+  --ui-status-success-foreground: oklch(0.371 0.095 148);
+  --ui-status-warning: oklch(0.962 0.058 96);
+  --ui-status-warning-foreground: oklch(0.473 0.125 46);
+  --ui-status-danger: oklch(0.956 0.019 26);
+  --ui-status-danger-foreground: oklch(0.505 0.19 28);
+  --ui-status-info: oklch(0.951 0.025 237);
+  --ui-status-info-foreground: oklch(0.443 0.1 241);
+  --ui-status-neutral: oklch(0.967 0.003 265);
+  --ui-status-neutral-foreground: oklch(0.373 0.031 260);
+  --ui-skeleton: oklch(0.941 0.034 148 / 0.7);
+  --ui-skeleton-shine: oklch(1 0 0 / 0.6);
+  --ui-shadow-card: 0 1px 2px rgb(20 28 24 / 0.06), 0 1px 3px rgb(20 28 24 / 0.08);
+  --ui-shadow-card-hover: 0 12px 24px -8px rgb(20 28 24 / 0.18);
 }
 
 .dark {
   color-scheme: dark;
-  --ui-background: oklch(0.155 0.008 165);
-  --ui-foreground: oklch(0.95 0.006 160);
-  --ui-card: oklch(0.19 0.009 165);
-  --ui-popover: oklch(0.205 0.01 165);
-  --ui-primary: oklch(0.7 0.14 152);
-  --ui-primary-foreground: oklch(0.17 0.03 155);
-  --ui-primary-hover: oklch(0.76 0.13 152);
-  --ui-secondary: oklch(0.24 0.01 165);
-  --ui-muted: oklch(0.235 0.009 165);
-  --ui-muted-foreground: oklch(0.7 0.015 160);
-  --ui-accent: oklch(0.26 0.018 158);
-  --ui-accent-foreground: oklch(0.95 0.01 155);
+  --ui-background: oklch(0.165 0.005 158);
+  --ui-foreground: oklch(0.95 0.003 158);
+  --ui-card: oklch(0.2 0.005 158);
+  --ui-popover: oklch(0.215 0.006 158);
+  --ui-primary: oklch(0.8 0.14 148);
+  --ui-primary-foreground: oklch(0.2 0.016 158);
+  --ui-primary-hover: oklch(0.85 0.13 148);
+  --ui-muted: oklch(0.24 0.006 158);
+  --ui-muted-foreground: oklch(0.72 0.008 158);
+  --ui-accent: oklch(0.27 0.022 158);
+  --ui-accent-foreground: oklch(0.88 0.1 148);
   --ui-destructive: oklch(0.66 0.19 25);
   /* Dark text on the lighter dark-mode red: white on it is only ~3.6:1 (axe color-contrast), dark text is above 5:1. */
   --ui-destructive-foreground: oklch(0.17 0.03 25);
   --ui-destructive-hover: oklch(0.72 0.17 25);
-  --ui-success: oklch(0.72 0.14 152);
+  --ui-success: oklch(0.76 0.14 148);
   --ui-warning: oklch(0.78 0.13 80);
   --ui-info: oklch(0.72 0.12 250);
+  --ui-highlight: oklch(0.85 0.14 95);
+  --ui-highlight-hover: oklch(0.89 0.13 95);
+  --ui-highlight-foreground: oklch(0.25 0.06 148);
+  --ui-subtle-foreground: oklch(0.68 0.008 158);
+  --ui-border-strong: oklch(1 0 0 / 0.28);
   --ui-border: oklch(1 0 0 / 0.1);
   --ui-input: oklch(1 0 0 / 0.15);
-  --ui-ring: oklch(0.6 0.12 152);
-  --ui-sidebar: oklch(0.175 0.008 165);
-  --ui-sidebar-foreground: oklch(0.86 0.01 160);
-  --ui-sidebar-accent: oklch(0.24 0.012 162);
+  --ui-ring: oklch(0.68 0.13 148);
+  --ui-sidebar: oklch(0.185 0.005 158);
+  --ui-sidebar-foreground: oklch(0.8 0.006 158);
+  --ui-sidebar-accent: oklch(0.25 0.019 158);
   --ui-sidebar-border: oklch(1 0 0 / 0.08);
-  --ui-status-success: oklch(0.3 0.06 152);
-  --ui-status-success-foreground: oklch(0.9 0.1 152);
+  --ui-status-success: oklch(0.3 0.06 148);
+  --ui-status-success-foreground: oklch(0.9 0.1 148);
   --ui-status-warning: oklch(0.32 0.06 75);
   --ui-status-warning-foreground: oklch(0.9 0.1 85);
   --ui-status-danger: oklch(0.32 0.09 27);
   --ui-status-danger-foreground: oklch(0.9 0.06 27);
   --ui-status-info: oklch(0.31 0.07 250);
   --ui-status-info-foreground: oklch(0.9 0.06 240);
-  --ui-status-neutral: oklch(0.3 0.01 160);
-  --ui-status-neutral-foreground: oklch(0.9 0.01 160);
+  --ui-status-neutral: oklch(0.3 0.004 158);
+  --ui-status-neutral-foreground: oklch(0.9 0.004 158);
+  --ui-skeleton: oklch(0.27 0.03 148);
+  --ui-skeleton-shine: oklch(1 0 0 / 0.06);
+  /* Dark surfaces are told apart by their border, not by a shadow. */
+  --ui-shadow-card: 0 0 #0000;
+  --ui-shadow-card-hover: 0 0 #0000;
 }
 
 @theme inline {
-  --font-sans: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-sans: 'Be Vietnam Pro', system-ui, 'Segoe UI', sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --radius-card: 1rem;
+  --radius-panel: 1.5rem;
+  --shadow-card: var(--ui-shadow-card);
+  --shadow-card-hover: var(--ui-shadow-card-hover);
+  --shadow-dialog: 0 25px 80px -15px rgb(0 0 0 / 0.35);
+  /* Smallest text that has to be read: 12px. A new --text-* name must also be listed in lib/cn.ts. */
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--letter-spacing: 0.01em;
   --color-background: var(--ui-background);
   --color-foreground: var(--ui-foreground);
   --color-card: var(--ui-card);
@@ -126,11 +163,18 @@
   --color-status-info-foreground: var(--ui-status-info-foreground);
   --color-status-neutral: var(--ui-status-neutral);
   --color-status-neutral-foreground: var(--ui-status-neutral-foreground);
+  --color-highlight: var(--ui-highlight);
+  --color-highlight-hover: var(--ui-highlight-hover);
+  --color-highlight-foreground: var(--ui-highlight-foreground);
+  --color-subtle-foreground: var(--ui-subtle-foreground);
+  --color-border-strong: var(--ui-border-strong);
   --color-border: var(--ui-border);
   --color-input: var(--ui-input);
   --color-ring: var(--ui-ring);
   --color-sidebar: var(--ui-sidebar);
   --color-sidebar-foreground: var(--ui-sidebar-foreground);
+  --color-sidebar-active: var(--ui-sidebar-active);
+  --color-sidebar-active-foreground: var(--ui-sidebar-active-foreground);
   --color-sidebar-accent: var(--ui-sidebar-accent);
   --color-sidebar-border: var(--ui-sidebar-border);
   --animate-shimmer: shimmer 1.5s ease-in-out infinite;
@@ -141,8 +185,11 @@
 @keyframes progress { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 @layer base {
-  .ui-root { font-family: var(--font-sans); font-feature-settings: 'cv11', 'ss01'; background: var(--ui-background); color: var(--ui-foreground); }
-  .ui-root * { border-color: var(--ui-border); }
+  .ui-root { font-family: var(--font-sans); background: var(--ui-background); color: var(--ui-foreground); }
+  .ui-root, .ui-root * { border-color: var(--ui-border); }
+  .ui-root { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--ui-foreground) 25%, transparent) transparent; }
+  .ui-root ::selection { background: color-mix(in oklab, var(--ui-primary) 24%, transparent); }
+  .ui-root :is(a, button, input, select, textarea) { -webkit-tap-highlight-color: transparent; }
   .ui-root :focus-visible { outline: 2px solid var(--ui-ring); outline-offset: 2px; }
 }
 

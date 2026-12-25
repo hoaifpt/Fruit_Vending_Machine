@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { configureClient, request } from '../src/api/client.ts'
-import { endSession, getSession, isPasswordChangeRequired, loadMe, renewSession, startSession } from '../src/api/session.ts'
+import { endSession, getSession, isPasswordChangeRequired, loadMe, startSession } from '../src/api/session.ts'
 import { makeToken, jsonResponse } from './helpers.mjs'
 
 const inAWeek = () => new Date(Date.now() + 7 * 24 * 3600_000).toISOString()
@@ -12,11 +12,11 @@ function configure(fetcher) {
 
 test('BE #160: a login with a temporary password asks for a new one until it is changed', () => {
   const first = pairOf(true)
-  startSession(first.accessToken, true, first)
+  startSession(first.accessToken, first)
   assert.equal(isPasswordChangeRequired(), true)
   // The change-password answer is a new pair without the flag: the session goes on as usual.
   const changed = pairOf(false, 2)
-  renewSession(changed.accessToken, changed)
+  startSession(changed.accessToken, changed)
   assert.equal(isPasswordChangeRequired(), false)
   endSession()
   assert.equal(isPasswordChangeRequired(), false)
@@ -24,7 +24,7 @@ test('BE #160: a login with a temporary password asks for a new one until it is 
 
 test('BE #160: a 403 PASSWORD_CHANGE_REQUIRED or /auth/me marks the session, other 403s do not', async () => {
   const plain = pairOf(false)
-  startSession(plain.accessToken, true, plain)
+  startSession(plain.accessToken, plain)
   configure(async () => jsonResponse(403, { message: 'forbidden', code: 'ACCESS_DENIED' }))
   await assert.rejects(request('GET', '/machines'))
   assert.equal(isPasswordChangeRequired(), false)
@@ -35,7 +35,7 @@ test('BE #160: a 403 PASSWORD_CHANGE_REQUIRED or /auth/me marks the session, oth
 
   // A reload: the stored session carries no flag, /auth/me says so.
   const again = pairOf(false, 3)
-  startSession(again.accessToken, true, again)
+  startSession(again.accessToken, again)
   configure(async () => jsonResponse(200, { data: { id: 'u', email: 's@x.test', fullName: 'S', roles: ['STAFF'], permissions: [], mustChangePassword: true } }))
   await loadMe()
   assert.equal(isPasswordChangeRequired(), true)

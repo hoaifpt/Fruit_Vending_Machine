@@ -36,7 +36,7 @@ import type { ActiveFault } from '../telemetry.ts'
 import { useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
 
-const PANEL = 'min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
+const PANEL = 'min-w-0 rounded-card border bg-card p-5 shadow-card max-[680px]:p-4'
 const DL = 'grid grid-cols-[minmax(110px,180px)_1fr] gap-x-4 gap-y-2.5 text-sm max-[480px]:grid-cols-1 max-[480px]:gap-y-1 [&_dd]:min-w-0 [&_dd]:break-words max-[480px]:[&_dd]:mb-2 [&_dt]:text-[13px] [&_dt]:text-muted-foreground'
 const POLL = { pollMs: TELEMETRY_POLL_MS, stopOn: isTelemetryMissing }
 const ONCE = { stopOn: isTelemetryMissing }
@@ -182,7 +182,7 @@ function LatestReadingPanel({ machine, state }: { machine: Machine; state: ApiSt
 function Measure({ icon, label, value, range }: { icon: ReactNode; label: string; value: string; range: string }) {
   return <div className="grid gap-0.5">
     <span className="inline-flex items-center gap-1.5 text-[13px] text-muted-foreground">{icon}{label}</span>
-    <span className="text-2xl font-semibold tabular-nums">{value}</span>
+    <span className="text-2xl font-extrabold tabular-nums">{value}</span>
     <span className="text-xs text-muted-foreground">{range}</span>
   </div>
 }

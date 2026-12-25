@@ -3,7 +3,7 @@
 // English with the backend's code first (`TASK_DUPLICATE: …`), as the backend sends them.
 import { conflict, created, Form, MockHttpError, notFound, ok } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
-import { headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
+import { dropAllocation, headOf, history, machineView, permissionsOfUser, presentItems, setItemStatus } from './handlers.ts'
 import type { MockAlert, MockItem, MockStore } from './seed.ts'
 import type { components } from '../schema'
 import { planTemplates } from './plan-templates.ts'
@@ -348,6 +348,7 @@ export const workOrderTaskRoutes: Route[] = [
     for (const item of ordered.slice(0, count)) {
       const before = item.status
       setItemStatus(item, 'REMOVED', now)
+      dropAllocation(store, item, now)
       item.removedAt = iso(now)
       history(store, item, 'REMOVE', now, { referenceId: task.id, performedBy: ctx.user!.id, reason: `${reason} (${order.code})`, statusBefore: before, statusAfter: 'REMOVED' })
     }

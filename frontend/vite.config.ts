@@ -29,6 +29,8 @@ export default defineConfig(({ command, mode }) => {
     server: {
       proxy: {
         '/api': { target: env.DEV_API_PROXY_TARGET || 'http://localhost:8080', changeOrigin: true },
+        // Realtime channel; the backend must allow this dev server's origin (REALTIME_ALLOWED_ORIGINS=http://localhost:5173).
+        '/ws': { target: env.DEV_API_PROXY_TARGET || 'http://localhost:8080', ws: true, changeOrigin: true },
         '/bridge': { target: 'http://127.0.0.1:5001', rewrite: path => path.replace(/^\/bridge/, ''), changeOrigin: true },
       },
     },

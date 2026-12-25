@@ -25,8 +25,8 @@ export function FormField({ label, hint, error, required = false, disabled = fal
   const messageId = `${controlId}-message`
   const message = error || hint
   const describedBy = [control?.props['aria-describedby'], message ? messageId : undefined].filter(Boolean).join(' ') || undefined
-  return <div data-slot="form-field" className={cn('flex min-w-0 flex-col gap-1.5 font-medium', '**:aria-invalid:border-destructive!', className)}>
-    <label htmlFor={control ? controlId : undefined} className={cn('text-[13px]', disabled && 'text-muted-foreground')}>
+  return <div data-slot="form-field" className={cn('flex min-w-0 flex-col gap-1.5 font-semibold', '**:aria-invalid:border-destructive!', className)}>
+    <label htmlFor={control ? controlId : undefined} className={cn('text-sm', disabled && 'text-muted-foreground')}>
       {label}{required && <span aria-hidden="true" className="text-destructive"> *</span>}
     </label>
     {control ? cloneElement(control, {

@@ -15,17 +15,17 @@ import type { PasswordErrors } from '../features/auth/password'
 import { navigate, useLocation } from '../lib/router'
 import { FORGOT_PASSWORD_PATH, RESET_PASSWORD_PATH } from '../routing'
 
-const CONTROL = 'h-12 rounded-lg px-4 text-base'
+const CONTROL = 'h-12 rounded-xl px-4 text-base'
 const FIELD = 'gap-2 [&>label]:text-[15px] [&>label]:font-semibold'
 
 function Shell({ title, intro, children }: { title: string; intro?: ReactNode; children: ReactNode }) {
   return <main className="grid min-h-svh place-items-center bg-background px-4 py-10 text-foreground">
-    <section aria-labelledby="password-title" className="w-full max-w-[440px] rounded-2xl border bg-card p-6 shadow-sm sm:p-8">
+    <section aria-labelledby="password-title" className="w-full max-w-[440px] rounded-panel border border-border bg-card p-6 shadow-card sm:p-8">
       <a href="/login" onClick={event => { event.preventDefault(); navigate('/login') }}
         className="mb-6 inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
         <ArrowLeft className="size-4" aria-hidden="true" />Về trang đăng nhập
       </a>
-      <h1 id="password-title" className="text-[28px] leading-tight font-bold tracking-[-0.5px]">{title}</h1>
+      <h1 id="password-title" className="text-[28px] leading-tight font-extrabold tracking-[-0.5px]">{title}</h1>
       {intro && <p className="pt-2 pb-6 text-[15px] leading-normal text-muted-foreground">{intro}</p>}
       {children}
     </section>
@@ -70,7 +70,7 @@ function ForgotPassword() {
             onChange={event => { setEmail(event.target.value); setError(undefined); setFailure('') }} />
         </FormField>
         {failure && <Alert tone="error">{failure}</Alert>}
-        <Button type="submit" disabled={pending} className="h-12 gap-2 text-base font-semibold">
+        <Button type="submit" disabled={pending} className="h-12 gap-2 rounded-full text-base">
           {pending && <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
           {pending ? 'Đang gửi…' : 'Gửi liên kết đặt lại'}
         </Button>
@@ -154,7 +154,7 @@ function ResetPassword() {
           onChange={event => { setConfirm(event.target.value); setErrors(previous => ({ ...previous, confirmNewPassword: undefined })); setFailure('') }} />
       </FormField>
       {failure && <Alert tone="error">{failure}</Alert>}
-      <Button type="submit" disabled={pending} className="h-12 gap-2 text-base font-semibold">
+      <Button type="submit" disabled={pending} className="h-12 gap-2 rounded-full text-base">
         {pending && <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
         {pending ? 'Đang lưu…' : 'Đặt mật khẩu mới'}
       </Button>

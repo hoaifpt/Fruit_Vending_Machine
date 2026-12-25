@@ -2,18 +2,33 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ApiError, configureClient } from '../src/api/client.ts'
 import { CHECK_FIELDS, ValidationError, describeFormFailure } from '../src/admin/form-error.ts'
-import { authApi, kioskCredentialsApi, machinesApi, productsApi, slotsApi } from '../src/api/resources.ts'
+import { authApi, kioskCredentialsApi, machinesApi, mqttAccountApi, productsApi, slotsApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
 import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
-import { NEW_MACHINE, UNKNOWN_FIELD, createMachineBody } from '../src/admin/machines.ts'
+import { UNKNOWN_FIELD } from '../src/admin/machines.ts'
 import {
-  KEY_CHANGED, KEY_GONE, KEY_NOT_RETURNED, KEY_RACE, MACHINE_GONE, MACHINE_STATUS_ACTIONS, MALFORMED, PREFIX_RETRY, SLOT_CODE_TAKEN, SLOT_CONFLICT, SLOT_GONE, SLOT_SORT,
-  STATUS_CONFLICT, createSlotBody, describeKeyError, describeSlotError, describeSlotStatusError, describeStatusError, hasActiveKey, issuePrompt, issuedKey, keyLeaveQuestion, maskedKey,
-  missingForSale, parseCapacity, readDetailTab, readSlotFilters, readiness, slotListQuery, statusTargets, tabSearch, updateSlotBody, validateSlot,
+  KEY_CHANGED, KEY_GONE, KEY_NOT_RETURNED, KEY_RACE, MACHINE_GONE, MACHINE_STATUS_ACTIONS, MALFORMED, PREFIX_RETRY, SLOT_CONFLICT, SLOT_GONE, SLOT_SORT, SLOT_UNSUPPORTED,
+  STATUS_CONFLICT, describeKeyError, describeSlotError, describeSlotStatusError, describeStatusError, hasActiveKey, issuePrompt, issuedKey, keyLeaveQuestion, maskedKey,
+  missingForSale, parseCapacity, readDetailTab, readSlotFilters, readiness, slotListQuery, slotState, statusTargets, tabSearch, updateSlotBody, validateSlot,
   visibleTabs,
 } from '../src/admin/machine-detail.ts'
+import { MQTT_CODE_UNUSABLE, MQTT_EXISTS, MQTT_MISSING, MQTT_UNSURE, describeMqttError, mqttStateText, passwordLeaveQuestion } from '../src/admin/mqtt-account.ts'
 
-const slot = (patch = {}) => ({ slotCode: ' a ', capacity: ' 6 ', ...patch })
+const slot = (patch = {}) => ({ capacity: ' 6 ', ...patch })
+
+test('slot state: the machine and the boxes decide, not the switch of the slot', () => {
+  const on = { status: 'ACTIVE' }, seen = '2026-12-23T10:00:00Z', full = { occupiedCount: 5, sellableCount: 5 }
+  const of = (machine, summary = full, slot = on) => { const state = slotState(slot, { lastSeenAt: seen, status: 'ACTIVE', ...machine }, summary); return state && [state.value, state.detail] }
+  assert.deepEqual(of({ lastSeenAt: null, status: 'INACTIVE' }), ['NOT_READY', 'Máy chưa kết nối'])
+  assert.deepEqual(of({ lastSeenAt: null }), ['NOT_READY', 'Máy chưa kết nối'], 'switched on before it ever connected')
+  assert.deepEqual(of({ status: 'INACTIVE' }), ['NOT_SELLING', 'Máy đang ngừng hoạt động'])
+  assert.deepEqual(of({ status: 'MAINTENANCE' }), ['NOT_SELLING', 'Máy đang bảo trì'])
+  assert.deepEqual(of({}, { occupiedCount: 0, sellableCount: 0 }), ['EMPTY', 'Cần nạp hộp'])
+  assert.deepEqual(of({}, { occupiedCount: 3, sellableCount: 0 }), ['NOT_SELLING', 'Không có hộp bán được'])
+  assert.deepEqual(of({}), ['SELLING', ''])
+  assert.deepEqual(of({}, null), ['SELLING', ''], 'the boxes could not be read')
+  for (const status of ['INACTIVE', 'ERROR']) assert.equal(of({ lastSeenAt: null }, full, { status }), null)
+})
 
 test('tabs in the URL: unknown or not-allowed tab opens the overview; STAFF never gets the kiosk keys tab', () => {
   // FE 6.4 added "Cảm biến & Sự kiện" (MACHINE_READ, so STAFF too) right after the overview.
@@ -50,33 +65,24 @@ test('capacity: whole positive number of boxes up to 2147483647, never rounded',
   assert.match(parseCapacity('6.5').message, /số nguyên/)
 })
 
-test('slot forms: create sends slotCode (uppercased) + capacity, edit sends capacity only', () => {
-  assert.deepEqual(validateSlot(slot(), 'create'), {})
-  assert.deepEqual(Object.keys(validateSlot(slot({ slotCode: ' ', capacity: '0' }), 'create')).sort(), ['capacity', 'slotCode'])
-  assert.ok(validateSlot(slot({ slotCode: 'A1' }), 'create').slotCode, 'only the two columns A and B')
-  assert.ok(validateSlot(slot({ slotCode: 'x'.repeat(33) }), 'create').slotCode)
-  assert.deepEqual(validateSlot(slot({ slotCode: '' }), 'edit'), {}, 'the fixed code is not checked when editing')
-  assert.deepEqual(createSlotBody(slot()), { slotCode: 'A', capacity: 6 })
+test('slot form: the PUT body has the capacity, never the fixed code', () => {
+  assert.deepEqual(validateSlot(slot()), {})
+  assert.deepEqual(Object.keys(validateSlot(slot({ capacity: '0' }))), ['capacity'])
   assert.deepEqual(updateSlotBody(slot({ capacity: '8' })), { capacity: 8 })
-  assert.throws(() => createSlotBody(slot({ capacity: '1.5' })), ValidationError)
+  assert.throws(() => updateSlotBody(slot({ capacity: '1.5' })), ValidationError)
 })
 
-test('slot errors: every 409 on create is the taken code under the slot code field; other errors in Vietnamese', () => {
-  for (const message of ['Slot code is already in use for this machine', 'Request conflicts with existing data']) {
-    const described = describeSlotError(new ApiError(409, message), 'create')
-    assert.deepEqual(describeFormFailure(described), { message: CHECK_FIELDS, fieldErrors: { slotCode: SLOT_CODE_TAKEN } }, message)
-  }
-  assert.equal(describeFormFailure(describeSlotError(new ApiError(409, 'Request conflicts with existing data'), 'edit')).message, SLOT_CONFLICT)
-  assert.equal(describeSlotError(new ApiError(404, 'x'), 'create').message, MACHINE_GONE)
-  assert.equal(describeSlotError(new ApiError(404, 'x'), 'edit').message, SLOT_GONE)
-  assert.equal(describeSlotError(new ApiError(400, 'Unknown request field'), 'create').message, UNKNOWN_FIELD)
-  assert.equal(describeSlotError(new ApiError(400, 'Request body is missing or malformed'), 'edit').message, MALFORMED)
-  const fields = describeSlotError(new ApiError(400, 'Validation Failed', { slotCode: 'size must be between 1 and 32', capacity: 'must be greater than 0' }), 'create')
-  assert.deepEqual(fields.fieldErrors, { slotCode: 'Tối đa 32 ký tự.', capacity: 'Sức chứa phải lớn hơn 0.' })
-  const unknown = describeSlotError(new ApiError(400, 'Validation Failed', { status: 'Unknown field' }), 'create')
+test('slot errors in Vietnamese', () => {
+  assert.equal(describeFormFailure(describeSlotError(new ApiError(409, 'Request conflicts with existing data'))).message, SLOT_CONFLICT)
+  assert.equal(describeSlotError(new ApiError(404, 'x')).message, SLOT_GONE)
+  assert.equal(describeSlotError(new ApiError(400, 'Unknown request field')).message, UNKNOWN_FIELD)
+  assert.equal(describeSlotError(new ApiError(400, 'Request body is missing or malformed')).message, MALFORMED)
+  const fields = describeSlotError(new ApiError(400, 'Validation Failed', { capacity: 'must be greater than 0' }))
+  assert.deepEqual(fields.fieldErrors, { capacity: 'Sức chứa phải lớn hơn 0.' })
+  const unknown = describeSlotError(new ApiError(400, 'Validation Failed', { status: 'Unknown field' }))
   assert.match(describeFormFailure(unknown).message, /status: Unknown field/)
   const server = new ApiError(500, 'boom')
-  assert.equal(describeSlotError(server, 'create'), server)
+  assert.equal(describeSlotError(server), server)
   assert.equal(describeSlotStatusError(new ApiError(404, 'x')).message, SLOT_GONE)
   assert.equal(describeSlotStatusError(new ApiError(409, 'Request conflicts with existing data')).message, SLOT_CONFLICT)
 })
@@ -152,19 +158,19 @@ test('mock: product → machine → 2 slots → key (shown once) → ACTIVE, wit
   token = (await authApi.login({ email: MOCK_ACCOUNTS.admin, password: MOCK_PASSWORDS.admin })).accessToken
 
   await productsApi.create({ sku: 'FLOW-1', name: 'Xoài cắt', price: 35000 })
-  const machine = await machinesApi.create(createMachineBody({ ...NEW_MACHINE, code: 'flow-01', name: 'Máy luồng', location: 'Tòa C' }))
+  const machine = await machinesApi.create({ code: 'FLOW-01', name: 'Máy luồng', location: 'Tòa C', minTemperature: 2, maxTemperature: 8 }) // without slotCapacity, like machines registered before #191
   assert.equal(machine.status, 'INACTIVE')
   assert.equal((await slotsApi.list(machine.id, { status: 'ACTIVE', size: 1 })).totalElements, 0)
 
-  const a1 = await slotsApi.create(machine.id, createSlotBody(slot()))
+  const a1 = await slotsApi.create(machine.id, { slotCode: 'A', capacity: 6 })
   assert.deepEqual([a1.slotCode, a1.capacity, a1.status], ['A', 6, 'ACTIVE'])
-  await assert.rejects(slotsApi.create(machine.id, createSlotBody(slot({ slotCode: 'A ' }))), error => {
+  await assert.rejects(slotsApi.create(machine.id, { slotCode: 'A', capacity: 6 }), error => {
     assert.equal(error.status, 409)
     assert.equal(error.message, 'Slot code is already in use for this machine', 'English, as the backend sends it')
-    return describeSlotError(error, 'create').fieldErrors.slotCode === SLOT_CODE_TAKEN
+    return true
   })
   await assert.rejects(slotsApi.create(machine.id, { slotCode: 'B', capacity: 6, status: 'ACTIVE' }), error => error.status === 400)
-  await slotsApi.create(machine.id, createSlotBody(slot({ slotCode: 'b', capacity: '4' })))
+  await slotsApi.create(machine.id, { slotCode: 'B', capacity: 4 })
   assert.equal((await slotsApi.list(machine.id, { status: 'ACTIVE', size: 1 })).totalElements, 2)
   const updated = await slotsApi.update(machine.id, a1.id, updateSlotBody(slot({ capacity: '8' })))
   assert.equal(updated.capacity, 8)
@@ -195,6 +201,44 @@ test('mock: product → machine → 2 slots → key (shown once) → ACTIVE, wit
   await assert.rejects(slotsApi.create(machine.id, { slotCode: 'B', capacity: 2 }), error => error.status === 403)
   await assert.rejects(kioskCredentialsApi.list(machine.id), error => error.status === 403)
   await assert.rejects(machinesApi.setStatus(machine.id, 'INACTIVE'), error => error.status === 403)
+})
+
+test('BE #195: a column the machine does not run cannot be switched on; a capacity below the stock is told under the field', async () => {
+  const unsupported = describeSlotStatusError(new ApiError(409, 'x', {}, undefined, { code: 'COLUMN_NOT_SUPPORTED', params: { slotCode: 'C', supported: 2 } }))
+  assert.equal(unsupported.message, SLOT_UNSUPPORTED)
+  const below = describeSlotError(new ApiError(409, 'x', {}, undefined, { code: 'CAPACITY_BELOW_STOCK', params: { slotCode: 'A', capacity: 2, physical: 5 } }))
+  assert.match(below.fieldErrors.capacity, /đang có 5 hộp/)
+
+  let token = null
+  const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
+  configureClient({ baseUrl: '', fetcher, getToken: () => token, onUnauthorized: () => {} })
+  token = (await authApi.login({ email: MOCK_ACCOUNTS.admin, password: MOCK_PASSWORDS.admin })).accessToken
+  const machine = await machinesApi.create({ name: 'Máy 3 ngăn', location: 'Tòa C', minTemperature: 2, maxTemperature: 8, slotCount: 3 })
+  const third = (await slotsApi.list(machine.id, { sort: 'slotCode,asc' })).content[2]
+  assert.deepEqual([third.slotCode, third.capacity, third.status, third.supported], ['C', 6, 'INACTIVE', false])
+  await assert.rejects(slotsApi.setStatus(machine.id, third.id, 'ACTIVE'), error => describeSlotStatusError(error).message === SLOT_UNSUPPORTED)
+
+  // The MQTT account: created once with its password, reset, deleted; no password is ever read again.
+  assert.deepEqual(await mqttAccountApi.get(machine.id), { machineId: machine.id, username: machine.code, exists: false, enabled: false })
+  await assert.rejects(mqttAccountApi.resetPassword(machine.id), error => describeMqttError(error).message === MQTT_MISSING)
+  const made = await mqttAccountApi.create(machine.id)
+  assert.equal(made.username, machine.code)
+  assert.ok(made.password.length >= 12)
+  await assert.rejects(mqttAccountApi.create(machine.id), error => describeMqttError(error).message === MQTT_EXISTS)
+  assert.notEqual((await mqttAccountApi.resetPassword(machine.id)).password, made.password)
+  assert.deepEqual(Object.keys(await mqttAccountApi.get(machine.id)).sort(), ['enabled', 'exists', 'machineId', 'username'])
+  assert.equal((await mqttAccountApi.remove(machine.id)).exists, false)
+  token = (await authApi.login({ email: MOCK_ACCOUNTS.staff, password: MOCK_PASSWORDS.staff })).accessToken
+  await assert.rejects(mqttAccountApi.get(machine.id), error => error.status === 403)
+})
+
+test('MQTT account: no answer or a 503 asks to look again before retrying; leaving asks while a password is shown', () => {
+  for (const status of [0, 503]) assert.equal(describeMqttError(new ApiError(status, 'x', {}, undefined, { code: 'MQTT_ACCOUNTS_UNAVAILABLE' })).message, MQTT_UNSURE)
+  assert.equal(describeMqttError(new ApiError(409, 'x', {}, undefined, { code: 'MACHINE_CODE_NOT_USABLE' })).message, MQTT_CODE_UNUSABLE)
+  assert.deepEqual([[false, false], [true, false], [true, true]].map(([exists, enabled]) => mqttStateText({ exists, enabled })), ['Chưa có tài khoản', 'Đang bị tắt trên máy chủ MQTT', 'Đang dùng được'])
+  assert.equal(passwordLeaveQuestion(false, false), null)
+  assert.match(passwordLeaveQuestion(false, true), /chỉ hiện lần này/)
+  assert.match(passwordLeaveQuestion(true, false), /Đang tạo mật khẩu/)
 })
 
 test('leaving the screen asks first while a kiosk key is being issued or shown, never otherwise', () => {

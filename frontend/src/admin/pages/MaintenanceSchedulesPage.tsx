@@ -8,7 +8,7 @@
 // generated itself (due at once) is given the same items with PUT /work-orders/{id}/checklist. The list shows its item count.
 // Column task templates (backend #93): same way, PUT /maintenance-plans/{id}/tasks after the checklist; a plan with
 // templates only goes to a default assignee who operates the machine (else its work orders are created unassigned).
-import { CalendarPlus, X } from 'lucide-react'
+import { CalendarPlus, ClipboardPlus, Pencil, Power, X } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { ApiError } from '../../api/client.ts'
@@ -24,7 +24,7 @@ import { formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
 import { machinePath } from '../alerts.ts'
-import { Badge, ConfirmDialog, DataTable, FormSheet, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog, useForm } from '../kit.tsx'
+import { Badge, ConfirmDialog, DataTable, FormSheet, OpenButton, PAGE_SIZE, RowActionStack, PageHead, Pagination, SelectFilter, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import {
   checklistBody, checklistChanged, checklistDraft, checklistSummary, validateChecklist,
@@ -34,7 +34,6 @@ import {
 } from '../maintenance-schedules.ts'
 import type { ChecklistDraftItem, DueState, ScheduleValues } from '../maintenance-schedules.ts'
 import { useMachineOptions, useStaffOptions } from '../options.ts'
-import { LINK } from '../payment-parts.tsx'
 import { PRIORITY_OPTIONS, priorityLabel, ticketPath } from '../tickets.ts'
 import { TaskRows } from '../ticket-parts.tsx'
 import { ChecklistEditor } from '../checklist-editor.tsx'
@@ -90,29 +89,29 @@ function MaintenanceSchedulesPage() {
       <span className="text-xs text-muted-foreground">Checklist: {checklistSummary(plan.checklist).replace(/^Chưa có checklist$/, 'chưa có')}</span>
       {saved?.plan.id === plan.id && <span className={cn(PILL, 'bg-status-info text-status-info-foreground')}>{saved?.kind === 'created' ? 'Mới tạo' : 'Vừa cập nhật'}</span>}
     </span> },
-    { head: 'Máy', nowrap: true, cell: plan => canMachines && machinePath(plan.machineId)
-      ? <Link to={machinePath(plan.machineId)} className={`${LINK} font-mono text-[13px]`} label={`Máy ${plan.machineCode}, mở chi tiết máy`}>{plan.machineCode}</Link>
-      : <span className="font-mono text-[13px]">{plan.machineCode}</span> },
+    { head: 'Máy', nowrap: true, cell: plan => <span className="font-mono text-[13px]">{plan.machineCode}</span> },
     { head: 'Chu kỳ', cell: plan => <span className="grid gap-0.5"><span className="whitespace-nowrap">{intervalText(plan)}</span>
       <span className="text-xs text-muted-foreground">{leadText(plan.leadDays)} · {priorityLabel(plan.priority).toLowerCase()}</span></span> },
     { head: 'Đến hạn kế tiếp', cell: plan => <DueCell plan={plan} now={now} /> },
     { head: 'Hoàn tất gần nhất', secondary: true, cell: plan => plan.lastCompletedAt
       ? <span className="whitespace-nowrap">{formatDateTime(plan.lastCompletedAt)}</span>
       : <span className="text-muted-foreground">Chưa có</span> },
-    { head: 'Người nhận mặc định', secondary: true, cell: plan => <span className={plan.defaultAssignee?.id ? '' : 'text-muted-foreground'}>{plan.defaultAssignee?.id ? plan.defaultAssignee.fullName || 'Nhân viên' : 'Chưa chọn'}</span> },
+    { head: 'Người nhận', secondary: true, cell: plan => <span className={plan.defaultAssignee?.id ? '' : 'text-muted-foreground'}>{plan.defaultAssignee?.id ? plan.defaultAssignee.fullName || 'Nhân viên' : 'Chưa chọn'}</span> },
     { head: 'Phiếu hiện tại', secondary: true, cell: plan => plan.currentWorkOrder?.id
       ? <span className="grid gap-1">
         {plan.currentWorkOrder.status && <Badge domain="ticket" value={plan.currentWorkOrder.status} />}
-        {canTickets && <Link to={ticketPath(plan.currentWorkOrder.id)} className={`${LINK} text-[13px]`} label={`Xem phiếu ${plan.currentWorkOrder.code ?? ''} của lịch ${plan.title}`}>{plan.currentWorkOrder.code ?? 'Xem phiếu'}</Link>}
+        {plan.currentWorkOrder.code && <span className="font-mono text-[13px]">{plan.currentWorkOrder.code}</span>}
       </span>
       : <span className="text-muted-foreground">Không có</span> },
-    ...(canWrite ? [{ head: 'Thao tác', cell: (plan: MaintenancePlan) => <span className="flex flex-wrap gap-1.5">
-      <Button type="button" size="sm" variant="outline" className={TOUCH} data-focus-key={`schedule-edit-${plan.id}`} aria-label={`Sửa lịch: ${plan.title}`} onClick={() => sheet.open(plan)}>Sửa</Button>
-      {plan.active && !plan.currentWorkOrder?.id && <Button type="button" size="sm" variant="outline" className={TOUCH} data-focus-key={`schedule-generate-${plan.id}`}
-        aria-label={`Tạo phiếu ngay cho lịch: ${plan.title}`} onClick={() => generate.open(plan)}>Tạo phiếu ngay</Button>}
-      <Button type="button" size="sm" variant="ghost" className={TOUCH} data-focus-key={`schedule-toggle-${plan.id}`}
-        aria-label={`${plan.active ? 'Tắt' : 'Bật lại'} lịch: ${plan.title}`} onClick={() => toggle.open(plan)}>{plan.active ? 'Tắt lịch' : 'Bật lại'}</Button>
-    </span> }] : []),
+    ...(canWrite || canMachines || canTickets ? [{ head: 'Thao tác', cell: (plan: MaintenancePlan) => <RowActionStack>
+      {canTickets && plan.currentWorkOrder?.id && <OpenButton to={ticketPath(plan.currentWorkOrder.id)} label={`Xem phiếu ${plan.currentWorkOrder.code ?? ''} của lịch ${plan.title}`}>Xem phiếu</OpenButton>}
+      {canMachines && machinePath(plan.machineId) && <OpenButton to={machinePath(plan.machineId)} label={`Chi tiết máy ${plan.machineCode}`}>Chi tiết máy</OpenButton>}
+      {canWrite && <><Button type="button" size="sm" variant="edit" className={TOUCH} data-focus-key={`schedule-edit-${plan.id}`} aria-label={`Sửa lịch: ${plan.title}`} onClick={() => sheet.open(plan)}><Pencil aria-hidden="true" />Sửa</Button>
+      {plan.active && !plan.currentWorkOrder?.id && <Button type="button" size="sm" variant="confirm" className={TOUCH} data-focus-key={`schedule-generate-${plan.id}`}
+        aria-label={`Tạo phiếu ngay cho lịch: ${plan.title}`} onClick={() => generate.open(plan)}><ClipboardPlus aria-hidden="true" />Tạo phiếu ngay</Button>}
+      <Button type="button" size="sm" variant={plan.active ? 'destructive-outline' : 'confirm'} className={TOUCH} data-focus-key={`schedule-toggle-${plan.id}`}
+        aria-label={`${plan.active ? 'Tắt' : 'Bật lại'} lịch: ${plan.title}`} onClick={() => toggle.open(plan)}><Power aria-hidden="true" />{plan.active ? 'Tắt lịch' : 'Bật lại'}</Button></>}
+    </RowActionStack> }] : []),
   ]
 
   const head = <PageHead title="Lịch bảo trì"
@@ -157,7 +156,7 @@ function SavedNotice({ saved, canTickets, dismiss }: { saved: Saved; canTickets:
         ? <>{`Đến hạn kế tiếp: ${formatDay(plan.nextDueDate)} (${dueLabel(info).toLowerCase()}).`}</>
         : <>Lịch đang tắt nên hệ thống không tạo phiếu; bật lại khi cần.</>}
       {plan.currentWorkOrder?.id && <> Lịch đã tới ngày tạo phiếu nên hệ thống đã tạo phiếu {plan.currentWorkOrder.code}.{' '}
-        {canTickets && <Link to={ticketPath(plan.currentWorkOrder.id)} className="font-medium underline underline-offset-4">Xem phiếu</Link>}</>}
+        {canTickets && <OpenButton to={ticketPath(plan.currentWorkOrder.id)} className="mt-2 flex">Xem phiếu</OpenButton>}</>}
     </p>
     <Button type="button" variant="ghost" size="icon-sm" className="-my-1 shrink-0 text-current" aria-label="Đóng thông báo" onClick={dismiss}><X aria-hidden="true" /></Button>
   </div>
@@ -165,7 +164,7 @@ function SavedNotice({ saved, canTickets, dismiss }: { saved: Saved; canTickets:
 function OpenedNotice({ order, canTickets, dismiss }: { order: WorkOrder; canTickets: boolean; dismiss: () => void }) {
   return <div role="status" className="mb-4 flex items-start justify-between gap-3 rounded-lg border border-status-info-foreground/30 bg-status-info px-3.5 py-2.5 text-[14px] text-status-info-foreground">
     <p className="min-w-0">Đã tạo phiếu bảo trì {order.code} “{order.title}”{order.assignee?.fullName ? `, giao cho ${order.assignee.fullName}` : ', chưa có người nhận'}.{' '}
-      {canTickets && order.id && <Link to={ticketPath(order.id)} className="font-medium underline underline-offset-4">Xem phiếu</Link>}</p>
+      {canTickets && order.id && <OpenButton to={ticketPath(order.id)} className="mt-2 flex">Xem phiếu</OpenButton>}</p>
     <Button type="button" variant="ghost" size="icon-sm" className="-my-1 shrink-0 text-current" aria-label="Đóng thông báo" onClick={dismiss}><X aria-hidden="true" /></Button>
   </div>
 }

@@ -58,7 +58,9 @@ export function successResponse(reply: Reply, nowMs: number): Response {
 export function errorResponse(status: number, message: string, path: string, nowMs: number, fieldErrors?: Record<string, string>, headers?: Record<string, string>): Response {
   const hasFields = !!fieldErrors && Object.keys(fieldErrors).length > 0
   const error = status === 400 && hasFields ? 'Validation Failed' : REASONS[status] ?? 'Error'
-  const response = json(status, { timestamp: new Date(nowMs).toISOString(), status, error, message, path, ...(hasFields ? { fieldErrors } : {}) })
+  // The stable code (#147), from the `CODE: message` form the handlers use.
+  const code = /^([A-Z][A-Z0-9_]{2,}):/.exec(message)?.[1]
+  const response = json(status, { timestamp: new Date(nowMs).toISOString(), status, error, message, path, ...(code ? { code } : {}), ...(hasFields ? { fieldErrors } : {}) })
   for (const [name, value] of Object.entries(headers ?? {})) response.headers.set(name, value)
   return response
 }

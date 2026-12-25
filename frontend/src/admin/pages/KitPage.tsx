@@ -158,7 +158,7 @@ function PollingSection() {
       <Button size="sm" variant={mode === 'forbidden' ? 'default' : 'outline'} aria-pressed={mode === 'forbidden'} onClick={() => choose('forbidden')}>Lỗi 403 ở lượt sau</Button>
       <Button size="sm" variant="outline" onClick={state.reload}>Tải lại (khởi động lại polling)</Button>
     </div>
-    <div className="rounded-xl border bg-card p-4" aria-live="polite">
+    <div className="rounded-card border bg-card p-4 shadow-card" aria-live="polite">
       {state.data && <p>Số lần đã tải: <strong>{state.data.count}</strong>{state.updatedAt && <> · cập nhật lúc {formatDateTime(new Date(state.updatedAt).toISOString())}</>}</p>}
       <p className="text-[13px] text-muted-foreground">{status}</p>
       {state.error && <ErrorState error={state.error} retry={state.reload} />}

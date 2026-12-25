@@ -15,7 +15,7 @@ import { cn } from '../../lib/cn.ts'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
 import { lineView, orderDiscount } from '../../lib/price.ts'
 import { DISCOUNT_TAG, PriceTag } from '../../components/ui/price-tag.tsx'
-import { Badge, DataTable, ErrorState, Link, Loading, PageHead } from '../kit.tsx'
+import { Badge, DataTable, ErrorState, Link, Loading, OpenButton, PageHead, RowActionStack } from '../kit.tsx'
 import {
   DELIVERED_MANUALLY_LABEL, LIVE_POLL_MS, STEP_STATE_TEXT, allocationRows, dispenseTally, inventoryMapPath, isLiveOrder, machineEventsPath, noCommandText, orderAttention, orderTimeline,
   manualHandoverText, paymentPath, shortId, slotIdsByCode, wasPaid,
@@ -27,10 +27,9 @@ import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 
 const BACK = { to: '/admin/orders', label: 'Danh sách đơn hàng' }
-const PANEL = 'mb-5 min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
+const PANEL = 'mb-5 min-w-0 rounded-card border bg-card p-5 shadow-card max-[680px]:p-4'
 const HEADING = 'mb-3! text-base font-semibold'
 const HINT = 'mb-3! text-[13px] text-muted-foreground'
-const LINK = 'font-medium whitespace-nowrap text-primary max-sm:inline-block max-sm:py-2.5 underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 function OrderDetailPage({ orderId }: { orderId: string }) {
   const { can } = useSession()
@@ -113,13 +112,14 @@ function OrderDetailPage({ orderId }: { orderId: string }) {
     {(current.refunds?.length ?? 0) > 0 && <section className={PANEL} aria-labelledby="refunds-title">
       <h2 id="refunds-title" className={HEADING}>Hoàn tiền</h2>
       <DataTable state={NONE} rows={current.refunds ?? []} rowKey={refund => refund.paymentId ?? ''} caption="Các lần hoàn tiền của đơn" columns={[
-        { head: 'Khoản thanh toán', nowrap: true, cell: refund => canPayments && refund.paymentId ? <Link to={paymentPath(refund.paymentId)} className={LINK}>{shortId(refund.paymentId)}</Link> : shortId(refund.paymentId) },
+        { head: 'Khoản thanh toán', nowrap: true, cell: refund => shortId(refund.paymentId) },
         { head: 'Lý do', cell: refund => refundReasonLabel(refund.reason) },
         { head: 'Số tiền', nowrap: true, cell: refund => formatMoney(refund.amount) },
         { head: 'Hoàn lúc', cell: refund => formatDateTime(refund.refundedAt) },
         { head: 'Mã chuyển khoản', cell: refund => <span className="font-mono text-[13px] break-all">{refund.transferReference}</span> },
         { head: 'Người ghi nhận', cell: refund => refund.refundedBy?.fullName?.trim() || '—' },
         { head: 'Ghi chú', cell: refund => refund.note?.trim() ? <span className="whitespace-pre-wrap">{refund.note}</span> : '—' },
+        ...(canPayments ? [{ head: 'Thao tác', nowrap: true, cell: (refund: NonNullable<OrderDetail['refunds']>[number]) => refund.paymentId ? <OpenButton to={paymentPath(refund.paymentId)} label={`Thanh toán ${shortId(refund.paymentId)}`}>Thanh toán</OpenButton> : '—' }] : []),
       ]} />
     </section>}
     <Boxes rows={rows} canInventory={canInventory} slotsPending={slots.loading && !slots.data && !slots.error}
@@ -183,14 +183,13 @@ function Payments({ order, canPayments }: { order: OrderDetail; canPayments: boo
     {!canPayments && (order.payments?.length ?? 0) > 0 && <p className={HINT}>Chi tiết từng lần thanh toán (mã giao dịch, nhật ký) chỉ Quản trị viên xem được.</p>}
     <DataTable state={NONE} rows={order.payments ?? []} rowKey={payment => payment.id ?? ''} caption="Các lần thanh toán của đơn"
       empty="Chưa có lần thanh toán nào: khách chưa tạo mã QR cho đơn này." columns={[
-        { head: 'Lần thanh toán', nowrap: true, cell: payment => canPayments && payment.id
-          ? <Link to={paymentPath(payment.id)} className={LINK} label={`Mở thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>{payment.provider ?? 'Thanh toán'} {shortId(payment.id)}</Link>
-          : <>{payment.provider ?? '—'} <span className="text-muted-foreground">{shortId(payment.id)}</span></> },
+        { head: 'Lần thanh toán', nowrap: true, cell: payment => <>{payment.provider ?? '—'} <span className="text-muted-foreground">{shortId(payment.id)}</span></> },
         { head: 'Trạng thái', cell: payment => <Badge domain="payment" value={payment.status} /> },
         { head: 'Số tiền', nowrap: true, cell: payment => formatMoney(payment.amount) },
         { head: 'Tạo lúc', cell: payment => formatDateTime(payment.createdAt) },
         { head: 'Thanh toán lúc', cell: payment => formatDateTime(payment.paidAt) },
         { head: 'Hết hạn mã QR', secondary: true, cell: payment => formatDateTime(payment.expiredAt) },
+        ...(canPayments ? [{ head: 'Thao tác', nowrap: true, cell: (payment: NonNullable<OrderDetail['payments']>[number]) => payment.id ? <OpenButton to={paymentPath(payment.id)} label={`Chi tiết thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>Chi tiết</OpenButton> : '—' }] : []),
       ]} />
   </section>
 }
@@ -199,7 +198,7 @@ function Payments({ order, canPayments }: { order: OrderDetail; canPayments: boo
 
 function Boxes({ rows, canInventory, slotsPending, paid, order, tally }: {
   rows: AllocationRow[]; canInventory: boolean
-  /** The machine's slots are still loading: a slot link now would open the whole machine, then change under the pointer. */
+  /** The machine's slots are still loading: a slot button now would open the whole machine, then change under the pointer. */
   slotsPending: boolean
   paid: boolean; order: OrderDetail; tally: DispenseTally
 }) {
@@ -207,22 +206,22 @@ function Boxes({ rows, canInventory, slotsPending, paid, order, tally }: {
     <h2 id="alloc-title" className={HEADING}>Hộp của đơn và nhả hàng</h2>
     <p className="mb-2! text-[14px]" aria-live="polite">
       {!paid ? noCommandText(order)
-        : tally.total ? <>Đã nhả <strong>{tally.dispensed}/{tally.total}</strong> hộp{tally.held ? <>, {tally.held} hộp {isLiveOrder(order) ? 'đang chờ máy nhả' : 'nhả lỗi đang chặn ngăn'}</> : null}{tally.released ? <>, {tally.released} hộp đã trả lại ngăn</> : null}.</>
+        : tally.total ? <>Đã nhả <strong>{tally.dispensed}/{tally.total}</strong> hộp{tally.held ? <>, {tally.held} hộp {isLiveOrder(order) ? 'đang chờ máy nhả' : 'nhả lỗi đang chặn ngăn'}</> : null}{tally.released ? <>, {tally.released} hộp đã trả lại ngăn</> : null}{tally.removed ? <>, {tally.removed} hộp lỗi đã bỏ đi</> : null}.</>
         : 'Chưa có hộp nào được giữ cho đơn này.'}
     </p>
     <DataTable state={NONE} rows={rows} rowKey={row => row.allocation.id ?? row.allocation.inventoryItemId ?? ''} caption="Hộp được giữ cho đơn"
       empty="Chưa có hộp nào được giữ cho đơn này." columns={[
-        { head: 'Ngăn', nowrap: true, cell: row => canInventory && (row.slotId || !slotsPending)
-          ? <Link to={row.slotPath} className={cn(LINK, 'inline-flex min-h-6 min-w-6 items-center justify-center')} label={`Mở trên sơ đồ ngăn ${row.allocation.slotCode ?? ''}`}>{row.allocation.slotCode ?? 'Ngăn'}</Link>
-          : row.allocation.slotCode ?? '—' },
-        { head: 'Hộp', nowrap: true, cell: row => canInventory && row.boxPath
-          ? <Link to={row.boxPath} className={cn(LINK, 'font-mono text-[13px]')} label={`Lịch sử hộp ${shortId(row.allocation.inventoryItemId)}`}>{shortId(row.allocation.inventoryItemId)}</Link>
-          : <span className="font-mono text-[13px]">{shortId(row.allocation.inventoryItemId)}</span> },
+        { head: 'Ngăn', nowrap: true, cell: row => row.allocation.slotCode ?? '—' },
+        { head: 'Hộp', nowrap: true, cell: row => <span className="font-mono text-[13px]">{shortId(row.allocation.inventoryItemId)}</span> },
         { head: 'Sản phẩm', cell: row => row.productName ?? '—' },
         { head: 'Lô', secondary: true, cell: row => row.allocation.batchCode ?? '—' },
         { head: 'Hạn lô', secondary: true, cell: row => formatDateTime(row.allocation.batchExpiresAt) },
         { head: 'Giữ hộp', cell: row => <Badge domain="allocation" value={row.allocation.status} /> },
-        { head: 'Trả lại ngăn lúc', secondary: true, cell: row => formatDateTime(row.allocation.releasedAt) },
+        { head: 'Trả lại hoặc bỏ đi lúc', secondary: true, cell: row => formatDateTime(row.allocation.releasedAt) },
+        ...(canInventory ? [{ head: 'Thao tác', cell: (row: AllocationRow) => <RowActionStack>
+          {(row.slotId || !slotsPending) && <OpenButton to={row.slotPath} label={`Xem ngăn ${row.allocation.slotCode ?? ''} trên sơ đồ`}>Xem ngăn</OpenButton>}
+          {row.boxPath && <OpenButton to={row.boxPath} label={`Lịch sử hộp ${shortId(row.allocation.inventoryItemId)}`}>Lịch sử hộp</OpenButton>}
+        </RowActionStack> }] : []),
       ]} />
   </section>
 }

@@ -69,8 +69,8 @@ export interface ClientConfig {
   onUnauthorized: (token: string | null) => void
   /** Before an authenticated call (BE #141): refreshes a session whose access token is about to expire. */
   beforeRequest: () => Promise<void>
-  /** After a 401 for `token`: whether a newer access token is available, so the call is sent once more with it. */
-  retryAfterUnauthorized: (token: string | null) => Promise<boolean>
+  /** After a 401 for `token` (`code`: the server's error code): whether a newer access token is available, so the call is sent once more with it. */
+  retryAfterUnauthorized: (token: string | null, code?: string) => Promise<boolean>
   /** BE #160: 403 PASSWORD_CHANGE_REQUIRED for `token` (a temporary password set by an administrator). */
   onPasswordChangeRequired: (token: string | null) => void
 }
@@ -158,7 +158,20 @@ export function markBackground(signal: AbortSignal): AbortSignal {
   return signal
 }
 
+/** A GET made with a signal: its path and, when it asks about one machine, that machine. */
+export interface ApiRead { path: string; machineId?: string }
+const signalReads = new WeakMap<AbortSignal, ApiRead[]>()
+/** What was read with `signal` so far, so a screen can tell which announced changes concern it (admin/live.ts). */
+export function readsOf(signal: AbortSignal | undefined): readonly ApiRead[] { return (signal && signalReads.get(signal)) ?? [] }
+function noteRead(signal: AbortSignal, path: string, query: RequestOptions['query']) {
+  const reads = signalReads.get(signal) ?? []
+  const machineId = query?.machineId
+  reads.push({ path, ...(typeof machineId === 'string' && machineId ? { machineId } : {}) })
+  signalReads.set(signal, reads)
+}
+
 export async function requestWithMeta<T>(method: string, path: string, options: RequestOptions = {}): Promise<ApiResult<T>> {
+  if (method === 'GET' && options.signal) noteRead(options.signal, path, options.query)
   const done = options.signal && backgroundSignals.has(options.signal) ? () => {} : beginProgress()
   try { return await send<T>(method, path, options) } finally { done() }
 }
@@ -189,7 +202,7 @@ async function send<T>(method: string, path: string, options: RequestOptions, re
     const error = await readError(response)
     if (response.status === 401 && auth) {
       // The access token was refused: once, with the session's newer token (refreshed now or by another tab).
-      if (!retried && await config.retryAfterUnauthorized(token)) return send<T>(method, path, options, true)
+      if (!retried && await config.retryAfterUnauthorized(token, errorCodeOf(error))) return send<T>(method, path, options, true)
       config.onUnauthorized(token)
     }
     if (response.status === 403 && auth && errorCodeOf(error) === 'PASSWORD_CHANGE_REQUIRED') config.onPasswordChangeRequired(token)
@@ -279,7 +292,7 @@ async function fetchFile(path: string, options: { query?: RequestOptions['query'
     if (!response.ok) {
       const error = await readError(response)
       if (response.status === 401) {
-        if (!retried && await config.retryAfterUnauthorized(token)) return fetchFile(path, options, true)
+        if (!retried && await config.retryAfterUnauthorized(token, errorCodeOf(error))) return fetchFile(path, options, true)
         config.onUnauthorized(token)
       }
       throw error

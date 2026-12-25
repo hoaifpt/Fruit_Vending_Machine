@@ -108,10 +108,10 @@ test('columns: only present boxes, head first, sorted per slot; blocked head whe
   assert.equal(a1.emptyCells, 3)
   assert.equal(a2.state.kind, 'ready')
   assert.equal(columnSaleText(a1), 'Không bán: hộp đáy đã hết hạn nên chặn cả ngăn.')
-  assert.equal(columnSaleText(a2), 'Đang bán: hộp đáy được bán tiếp theo.')
+  assert.equal(columnSaleText(a2), 'Đang bán.')
   assert.equal(blockedText(a1.state, a1.occupied - 1), 'Hộp đã hết hạn, máy không bán hộp nào của ngăn. 1 hộp phía trên chỉ bán được sau khi rút hộp này.')
   assert.match(boxDescription(a1.head, 1, a1), /^Vị trí 1 \(đáy\), Mango bowl, lô OLD, hạn dùng 20\/11\/2026 08:00, hết hạn, đang chặn ngăn$/)
-  assert.equal(columnLabel(a2), 'Ngăn A2: 1/3 hộp. Đang bán: hộp đáy được bán tiếp theo.')
+  assert.equal(columnLabel(a2), 'Ngăn A2: 1/3 hộp. Đang bán.')
   assert.equal(BLOCKED_LABEL, 'Đang chặn ngăn')
 })
 
@@ -216,8 +216,8 @@ test('loadMachineMap on the mock: expired head blocks B1, failed dispense and he
   let token = null
   const fetcher = createMockFetcher(parseSelection('all'), { getSearch: () => '', now: () => Date.now(), realFetch: async () => { throw new Error('no network') } })
   configureClient({ baseUrl: '', fetcher, getToken: () => token, onUnauthorized: () => {} })
-  // Đợt 4: STAFF no longer removes boxes by hand; this legacy path is checked with the permission granted back.
-  fetcher.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'INVENTORY_REMOVE_EXECUTE'])
+  // Đợt 4: STAFF no longer removes boxes by hand; this legacy path is checked with the permission granted back, and every machine readable (BE #136 scopes staff).
+  fetcher.control.setRolePermissions('STAFF', [...SEED_STAFF_PERMISSIONS, 'INVENTORY_REMOVE_EXECUTE', 'WORK_ORDER_READ_ALL'])
   token = (await authApi.login({ email: MOCK_ACCOUNTS.staff, password: MOCK_PASSWORDS.staff })).accessToken
 
   const map = await loadMachineMap(MACHINE)

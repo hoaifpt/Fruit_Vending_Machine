@@ -21,14 +21,14 @@ import { Button } from '../../components/ui/button.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input, Textarea } from '../../components/ui/input.tsx'
 import { formatDate, formatDateTime, formatMoney } from '../../lib/format.ts'
-import { Badge, ConfirmDialog, ErrorState, FormDialog, Link, Loading, PageHead, ValidationError, useDialog, useForm } from '../kit.tsx'
+import { Badge, ConfirmDialog, ErrorState, FormDialog, Link, Loading, OpenButton, PageHead, ValidationError, useDialog, useForm } from '../kit.tsx'
 import {
   CUSTOMER_REPORTS_PATH, DECISION_NOTE_MAX, REJECT_OPTIONS, RESOLUTION_LABELS, RESOLVE_OPTIONS, TRANSFER_REF_MAX, bankAccountText, confirmRefundBody, declaredBank, contactText, customerReportPath,
   decisionBody, refundLinkOf, reportActionError, reportActions, reportNextStep, reportTypeLabel, resolutionLabel, sameBatchText, sizeText, validateConfirmRefund, validateDecision,
   verdictHelp, verdictLabel,
 } from '../customer-reports.ts'
 import type { ReportResolution } from '../customer-reports.ts'
-import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
+import { HEADING, HINT, PANEL } from '../payment-parts.tsx'
 import { shortId } from '../order-detail.ts'
 import { ticketPath } from '../tickets.ts'
 import { useApi } from '../useApi.ts'
@@ -98,17 +98,19 @@ function CustomerReportDetailPage({ reportId }: { reportId: string }) {
         <dl className={DL}>
           <dt>Kết quả</dt><dd><span className="font-medium">{verdictLabel(data.verdict)}</span>{verdictHelp(data.verdict) && <span className="block text-[13px] text-muted-foreground">{verdictHelp(data.verdict)}</span>}</dd>
           <dt>Đơn</dt><dd>{data.order?.id
-            ? <span className="flex flex-wrap items-center gap-2">{canOrders ? <Link to={`/admin/orders/${data.order.id}`} className={LINK}>{data.order.orderCode ?? shortId(data.order.id)}</Link> : <span className="font-mono text-[13px]">{data.order.orderCode}</span>}<Badge domain="order" value={data.order.status} /></span>
+            ? <span className="flex flex-wrap items-center gap-2"><span className="font-mono text-[13px]">{data.order.orderCode ?? shortId(data.order.id)}</span><Badge domain="order" value={data.order.status} />
+              {canOrders && <OpenButton to={`/admin/orders/${data.order.id}`} label={`Chi tiết đơn ${data.order.orderCode ?? ''}`}>Chi tiết đơn</OpenButton>}</span>
             : '—'}</dd>
           {data.batch && <><dt>Lô của hộp đã bán</dt><dd>
             <span className="flex flex-wrap items-center gap-2">{data.batch.batchCode ?? '—'} · {data.batch.productName ?? ''}{data.batch.expiresAt ? `, hạn ${formatDate(data.batch.expiresAt)}` : ''}
               {data.batch.saleBlocked && <span className="rounded-md bg-status-danger px-1.5 py-0.5 text-xs font-medium text-status-danger-foreground">Tạm ngừng bán</span>}</span>
             <span className="block text-[13px] text-muted-foreground">{sameBatchText(data.batch.sameBatchReports?.length ?? 0)}</span>
-            {!!data.batch.sameBatchReports?.length && <ul className="mt-1 grid gap-0.5 text-[13px]">{data.batch.sameBatchReports.map(other => <li key={other.id}>
-              <Link to={customerReportPath(other.id)} className={LINK}>{other.code}</Link> · {formatDateTime(other.createdAt)}</li>)}</ul>}
+            {!!data.batch.sameBatchReports?.length && <ul className="mt-1 grid gap-1.5 text-[13px]">{data.batch.sameBatchReports.map(other => <li key={other.id} className="flex flex-wrap items-center gap-2">
+              <span>{other.code} · {formatDateTime(other.createdAt)}</span><OpenButton to={customerReportPath(other.id)} label={`Chi tiết phản ánh ${other.code ?? ''}`}>Chi tiết</OpenButton></li>)}</ul>}
           </dd></>}
           <dt>Phiếu sự cố</dt><dd>{data.workOrder?.id
-            ? <span className="flex flex-wrap items-center gap-2"><Link to={ticketPath(data.workOrder.id)} className={LINK}>{data.workOrder.code ?? shortId(data.workOrder.id)}</Link><Badge domain="ticket" value={data.workOrder.status} />
+            ? <span className="flex flex-wrap items-center gap-2"><span className="font-mono text-[13px]">{data.workOrder.code ?? shortId(data.workOrder.id)}</span><Badge domain="ticket" value={data.workOrder.status} />
+              {!(data.workOrder.status === 'OPEN' && can('WORK_ORDER_MANAGE')) && <OpenButton to={ticketPath(data.workOrder.id)} label={`Chi tiết phiếu ${data.workOrder.code ?? ''}`}>Chi tiết phiếu</OpenButton>}
               {data.workOrder.status === 'OPEN' && can('WORK_ORDER_MANAGE') && <Button asChild size="sm" className="max-sm:h-11"><Link to={ticketPath(data.workOrder.id)}>Giao việc</Link></Button>}</span>
             : '—'}</dd>
           {data.resolution && <><dt>Kết quả xử lý</dt><dd>{resolutionLabel(data.resolution)}{data.resolvedBy?.fullName ? ` · ${data.resolvedBy.fullName}` : ''}{data.resolvedAt ? ` · ${formatDateTime(data.resolvedAt)}` : ''}
@@ -219,8 +221,8 @@ function BatchResult({ result }: { result: CheckBatchResult }) {
   return <section role="status" aria-labelledby="batch-result" className="mb-5 rounded-xl border border-status-danger-foreground/40 bg-status-danger/40 p-4 text-[14px]">
     <h2 id="batch-result" className="mb-1! text-base font-semibold">Lô {result.batch.batchCode} đã tạm ngừng bán</h2>
     <p>{result.workOrders.length ? 'Đã tạo phiếu lấy hộp cùng lô ra khỏi máy:' : 'Không máy nào còn hộp của lô này.'}</p>
-    {!!result.workOrders.length && <ul className="mt-1 grid gap-0.5">{result.workOrders.map(order => <li key={order.id}>
-      <Link to={ticketPath(order.id)} className={LINK}>{order.code}</Link> · máy {order.machineCode}{order.slotCodes?.length ? ` · ngăn ${order.slotCodes.join(', ')}` : ''}{order.bowls ? ` · ${order.bowls} hộp` : ''}</li>)}</ul>}
+    {!!result.workOrders.length && <ul className="mt-2 grid gap-1.5">{result.workOrders.map(order => <li key={order.id} className="flex flex-wrap items-center gap-2">
+      <span>{order.code} · máy {order.machineCode}{order.slotCodes?.length ? ` · ngăn ${order.slotCodes.join(', ')}` : ''}{order.bowls ? ` · ${order.bowls} hộp` : ''}</span><OpenButton to={ticketPath(order.id)} label={`Chi tiết phiếu ${order.code ?? ''}`}>Chi tiết phiếu</OpenButton></li>)}</ul>}
   </section>
 }
 

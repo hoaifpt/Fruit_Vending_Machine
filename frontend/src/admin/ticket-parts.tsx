@@ -4,6 +4,7 @@
 // check-out cannot be sent without their photos. Edit, assign, unassign and cancel send the
 // version last read; a stale one closes the dialog, reloads and says "Phiếu vừa bị người khác thay đổi, đã tải lại".
 import { useState } from 'react'
+import { ArrowRight, CircleX, UserMinus, UserPlus } from 'lucide-react'
 import { toast } from 'sonner'
 import { ApiError } from '../api/client.ts'
 import { restockApi, slotsApi, workOrderEvidenceApi, workOrdersApi } from '../api/resources.ts'
@@ -15,9 +16,9 @@ import { Input, NativeSelect, Textarea } from '../components/ui/input.tsx'
 import { cn } from '../lib/cn.ts'
 import { formatDateTime } from '../lib/format.ts'
 import { navigate } from '../lib/router.ts'
-import { ConfirmDialog, FormSheet, Link, useForm } from './kit.tsx'
+import { ConfirmDialog, FormSheet, Link, OpenButton, useForm } from './kit.tsx'
 import { alertHeadline } from './alerts.ts'
-import { useMachineOptions, useProductOptions, useStaffOptions } from './options.ts'
+import { optionLabel, useMachineBlock, useMachineOptions, useProductOptions, useStaffOptions } from './options.ts'
 import { StaffCombobox } from './staff-combobox.tsx'
 import { parseBoxCount } from './inventory-load.ts'
 import { LineSupply } from './line-supply.tsx'
@@ -45,6 +46,10 @@ const CHECK = 'mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 foc
 
 export interface TicketActionState { action: TicketAction; ticket: WorkOrder }
 
+/** Row colours: red gives the work up, amber changes who does it, green moves it forward. */
+const STOPS = new Set<string>(['cancel', 'decline'])
+const CHANGES = new Set<string>(['assign', 'unassign'])
+
 /**
  * Only the valid next step(s) for this viewer and status (nextActions); nothing when there is none. The first button's
  * `data-focus-key` names the work order's next step, so after an action focus lands on the new next step.
@@ -54,22 +59,24 @@ export function TicketActionButtons({ ticket, viewer, open, where }: {
 }) {
   const actions = nextActions(ticket, viewer)
   if (!actions.length) return null
-  return <span className="flex flex-wrap gap-1.5">
-    {actions.map((action, index) => {
-      const label = actionLabel(action, ticket)
-      const primary = index === 0 && action !== 'cancel' && action !== 'decline' && where === 'detail'
-      // FE 7.2: a RESTOCK work order is checked in and out on the restock screen (old bowls, loads, gates, variances).
-      if (action === 'restock' || action === 'work') return <Button key={index === 0 ? 'next' : action} asChild size={where === 'list' ? 'sm' : 'default'} className={TOUCH} variant={primary ? 'default' : 'outline'}>
-        <Link to={action === 'restock' ? restockPath(ticket.id!) : workPath(ticket.id!)} label={where === 'list' ? `${label}: ${ticket.title}` : undefined}>{label}</Link>
-      </Button>
-      // The first button keeps its React key across steps, so the same element (and its focus) becomes the new next step.
-      return <Button key={index === 0 ? 'next' : action} type="button" size={where === 'list' ? 'sm' : 'default'} className={TOUCH}
-        variant={action === 'cancel' || action === 'decline' ? (where === 'list' ? 'ghost' : 'outline') : primary ? 'default' : 'outline'}
-        data-focus-key={index === 0 ? `ticket-next-${ticket.id}` : `ticket-${action}-${ticket.id}`}
-        aria-label={where === 'list' ? `${label}: ${ticket.title}` : undefined}
-        onClick={() => open({ action, ticket })}>{label}</Button>
-    })}
-  </span>
+  const list = where === 'list'
+  const buttons = actions.map((action, index) => {
+    const label = actionLabel(action, ticket)
+    const Icon = STOPS.has(action) ? CircleX : action === 'unassign' ? UserMinus : action === 'assign' ? UserPlus : ArrowRight
+    const primary = index === 0 && action !== 'cancel' && action !== 'decline' && where === 'detail'
+    // FE 7.2: a RESTOCK work order is checked in and out on the restock screen (old bowls, loads, gates, variances).
+    if (action === 'restock' || action === 'work') return <Button key={index === 0 ? 'next' : action} asChild size={where === 'list' ? 'sm' : 'default'} className={TOUCH} variant={list ? 'confirm' : primary ? 'default' : 'outline'}>
+      <Link to={action === 'restock' ? restockPath(ticket.id!) : workPath(ticket.id!)} label={list ? `${label}: ${ticket.title}` : undefined}>{list && <Icon aria-hidden="true" />}{label}</Link>
+    </Button>
+    // The first button keeps its React key across steps, so the same element (and its focus) becomes the new next step.
+    return <Button key={index === 0 ? 'next' : action} type="button" size={where === 'list' ? 'sm' : 'default'} className={TOUCH}
+      variant={STOPS.has(action) ? 'destructive-outline' : list ? (CHANGES.has(action) && ticket.assignee?.id ? 'edit' : 'confirm') : primary ? 'default' : 'outline'}
+      data-focus-key={index === 0 ? `ticket-next-${ticket.id}` : `ticket-${action}-${ticket.id}`}
+      aria-label={list ? `${label}: ${ticket.title}` : undefined}
+      onClick={() => open({ action, ticket })}>{list && <Icon aria-hidden="true" />}{label}</Button>
+  })
+  // In a list the buttons join the row's own stack (RowActionStack), next to "Chi tiết phiếu".
+  return list ? <>{buttons}</> : <span className="flex flex-wrap gap-1.5">{buttons}</span>
 }
 
 interface ActionProps { ticket: WorkOrder; close: () => void; changed: () => void; screen: TicketScreen }
@@ -336,7 +343,8 @@ function createError(error: unknown): unknown {
   if (code === 'MACHINE_INACTIVE') return new ApiError(409, 'Máy đang Ngừng hoạt động nên không tạo phiếu được. Bật máy (Hoạt động hoặc Bảo trì) trước.')
   if (code === 'ASSIGNEE_CANNOT_OPERATE' || code === 'TASK_DUPLICATE') return new ApiError(error instanceof ApiError ? error.status : 400, taskErrorText(code))
   if (code === 'NOTHING_TO_RESTOCK') return new ApiError(409, 'Máy không có ngăn nào cần nạp theo gợi ý (các ngăn còn đủ hàng hoặc chưa biết sản phẩm). Không có phiếu nào được tạo. Chọn “Tự chọn ngăn và sản phẩm” để lập kế hoạch nạp cho ngăn trống.')
-  if (planConflictText(code)) return new ApiError(error instanceof ApiError ? error.status : 409, planConflictText(code)!)
+  const planText = planConflictText(code, error instanceof ApiError ? error.params : undefined)
+  if (planText) return new ApiError(error instanceof ApiError ? error.status : 409, planText)
   if (error instanceof ApiError && error.status === 400 && !Object.keys(error.fieldErrors).length && /assignee/i.test(error.message)) {
     return new ApiError(400, 'Người được chọn không nhận phiếu được (không hoạt động hoặc thiếu quyền thực hiện phiếu). Chọn người khác.')
   }
@@ -371,17 +379,20 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
   /** LOW_STOCK alert this job answers: linked to the new work order (best effort, the work order stands either way). */
   initial?: TicketValues; alertId?: string; close: () => void; created: (ticket: WorkOrder) => void
 }) {
-  const machines = useMachineOptions()
+  const options = useMachineOptions()
   const { can } = useSession()
   const canUsers = can('USER_READ'), canPlan = can('RESTOCK_PLAN')
   const staff = useStaffOptions(canUsers)
   const form = useForm<TicketValues>({ ...initial })
   const { values, errors } = form
+  const { machine, block, checking } = useMachineBlock(values.machineId, values.type)
+  // A link may name a machine the options leave out (INACTIVE, or past the first 20): it is shown, not an empty box.
+  const machines = machine && !options.some(option => option.value === machine.id) ? [...options, { value: machine.id, label: optionLabel(machine) }] : options
   const [now] = useState(() => Date.now())
   // A RESTOCK by someone who plans restocks: from the suggestions, or by hand (an empty slot has no known product, so
   // the suggestions skip it; the lines then go in POST /work-orders).
   const [planMode, setPlanMode] = useState<'suggest' | 'manual'>('suggest')
-  const planning = values.type === 'RESTOCK' && canPlan
+  const planning = values.type === 'RESTOCK' && canPlan && !block
   const fromSuggestions = planning && planMode === 'suggest'
   const [lines, setLines] = useState<LineValues[]>([])
   const [machineSlots, setMachineSlots] = useState<Slot[]>([])
@@ -389,7 +400,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
   const [tasks, setTasks] = useState<WorkOrderTaskInput[]>([])
   // ko 19/12/2026: the checklist is written with the work order (PUT .../checklist right after POST /work-orders).
   const [checklist, setChecklist] = useState<ChecklistDraftItem[]>([])
-  return <FormSheet title="Tạo phiếu công việc" submitLabel="Tạo phiếu" close={close} onFieldErrors={form.setErrors}
+  return <FormSheet title="Tạo phiếu công việc" submitLabel="Tạo phiếu" close={close} onFieldErrors={form.setErrors} submitDisabled={!!block || checking}
     successMessage="Đã tạo phiếu công việc" successDescription={values.title.trim() || null}
     onSubmit={async () => {
       const problems = { ...validateTicket(values, Date.now(), fromSuggestions), ...validateChecklist(checklist) }
@@ -424,6 +435,10 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
         </NativeSelect>
       </FormField>
     </div>
+    {block && <div role="alert" className="mb-4 grid justify-items-start gap-2 rounded-lg border border-status-warning-foreground/30 bg-status-warning px-3.5 py-2.5 text-[13px] text-status-warning-foreground">
+      <p>{block}</p>
+      <OpenButton to={`/admin/machines/${values.machineId}`}>Mở trang máy</OpenButton>
+    </div>}
     {planning && <fieldset className="mb-4 grid gap-1.5">
       <legend className="mb-1.5 text-[13px] font-medium">Kế hoạch nạp</legend>
       {([['suggest', 'Theo gợi ý của hệ thống', 'Hệ thống điền sẵn một dòng cho mỗi ngăn sắp hết hoặc cần xả (và việc rút hộp hết hạn); bạn giữ nguyên hoặc sửa lại.'],
@@ -437,7 +452,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
     {planning && (values.machineId
       ? <RestockRows machineId={values.machineId} lines={lines} setLines={setLines} onSlots={setMachineSlots} />
       : <p className="mb-4 text-[13px] text-muted-foreground">Chọn máy để lập các dòng nạp.</p>)}
-    {values.type === 'RESTOCK' && !canPlan && <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">Tài khoản này không lập được kế hoạch nạp (thiếu quyền Lập kế hoạch nạp hàng): phiếu được tạo chưa có dòng nạp và chưa bắt đầu được cho tới khi quản trị viên thêm dòng.</p>}
+    {values.type === 'RESTOCK' && !canPlan && !block && <p className="mb-4 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]">Tài khoản này không lập được kế hoạch nạp (thiếu quyền Lập kế hoạch nạp hàng): phiếu được tạo chưa có dòng nạp và chưa bắt đầu được cho tới khi quản trị viên thêm dòng.</p>}
     <FormField label={fromSuggestions ? 'Tiêu đề (không bắt buộc)' : 'Tiêu đề'} required={!fromSuggestions} error={errors.title} className="mb-4">
       <Input value={values.title} maxLength={TICKET_LIMITS.title} className="max-sm:h-11 max-sm:text-base" onChange={event => form.set('title')(event.target.value)} />
     </FormField>
@@ -460,7 +475,7 @@ export function CreateTicketSheet({ initial = NEW_TICKET, alertId, close, create
     <ChecklistEditor items={checklist} errors={errors as Record<string, string>} legend="Danh sách kiểm tra"
       help="Không bắt buộc. Các mục nhân viên phải làm và đánh dấu tại máy. Mục “Bắt buộc” phải được đánh dấu và mục “Cần ảnh” phải có ảnh trước khi check-out. Để trống nếu không cần."
       onChange={(items, row) => { setChecklist(items); if (row) form.setErrors(previous => ({ ...previous, [row]: '' })) }} />
-    {values.machineId && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} workOrderType={values.type} />}
+    {values.machineId && !block && <TaskRows machineId={values.machineId} tasks={tasks} setTasks={setTasks} workOrderType={values.type} />}
   </FormSheet>
 }
 

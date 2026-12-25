@@ -7,13 +7,13 @@ import { ApiError } from '../../api/client.ts'
 import { alertsApi } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { formatDateTime } from '../../lib/format.ts'
-import { AcknowledgeDialog, AlertWorkOrderLink, HandledBy, OpenTicketButton, ResolveSheet } from '../alert-parts.tsx'
+import { AcknowledgeDialog, AlertWorkOrderButton, HandledBy, OpenTicketButton, ResolveSheet } from '../alert-parts.tsx'
 import type { DetailFailure } from '../alerts.ts'
 import { ALERTS_MISSING, ALERTS_PATH, ALERT_NOT_FOUND, alertDetailText, alertText, alertTypeHint, detailFailure, alertTypeLabel, canAcknowledge, canResolve, machinePath } from '../alerts.ts'
-import { Badge, ErrorState, Link, Loading, PageHead, useDialog } from '../kit.tsx'
+import { Badge, ErrorState, Link, Loading, OpenButton, PageHead, useDialog } from '../kit.tsx'
 import { inventoryMapPath } from '../order-detail.ts'
 import { FAULT_CODES, describeFault } from '../telemetry.ts'
-import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
+import { HEADING, HINT, PANEL } from '../payment-parts.tsx'
 import { useApi } from '../useApi.ts'
 import { newRestockPath } from '../tickets.ts'
 import { useSession } from '../useSession.ts'
@@ -76,12 +76,14 @@ function AlertDetailPage({ alertId }: { alertId: string }) {
           {/* Severity, status, type, machine and time are in the head. */}
           {alert.errorCode && <><dt>Mã lỗi</dt><dd><span className="font-mono break-all">{alert.errorCode}</span>{knownCode ? <span className="block text-[13px] text-muted-foreground">{knownCode}</span> : null}</dd></>}
           <dt>Chi tiết</dt><dd className="whitespace-pre-wrap break-words">{alertText(alert.message) || '—'}</dd>
-          {alert.slotCode && <><dt>Ngăn</dt><dd>{canInventory
-            ? <Link to={inventoryMapPath(alert.machineId, alert.slotId ?? undefined)} className={LINK} label={`Ngăn ${alert.slotCode}, mở trên sơ đồ tồn kho`}>Ngăn {alert.slotCode}</Link>
-            : <>Ngăn {alert.slotCode}</>}</dd></>}
+          {alert.slotCode && <><dt>Ngăn</dt><dd>Ngăn {alert.slotCode}</dd></>}
           {/* While open, the handling card names the work order. */}
-          {alert.workOrderId && alert.status === 'RESOLVED' && <><dt>Phiếu công việc</dt><dd><AlertWorkOrderLink alert={alert} /></dd></>}
+          {alert.workOrderId && alert.status === 'RESOLVED' && <><dt>Phiếu công việc</dt><dd>{alert.workOrderCode || '—'}</dd></>}
         </dl>
+        {((alert.slotCode && canInventory) || (alert.workOrderId && alert.status === 'RESOLVED')) && <div className="mt-4 flex flex-wrap gap-2">
+          {alert.slotCode && canInventory && <OpenButton to={inventoryMapPath(alert.machineId, alert.slotId ?? undefined)} label={`Xem ngăn ${alert.slotCode} trên sơ đồ`}>Xem ngăn</OpenButton>}
+          {alert.status === 'RESOLVED' && <AlertWorkOrderButton alert={alert} />}
+        </div>}
       </section>
       <section className={PANEL} aria-labelledby="alert-handling">
         <h2 id="alert-handling" className={HEADING}>Xử lý</h2>

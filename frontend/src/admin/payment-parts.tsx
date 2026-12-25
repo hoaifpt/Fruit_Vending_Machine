@@ -6,7 +6,7 @@ import { AMOUNT_CHECK_TEXT } from './payments.ts'
 import type { AmountCheck } from './payments.ts'
 
 const PILL = 'inline-flex w-fit items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap'
-export const PANEL = 'mb-5 min-w-0 rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4'
+export const PANEL = 'mb-5 min-w-0 rounded-card border bg-card p-5 shadow-card max-[680px]:p-4'
 export const HEADING = 'mb-3! text-base font-semibold'
 export const HINT = 'mb-3! text-[13px] text-muted-foreground'
 export const LINK = 'font-medium text-primary underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring max-sm:inline-block max-sm:py-2.5'

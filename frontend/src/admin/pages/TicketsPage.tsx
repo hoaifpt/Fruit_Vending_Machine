@@ -12,16 +12,14 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
-import { machinePath } from '../alerts.ts'
-import { Badge, DataTable, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog } from '../kit.tsx'
+import { Badge, DataTable, OpenButton, PAGE_SIZE, RowActionStack, PageHead, Pagination, SelectFilter, useDialog } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useMachineOptions, useStaffOptions } from '../options.ts'
-import { LINK } from '../payment-parts.tsx'
 import { CreateTicketSheet, DueText, PriorityText, TicketActionButtons, TicketActionDialog } from '../ticket-parts.tsx'
 import type { TicketActionState } from '../ticket-parts.tsx'
 import {
   PRIORITY_OPTIONS, SOURCE_OPTIONS, TICKETS_MISSING, TICKET_STATUS_ALL, TICKET_STATUS_DEFAULT_LABEL, ticketStatusFilterOptions, TICKET_TYPE_OPTIONS, assigneeText, isClosed, isOverdue, myTicketQuery, nextActions,
-  NEW_TICKET_PARAM_KEYS, readNewTicket, readTicketFilters, ticketFilterKeys, ticketListQuery, ticketOrigin, ticketPath, ticketTypeLabel, ticketsAvailability,
+  NEW_TICKET_PARAM_KEYS, readNewTicket, readTicketFilters, ticketFilterKeys, ticketListQuery, ticketOrigin, ticketPath, ticketShortTitle, ticketTypeLabel, ticketsAvailability,
 } from '../tickets.ts'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -35,7 +33,6 @@ function TicketsPage() {
   const filters = readTicketFilters(params)
   const viewer = useTicketViewer()
   const { can } = useSession()
-  const canMachines = can('MACHINE_READ')
   const readAll = viewer.canReadAll
   const machines = useMachineOptions()
   const staff = useStaffOptions(readAll && can('USER_READ'))
@@ -57,20 +54,22 @@ function TicketsPage() {
 
   const columns: Column<WorkOrder>[] = [
     { head: 'Phiếu', cell: ticket => <span className="grid max-w-[46ch] min-w-40 gap-0.5">
-      <Link to={ticketPath(ticket.id)} className={LINK}>{ticket.title}</Link>
-      <span className="text-xs text-muted-foreground"><span className="font-mono">{ticket.code}</span> · {ticketTypeLabel(ticket.type)}{ticketOrigin(ticket) ? ` · ${ticketOrigin(ticket)}` : ''}</span>
+      <span className="font-medium">{ticketShortTitle(ticket)}</span>
+      {ticket.machineCode && <span className="text-[13px] whitespace-nowrap">Máy {ticket.machineCode}</span>}
+      <span className="font-mono text-xs text-muted-foreground">{ticket.code}</span>
+      <span className="text-xs text-muted-foreground">{ticketTypeLabel(ticket.type)}{ticketOrigin(ticket) ? ` · ${ticketOrigin(ticket)}` : ''}</span>
     </span> },
-    { head: 'Máy', nowrap: true, secondary: true, cell: ticket => canMachines && machinePath(ticket.machineId)
-      ? <Link to={machinePath(ticket.machineId)} className={`${LINK} font-mono text-[13px]`} label={`Máy ${ticket.machineCode}, mở chi tiết máy`}>{ticket.machineCode}</Link>
-      : <span className="font-mono text-[13px]">{ticket.machineCode}</span> },
     { head: 'Ưu tiên', secondary: true, cell: ticket => <PriorityText priority={ticket.priority} /> },
-    ...(readAll ? [{ head: 'Người phụ trách', cell: (ticket: WorkOrder) => <span className={ticket.assignee?.id ? '' : 'text-muted-foreground'}>{assigneeText(ticket, viewer)}</span> }] : []),
+    ...(readAll ? [{ head: 'Phụ trách', cell: (ticket: WorkOrder) => <span className={ticket.assignee?.id ? '' : 'text-muted-foreground'}>{assigneeText(ticket, viewer)}</span> }] : []),
     { head: 'Trạng thái', cell: ticket => <Badge domain="ticket" value={ticket.status} /> },
     { head: 'Hạn', cell: ticket => <DueText ticket={ticket} overdue={isOverdue(ticket)} /> },
-    { head: 'Tạo lúc', nowrap: true, secondary: true, cell: ticket => formatDateTime(ticket.createdAt) },
-    { head: 'Bước tiếp theo', cell: ticket => nextActions(ticket, viewer).length
-      ? <TicketActionButtons ticket={ticket} viewer={viewer} open={action.open} where="list" />
-      : <span className="text-xs text-muted-foreground">{isClosed(ticket) ? 'Không còn bước nào' : ticket.status === 'ASSIGNED' ? 'Chờ người phụ trách nhận việc' : 'Chờ người phụ trách'}</span> },
+    { head: 'Tạo lúc', secondary: true, cell: ticket => formatDateTime(ticket.createdAt) },
+    { head: 'Thao tác', cell: ticket => <RowActionStack>
+      <OpenButton to={ticketPath(ticket.id)} label={`Chi tiết phiếu ${ticket.code ?? ''}: ${ticket.title ?? ''}`}>Chi tiết phiếu</OpenButton>
+      {nextActions(ticket, viewer).length
+        ? <TicketActionButtons ticket={ticket} viewer={viewer} open={action.open} where="list" />
+        : <span className="text-xs text-muted-foreground">{isClosed(ticket) ? 'Không còn bước nào' : ticket.status === 'ASSIGNED' ? 'Chờ người phụ trách nhận việc' : 'Chờ người phụ trách'}</span>}
+    </RowActionStack> },
   ]
 
   const head = <PageHead title="Phiếu công việc"
@@ -90,7 +89,6 @@ function TicketsPage() {
 
   return <>
     {head}
-    {!readAll && !forbidden && <p className="mb-3! text-[13px] text-muted-foreground" role="note">Danh sách chỉ gồm phiếu được giao cho bạn.</p>}
     {!forbidden && <FilterBar activeCount={filterCount} onClear={() => update(clearFiltersPatch(keys))}>
       <SelectFilter label="Trạng thái" value={filters.status} onChange={set('status')} options={[...ticketStatusFilterOptions(readAll)]} empty={TICKET_STATUS_DEFAULT_LABEL} />
       {readAll && <SelectFilter label="Loại" value={filters.type} onChange={set('type')} options={TICKET_TYPE_OPTIONS} />}

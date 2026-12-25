@@ -12,9 +12,9 @@ import { ordersApi, paymentsApi, webhookLogsApi } from '../../api/resources.ts'
 import type { OrderDetail, PaymentDetail, WebhookLogSummary } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
-import { Badge, DataTable, ErrorState, Link, Loading, PageHead } from '../kit.tsx'
+import { Badge, DataTable, ErrorState, Link, Loading, OpenButton, PageHead } from '../kit.tsx'
 import { paymentPath, shortId } from '../order-detail.ts'
-import { AmountCheckBadge, HEADING, HINT, LINK, PANEL, VerifiedBadge } from '../payment-parts.tsx'
+import { AmountCheckBadge, HEADING, HINT, PANEL, VerifiedBadge } from '../payment-parts.tsx'
 import { amountVsOrder, isCheckedWebhook, isMismatch, payloadAmount, paymentFindings, webhookAmountCheck, webhookEventText, webhookLogPath, webhookLogsByReferencePath } from '../payments.ts'
 import type { AmountCheck } from '../payments.ts'
 import { useApi } from '../useApi.ts'
@@ -145,10 +145,11 @@ function OrderPanel({ payment, state, allowed }: { payment: PaymentDetail; state
       <DataTable state={NONE} rows={order.payments ?? []} rowKey={row => row.id ?? ''} caption="Các lần thanh toán của đơn" empty="Đơn chưa có lần thanh toán nào." columns={[
         { head: 'Lần thanh toán', nowrap: true, cell: row => row.id === payment.id
           ? <span aria-current="page" className="font-medium">{row.provider ?? 'Thanh toán'} {shortId(row.id)} <span className="text-xs text-muted-foreground">(đang xem)</span></span>
-          : <Link to={paymentPath(row.id)} className={`${LINK} whitespace-nowrap`} label={`Mở thanh toán ${row.provider ?? ''} ${shortId(row.id)}`}>{row.provider ?? 'Thanh toán'} {shortId(row.id)}</Link> },
+          : <>{row.provider ?? 'Thanh toán'} {shortId(row.id)}</> },
         { head: 'Trạng thái', cell: row => <Badge domain="payment" value={row.status} /> },
         { head: 'Số tiền', nowrap: true, cell: row => formatMoney(row.amount) },
         { head: 'Thanh toán lúc', cell: row => formatDateTime(row.paidAt) },
+        { head: 'Thao tác', nowrap: true, cell: row => row.id === payment.id ? '—' : <OpenButton to={paymentPath(row.id)} label={`Chi tiết thanh toán ${row.provider ?? ''} ${shortId(row.id)}`}>Chi tiết</OpenButton> },
       ]} /></>}
     </>
   }
@@ -170,11 +171,12 @@ function HooksPanel({ payment, state, allowed }: { payment: PaymentDetail; state
     body = <>
       <DataTable state={state} rows={rows} rowKey={row => row.log.id ?? ''} caption="Webhook của nhà cung cấp cho thanh toán này"
         empty="Nhà cung cấp chưa gọi về cho thanh toán này." columns={[
-          { head: 'Nhận lúc', nowrap: true, cell: row => <Link to={webhookLogPath(row.log.id)} className={`${LINK} whitespace-nowrap`} label={`Mở webhook nhận lúc ${formatDateTime(row.log.receivedAt)}`}>{formatDateTime(row.log.receivedAt)}</Link> },
+          { head: 'Nhận lúc', nowrap: true, cell: row => formatDateTime(row.log.receivedAt) },
           { head: 'Sự kiện', cell: row => webhookEventText(row.log.eventType) },
           { head: 'Xác thực', cell: row => <VerifiedBadge verified={row.log.verified} /> },
           { head: 'Số tiền báo về', nowrap: true, cell: row => row.bodyFailed ? <span className="text-muted-foreground">Không đọc được nội dung</span> : row.checked ? formatMoney(row.amount) : '—' },
           { head: 'Đối chiếu', cell: row => <AmountCheckBadge check={checkOf(row, payment.amount)} /> },
+          { head: 'Thao tác', nowrap: true, cell: row => <OpenButton to={webhookLogPath(row.log.id)} label={`Chi tiết webhook nhận lúc ${formatDateTime(row.log.receivedAt)}`}>Chi tiết</OpenButton> },
         ]} />
       {total > rows.length && <p className="mt-2! text-[13px] text-muted-foreground">Đang hiện {rows.length} trong {total} lần gọi mới nhất.</p>}
     </>

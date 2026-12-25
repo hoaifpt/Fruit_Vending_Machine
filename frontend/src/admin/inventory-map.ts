@@ -336,7 +336,7 @@ export function columnSaleText(column: SlotColumn): string {
   if (state.kind === 'blocked') return state.reason === 'expired'
     ? 'Không bán: hộp đáy đã hết hạn nên chặn cả ngăn.'
     : 'Không bán: hộp đáy nhả hàng thất bại nên chặn cả ngăn.'
-  if (column.selling) return 'Đang bán: hộp đáy được bán tiếp theo.'
+  if (column.selling) return 'Đang bán.'
   if (column.machineStatus && column.machineStatus !== 'ACTIVE') return `Không bán: máy đang ${statusMeta('machine', column.machineStatus).label.toLowerCase()}; hộp đáy còn hạn, bán lại khi máy hoạt động.`
   if (column.stock?.lowerOpen || column.stock?.upperOpen || column.slot.lowerOpen || column.slot.upperOpen) return 'Không bán: cổng của ngăn đang mở; bán lại khi đóng hết cổng.'
   if (!column.headReady) return 'Không bán: ngăn còn hộp nhưng chưa có hộp ở vị trí bán. Trong phiếu đang làm ở máy, mở ngăn này rồi đóng ngăn dưới trước, nạp hàng nếu cần rồi bấm “Đóng tất cả”: hộp tự nằm ở vị trí bán.'

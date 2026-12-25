@@ -11,10 +11,9 @@ import type { DashboardOverview, Payment, SalesSummary } from '../../api/resourc
 import { Button } from '../../components/ui/button.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDate, formatMoney } from '../../lib/format.ts'
-import { Link, Loading } from '../kit.tsx'
+import { Loading, OpenButton } from '../kit.tsx'
 import { vietnamDate } from '../maintenance-schedules.ts'
 import { COLLECTED_HINT, OVERVIEW_POLL_MS, REFUNDS_PATH, collectedOf, collectedText, trendOf, vietnamDayRange, weekDetailText } from '../overview.ts'
-import { LINK } from '../payment-parts.tsx'
 import { BarChart, RankBars } from '../chart-parts.tsx'
 import { bucketKey, bucketLabel, bucketShortLabel, busiestHours, compactMoney, hourLabel, hoursOfDay, OVERVIEW_PERIODS, loadOverviewCharts, loadWeekSummary, machineActivity, machineSalesPath, overviewChartRange, overviewWeek, revenueHref } from '../revenue.ts'
 import type { OverviewCharts as ChartsData, OverviewPeriod } from '../revenue.ts'
@@ -45,7 +44,7 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
   const collected = payments.data ? collectedOf(payments.data) : undefined
   const trend = trendOf(dashboard.today)
 
-  return <section aria-labelledby="overview-revenue" data-block="revenue" className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 md:col-span-2">
+  return <section aria-labelledby="overview-revenue" data-block="revenue" className="flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 shadow-card md:col-span-2">
     <header className="flex items-start gap-3">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Banknote className="size-4.5" /></span>
       <div className="min-w-0 flex-1">
@@ -57,7 +56,7 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
         <h3 className="text-[13px] font-medium text-muted-foreground">Hôm nay ({formatDate(today)})</h3>
         {dashboard.today
           ? <>
-            <p className="text-2xl leading-tight font-semibold tabular-nums wrap-break-word">
+            <p className="text-2xl leading-tight font-extrabold tabular-nums wrap-break-word">
               <span data-figure="netSales">{formatMoney(dashboard.today.netSales ?? 0)}</span> <span className="text-xs font-normal text-muted-foreground">doanh số</span>
             </p>
             <p className="text-xs text-muted-foreground">
@@ -65,7 +64,7 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
               {trend && <> · <span data-trend={trend.direction} className={cn(trend.direction === 'up' && 'text-status-success-foreground', trend.direction === 'down' && 'text-destructive')}>{trend.text}</span></>}
             </p>
             {collected && collected.count > 0 && <p className="text-xs text-muted-foreground" data-figure="collected" title={COLLECTED_HINT}>{collectedText(collected, dashboard.today.netSales)}</p>}
-            <Link to={revenueHref({ from: today, to: today })} className={cn(LINK, 'mt-auto w-fit pt-1 text-[13px]')}>Mở báo cáo hôm nay</Link>
+            <OpenButton to={revenueHref({ from: today, to: today })} className="mt-auto">Mở báo cáo hôm nay</OpenButton>
           </>
           : <p role="status" className="text-[13px] text-muted-foreground">Máy chủ không gửi số doanh thu cho tài khoản này (cần quyền xem báo cáo bán hàng). Liên hệ quản trị viên nếu công việc cần, rồi đăng nhập lại.</p>}
       </div>
@@ -73,18 +72,18 @@ export function OverviewRevenue({ dashboard, refresh }: { dashboard: DashboardOv
       <div data-period="week" className="flex min-w-0 flex-col gap-1">
         <h3 className="text-[13px] font-medium text-muted-foreground">7 ngày qua ({formatDate(week.from)} – {formatDate(week.to)})</h3>
         <WeekBody state={state} summary={summary} />
-        <Link to={revenueHref(week)} className={cn(LINK, 'mt-auto w-fit pt-1 text-[13px]')}>Mở báo cáo 7 ngày</Link>
+        <OpenButton to={revenueHref(week)} className="mt-auto">Mở báo cáo 7 ngày</OpenButton>
       </div>
 
       <div data-period="refunds" className="flex min-w-0 flex-col gap-1">
         <h3 className="text-[13px] font-medium text-muted-foreground">Chờ hoàn tiền (hiện tại)</h3>
         {dashboard.refunds
           ? <>
-            <p className="text-2xl leading-tight font-semibold tabular-nums wrap-break-word">
+            <p className="text-2xl leading-tight font-extrabold tabular-nums wrap-break-word">
               <span data-figure="pendingAmount">{formatMoney(dashboard.refunds.pendingAmount ?? 0)}</span>
             </p>
             <p className="text-xs text-muted-foreground"><span data-figure="pendingCount">{(dashboard.refunds.pendingCount ?? 0).toLocaleString('vi-VN')}</span> khoản chờ hoàn</p>
-            {can('REFUND_READ') && <Link to={REFUNDS_PATH} className={cn(LINK, 'mt-auto w-fit pt-1 text-[13px]')}>Mở màn Hoàn tiền</Link>}
+            {can('REFUND_READ') && <OpenButton to={REFUNDS_PATH} className="mt-auto">Mở màn Hoàn tiền</OpenButton>}
           </>
           : <p className="text-[13px] text-muted-foreground">—</p>}
       </div>
@@ -163,7 +162,8 @@ export function OverviewCharts({ today, refresh, machineId = '', byMachine = fal
           empty="Chưa máy nào giao đơn trong khoảng này."
           rows={rows.map(row => ({
             key: row.machineId || row.code, value: row.netRevenue,
-            label: <Link to={machineSalesPath(row.machineId)} className={LINK}><span className="font-mono">{row.code}</span> · {row.name}</Link>,
+            label: <><span className="font-mono">{row.code}</span> · {row.name}</>,
+            action: <OpenButton to={machineSalesPath(row.machineId)} label={`Chi tiết doanh thu máy ${row.code}`}>Chi tiết</OpenButton>,
             detail: `${count(row.ordersSold)} đơn`,
           }))} />
       }} />}
@@ -180,10 +180,10 @@ function PeriodFigures({ state, charts }: { state: ApiState<ChartsData>; charts:
     { key: 'averageOrderValue', label: 'Giá trị trung bình / đơn', value: formatMoney(summary.averageOrderValue ?? 0) },
     { key: 'failedDispenses', label: 'Đơn nhả hàng lỗi', value: count(summary.failedDispenses ?? 0), tone: (summary.failedDispenses ?? 0) > 0 },
   ]
-  return <dl data-block="machine-figures" className="grid grid-cols-2 gap-3 rounded-xl border bg-card p-4 md:col-span-2 lg:grid-cols-4">
+  return <dl data-block="machine-figures" className="grid grid-cols-2 gap-3 rounded-card border bg-card p-4 shadow-card md:col-span-2 lg:grid-cols-4">
     {figures.map(figure => <div key={figure.key} data-figure={figure.key} className="grid min-w-0 gap-0.5">
       <dt className="text-xs text-muted-foreground">{figure.label}</dt>
-      <dd className={cn('text-xl leading-tight font-semibold tabular-nums wrap-break-word', figure.tone && 'text-destructive')}>{figure.value}</dd>
+      <dd className={cn('text-xl leading-tight font-extrabold tabular-nums wrap-break-word', figure.tone && 'text-destructive')}>{figure.value}</dd>
     </div>)}
   </dl>
 }
@@ -201,7 +201,7 @@ function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render, 
     <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={state.reload}>Thử lại</Button>
   </div>
   else body = <Loading label="Đang tải đồ thị…" rows={4} />
-  return <section aria-labelledby={`overview-${id}`} data-block={id} className={cn('flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4', wide && 'md:col-span-2')}>
+  return <section aria-labelledby={`overview-${id}`} data-block={id} className={cn('flex min-w-0 flex-col gap-3 rounded-card border bg-card p-4 shadow-card', wide && 'md:col-span-2')}>
     <header className="flex items-start gap-3">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"><Icon className="size-4.5" /></span>
       <div className="min-w-0 flex-1">
@@ -211,7 +211,7 @@ function ChartBlock({ id, icon: Icon, title, hint, state, charts, link, render, 
     </header>
     {body}
     {charts && state.error && <p role="status" className="text-xs text-destructive">Chưa làm mới được ({errorMessage(state.error)}); đang hiện số lần trước.</p>}
-    <Link to={link.to} className={cn(LINK, 'mt-auto w-fit text-[13px]')}>{link.label}</Link>
+    <OpenButton to={link.to} className="mt-auto">{link.label}</OpenButton>
   </section>
 }
 
@@ -228,7 +228,7 @@ function WeekBody({ state, summary }: { state: ApiState<SalesSummary>; summary: 
   }
   const netRevenue = summary.netRevenue ?? 0
   return <>
-    <p className={cn('text-2xl leading-tight font-semibold tabular-nums wrap-break-word', netRevenue < 0 && 'text-destructive')}>
+    <p className={cn('text-2xl leading-tight font-extrabold tabular-nums wrap-break-word', netRevenue < 0 && 'text-destructive')}>
       <span data-figure="netRevenue">{formatMoney(netRevenue)}</span> <span className="text-xs font-normal text-muted-foreground">doanh thu thuần</span>
     </p>
     <p className="text-xs text-muted-foreground" data-figure="weekDetail">{weekDetailText(summary)}</p>

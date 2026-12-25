@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { ApiError, configureClient, fileNameFromDisposition } from '../src/api/client.ts'
 import { authApi, dashboardApi, ordersApi, refundsApi, salesReportsApi } from '../src/api/resources.ts'
 import { createMockFetcher, parseSelection } from '../src/api/mock/fetcher.ts'
-import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
+import { MOCK_ACCOUNTS, MOCK_PASSWORDS, createStore } from '../src/api/mock/seed.ts'
 import { jsonResponse } from './helpers.mjs'
 import { delivered, machineSales, peakHours, productSales, readScope, salesSeries, salesSummary } from '../src/api/mock/revenue.ts'
 import { can } from '../src/admin/permissions.ts'
@@ -32,7 +32,6 @@ const DEFAULTS = { from: '2026-11-07', to: TODAY, machineId: '', productId: '', 
 test('presets end today, in Vietnam calendar days', () => {
   assert.deepEqual(presetRange('today', TODAY), { from: TODAY, to: TODAY })
   assert.deepEqual(presetRange('7d', TODAY), { from: '2026-11-07', to: TODAY })
-  assert.deepEqual(presetRange('30d', TODAY), { from: '2026-10-15', to: TODAY })
   assert.deepEqual(presetRange('month', TODAY), { from: '2026-11-01', to: TODAY })
   assert.equal(presetOf({ from: '2026-11-07', to: TODAY }, TODAY), '7d')
   assert.equal(presetOf({ from: '2026-11-08', to: TODAY }, TODAY), undefined)
@@ -308,6 +307,13 @@ async function signIn(state, account) {
   state.calls.length = 0
 }
 const reject = promise => promise.then(() => assert.fail('expected an error'), error => error)
+
+test('mock: the seed keeps its near-expiry order at every time of day (its sale falls just before midnight at 14:59)', () => {
+  for (let minute = 0; minute < 24 * 60; minute += 1) {
+    const order = createStore(Date.parse('2026-12-24T00:00:23Z') + minute * 60_000).orders.find(row => row.id === '90000000-0000-0000-0000-000000000013')
+    assert.equal(order.discountAmount, 17500, `minute ${minute}`)
+  }
+})
 
 test('mock: the screen loads five endpoints with the same contract parameters; the seed keeps discount and refunds apart', async () => {
   const state = setup()

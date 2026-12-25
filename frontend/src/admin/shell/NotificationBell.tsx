@@ -2,7 +2,7 @@
 // notifications (GET /notifications/me/unread-count every 30 s, ../notification-bell.ts); opening it lists the newest
 // (GET /notifications/me, "Chưa đọc" / "Tất cả", more pages on demand). Clicking one marks it read (POST
 // /notifications/{id}/read) and opens the page that handles it (actionPath of the backend, ../notifications.ts).
-// "Xem tất cả" opens the Thông báo page (every notification, filters), for the Admin.
+// "Xem tất cả" opens the Thông báo page (every notification, filters).
 // Requests are background ones (no top progress bar). Hidden for good when the endpoint is missing, on 401 or 403.
 import { Bell, CheckCheck } from 'lucide-react'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
@@ -14,21 +14,24 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/pop
 import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { Tooltip, TooltipContent, TooltipTrigger } from '../../components/ui/tooltip.tsx'
 import { cn } from '../../lib/cn.ts'
+import { createLiveTrigger } from '../../lib/live-trigger.ts'
 import { documentVisibility } from '../../lib/poller.ts'
 import { navigate } from '../../lib/router.ts'
 import { onAlertsChanged } from '../alert-bell.ts'
+import { LIVE_GAP_MS, concerns, onLive } from '../live.ts'
 import { createNotificationBell } from '../notification-bell.ts'
 import { settleNotifications } from '../notification-settle.ts'
 import type { NotificationBell as Controller, NotificationBellSnapshot } from '../notification-bell.ts'
 import {
-  NOTIFICATIONS_PATH, NOTIFICATION_POLL_MS, notificationHint, notificationWorkOrderLine, notificationBadge, notificationBellLabel, notificationQuery, notificationTarget, notificationTime,
+  NOTIFICATIONS_PATH, NOTIFICATION_POLL_MS, notificationAction, notificationWorkOrderLine, notificationBadge, notificationBellLabel, notificationQuery, notificationTime,
   notificationTypeLabel,
 } from '../notifications.ts'
-import { canOpen } from '../routes.ts'
+import { canOpenPath } from '../routes.ts'
 import { errorMessage } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 
 const ANNOUNCE_DELAY_MS = 120
+const BELL_READS = [{ path: '/notifications/me' }]
 const settle = (signal: AbortSignal) => settleNotifications({ mine: notificationsApi.mine, read: notificationsApi.read, alert: alertsApi.get }, markBackground(signal))
 /** The unread count once the notifications of finished work are out of it. */
 async function loadUnread(signal: AbortSignal): Promise<{ unread: number }> {
@@ -48,9 +51,10 @@ export function NotificationBell() {
   const live = useRef<HTMLSpanElement>(null)
   const headingId = useId()
   const [now, setNow] = useState(() => Date.now())
-  // "Xem tất cả" opens the Thông báo page, for whoever may open it (Admin).
-  const { subject } = useSession()
-  const canSeeAll = canOpen(subject, { page: 'notifications', permission: 'ALERT_READ' })
+  // "Xem tất cả" opens the Thông báo page, for whoever may open it (Admin and Staff).
+  const { can, subject } = useSession()
+  const reader = { manager: can('WORK_ORDER_MANAGE'), canOpen: (path: string) => canOpenPath(subject, path) }
+  const canSeeAll = canOpenPath(subject, NOTIFICATIONS_PATH)
 
   useEffect(() => {
     const bell = createNotificationBell({
@@ -72,26 +76,35 @@ export function NotificationBell() {
     return () => clearTimeout(timer)
   }, [announcement, announcementSeq])
 
-  const load = useCallback(async (page: number, onlyUnread: boolean, append: boolean) => {
-    setList(previous => ({ ...(append ? previous : EMPTY_LIST), loading: true, error: undefined }))
+  const load = useCallback(async (page: number, onlyUnread: boolean, keep: boolean, replace = !keep) => {
+    setList(previous => ({ ...(keep ? previous : EMPTY_LIST), loading: true, error: undefined }))
     try {
       const signal = new AbortController().signal
       if (page === 0 && onlyUnread) await settle(signal)
       const result = await notificationsApi.mine(notificationQuery(onlyUnread, page), markBackground(signal))
-      setList(previous => ({ rows: append ? [...previous.rows, ...result.content] : result.content, page: result.page, totalPages: result.totalPages, loading: false }))
+      setList(previous => ({ rows: replace ? result.content : [...previous.rows, ...result.content], page: result.page, totalPages: result.totalPages, loading: false }))
       setNow(Date.now())
     } catch (error) {
       setList(previous => ({ ...previous, loading: false, error }))
     }
   }, [])
   useEffect(() => { if (open) void load(0, unreadOnly, false) }, [open, unreadOnly, load])
+  // A notification arrived or was read elsewhere: count at once, and read the open list again (its first page).
+  useEffect(() => {
+    const trigger = createLiveTrigger({
+      run: async () => { controller.current?.refresh(); if (open) await load(0, unreadOnly, true, true); return true },
+      gapMs: () => LIVE_GAP_MS,
+    })
+    const stop = onLive(signal => { if (signal.type === 'resync' || concerns(signal.change, BELL_READS)) trigger.poke() })
+    return () => { stop(); trigger.dispose() }
+  }, [open, unreadOnly, load])
 
   if (snapshot.status === 'off') return null
   const unread = snapshot.unread
   const label = notificationBellLabel(unread)
 
   async function go(notification: Notification) {
-    const target = notificationTarget(notification)
+    const { target } = notificationAction(notification, reader)
     if (!notification.read) {
       setList(previous => ({ ...previous, rows: previous.rows.map(row => row.id === notification.id ? { ...row, read: true } : row) }))
       controller.current?.setUnread((unread ?? 1) - 1)
@@ -116,9 +129,9 @@ export function NotificationBell() {
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-sm" className="relative" aria-label={label} data-unread={unread ?? ''}>
+            <Button variant="ghost" size="icon" className="relative rounded-full bg-muted hover:text-primary" aria-label={label} data-unread={unread ?? ''}>
               <Bell />
-              {!!unread && <span aria-hidden="true" className="absolute -top-1 -right-1 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-destructive px-1 text-[11px] leading-none font-semibold text-destructive-foreground tabular-nums">{notificationBadge(unread)}</span>}
+              {!!unread && <span aria-hidden="true" className="absolute -top-1 -right-1 grid h-5 min-w-5 place-items-center rounded-full border-2 border-card bg-destructive px-0.5 text-caption leading-none font-extrabold tracking-normal text-destructive-foreground tabular-nums">{notificationBadge(unread)}</span>}
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
@@ -126,9 +139,9 @@ export function NotificationBell() {
       </Tooltip>
       <PopoverContent aria-labelledby={headingId} className="w-96 max-w-[calc(100vw-1rem)]">
         <header className="flex items-center justify-between gap-3 border-b px-4 py-2.5">
-          <h2 id={headingId} className="text-sm font-semibold">Thông báo</h2>
+          <h2 id={headingId} className="text-base font-bold">Thông báo</h2>
           <div className="flex items-center gap-1" role="group" aria-label="Lọc thông báo">
-            {([true, false] as const).map(value => <Button key={String(value)} type="button" size="sm" variant={unreadOnly === value ? 'secondary' : 'ghost'} className="h-7 px-2 text-xs"
+            {([true, false] as const).map(value => <Button key={String(value)} type="button" size="sm" variant={unreadOnly === value ? 'default' : 'ghost'} className="h-8 rounded-full px-3"
               aria-pressed={unreadOnly === value} onClick={() => setUnreadOnly(value)}>{value ? 'Chưa đọc' : 'Tất cả'}</Button>)}
           </div>
         </header>
@@ -142,13 +155,12 @@ export function NotificationBell() {
             {unreadOnly ? 'Không có thông báo chưa đọc.' : 'Chưa có thông báo nào.'}</p>}
           {list.rows.length > 0 && <ul className="grid gap-1" aria-label="Thông báo mới nhất">
             {list.rows.map(notification => {
-              const target = notificationTarget(notification)
-              const hint = notificationHint(notification)
+              const { target, hint } = notificationAction(notification, reader)
               const workOrder = notificationWorkOrderLine(notification)
               return <li key={notification.id}>
                 <button type="button" onClick={() => void go(notification)} disabled={!target && notification.read}
-                  className={cn('grid w-full gap-0.5 rounded-md px-2.5 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent', !notification.read && 'bg-primary/5')}
-                  aria-label={`${notification.read ? '' : 'Chưa đọc. '}${notificationTypeLabel(notification)}: ${notification.title}.${hint ? ` ${hint}.` : ''}`}>
+                  className={cn('relative grid w-full gap-0.5 rounded-lg px-2.5 py-2 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:hover:bg-transparent', !notification.read && 'bg-primary/5')}>
+                  {!notification.read && <span className="sr-only">Chưa đọc. </span>}
                   <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                     {!notification.read && <span aria-hidden="true" className="size-2 rounded-full bg-primary" />}
                     <span className="font-medium text-foreground">{notificationTypeLabel(notification)}</span>
@@ -158,7 +170,7 @@ export function NotificationBell() {
                   <span className={cn('break-words', !notification.read && 'font-medium')}>{notification.title}</span>
                   {notification.message && <span className="line-clamp-2 text-xs text-muted-foreground">{notification.message}</span>}
                   {workOrder && <span className="text-xs text-muted-foreground">{workOrder}</span>}
-                  {hint && target && <span className="text-xs text-primary">{hint} →</span>}
+                  {hint && target && <span className="text-xs text-primary">{hint} <span aria-hidden="true">→</span></span>}
                 </button>
               </li>
             })}
@@ -171,7 +183,7 @@ export function NotificationBell() {
             ? <Button type="button" variant="link" className="h-auto p-0 text-xs" onClick={() => { setOpen(false); navigate(NOTIFICATIONS_PATH) }}>
               Xem tất cả{unread ? ` · ${unread} chưa đọc` : ''}</Button>
             : <span className="text-xs text-muted-foreground">{unread === undefined ? '' : `${unread} chưa đọc`}</span>}
-          <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={!unread} onClick={() => void readAll()}><CheckCheck aria-hidden="true" />Đánh dấu đã đọc hết</Button>
+          <Button type="button" variant="ghost" size="sm" className="h-8 px-2.5" disabled={!unread} onClick={() => void readAll()}><CheckCheck aria-hidden="true" />Đánh dấu đã đọc hết</Button>
         </footer>
       </PopoverContent>
     </Popover>

@@ -5,7 +5,8 @@
 // machine token with its own types (MACHINE_FAULT, SCREEN_FAULT, OTHER) when the backend says `kind: MACHINE`.
 // Contract: api.yaml (backend #74, docs/customer-reports.md): GET /public/report-forms/{reportToken} (machine, types,
 // photo limits) and POST /public/report-forms/{reportToken}/reports, multipart: part `report` (PublicReportRequest JSON)
-// and 0..3 `photos` (JPEG/PNG, at most 2 MB and 4000 x 4000 px each). Pure rules only (no React), unit-tested in
+// and 0..3 `photos` (JPEG/PNG, each at most the `maxPhotoBytes` of the form information). The customer may choose photos
+// up to 10 MB: bigger ones than the server takes are made smaller before sending (preparePhotos). Pure rules only (no React), unit-tested in
 // tests/incident-report.test.mjs.
 import { ApiError, errorCodeOf } from '../../api/client.ts'
 import type { OrderReportBody, OrderReportType, PublicReportBody, ReportForm, ReportType } from '../../api/resources.ts'
@@ -23,8 +24,10 @@ export const EMAIL_MAX = 254
 /** Defaults of the backend, used until the form information says otherwise. */
 export const DEFAULT_LIMITS = { maxPhotos: 3, maxPhotoBytes: 2 * 1024 * 1024 } as const
 export const PHOTO_TYPES = ['image/jpeg', 'image/png'] as const
-/** The whole request is refused above 7 MB (413). */
-export const REQUEST_MAX_BYTES = 7 * 1024 * 1024
+/** Biggest photo the customer may choose; what is sent is smaller, see preparePhotos. */
+export const PHOTO_MAX_BYTES = 10 * 1024 * 1024
+/** Above this a photo is made smaller before sending, even where the server takes more: 3 of them stay under 7 MB. */
+export const PHOTO_SEND_BYTES = 2 * 1024 * 1024
 
 export interface ReportTypeOption {
   value: ReportType
@@ -132,7 +135,7 @@ export const normalizeEmail = (raw: string) => raw.trim().toLowerCase()
 
 export interface PhotoInfo { type: string; size: number; name?: string }
 /** Message for a photo the form cannot send, or undefined when it is acceptable. */
-export function photoError(photo: PhotoInfo | null | undefined, maxBytes: number = DEFAULT_LIMITS.maxPhotoBytes): string | undefined {
+export function photoError(photo: PhotoInfo | null | undefined, maxBytes: number = PHOTO_MAX_BYTES): string | undefined {
   if (!photo) return undefined
   if (!(PHOTO_TYPES as readonly string[]).includes(photo.type)) return 'Ảnh phải là JPG hoặc PNG.'
   if (photo.size === 0) return 'Ảnh trống. Chọn ảnh khác.'
@@ -218,9 +221,8 @@ function checkPhotos(draft: IncidentDraft, option: ReportTypeOption | undefined,
   if (option?.photoRequired && !draft.photos.length) errors.photos = `Chụp ít nhất 1 ${photoLabel(option.value).toLowerCase()} để chúng tôi kiểm tra.`
   else if (draft.photos.length > limits.maxPhotos) errors.photos = `Tối đa ${limits.maxPhotos} ảnh.`
   else {
-    const problem = draft.photos.map(photo => photoError(photo, limits.maxPhotoBytes)).find(Boolean)
+    const problem = draft.photos.map(photo => photoError(photo)).find(Boolean)
     if (problem) errors.photos = problem
-    else if (draft.photos.reduce((sum, photo) => sum + photo.size, 0) > REQUEST_MAX_BYTES - 64 * 1024) errors.photos = 'Tổng dung lượng ảnh quá lớn. Bỏ bớt ảnh rồi gửi lại.'
   }
 }
 
@@ -311,6 +313,22 @@ export function reportBody(draft: IncidentDraft): PublicReportBody {
   }
 }
 
+export type ShrinkPhoto = (photo: Photo, maxBytes: number) => Promise<Photo | null>
+/**
+ * The photos as they are sent: small ones untouched, big ones through `shrink`, one after the other (a phone decodes one
+ * at a time). A photo that cannot be made smaller goes as it is when the server takes it, else the result is its position.
+ */
+export async function preparePhotos(photos: readonly Photo[], limits: FormLimits, shrink: ShrinkPhoto): Promise<{ photos: Photo[] } | { failed: number }> {
+  const target = Math.min(limits.maxPhotoBytes, PHOTO_SEND_BYTES)
+  const ready: Photo[] = []
+  for (const [index, photo] of photos.entries()) {
+    const sent = photo.size <= target ? photo : await shrink(photo, target) ?? photo
+    if (sent.size > limits.maxPhotoBytes) return { failed: index }
+    ready.push(sent)
+  }
+  return { photos: ready }
+}
+
 /** multipart/form-data body: part `report` as application/json, then one `photos` part per photo. */
 export function buildReportForm(draft: IncidentDraft): FormData {
   return multipart(reportBody(draft), draft.photos)
@@ -350,7 +368,7 @@ const SERVER_FIELD_MESSAGES: Record<IncidentField, string> = {
   bankName: `Tên ngân hàng chưa hợp lệ hoặc dài hơn ${BANK_NAME_MAX} ký tự.`,
   bankAccountNumber: 'Số tài khoản gồm 6 đến 20 chữ số.',
   bankAccountHolder: `Tên chủ tài khoản chưa hợp lệ hoặc dài hơn ${ACCOUNT_HOLDER_MAX} ký tự.`,
-  photos: 'Có ảnh không gửi được: chỉ nhận ảnh JPG hoặc PNG, tối đa 2 MB và 4000 × 4000 điểm ảnh.',
+  photos: 'Có ảnh không gửi được: chỉ nhận ảnh JPG hoặc PNG, tối đa 10 MB. Chọn ảnh khác hoặc chụp lại.',
   consent: 'Bạn cần đồng ý để chúng tôi dùng thông tin này xử lý phản ánh.',
 }
 /** `photos[1]` and `photos` both land on the photo field. */

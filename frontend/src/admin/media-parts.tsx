@@ -109,7 +109,7 @@ export function ImagePanel({ owner, name, image, canWrite, upload, remove, onCha
           ? <img src={chosen.url} alt={`Ảnh mới của ${name} (xem trước)`} className="size-full object-contain" />
           : current
             ? <Picture key={current} src={current} alt={name} />
-            : <span aria-hidden="true" className="text-3xl font-semibold text-muted-foreground">{initialOf(name)}</span>}
+            : <span aria-hidden="true" className="text-3xl font-extrabold text-muted-foreground">{initialOf(name)}</span>}
       </div>
       <div className="grid min-w-0 flex-1 basis-56 gap-2">
         <p className="text-[13px] break-words text-muted-foreground">{caption}</p>

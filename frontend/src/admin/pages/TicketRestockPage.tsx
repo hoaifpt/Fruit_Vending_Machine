@@ -29,7 +29,7 @@ import { formatDateTime } from '../../lib/format.ts'
 import { alertHeadline, alertPath, machinePath } from '../alerts.ts'
 import { CONNECTION_POLL_MS } from '../connection.ts'
 import { CHECK_FIELDS, INVALID_REQUEST, ValidationError } from '../form-error.ts'
-import { ConfirmDialog, ErrorState, Link, Loading, PageHead, useForm } from '../kit.tsx'
+import { ConfirmDialog, ErrorState, Link, Loading, OpenButton, PageHead, useForm } from '../kit.tsx'
 import {
   MAINTENANCE_IDLE_POLL_MS, MAINTENANCE_POLL_MS, commandLabel, commandStatusLabel, commandStatusText, createAttempts,
   isMaintenanceMissing, machineLock, needsRefresh, runningCommand,
@@ -62,13 +62,12 @@ import { useConnection } from '../useConnection.ts'
 import { useSession } from '../useSession.ts'
 import { TicketUnavailable, loadTicket } from '../work-order-load.ts'
 
-const PANEL = 'min-w-0 rounded-xl border bg-card p-4 shadow-xs sm:p-5'
+const PANEL = 'min-w-0 rounded-card border bg-card p-4 shadow-card sm:p-5'
 const ERROR_BOX = 'rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive'
 const NOTE_BOX = 'rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]'
 const CARD = 'grid gap-3 rounded-lg border px-3.5 py-3'
 /** Touch targets of at least 44 px; full width on a phone. */
 const BIG = 'h-11 w-full sm:w-auto'
-const LINK = 'font-medium text-primary underline underline-offset-4 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const HEADING = 'font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const MACHINE_POLL_MS = 10_000
 /** Read in event handlers only (render stays pure). */
@@ -255,9 +254,7 @@ function RestockRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadT
         <TasksPanel ticket={ticket} viewer={viewer} gatesElsewhere changed={() => { refresh(); reloadTicket() }} />
       </div>}
       {ticket.status === 'IN_PROGRESS' && <div className="empty:hidden [&>section]:mb-0"><ChecklistPanel ticket={ticket} viewer={viewer} attachments={attachments} changed={() => { reloadTicket(); attachments.reload() }} /></div>}
-      <p className="text-[13px] text-muted-foreground">
-        Mỗi bước được lưu trên máy chủ: tải lại trang hoặc mở lại phiếu trên máy khác sẽ tiếp tục đúng bước. <Link to={back.to} className={LINK}>Xem chi tiết phiếu</Link>
-      </p>
+      <OpenButton to={back.to}>Xem chi tiết phiếu</OpenButton>
     </div>
     {reconciling && <ReconcileDialog command={reconciling} close={() => setReconciling(null)} done={() => { commands.reload(); refresh() }} />}
   </>
@@ -272,7 +269,7 @@ function StepBar({ step, progress }: { step: RestockStep; progress: { index: num
       className="h-2 overflow-hidden rounded-full bg-muted">
       <div className="h-full rounded-full bg-primary motion-safe:transition-[width]" style={{ width: `${percent}%` }} />
     </div>
-    <ol className="grid grid-cols-4 gap-1 text-center text-[11px] leading-tight sm:text-xs">
+    <ol className="grid grid-cols-4 gap-1 text-center text-caption leading-tight sm:text-xs">
       {RESTOCK_STEPS.map((key, index) => {
         const state = stepState(key, step)
         return <li key={key} aria-current={state === 'current' ? 'step' : undefined} className={cn('grid justify-items-center gap-1', state === 'todo' ? 'text-muted-foreground' : 'text-foreground', state === 'current' && 'font-semibold')}>
@@ -341,7 +338,7 @@ function StartStep({ ticket, viewer, lines, executes, busy, start }: { ticket: W
     </ul>}
     {!lines.length && <p className={NOTE_BOX}>Phiếu chưa có dòng nạp (ngăn, sản phẩm, số hộp) nên chưa check-in được. Quản trị viên lập kế hoạch ở khối “Kế hoạch nạp” phía trên.</p>}
     {ticket.status === 'OPEN' && <p className={NOTE_BOX}>Phiếu chưa có người phụ trách. Quản trị viên phân công ở trang chi tiết phiếu.</p>}
-    {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở <Link to={ticketPath(ticket.id)} className={LINK}>trang chi tiết phiếu</Link> trước khi tới máy.</p>}
+    {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở trang chi tiết phiếu trước khi tới máy.</p>}
     {ticket.status === 'ACCEPTED' && (executes
       ? <>
         <PhotoPicker files={photos} onChange={setPhotos} max={1} label="Ảnh tại máy" />
@@ -583,7 +580,7 @@ function DoneStep({ ticket, lines, view, machine }: { ticket: WorkOrder; lines: 
       <ul className="grid gap-1">
         {alerts.map(alert => {
           const label = `${alertHeadline(alert)} (${alert.status === 'RESOLVED' ? 'đã xử lý' : 'đang xử lý'})`
-          return <li key={alert.id}>{canAlerts && alert.id ? <Link to={alertPath(alert.id)} className={cn(LINK, 'inline-flex min-h-11 items-center')}>{label}</Link> : label}</li>
+          return <li key={alert.id} className="flex flex-wrap items-center justify-between gap-2"><span>{label}</span>{canAlerts && alert.id && <OpenButton to={alertPath(alert.id)} label={`Chi tiết cảnh báo: ${alertHeadline(alert)}`}>Chi tiết</OpenButton>}</li>
         })}
       </ul>
     </div>}

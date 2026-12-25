@@ -41,8 +41,9 @@ const ROUTES: { pattern: RegExp; page: PageKey; permission: Permission }[] = [
   { pattern: /^\/admin\/inventory\/batches$/, page: 'inventory-batches', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/inventory\/history$/, page: 'inventory-history', permission: 'INVENTORY_READ' },
   { pattern: /^\/admin\/alerts$/, page: 'alerts', permission: 'ALERT_READ' },
-  // Every notification of the caller (the bell shows the newest); Admin only, like the alerts it mostly carries.
-  { pattern: /^\/admin\/notifications$/, page: 'notifications', permission: 'ALERT_READ' },
+  // Every notification of the caller (the bell shows the newest). STAFF has it too (ko 24/12/2026): the API answers any
+  // account with its own; this permission is the one ADMIN and STAFF share.
+  { pattern: /^\/admin\/notifications$/, page: 'notifications', permission: 'WORK_ORDER_READ_ASSIGNED' },
   { pattern: /^\/admin\/alerts\/([^/]+)$/, page: 'alert-detail', permission: 'ALERT_READ' },
   // O3 (FE 7.1): /work-orders of api.yaml (backend #66); without WORK_ORDER_READ_ALL only the caller's own work orders.
   { pattern: /^\/admin\/tickets$/, page: 'tickets', permission: 'WORK_ORDER_READ_ASSIGNED' },
@@ -92,7 +93,7 @@ export interface NavItem {
 export const NAV: NavItem[] = [
   // Theo dõi: what needs attention now. First item: the landing screen of everyone holding DASHBOARD_READ (homeFor).
   { to: '/admin/overview', label: 'Tổng quan', group: 'Theo dõi', permission: 'DASHBOARD_READ', match: ['overview'] },
-  { to: '/admin/notifications', label: 'Thông báo', group: 'Theo dõi', permission: 'ALERT_READ', match: ['notifications'] },
+  { to: '/admin/notifications', label: 'Thông báo', group: 'Theo dõi', permission: 'WORK_ORDER_READ_ASSIGNED', match: ['notifications'], onSite: true },
   // ALERT_READ of api.yaml (backend #58, V17).
   { to: '/admin/alerts', label: 'Cảnh báo', group: 'Theo dõi', permission: 'ALERT_READ', match: ['alerts', 'alert-detail'] },
   // Customer reports of backend #74 (ADMIN all, STAFF those of their work orders).

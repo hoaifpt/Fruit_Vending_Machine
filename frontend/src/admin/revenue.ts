@@ -30,15 +30,14 @@ export interface RevenueFilters {
   productSort: ProductSort
 }
 
-export type RevenuePreset = 'today' | '7d' | '30d' | 'month'
+export type RevenuePreset = 'today' | '7d' | 'month'
 export const PRESETS: { key: RevenuePreset; label: string }[] = [
-  { key: 'today', label: 'Hôm nay' }, { key: '7d', label: '7 ngày qua' }, { key: '30d', label: '30 ngày qua' }, { key: 'month', label: 'Tháng này' },
+  { key: 'today', label: 'Hôm nay' }, { key: '7d', label: '7 ngày qua' }, { key: 'month', label: 'Tháng này' },
 ]
 
 /** Vietnam calendar range of a preset, ending today (`today` is a Vietnam date, YYYY-MM-DD). */
 export function presetRange(preset: RevenuePreset, today: string): { from: string; to: string } {
   if (preset === 'today') return { from: today, to: today }
-  if (preset === '30d') return { from: addDays(today, -29), to: today }
   if (preset === 'month') return { from: `${today.slice(0, 8)}01`, to: today }
   return { from: addDays(today, -6), to: today }
 }
