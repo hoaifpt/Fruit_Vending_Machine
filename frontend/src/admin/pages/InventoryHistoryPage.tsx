@@ -2,28 +2,27 @@
 // dispense failure…). Read only. Filters (machine, slot of that machine, type, box, reference = load operation or
 // order) and the page live in the URL: a reload or a shared link shows the same rows, and every filter change is a
 // browser history entry so Back/Forward step through them. Ids that are not UUIDs never reach the API: from the URL
-// they are ignored with a note. Box and reference are set by clicking in the table (no field to paste an id) and show as
+// they are ignored with a note. Box and reference are set by the buttons of a row (no field to paste an id) and show as
 // a chip with ✕. Rules: ../inventory-history.ts.
 // Names shown for ids (machine, slot, product through the batch, person) come from the first 100 records of each list.
 import { useRef } from 'react'
-import type { MouseEvent, ReactNode } from 'react'
-import { ArrowRight, TriangleAlert } from 'lucide-react'
+import type { MouseEvent } from 'react'
+import { ArrowRight, Eye, TriangleAlert } from 'lucide-react'
 import { batchesApi, inventoryApi, slotsApi, usersApi } from '../../api/resources.ts'
 import type { InventoryTransaction } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { NativeSelect } from '../../components/ui/input.tsx'
-import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { navigate, publicPath, useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
 import {
-  FILTER_LABELS, NO_FILTERS, REFERENCE_LABELS, TRANSACTION_TYPES, shownTransactions, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError, eventText,
+  FILTER_LABELS, NO_FILTERS, REFERENCE_LABELS, TRANSACTION_TYPES, shownTransactions, activeHistoryFilterCount, cleanHistoryHref, describeHistoryError,
   historyHref, historyKey, historyQuery, loadSlotCodes, performerText, readHistoryFilters, reasonText, referenceFilterable, referenceKind, shortId,
 } from '../inventory-history.ts'
 import type { HistoryFilters, HistoryPatch } from '../inventory-history.ts'
-import { Badge, DataTable, Forbidden, IdChip, PAGE_SIZE, PageHead, Pagination } from '../kit.tsx'
+import { Badge, DataTable, Forbidden, IdChip, PAGE_SIZE, RowActionStack, PageHead, Pagination } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useApi } from '../useApi.ts'
 import { useStockMachineOptions } from '../options.ts'
@@ -35,8 +34,6 @@ import { InventoryTabs } from './InventoryPage.tsx'
 
 const NO_NAMES: Record<string, string> = {}
 const REFERENCE_HEAD = FILTER_LABELS.referenceId
-/** In-table links: at least 24px tall, 44px on the phone cards. */
-const TARGET = 'inline-flex min-h-6 items-center @max-[680px]:min-h-11'
 
 /** Follows an in-app link with a plain left click (others keep the browser behaviour: new tab, copy…). */
 function follow(event: MouseEvent<HTMLAnchorElement>, to: string, after?: () => void) {
@@ -60,7 +57,7 @@ function InventoryHistoryPage() {
   const go = (patch: HistoryPatch) => navigate(historyHref(filters, patch, pathname))
   const hrefFor = (patch: HistoryPatch) => historyHref(filters, patch, pathname)
   const clearFilters = () => go({ ...NO_FILTERS })
-  // A quick filter link may disappear with the new rows: focus goes to the results heading, not <body>.
+  // A quick filter button disappears with the new rows: focus goes to the results heading, not <body>.
   const focusResults = () => results.current?.focus()
 
   // X4 (decided 2026-12-15): field work reads the history of one of its machines (or of one box of their map), not the fleet.
@@ -114,31 +111,24 @@ function InventoryHistoryPage() {
     ? `${data.totalElements.toLocaleString('vi-VN')} sự kiện${filterCount ? ' khớp bộ lọc' : ''}, mới nhất ở trên`
     : state.error ? 'Sự kiện' : 'Đang tải sự kiện…'
 
-  const link = (to: string, active: boolean, label: string, children: string, options: { title?: string; mono?: boolean } = {}) =>
-    <FilterLink to={to} active={active} label={label} title={options.title} mono={options.mono} onFollow={focusResults}>{children}</FilterLink>
-
   const columns: Column<InventoryTransaction>[] = [
-    { head: 'Thời gian', nowrap: true, cell: row => <span className="tabular-nums">{formatDateTime(row.createdAt)}</span> },
+    { head: 'Thời gian', cell: row => <span className="tabular-nums">{formatDateTime(row.createdAt)}</span> },
     { head: 'Sự kiện · trạng thái hộp', cell: row => <span className="grid max-w-72 justify-items-start gap-1 @max-[680px]:justify-items-end">
       <Badge domain="inventoryTransactionType" value={row.type} />
       <StatusChange row={row} />
-      <span className="text-xs text-muted-foreground">{eventText(row)}</span>
     </span> },
     { head: 'Vị trí', cell: row => row.machineId
       ? <span className="grid @max-[680px]:justify-items-end">
-        {row.slotId && link(hrefFor({ machineId: row.machineId, slotId: row.slotId }), filters.slotId === row.slotId,
-          `Chỉ xem lịch sử ${slotLabel(row.slotId)} của máy ${machineLabel(row.machineId)}`, slotLabel(row.slotId))}
-        <span className="text-xs">{link(hrefFor({ machineId: row.machineId, slotId: '' }), filters.machineId === row.machineId && !filters.slotId,
-          `Chỉ xem lịch sử của máy ${machineLabel(row.machineId)}`, machineCode(row.machineId), { title: machineLabel(row.machineId), mono: true })}</span>
+        {row.slotId && <span className="whitespace-nowrap">{slotLabel(row.slotId)}</span>}
+        <span className="font-mono text-xs whitespace-nowrap" title={machineLabel(row.machineId)}>{machineCode(row.machineId)}</span>
       </span>
       : <span className="text-muted-foreground">Không ghi nhận</span> },
     { head: 'Hộp', cell: row => <span className="grid gap-0.5 @max-[680px]:justify-items-end">
       {row.batchId && products[row.batchId] && <span className="font-medium">{products[row.batchId]}</span>}
       {row.batchCode && <span className="font-mono text-xs text-muted-foreground">Lô {row.batchCode}</span>}
-      {row.inventoryItemId && <span className="text-xs">{link(hrefFor({ inventoryItemId: row.inventoryItemId }), filters.inventoryItemId === row.inventoryItemId,
-        `Chỉ xem lịch sử hộp ${shortId(row.inventoryItemId)}`, `Hộp ${shortId(row.inventoryItemId)}`, { title: row.inventoryItemId, mono: true })}</span>}
+      {row.inventoryItemId && <span className="font-mono text-xs whitespace-nowrap" title={row.inventoryItemId}>Hộp {shortId(row.inventoryItemId)}</span>}
     </span> },
-    { head: REFERENCE_HEAD, cell: row => <Reference row={row} filters={filters} hrefFor={hrefFor} canSeeOrders={canSeeOrders} link={link} /> },
+    { head: REFERENCE_HEAD, secondary: true, cell: row => <Reference row={row} /> },
     { head: 'Lý do · người thực hiện', cell: row => {
       const reason = reasonText(row.reason), who = performerText(row, people, session?.user.id)
       return <span className="grid max-w-64 gap-0.5 @max-[680px]:justify-items-end">
@@ -146,6 +136,7 @@ function InventoryHistoryPage() {
         {who && <span className="text-xs text-muted-foreground">{who}</span>}
       </span>
     } },
+    { head: 'Thao tác', cell: row => <RowActions row={row} filters={filters} hrefFor={hrefFor} canSeeOrders={canSeeOrders} onFollow={focusResults} /> },
   ]
 
   const machineKnown = !!machineNames[filters.machineId]
@@ -185,7 +176,7 @@ function InventoryHistoryPage() {
           {TRANSACTION_TYPES.map(type => <option key={type} value={type}>{statusMeta('inventoryTransactionType', type).label}</option>)}
         </NativeSelect>
       </FormField>
-      {/* Box and load / order: no field to paste an id into; set by clicking a box or a reference in the table. */}
+      {/* Box and load / order: no field to paste an id into; set by the buttons of a row. */}
       {filters.inventoryItemId && <IdChip label={`Đang lọc hộp ${shortId(filters.inventoryItemId)}`} title={filters.inventoryItemId} onClear={() => go({ inventoryItemId: '' })} />}
       {filters.referenceId && <IdChip label={`Đang lọc ${FILTER_LABELS.referenceId.toLowerCase()} ${shortId(filters.referenceId)}`} title={filters.referenceId} onClear={() => go({ referenceId: '' })} />}
     </FilterBar>}
@@ -224,39 +215,32 @@ function StatusChange({ row }: { row: InventoryTransaction }) {
   </span>
 }
 
-/** A link that narrows the list to this value; plain text when that filter is already on. */
-function FilterLink({ to, active, label, title, mono = false, onFollow, children }: {
-  to: string; active: boolean; label: string; title?: string; mono?: boolean; onFollow?: () => void; children: string
-}) {
-  const className = cn('whitespace-nowrap', mono && 'font-mono')
-  if (active) return <span className={cn(className, TARGET)} title={title}>{children}</span>
-  return <a href={publicPath(to)} aria-label={label} title={title ?? label} className={cn(className, TARGET)} onClick={event => follow(event, to, onFollow)}>{children}</a>
-}
-
-type LinkMaker = (to: string, active: boolean, label: string, children: string, options?: { title?: string; mono?: boolean }) => ReactNode
-
-function Reference({ row, filters, hrefFor, canSeeOrders, link }: {
-  row: InventoryTransaction; filters: HistoryFilters; hrefFor: (patch: HistoryPatch) => string; canSeeOrders: boolean; link: LinkMaker
-}) {
+/** The load operation, order or removal of the event (its short id; the full one in the tooltip). */
+function Reference({ row }: { row: InventoryTransaction }) {
   const kind = referenceKind(row)
   if (!kind || !row.referenceId) return <span className="text-muted-foreground">Không có</span>
-  const name = REFERENCE_LABELS[kind]
-  const what = kind === 'load' ? 'mọi hộp của phiếu nạp' : kind === 'order' ? 'mọi sự kiện của đơn' : 'mọi sự kiện có mã tham chiếu'
-  const orderPath = `/admin/orders/${row.referenceId}`
   return <span className="grid @max-[680px]:justify-items-end">
-    <span className="text-xs text-muted-foreground">{name}</span>
-    {referenceFilterable(kind)
-      ? link(hrefFor({ referenceId: row.referenceId }), filters.referenceId === row.referenceId, `Chỉ xem ${what} ${shortId(row.referenceId)}`, shortId(row.referenceId), { title: row.referenceId, mono: true })
-      // A removal's id belongs to this row only: shown for support, not as a filter.
-      : <span className="font-mono whitespace-nowrap" title={row.referenceId}>{shortId(row.referenceId)}</span>}
-    {kind === 'order' && canSeeOrders && <a href={orderPath} className={cn('text-xs whitespace-nowrap', TARGET)} aria-label={`Mở đơn hàng ${shortId(row.referenceId)}`}
-      onClick={event => follow(event, orderPath)}>Mở đơn hàng</a>}
+    <span className="text-xs text-muted-foreground">{REFERENCE_LABELS[kind]}</span>
+    <span className="font-mono whitespace-nowrap" title={row.referenceId}>{shortId(row.referenceId)}</span>
   </span>
 }
 
-/**
- * Id filter: a pasted full id applies at once; otherwise Enter or leaving the field applies it. A value that is not a
- * full UUID stays in the field with an error and is never sent (no raw 400).
- */
-/** An active box or load / order filter (set from the table), with ✕ to drop it. */
+/** Narrow the list to this box or this load / order (nothing when that filter is already on), and open the order. */
+function RowActions({ row, filters, hrefFor, canSeeOrders, onFollow }: {
+  row: InventoryTransaction; filters: HistoryFilters; hrefFor: (patch: HistoryPatch) => string; canSeeOrders: boolean; onFollow: () => void
+}) {
+  const kind = referenceKind(row)
+  const button = (to: string, label: string, text: string, after?: () => void) => <Button asChild size="sm" variant="view" className="max-sm:h-11">
+    <a href={publicPath(to)} aria-label={label} onClick={event => follow(event, to, after)}><Eye aria-hidden="true" />{text}</a></Button>
+  return <RowActionStack>
+    {row.inventoryItemId && filters.inventoryItemId !== row.inventoryItemId
+      && button(hrefFor({ inventoryItemId: row.inventoryItemId }), `Lịch sử hộp ${shortId(row.inventoryItemId)}`, 'Lịch sử hộp', onFollow)}
+    {/* A removal's id belongs to this row only: shown for support, not as a filter. */}
+    {kind && row.referenceId && referenceFilterable(kind) && filters.referenceId !== row.referenceId
+      && button(hrefFor({ referenceId: row.referenceId }), `${SAME_REFERENCE[kind] ?? 'Cùng mã tham chiếu'} ${shortId(row.referenceId)}`, SAME_REFERENCE[kind] ?? 'Cùng mã tham chiếu', onFollow)}
+    {kind === 'order' && row.referenceId && canSeeOrders && button(`/admin/orders/${row.referenceId}`, `Chi tiết đơn ${shortId(row.referenceId)}`, 'Chi tiết đơn')}
+  </RowActionStack>
+}
+const SAME_REFERENCE: Partial<Record<string, string>> = { load: 'Cùng phiếu nạp', order: 'Cùng đơn' }
+
 export default InventoryHistoryPage

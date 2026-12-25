@@ -5,7 +5,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { toast } from 'sonner'
 import { authApi } from '../api/resources.ts'
-import { renewSession } from '../api/session.ts'
+import { startSession } from '../api/session.ts'
 import { Button } from '../components/ui/button.tsx'
 import { PasswordInput } from '../components/ui/password-input'
 import { describePasswordFailure, PASSWORD_HINT, validateNewPassword } from '../features/auth/password.ts'
@@ -30,7 +30,7 @@ export function ForcedPasswordChange({ email, onLogout }: { email: string; onLog
     setPending(true); setMessage('')
     try {
       const pair = await authApi.changePassword(values)
-      renewSession(pair.accessToken, { ...pair, mustChangePassword: false })
+      startSession(pair.accessToken, { ...pair, mustChangePassword: false })
       toast.success('Đã đổi mật khẩu')
     } catch (error) {
       const failure = describePasswordFailure(error, 'change')
@@ -41,7 +41,7 @@ export function ForcedPasswordChange({ email, onLogout }: { email: string; onLog
   return <section className="mx-auto max-w-md py-6" aria-labelledby="forced-password-title">
     <h1 id="forced-password-title" className="mb-2!">Đặt mật khẩu mới</h1>
     <p className="mb-5! text-sm text-muted-foreground">Quản trị viên đã đặt lại mật khẩu của <span className="font-medium text-foreground">{email}</span>. Nhập mật khẩu tạm thời rồi đặt mật khẩu mới để tiếp tục làm việc.</p>
-    <form onSubmit={submit} noValidate aria-busy={pending} className="rounded-[14px] border bg-card p-5">
+    <form onSubmit={submit} noValidate aria-busy={pending} className="rounded-panel border bg-card p-6 shadow-card">
       <Field label="Mật khẩu tạm thời" error={errors.currentPassword}>
         <PasswordInput name="currentPassword" autoComplete="current-password" autoFocus value={values.currentPassword} onChange={set('currentPassword')} aria-invalid={!!errors.currentPassword || undefined} />
       </Field>
@@ -51,7 +51,7 @@ export function ForcedPasswordChange({ email, onLogout }: { email: string; onLog
       <Field label="Nhập lại mật khẩu mới" error={errors.confirmNewPassword}>
         <PasswordInput name="confirmNewPassword" autoComplete="new-password" value={values.confirmNewPassword} onChange={set('confirmNewPassword')} aria-invalid={!!errors.confirmNewPassword || undefined} />
       </Field>
-      {message && <p className="my-3.5! rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive" role="alert">{message}</p>}
+      {message && <p className="my-3.5! rounded-xl border border-destructive/30 bg-status-danger px-3.5 py-2.5 text-status-danger-foreground" role="alert">{message}</p>}
       <div className="mt-4 flex justify-end gap-2">
         <Button type="button" variant="outline" disabled={pending} onClick={onLogout}>Đăng xuất</Button>
         <Button type="submit" disabled={pending}>{pending ? 'Đang xử lý…' : 'Đổi mật khẩu'}</Button>

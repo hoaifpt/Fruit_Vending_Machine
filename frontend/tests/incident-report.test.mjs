@@ -12,7 +12,7 @@ import { MOCK_ACCOUNTS, MOCK_PASSWORDS } from '../src/api/mock/seed.ts'
 import { resolvePage } from '../src/routing.ts'
 import {
   GONE_MESSAGE, MSG48, REPORT_TYPES, buildReportForm, describeIncidentError, draftFromSearch, emptyDraft, firstErrorField, formLoadProblem, limitsOf, normalizePhone,
-  offeredTypes, photoError, reportBody, thankYouMessage, tokenFromPath, validateIncident, waitText,
+  offeredTypes, photoError, preparePhotos, reportBody, thankYouMessage, tokenFromPath, validateIncident, waitText,
 } from '../src/features/incident/incident.ts'
 import { jsonResponse } from './helpers.mjs'
 
@@ -88,17 +88,33 @@ test('phone numbers as the backend accepts them: 0 or +84 then 9–10 digits, se
   assert.equal(normalizePhone('abc'), null)
 })
 
-test('photos: at most 3 JPG/PNG of at most 2 MB each (limits from the server)', () => {
+test('photos: at most 3 JPG/PNG of at most 10 MB each', () => {
   assert.equal(photoError(null), undefined)
   assert.equal(photoError(file(jpeg())), undefined)
-  assert.equal(photoError({ type: 'image/png', size: 2 * 1024 * 1024 }), undefined)
-  assert.match(photoError({ type: 'image/png', size: 2 * 1024 * 1024 + 1 }), /2 MB/)
+  assert.equal(photoError({ type: 'image/png', size: 10 * 1024 * 1024 }), undefined)
+  assert.match(photoError({ type: 'image/png', size: 10 * 1024 * 1024 + 1 }), /10 MB/)
   assert.match(photoError({ type: 'image/png', size: 1001 }, 1000), /lớn hơn/)
   assert.match(photoError({ type: 'image/webp', size: 10 }), /JPG hoặc PNG/)
   assert.match(photoError({ type: 'image/jpeg', size: 0 }), /trống/)
   const four = Array.from({ length: 4 }, () => file(jpeg()))
   assert.match(validateIncident(draft({ type: 'OTHER', description: 'x', photos: four })).photos, /Tối đa 3 ảnh/)
   assert.match(validateIncident(draft({ type: 'OTHER', description: 'x', photos: [file(jpeg())] }), { maxPhotos: 0, maxPhotoBytes: 10 }).photos, /Tối đa 0 ảnh/)
+})
+
+test('photos over 2 MB are made smaller before sending; one that cannot be is sent only when the server takes it', async () => {
+  const MB = 1024 * 1024
+  const small = file(jpeg()), big = file(jpeg(100, 100, 3 * MB)), made = file(jpeg(), 'made.jpg')
+  const calls = []
+  const shrink = async (photo, max) => { calls.push([photo, max]); return made }
+  assert.deepEqual(await preparePhotos([small, big], { maxPhotos: 3, maxPhotoBytes: 2 * MB }, shrink), { photos: [small, made] })
+  assert.deepEqual(calls, [[big, 2 * MB]])
+  // A server that takes 10 MB still gets the small photo; one that takes less than 2 MB gets what it asks for.
+  assert.deepEqual(await preparePhotos([big], { maxPhotos: 3, maxPhotoBytes: 10 * MB }, shrink), { photos: [made] })
+  await preparePhotos([big], { maxPhotos: 3, maxPhotoBytes: MB }, shrink)
+  assert.deepEqual(calls.slice(1).map(call => call[1]), [2 * MB, MB])
+  const cannot = async () => null
+  assert.deepEqual(await preparePhotos([small, big], { maxPhotos: 3, maxPhotoBytes: 2 * MB }, cannot), { failed: 1 })
+  assert.deepEqual(await preparePhotos([big], { maxPhotos: 3, maxPhotoBytes: 10 * MB }, cannot), { photos: [big] })
 })
 
 test('the multipart body: part `report` (application/json, contract fields only, normalised) and one `photos` part per photo', async () => {

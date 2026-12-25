@@ -8,7 +8,7 @@ const labels = roles => navFor(roles).map(item => item.to.replace('/admin/', '')
 
 test('role matrix: STAFF cannot see users, payments or webhook logs', () => {
   // X4 (decided 2026-12-15): Tồn kho is back in the STAFF menu, read-only; Đơn hàng stays out.
-  assert.deepEqual(labels(['STAFF']), ['my-work', 'tickets', 'maintenance-schedules', 'products', 'batches', 'inventory', 'machines'])
+  assert.deepEqual(labels(['STAFF']), ['notifications', 'my-work', 'tickets', 'maintenance-schedules', 'products', 'batches', 'inventory', 'machines'])
   assert.deepEqual(labels(['ADMIN']), ['overview', 'notifications', 'alerts', 'customer-reports', 'my-work', 'tickets', 'maintenance-schedules', 'products', 'batches', 'inventory', 'machines', 'orders', 'payments', 'refunds', 'reports/revenue', 'users', 'audit-logs', 'webhook-logs'])
   assert.equal(canAccess(['STAFF'], matchRoute('/admin/users').roles), false)
   // Backend #106: a Staff notification opens /admin/my-work/{id} (or /staff/my-work/{id}), the work order page.

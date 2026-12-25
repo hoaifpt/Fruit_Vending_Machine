@@ -18,7 +18,7 @@ import { Input, Textarea } from '../../components/ui/input.tsx'
 import { formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
-import { Badge, ConfirmDialog, DataTable, FormSheet, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
+import { Badge, ConfirmDialog, DataTable, FormSheet, PAGE_SIZE, RowActionStack, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -92,10 +92,10 @@ function ProductsPage() {
 function RowActions({ product, onEdit, onStatus }: { product: Product; onEdit: () => void; onStatus: () => void }) {
   const action = statusAction(product.status)
   const Icon = action.next === 'INACTIVE' ? CirclePause : CirclePlay
-  return <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:flex-nowrap @min-[681px]:justify-start">
-    <Button type="button" size="sm" variant="outline" data-focus-key={`product-edit-${product.id}`} aria-label={`Sửa ${product.name}`} onClick={onEdit}><Pencil aria-hidden="true" />Sửa</Button>
-    <Button type="button" size="sm" variant="outline" data-focus-key={`product-status-${product.id}`} aria-label={`${action.label} ${product.name}`} onClick={onStatus}><Icon aria-hidden="true" />{action.label}</Button>
-  </div>
+  return <RowActionStack>
+    <Button type="button" size="sm" variant="edit" data-focus-key={`product-edit-${product.id}`} aria-label={`Sửa ${product.name}`} onClick={onEdit}><Pencil aria-hidden="true" />Sửa</Button>
+    <Button type="button" size="sm" variant={action.next === 'INACTIVE' ? 'destructive-outline' : 'confirm'} data-focus-key={`product-status-${product.id}`} aria-label={`${action.label} ${product.name}`} onClick={onStatus}><Icon aria-hidden="true" />{action.label}</Button>
+  </RowActionStack>
 }
 
 /** Create (no product) or edit. The price is checked as it is typed and when the field is left, not only on submit. */

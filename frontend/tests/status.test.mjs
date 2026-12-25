@@ -68,7 +68,7 @@ test('kiosk pairing code badges match the statuses KioskPairingService computes 
 })
 
 test('the catalog covers exactly the agreed domains', () => {
-  assert.deepEqual(Object.keys(STATUS_CATALOG).sort(), [...Object.keys(JAVA_SOURCES), 'connection', 'ticket', 'kioskPairingCode'].sort())
+  assert.deepEqual(Object.keys(STATUS_CATALOG).sort(), [...Object.keys(JAVA_SOURCES), 'connection', 'ticket', 'kioskPairingCode', 'slotState'].sort())
 })
 
 test('every status has a Vietnamese label, a mapped icon and a full explanation', () => {
@@ -136,10 +136,10 @@ test('every tone keeps at least 4.5:1 contrast in light and dark themes', () => 
   }
 })
 
-test('box wording: taking a box out is "Rút hộp" everywhere, a failed dispense is taken out by the machine in Bảo trì', () => {
+test('box wording: taking a box out is "Rút hộp" everywhere, a failed dispense is taken out through an incident work order', () => {
   assert.equal(statusMeta('box', 'REMOVED').label, 'Đã rút')
   assert.equal(statusMeta('inventoryTransactionType', 'REMOVE').label, 'Rút hộp')
-  assert.match(statusMeta('box', 'DISPENSE_FAILED').description, /Bảo trì rồi bấm Rút hộp/)
+  assert.match(statusMeta('box', 'DISPENSE_FAILED').description, /Tạo phiếu sự cố có việc “Rút hộp kẹt”/)
   assert.doesNotMatch(statusMeta('box', 'DISPENSE_FAILED').description, /gỡ hộp|rút hộp\./i)
   assert.doesNotMatch(statusMeta('inventoryTransactionType', 'ADJUSTMENT').description, /thủ công/)
   for (const domain of ['box', 'inventoryTransactionType']) {

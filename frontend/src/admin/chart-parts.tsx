@@ -25,7 +25,7 @@ export function BarChart({ title, bars, legend, negativeLegend, format, axis, ro
   return <figure aria-labelledby={titleId} className={cn(PANEL, 'mb-0 break-inside-avoid', className)}>
     <figcaption id={titleId} className={cn('mb-3 text-base font-semibold', hideTitle && 'sr-only')}>{title}{note && <span className="mt-0.5 block text-xs font-normal text-muted-foreground">{note}</span>}</figcaption>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
-      <div className="relative h-48 w-14 text-right text-[11px] text-muted-foreground tabular-nums" aria-hidden="true">
+      <div className="relative h-48 w-14 text-right text-caption text-muted-foreground tabular-nums" aria-hidden="true">
         {scale.ticks.map(tick => <span key={tick} className="absolute right-0 -translate-y-1/2 whitespace-nowrap" style={{ top: `${(y(tick) / height) * 100}%` }}>{axis(tick)}</span>)}
       </div>
       <svg role="img" aria-label={summary} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="h-48 w-full overflow-visible">
@@ -39,7 +39,7 @@ export function BarChart({ title, bars, legend, negativeLegend, format, axis, ro
         })}
       </svg>
       <span />
-      <div className="mt-1.5 flex text-[11px] text-muted-foreground" aria-hidden="true">
+      <div className="mt-1.5 flex text-caption text-muted-foreground" aria-hidden="true">
         {bars.map((bar, index) => <span key={bar.key} className="min-w-0 flex-1 overflow-visible text-center whitespace-nowrap">{index % every === 0 ? bar.short : ''}</span>)}
       </div>
     </div>
@@ -50,7 +50,7 @@ export function BarChart({ title, bars, legend, negativeLegend, format, axis, ro
   </figure>
 }
 
-export interface RankRow { key: string; label: ReactNode; detail?: string; value: number }
+export interface RankRow { key: string; label: ReactNode; detail?: string; value: number; action?: ReactNode }
 
 /**
  * Horizontal bars for a ranking (one row per machine, product…): a real list whose text carries every value, the bar
@@ -62,12 +62,13 @@ export function RankBars({ rows, label, format, note, empty }: { rows: RankRow[]
   return <div className="grid gap-2">
     <ol className="grid gap-2.5" aria-label={label}>
       {rows.map(row => <li key={row.key} data-rank-row className="grid gap-1">
-        <div className="flex items-baseline justify-between gap-3 text-[13px]">
-          <span className="min-w-0 break-words">{row.label}</span>
+        <div className="flex items-center gap-3 text-[13px]">
+          <span className="min-w-0 flex-1 break-words">{row.label}</span>
           <span className="shrink-0 text-right tabular-nums">
             <span className={cn('font-semibold', row.value < 0 && 'text-destructive')}>{format(row.value)}</span>
             {row.detail && <span className="ml-2 text-xs text-muted-foreground">{row.detail}</span>}
           </span>
+          {row.action}
         </div>
         <span aria-hidden="true" className="block h-2 overflow-hidden rounded-full bg-muted">
           <span className="block h-full rounded-full bg-primary" style={{ width: `${max > 0 && row.value > 0 ? Math.max(2, (row.value / max) * 100) : 0}%` }} />

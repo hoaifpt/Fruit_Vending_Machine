@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
-import '@fontsource-variable/inter/wght.css'
-import { expireSession, isPasswordChangeRequired, loadMe, loginPathFor, logout as endLoginSession, setLoginRedirect, subscribeSession } from '../api/session.ts'
+import { expireSession, isPasswordChangeRequired, loadMe, loginPathFor, logout as endLoginSession, sessionEndsAt, setLoginRedirect, subscribeSession } from '../api/session.ts'
 import { ForcedPasswordChange } from './ForcedPasswordChange.tsx'
 import { ROUTE_MESSAGE } from '../lib/route-message.ts'
 import { areaOf, confirmLeave, navigate, publicPath, setArea, useLocation } from '../lib/router.ts'
@@ -10,6 +9,7 @@ import { canOpen, homeFor, matchRoute, navFor } from './routes.ts'
 import { can, worksOnSite } from './permissions.ts'
 import { AdminShell } from './shell/AdminShell.tsx'
 import { NotificationBell } from './shell/NotificationBell.tsx'
+import { useRealtime } from './useRealtime.ts'
 import { useSession } from './useSession.ts'
 
 const OverviewPage = lazy(() => import('./pages/OverviewPage.tsx'))
@@ -63,9 +63,11 @@ function AdminApp() {
     return () => setLoginRedirect(null)
   }, [])
   // Permissions of the account (GET /auth/me), once per session; the role table is used until they arrive.
+  useRealtime()
   const token = session?.token
   useEffect(() => { if (token) void loadMe() }, [token])
-  const expiresAt = session?.expiresAt
+  // The access token is refreshed in between, also in a hidden tab where nothing polls: only the end of the session signs out.
+  const expiresAt = session ? sessionEndsAt(session) : undefined
   useEffect(() => {
     if (!expiresAt) return
     const timer = setTimeout(() => expireSession(), Math.min(Math.max(expiresAt - Date.now(), 0), MAX_TIMER_MS))

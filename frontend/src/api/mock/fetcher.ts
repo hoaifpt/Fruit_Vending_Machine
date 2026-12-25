@@ -60,6 +60,8 @@ export function groupOf(path: string): MockGroup | null {
   // Restock suggestions and the restock work order from them (backend #68) belong to the work orders.
   if (/^\/machines\/[^/]+\/(restock-suggestions|restock-work-orders)\/?$/.test(path)) return 'tickets'
   if (/^\/machines\/[^/]+\/kiosk-credentials(\/|$)/.test(path)) return 'kiosk-credentials'
+  // BE PR 199: the machine's broker account goes with its kiosk keys.
+  if (/^\/machines\/[^/]+\/mqtt-account(\/|$)/.test(path)) return 'kiosk-credentials'
   // Backend #78: pairing codes go with the kiosk keys; the public exchange is the tablet's call, so it goes with the kiosk.
   if (/^\/machines\/[^/]+\/kiosk-pairing-codes(\/|$)/.test(path)) return 'kiosk-credentials'
   if (/^\/public\/kiosk-pairings\/?$/.test(path)) return 'kiosk'
@@ -100,6 +102,7 @@ const API_PREFIX = '/api/v1'
 const SCENARIO_ERRORS: Partial<Record<Scenario['name'], { status: number; message: string }>> = {
   error500: { status: 500, message: 'An unexpected error occurred' },
   401: { status: 401, message: 'Authentication required or access token invalid' },
+  replaced: { status: 401, message: 'SESSION_REPLACED: the account signed in elsewhere; sign in again' },
   403: { status: 403, message: 'Access denied' },
   400: { status: 400, message: 'Dữ liệu gửi lên chưa hợp lệ.' },
   409: { status: 409, message: 'Thao tác xung đột với trạng thái hiện tại của dữ liệu.' },

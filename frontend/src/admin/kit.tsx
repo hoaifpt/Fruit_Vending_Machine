@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ComponentProps, FormEvent, ReactNode, RefObject } from 'react'
 import { ApiError } from '../api/client.ts'
-import { ShieldAlert, X } from 'lucide-react'
+import { Eye, ShieldAlert, TriangleAlert, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { toastDetail } from './toast-detail.ts'
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle } from '../components/ui/alert-dialog.tsx'
@@ -38,9 +38,9 @@ const PLAIN_TONES: Record<string, string> = { expired: 'bg-status-danger text-st
 
 // Unlayered global rules in index.css (`h1, h2, p { margin: 0 }`, the .admin-app heading scale) beat Tailwind utilities, so
 // margins on <p> and headings need `!`; SMALL_PLAIN_BUTTONS shrinks the buttons of a PageHead action row.
-const ERROR_BOX = 'my-3.5! rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-destructive'
+const ERROR_BOX = 'my-3.5! rounded-xl border border-destructive/30 bg-status-danger px-3.5 py-2.5 font-medium text-status-danger-foreground'
 const HINT = 'mt-3! mb-4.5! text-[13px] leading-[1.7] text-muted-foreground'
-const SMALL_PLAIN_BUTTONS = '[&_button]:min-h-8! [&_button]:px-2.5! [&_button]:text-[13px]!'
+const SMALL_PLAIN_BUTTONS = '[&_button]:min-h-10! [&_button]:px-3.5! [&_button]:text-[13px]!'
 
 /**
  * With `domain` the value is a backend status read in that vocabulary (icon, explanation). Without it the value is a
@@ -50,7 +50,7 @@ export function Badge({ value, domain, explain }: { value: string | undefined; d
   if (domain) return <StatusBadge domain={domain} value={value} explain={explain} />
   if (!value) return <>—</>
   const tone = PLAIN_TONES[value] ?? 'bg-status-success text-status-success-foreground'
-  return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current', tone)}>{LABELS[value] ?? value}</span>
+  return <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-caption font-bold whitespace-nowrap before:size-1.5 before:rounded-full before:bg-current', tone)}>{LABELS[value] ?? value}</span>
 }
 
 /**
@@ -71,7 +71,7 @@ export function Link({ to, children, className, label, onClick, ...rest }: { to:
 export function PageHead({ title, subtitle, actions, back, status }: { title: string; subtitle?: ReactNode; actions?: ReactNode; back?: { to: string; label: string }; status?: ReactNode }) {
   // Back returns to the screen the user came from (its filters and page kept); opened directly, to the fixed list.
   const backTo = back ? backLink(back, previousPath()) : contextBackLink(appPath(window.location.pathname + window.location.search), previousPath())
-  return <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+  return <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b pb-4">
     <div className="min-w-0">
       {backTo && <p className="mb-1.5! text-[13px]"><Link to={backTo.to} data-back={backTo.history ? 'history' : 'list'}
         onClick={event => { if (backTo.history && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && goBack()) event.preventDefault() }}
@@ -82,7 +82,7 @@ export function PageHead({ title, subtitle, actions, back, status }: { title: st
       </div>
       {subtitle && <p className="mt-1! max-w-[70ch] text-muted-foreground">{subtitle}</p>}
     </div>
-    {actions && <div className={cn('flex flex-wrap items-center gap-1.5', SMALL_PLAIN_BUTTONS)}>{actions}</div>}
+    {actions && <div className={cn('flex flex-wrap items-center gap-2', SMALL_PLAIN_BUTTONS)}>{actions}</div>}
   </header>
 }
 
@@ -91,9 +91,22 @@ export function Field({ label, error, hint, children }: { label: string; error?:
   return <FormField label={label} error={error} hint={hint} className="mb-4">{children}</FormField>
 }
 
+/**
+ * Button that opens another screen. Names and codes in tables and panels stay plain text; this is how a row leads on
+ * (ko 22/12/2026). `label` (aria-label) says which row and must contain the visible text.
+ */
+export function OpenButton({ to, label, children, variant = 'view', className }: { to: string; label?: string; children: ReactNode; variant?: 'default' | 'outline' | 'view'; className?: string }) {
+  return <Button asChild size="sm" variant={variant} className={cn('w-fit max-sm:h-11', className)}><Link to={to} label={label}><Eye aria-hidden="true" />{children}</Link></Button>
+}
+
+/** The buttons of one table row: one under the other, filling the column so every row of the table has the same width. */
+export function RowActionStack({ children }: { children: ReactNode }) {
+  return <span className="flex w-full min-w-32 flex-col items-stretch gap-1.5 @max-[680px]:w-44 @min-[1024px]:w-44 [&>[data-slot=button]]:w-full">{children}</span>
+}
+
 export function Notice({ children, tone = 'info' }: { children: ReactNode; tone?: 'info' | 'error' }) {
   if (tone === 'error') return <p className={ERROR_BOX} role="alert">{children}</p>
-  return <p role="status" className="mb-4.5! flex items-center justify-between gap-3 rounded-lg border border-primary/25 bg-primary/8 px-3.5 py-2.5">{children}</p>
+  return <p role="status" className="mb-4.5! flex items-center justify-between gap-3 rounded-xl border border-primary/25 bg-accent px-3.5 py-2.5 font-medium text-foreground">{children}</p>
 }
 
 /** First load of a block: shimmering placeholder rows; the label is announced to screen readers only. */
@@ -106,7 +119,7 @@ export function Loading({ label = 'Đang tải dữ liệu…', rows = 4 }: { la
 
 /** Table-shaped placeholder used while a list loads for the first time. */
 export function TableSkeleton({ columns = 5, rows = 6 }: { columns?: number; rows?: number }) {
-  return <div role="status" className="w-full overflow-hidden rounded-xl border bg-card">
+  return <div role="status" className="w-full overflow-hidden rounded-card border bg-card shadow-card">
     <span className="sr-only">Đang tải dữ liệu…</span>
     <div className="flex gap-6 border-b bg-muted px-3.5 py-3">{Array.from({ length: columns }, (_, index) => <Skeleton key={index} className="h-3 flex-1 opacity-70" />)}</div>
     {Array.from({ length: rows }, (_, row) => <div key={row} className="flex items-center gap-6 border-b px-3.5 py-4 last:border-b-0">
@@ -119,7 +132,7 @@ export function TableSkeleton({ columns = 5, rows = 6 }: { columns?: number; row
 export function PageSkeleton() {
   return <div role="status" aria-label="Đang mở màn hình…" className="animate-in fade-in-0 duration-300">
     <div className="mb-6 grid gap-2.5"><Skeleton className="h-7 w-56" /><Skeleton className="h-4 w-96 max-w-full" /></div>
-    <div className="mb-4 flex gap-3"><Skeleton className="h-9 w-72 max-w-full" /><Skeleton className="h-9 w-40" /></div>
+    <div className="mb-4 flex gap-3"><Skeleton className="h-11 w-72 max-w-full" /><Skeleton className="h-11 w-40" /></div>
     <TableSkeleton />
   </div>
 }
@@ -137,9 +150,9 @@ export function Forbidden({ permission, page = false }: { permission?: Permissio
   const allowed = permission ? rolesWith(permission).map(role => LABELS[role] ?? role).join(', ') : ''
   const home = homeFor(roles)
   return <section role="alert" aria-labelledby={titleId}
-    className={cn('mx-auto grid max-w-xl justify-items-center gap-3 px-4 text-center', page ? 'py-16' : 'py-10')}>
-    <span className="grid size-12 place-items-center rounded-full bg-status-warning text-status-warning-foreground" aria-hidden="true"><ShieldAlert className="size-6" /></span>
-    <Heading id={titleId} className="text-lg font-semibold text-foreground">Không có quyền truy cập</Heading>
+    className={cn('mx-auto grid max-w-xl justify-items-center gap-3 rounded-panel border bg-card px-6 text-center shadow-card', page ? 'my-8 py-12' : 'my-4 py-10')}>
+    <span className="grid size-16 place-items-center rounded-full bg-status-warning text-status-warning-foreground" aria-hidden="true"><ShieldAlert className="size-8" /></span>
+    <Heading id={titleId} className="text-lg font-bold text-foreground">Không có quyền truy cập</Heading>
     <p className="text-muted-foreground">
       {permission
         ? <>Mục này chỉ dành cho {allowed ? <strong className="font-medium text-foreground">{allowed}</strong> : 'tài khoản được cấp quyền'}.</>
@@ -157,8 +170,9 @@ export function Forbidden({ permission, page = false }: { permission?: Permissio
 export function ErrorState({ error, retry }: { error: unknown; retry?: () => void }) {
   const status = error instanceof ApiError ? error.status : undefined
   if (status === 403) return <Forbidden />
-  return <div className="px-4 py-10 text-center text-muted-foreground" role="alert">
-    <p>{errorMessage(error)}</p>
+  return <div className="my-4 grid justify-items-center rounded-panel border border-destructive/25 bg-status-danger px-6 py-10 text-center text-status-danger-foreground" role="alert">
+    <span aria-hidden="true" className="mb-3 grid size-14 place-items-center rounded-full bg-card text-destructive"><TriangleAlert className="size-7" /></span>
+    <p className="font-medium">{errorMessage(error)}</p>
     {status === 401 && <p className="mt-1.5! text-[13px]">Đang chuyển đến trang đăng nhập…</p>}
     {status !== 401 && retry && <p className="mt-3!"><Button type="button" variant="outline" size="sm" onClick={retry}>Thử lại</Button></p>}
   </div>
@@ -253,17 +267,17 @@ export function FormDialog({ title, submitLabel = 'Lưu', close, onSubmit, child
     }
   }
   return <dialog ref={ref} aria-labelledby={id} onCancel={event => { if (pending) event.preventDefault(); else close() }}
-    className={cn('m-auto max-h-[calc(100dvh-32px)] rounded-[14px] border bg-popover p-0 text-foreground shadow-2xl open:animate-in open:fade-in-0 open:zoom-in-95 backdrop:bg-black/40 motion-reduce:animate-none!', wide ? 'w-[min(820px,calc(100vw-24px))]' : 'w-[min(560px,calc(100vw-24px))]')}>
+    className={cn('m-auto max-h-[calc(100dvh-32px)] rounded-panel border bg-popover p-0 text-foreground shadow-dialog open:animate-in open:fade-in-0 open:zoom-in-95 backdrop:bg-[rgb(19_32_12/0.7)] backdrop:backdrop-blur-[3px] motion-reduce:animate-none!', wide ? 'w-[min(820px,calc(100vw-24px))]' : 'w-[min(560px,calc(100vw-24px))]')}>
     <form ref={formRef} onSubmit={submit} onChange={() => { if (message && !pending) setMessage('') }} noValidate aria-busy={pending}>
-      <header className="flex items-center justify-between gap-3 border-b px-5 py-4 max-[680px]:px-4 max-[680px]:py-3.5">
+      <header className="flex items-center justify-between gap-3 border-b px-6 py-4 max-[680px]:px-4 max-[680px]:py-3">
         <h2 id={id}>{title}</h2>
-        <Button type="button" variant="ghost" size="icon-sm" className="text-xl font-normal text-muted-foreground" aria-label="Đóng" disabled={pending} onClick={close}>×</Button>
+        <Button type="button" variant="ghost" size="icon-sm" className="rounded-full text-xl font-normal text-muted-foreground" aria-label="Đóng" disabled={pending} onClick={close}>×</Button>
       </header>
-      <div className="p-5 max-[680px]:px-4 max-[680px]:py-3.5 [&_textarea]:min-h-25! [&_textarea]:resize-y!">
+      <div className="px-6 py-5 max-[680px]:px-4 max-[680px]:py-3.5 [&_textarea]:min-h-25! [&_textarea]:resize-y!">
         {children}
         {message && <p className={ERROR_BOX} role="alert">{message}</p>}
       </div>
-      <footer className="flex justify-end gap-2 border-t bg-muted/50 px-5 py-3.5 max-[680px]:px-4">
+      <footer className="flex justify-end gap-3 border-t px-6 py-4 max-[680px]:px-4">
         <Button type="button" variant="outline" disabled={pending} onClick={close}>Hủy</Button>
         <Button type="submit" variant={danger ? 'destructive' : 'default'} disabled={pending}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
       </footer>
@@ -284,7 +298,8 @@ export function FormSheet({ title, description, submitLabel = 'Lưu', successMes
   /** Second line of that toast (what changed); defaults to the title, `null` for none. */
   successDescription?: string | null
   close: () => void
-  onSubmit: () => Promise<void>
+  /** May resolve to the second line of the toast, when only the answer of the server tells it. */
+  onSubmit: () => Promise<string | void>
   children: ReactNode
   onFieldErrors?: (fieldErrors: Record<string, string>) => void
   /** Submit styled as a destructive action (e.g. taking a box out). */
@@ -313,8 +328,8 @@ export function FormSheet({ title, description, submitLabel = 'Lưu', successMes
     if (pending) return
     setPending(true); setMessage('')
     try {
-      await onSubmit(); close()
-      toast.success(successMessage ?? `Đã ${submitLabel.charAt(0).toLowerCase()}${submitLabel.slice(1)}`, toastDetail(successDescription, title, submitLabel))
+      const told = await onSubmit(); close()
+      toast.success(successMessage ?? `Đã ${submitLabel.charAt(0).toLowerCase()}${submitLabel.slice(1)}`, toastDetail(told ?? successDescription, title, submitLabel))
     } catch (error) {
       const failure = describeFormFailure(error)
       if (failure.fieldErrors) onFieldErrors?.(failure.fieldErrors)
@@ -331,18 +346,18 @@ export function FormSheet({ title, description, submitLabel = 'Lưu', successMes
       side="center" className="gap-0 p-0 motion-reduce:animate-none!">
       {/* N5/N20: the form-level alert speaks of the values that were sent; once the user changes one it is stale. */}
       <form ref={formRef} onSubmit={submit} onChange={() => { if (message && !pending) setMessage('') }} noValidate className="flex min-h-0 flex-1 flex-col">
-        <header className="border-b px-5 py-4 pr-12">
-          <SheetTitle className="text-lg">{title}</SheetTitle>
+        <header className="border-b px-6 py-4 pr-14 max-sm:px-4 max-sm:pr-14">
+          <SheetTitle className="text-xl leading-7">{title}</SheetTitle>
           {description && <SheetDescription className="mt-1">{description}</SheetDescription>}
         </header>
         {/* ko 19/12/2026: no visible scrollbar; the body still scrolls by wheel, touch and keyboard. */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 max-sm:px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {children}
         </div>
         {/* Outside the scrolling body, just above the buttons: always in view, also on a phone with a long form. */}
-        {message && <div className="border-t px-5"><p ref={messageRef} tabIndex={-1} className={cn(ERROR_BOX, 'my-3!')} role="alert">{message}</p></div>}
+        {message && <div className="border-t px-6 max-sm:px-4"><p ref={messageRef} tabIndex={-1} className={cn(ERROR_BOX, 'my-3!')} role="alert">{message}</p></div>}
         {/* Phones: 44px touch targets. */}
-        <footer className="flex justify-end gap-2 border-t bg-muted/50 px-5 py-3.5">
+        <footer className="flex justify-end gap-3 border-t px-6 py-4 max-sm:px-4">
           <Button type="button" variant="outline" className="max-sm:h-11" disabled={pending} onClick={close}>Hủy</Button>
           <Button type="submit" variant={danger ? 'destructive' : 'default'} className="max-sm:h-11" disabled={pending || submitDisabled}>{pending ? 'Đang xử lý…' : submitLabel}</Button>
         </footer>
@@ -453,7 +468,7 @@ export function StatusDialog({ title, domain, current, options, close, onSubmit,
 
 /** A filter set by a link (a box, an order…) instead of a typed id: its short name and ✕ to drop it. */
 export function IdChip({ label, title, onClear }: { label: string; title: string; onClear: () => void }) {
-  return <span className="inline-flex min-h-9 items-center gap-1 self-end rounded-full border bg-muted/60 py-1 pr-1 pl-3 text-[13px]" title={title}>
+  return <span className="inline-flex min-h-11 items-center gap-1 self-end rounded-full border bg-muted/60 py-1 pr-1 pl-3 text-[13px]" title={title}>
     <span className="font-medium">{label}</span>
     <Button type="button" variant="ghost" size="icon-sm" className="size-7 rounded-full max-sm:size-11" aria-label={`Bỏ lọc: ${label}`} onClick={onClear}><X aria-hidden="true" /></Button>
   </span>

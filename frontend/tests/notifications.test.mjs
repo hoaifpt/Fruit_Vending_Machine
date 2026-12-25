@@ -183,19 +183,39 @@ test('read one (own only, idempotent), read all, unread filter and paging', asyn
   await assert.rejects(notificationsApi.mine({ size: 101 }), error => error instanceof ApiError && error.status === 400)
 })
 
-test('Thông báo page: filters from the URL, query only of what is in effect, Admin-only route in the menu', async () => {
+test('Thông báo page: filters from the URL, query only of what is in effect, a route of ADMIN and STAFF', async () => {
   const { NOTIFICATIONS_PATH, readNotificationFilters, notificationListQuery } = await import('../src/admin/notifications.ts')
   const { matchRoute, canOpen } = await import('../src/admin/routes.ts')
   const filters = readNotificationFilters(new URLSearchParams('unread=true&type=ALERT&page=2'))
-  assert.deepEqual(filters, { unread: true, type: 'ALERT', sort: { field: 'createdAt', direction: 'desc' }, page: 2 })
+  assert.deepEqual(filters, { unread: true, type: 'ALERT', page: 2 })
   assert.deepEqual(notificationListQuery(filters, 20), { page: 2, size: 20, unreadOnly: true, type: 'ALERT' })
-  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1&sort=title,asc')), { unread: false, type: '', sort: { field: 'createdAt', direction: 'desc' }, page: 0 })
-  assert.equal(notificationListQuery(readNotificationFilters(new URLSearchParams('sort=severity,desc')), 20).sort, 'severity,desc', 'by severity only when asked')
+  assert.deepEqual(readNotificationFilters(new URLSearchParams('type=NOPE&machineId=x&page=-1&sort=title,asc')), { unread: false, type: '', page: 0 })
+  assert.deepEqual(notificationListQuery(readNotificationFilters(new URLSearchParams('sort=severity,desc')), 20), { page: 0, size: 20 }, 'an old link with a sort still opens, by time')
   assert.deepEqual(notificationListQuery(readNotificationFilters(new URLSearchParams()), 20), { page: 0, size: 20 })
   const route = matchRoute(NOTIFICATIONS_PATH)
   assert.equal(route.page, 'notifications')
   assert.equal(canOpen(['ADMIN'], route), true)
-  assert.equal(canOpen(['STAFF'], route), false)
+  assert.equal(canOpen(['STAFF'], route), true)
+})
+
+test('STAFF: a notification never leads to a page they may not open, and says what the click does', async () => {
+  const { STAFF_NOTIFICATION_TYPES, notificationAction, NOTIFICATION_TYPES } = await import('../src/admin/notifications.ts')
+  const { canOpenPath } = await import('../src/admin/routes.ts')
+  const staff = { manager: false, canOpen: path => canOpenPath(['STAFF'], path) }
+  const admin = { manager: true, canOpen: path => canOpenPath(['ADMIN'], path) }
+  const of = row => { const { target, hint } = notificationAction(row, staff); return [target, hint] }
+  const mine = { targetType: 'WORK_ORDER', targetId: 'w', workOrderId: 'w', actionPath: '/admin/my-work/w' }
+  assert.deepEqual(of({ ...mine, type: 'WORK_ORDER_ASSIGNED', workOrderStatus: 'ASSIGNED' }), ['/admin/my-work/w', 'Mở phiếu để nhận việc'])
+  assert.deepEqual(of({ ...mine, type: 'WORK_ORDER_ASSIGNED', workOrderStatus: 'IN_PROGRESS' }), ['/admin/my-work/w', 'Mở phiếu'])
+  assert.deepEqual(of({ ...mine, type: 'COLUMN_OPEN_TOO_LONG' }), ['/admin/my-work/w', 'Mở phiếu đang làm'])
+  assert.deepEqual(of({ ...mine, type: 'WORK_ORDER_UNASSIGNED', actionPath: '/admin/my-work' }), ['/admin/my-work', 'Xem việc của tôi'])
+  const alert = { type: 'ALERT', targetType: 'ALERT', targetId: 'a', alertId: 'a' }
+  assert.deepEqual(of({ ...alert, workOrderId: 'w', workOrderStatus: 'OPEN', actionPath: '/admin/my-work/w' }), ['/admin/my-work/w', 'Mở phiếu'], 'no "để giao việc"')
+  assert.deepEqual(of({ ...alert, actionPath: null }), [undefined, undefined], 'the alert page is for the Admin')
+  assert.deepEqual(of({ type: 'WORK_ORDER_CANCELLED', targetType: 'CUSTOMER_REPORT', targetId: 'r', workOrderId: 'w', actionPath: null }), ['/admin/my-work/w', 'Mở phiếu'])
+  assert.deepEqual(of({ type: 'COLUMN_OPEN_TOO_LONG', targetType: 'MACHINE', targetId: 'm', actionPath: '/admin/machines/m' })[0], '/admin/machines/m')
+  assert.deepEqual(notificationAction({ ...alert, actionPath: null }, admin), { target: '/admin/alerts/a', hint: 'Mở cảnh báo để giao việc' }, 'unchanged for the Admin')
+  assert.ok(STAFF_NOTIFICATION_TYPES.every(type => NOTIFICATION_TYPES.includes(type)))
 })
 
 test('mock (draft, BE spec 9f): GET /notifications/me narrows by type and machine and names the machine', async () => {
@@ -208,17 +228,9 @@ test('mock (draft, BE spec 9f): GET /notifications/me narrows by type and machin
   assert.ok(ofMachine.length > 0 && ofMachine.every(row => row.machineId === MACHINE_2 && row.machineCode))
   await assert.rejects(notificationsApi.mine({ type: 'NOPE' }), error => error instanceof ApiError && error.status === 400)
   await assert.rejects(notificationsApi.mine({ machineId: 'x' }), error => error instanceof ApiError && error.status === 400)
-  // Newest first by default; severity only when asked, newest first within one severity.
+  // Always by time, newest first.
   const times = every.map(row => row.createdAt)
   assert.deepEqual(times, [...times].sort().reverse())
-  const rank = { INFO: 0, WARNING: 1, CRITICAL: 2 }
-  const bySeverity = (await notificationsApi.mine({ size: 100, sort: 'severity,desc' })).content
-  for (let i = 1; i < bySeverity.length; i++) {
-    const [a, b] = [bySeverity[i - 1], bySeverity[i]]
-    assert.ok(rank[a.severity] > rank[b.severity] || (rank[a.severity] === rank[b.severity] && a.createdAt >= b.createdAt))
-  }
-  assert.equal(bySeverity[0].severity, 'CRITICAL')
-  await assert.rejects(notificationsApi.mine({ sort: 'title,asc' }), error => error instanceof ApiError && error.status === 400)
 })
 
 test('finished work: its notices are marked read, results and open problems stay', async () => {

@@ -7,7 +7,7 @@
 // to one order (entry from the order, payment and customer report screens; `workOrderId` notes the refund on that
 // INCIDENT work order). Filters and pages live in the URL; from/to are Vietnam days. No delete.
 import { useState } from 'react'
-import { TriangleAlert } from 'lucide-react'
+import { Banknote, TriangleAlert } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { ordersApi, refundsApi } from '../../api/resources.ts'
 import type { Refund, RefundCandidate, RefundSummary } from '../../api/resources.ts'
@@ -16,12 +16,11 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
-import { Badge, DataTable, DateFilter, ErrorState, Forbidden, Link, Loading, PAGE_SIZE, PageHead, Pagination, SelectFilter, useDialog } from '../kit.tsx'
+import { Badge, DataTable, DateFilter, ErrorState, Forbidden, Loading, OpenButton, PAGE_SIZE, RowActionStack, PageHead, Pagination, SelectFilter, useDialog } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { customerReportPath, verdictLabel } from '../customer-reports.ts'
 import { useMachineOptions } from '../options.ts'
 import { paymentPath, shortId } from '../order-detail.ts'
-import { LINK as BASE_LINK } from '../payment-parts.tsx'
 import { RefundDialog } from '../refund-parts.tsx'
 import type { RefundTarget } from '../refund-parts.tsx'
 import {
@@ -34,17 +33,15 @@ import { useApi } from '../useApi.ts'
 import type { ApiState } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 
-const LINK = `${BASE_LINK} whitespace-nowrap`
 const SECTION = 'mb-6 min-w-0'
 const HEADING = 'mb-1! text-base font-semibold'
-const HINT = 'mb-3! text-[13px] text-muted-foreground'
 const TYPE_OPTIONS = CANDIDATE_TYPES.map(type => ({ value: type, label: CANDIDATE_TYPE_LABELS[type] }))
 const REASON_OPTIONS = REFUND_REASONS.map(reason => ({ value: reason, label: REFUND_REASON_LABELS[reason] }))
 const is403 = (state: ApiState<unknown>) => state.error instanceof ApiError && state.error.status === 403 && !state.data
 type PageOf<T> = { content: T[]; page: number; totalPages: number; totalElements: number }
 
 function RecordButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
-  return <Button type="button" size="sm" variant="outline" className="whitespace-nowrap max-sm:h-11" aria-label={label} disabled={disabled} onClick={onClick}>Ghi nhận hoàn tiền</Button>
+  return <Button type="button" size="sm" className="whitespace-nowrap max-sm:h-11" aria-label={label} disabled={disabled} onClick={onClick}><Banknote aria-hidden="true" />Ghi nhận hoàn tiền</Button>
 }
 
 function RefundsPage() {
@@ -93,7 +90,7 @@ function RefundsPage() {
           {pendingView && <SelectFilter label="Trường hợp" value={filters.type} onChange={value => set({ type: value })} options={TYPE_OPTIONS} />}
           {refundedView && <SelectFilter label="Lý do" value={filters.reason} onChange={value => set({ reason: value })} options={REASON_OPTIONS} />}
           <DateFilter label={pendingView ? 'Tiền về từ ngày' : 'Hoàn từ ngày'} value={filters.from} onChange={value => set({ from: value })} />
-          <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => set({ to: value })} />
+          <DateFilter label="Đến ngày" value={filters.to} onChange={value => set({ to: value })} />
         </FilterBar>
         {pendingView && <Candidates state={candidates} filters={filters} canRecord={canRecord} open={open} onPage={next => update({ page: pageValue(next) })} clearFocus={() => update({ paymentId: undefined })} />}
         {refundedView && <>
@@ -135,28 +132,32 @@ function Candidates({ state, filters, canRecord, open, onPage, clearFocus }: {
   const focus = focusCandidate(state.data?.content, filters.paymentId)
   const columns: Column<RefundCandidate>[] = [
     { head: 'Đơn hàng', cell: row => <span className="grid justify-items-start gap-1">
-      {row.order?.id ? <Link to={`/admin/orders/${row.order.id}`} className={LINK} label={`Mở đơn ${row.order.orderCode ?? ''}`}>{row.order.orderCode ?? shortId(row.order.id)}</Link> : '—'}
+      {row.order?.id ? <span className="font-medium">{row.order.orderCode ?? shortId(row.order.id)}</span> : '—'}
       {row.order?.status && <Badge domain="order" value={row.order.status} />}
     </span> },
     { head: 'Trường hợp', cell: row => <span className="grid gap-0.5">
       <span className="font-medium">{candidateTypeLabel(row.type)}</span>
-      {row.customerReport?.id && <Link to={customerReportPath(row.customerReport.id)} className={`${BASE_LINK} text-xs`}>
-        Phản ánh {row.customerReport.reportCode}{row.customerReport.verdict ? ` · ${verdictLabel(row.customerReport.verdict)}` : ''}</Link>}
-      {row.relatedWorkOrder?.id && <Link to={ticketPath(row.relatedWorkOrder.id)} className={`${BASE_LINK} text-xs`}>Phiếu {row.relatedWorkOrder.code ?? shortId(row.relatedWorkOrder.id)}</Link>}
+      {row.customerReport?.id && <span className="text-xs text-muted-foreground">
+        Phản ánh {row.customerReport.reportCode}{row.customerReport.verdict ? ` · ${verdictLabel(row.customerReport.verdict)}` : ''}</span>}
+      {row.relatedWorkOrder?.id && <span className="text-xs text-muted-foreground">Phiếu {row.relatedWorkOrder.code ?? shortId(row.relatedWorkOrder.id)}</span>}
     </span> },
     { head: 'Máy', nowrap: true, secondary: true, cell: row => row.order?.machineCode ?? '—' },
     { head: 'Số tiền', nowrap: true, cell: row => <span className="font-semibold">{formatMoney(row.amount)}</span> },
     { head: 'Chuyển khoản tới', cell: row => <AccountCell row={row} /> },
-    { head: 'Chờ từ', cell: row => <span className="grid gap-0.5">{formatDateTime(row.waitingSince ?? row.paidAt)}
-      {row.paymentId && <Link to={paymentPath(row.paymentId)} className={`${BASE_LINK} text-xs`}>Mở thanh toán</Link>}</span> },
-    { head: 'Thao tác', cell: row => canRecord && row.paymentId && row.order?.id
-      ? <RecordButton label={`Ghi nhận hoàn tiền đơn ${row.order.orderCode ?? ''}`} onClick={() => open(recordTarget(row))} />
-      : <span className="text-xs text-muted-foreground">Chỉ quản trị viên có quyền hoàn tiền ghi nhận được.</span> },
+    { head: 'Chờ từ', cell: row => formatDateTime(row.waitingSince ?? row.paidAt) },
+    { head: 'Thao tác', cell: row => <RowActionStack>
+      {canRecord && row.paymentId && row.order?.id
+        ? <RecordButton label={`Ghi nhận hoàn tiền đơn ${row.order.orderCode ?? ''}`} onClick={() => open(recordTarget(row))} />
+        : <span className="text-xs text-muted-foreground">Chỉ quản trị viên có quyền hoàn tiền ghi nhận được.</span>}
+      {row.order?.id && <OpenButton to={`/admin/orders/${row.order.id}`} label={`Chi tiết đơn ${row.order.orderCode ?? ''}`}>Chi tiết đơn</OpenButton>}
+      {row.paymentId && <OpenButton to={paymentPath(row.paymentId)} label={`Thanh toán của đơn ${row.order?.orderCode ?? ''}`}>Thanh toán</OpenButton>}
+      {row.customerReport?.id && <OpenButton to={customerReportPath(row.customerReport.id)} label={`Phản ánh ${row.customerReport.reportCode ?? ''}`}>Phản ánh</OpenButton>}
+      {row.relatedWorkOrder?.id && <OpenButton to={ticketPath(row.relatedWorkOrder.id)} label={`Phiếu ${row.relatedWorkOrder.code ?? ''}`}>Phiếu</OpenButton>}
+    </RowActionStack> },
   ]
   const filtered = activeFilterCount(PENDING_FILTER_KEYS.map(key => filters[key])) > 0
   return <section className={SECTION} aria-labelledby="refund-pending">
     <h2 id="refund-pending" className={HEADING}>Cần hoàn tiền</h2>
-    <p className={HINT}>Danh sách do hệ thống lập: khách đã trả tiền nhưng không nhận hộp, tiền về sau khi đơn hủy, thanh toán trùng, hoặc khách phản ánh về đơn. Mới nhất ở trên cùng, cũ nhất ở dưới cùng. Chuyển khoản đúng số tiền tới tài khoản người trả rồi bấm “Ghi nhận hoàn tiền”.</p>
     {filters.paymentId && state.data && <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 p-3 text-[13px]" data-focus="refund-candidate">
       {focus.found
         ? <span>Khoản từ thông báo: đơn <strong>{focus.found.order?.orderCode ?? shortId(focus.found.order?.id ?? '')}</strong>, {formatMoney(focus.found.amount)}. Đã đưa lên đầu danh sách.</span>
@@ -174,7 +175,7 @@ function Candidates({ state, filters, canRecord, open, onPage, clearFocus }: {
 
 function SummaryBlock({ state, filters }: { state: ApiState<RefundSummary | undefined>; filters: RefundFilters }) {
   const period = filters.from || filters.to ? `${filters.from ? `từ ${filters.from.split('-').reverse().join('/')}` : ''}${filters.to ? ` đến ${filters.to.split('-').reverse().join('/')}` : ''}`.trim() : 'mọi thời điểm'
-  return <section className="mb-5 rounded-xl border bg-card p-4 shadow-xs" aria-labelledby="refund-summary">
+  return <section className="mb-5 rounded-card border bg-card p-4 shadow-card" aria-labelledby="refund-summary">
     <h2 id="refund-summary" className={HEADING}>Tổng hoàn tiền ({period})</h2>
     {state.error && !state.data ? <ErrorState error={state.error} retry={state.reload} />
       : !state.data ? <Loading label="Đang tải tổng hoàn tiền…" rows={2} />
@@ -193,7 +194,7 @@ function RefundedList({ state, filters, update }: { state: ApiState<PageOf<Refun
   const byName = filters.refundedBy ? state.data?.content.find(row => row.refundedBy?.id === filters.refundedBy)?.refundedBy?.fullName : undefined
   const columns: Column<Refund>[] = [
     { head: 'Đơn hàng', nowrap: true, cell: row => row.order?.id
-      ? <Link to={`/admin/orders/${row.order.id}`} className={LINK} label={`Mở đơn ${row.order.orderCode ?? ''}`}>{row.order.orderCode ?? shortId(row.order.id)}</Link> : '—' },
+      ? <span className="font-medium">{row.order.orderCode ?? shortId(row.order.id)}</span> : '—' },
     { head: 'Lý do', cell: row => refundReasonLabel(row.reason) },
     { head: 'Số tiền', nowrap: true, cell: row => formatMoney(row.amount) },
     { head: 'Hoàn lúc', cell: row => <span className="grid gap-0.5">{formatDateTime(row.refundedAt)}<span className="text-xs text-muted-foreground">Trả tiền lúc {formatDateTime(row.paidAt)}</span></span> },
@@ -203,7 +204,10 @@ function RefundedList({ state, filters, update }: { state: ApiState<PageOf<Refun
         onClick={() => update({ refundedBy: row.refundedBy!.id, page: undefined })}>{row.refundedBy.fullName?.trim() || `Tài khoản …${row.refundedBy.id.slice(-8)}`}</Button>
       : (row.refundedBy?.fullName?.trim() || '—') },
     { head: 'Ghi chú', secondary: true, cell: row => row.note?.trim() ? <span className="line-clamp-2 max-w-[36ch] whitespace-pre-wrap">{row.note}</span> : '—' },
-    { head: 'Thanh toán', cell: row => row.paymentId ? <Link to={paymentPath(row.paymentId)} className={`${BASE_LINK} text-xs`}>Mở thanh toán {shortId(row.paymentId)}</Link> : '—' },
+    { head: 'Thao tác', cell: row => <RowActionStack>
+      {row.order?.id && <OpenButton to={`/admin/orders/${row.order.id}`} label={`Chi tiết đơn ${row.order.orderCode ?? ''}`}>Chi tiết đơn</OpenButton>}
+      {row.paymentId && <OpenButton to={paymentPath(row.paymentId)} label={`Thanh toán ${shortId(row.paymentId)}`}>Thanh toán</OpenButton>}
+    </RowActionStack> },
   ]
   const filtered = activeFilterCount(REFUNDED_FILTER_KEYS.map(key => filters[key])) > 0
   return <section className={SECTION} aria-labelledby="refund-done">
@@ -238,13 +242,14 @@ function OrderFocus({ orderId, workOrderId, canRecord, open, clear }: {
     <h2 id="refund-order" className={HEADING}>Đơn {data.orderCode ?? shortId(data.id)}</h2>
     <p className="mb-3! flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
       <Badge domain="order" value={data.status} /><span>Máy {data.machineCode ?? '—'} · tổng {formatMoney(data.totalAmount)}</span>
-      <Link to={`/admin/orders/${data.id}`} className={BASE_LINK}>Mở chi tiết đơn</Link>
+      <OpenButton to={`/admin/orders/${data.id}`}>Chi tiết đơn</OpenButton>
+      {workOrderId && <OpenButton to={ticketPath(workOrderId)}>Phiếu sự cố</OpenButton>}
     </p>
-    {workOrderId && <p className="mb-3! text-[13px]">Lần hoàn tiền ghi nhận ở đây sẽ được ghi chú vào <Link to={ticketPath(workOrderId)} className={BASE_LINK}>phiếu sự cố liên quan</Link>.</p>}
+    {workOrderId && <p className="mb-3! text-[13px]">Lần hoàn tiền ghi nhận ở đây sẽ được ghi chú vào phiếu sự cố liên quan.</p>}
     {payments.length > 0 && payments.every(payment => payment.status === 'REFUNDED') && <p className="mb-3! text-[14px]" role="status">Đơn này không còn khoản nào cần hoàn tiền.</p>}
     {!payments.length && <p className="mb-3! flex items-center gap-1.5 text-[14px]" role="status"><TriangleAlert aria-hidden="true" className="size-4 text-muted-foreground" />Đơn chưa có khoản thanh toán thành công nào nên không có tiền để hoàn.</p>}
     {payments.length > 0 && <DataTable state={order} rows={payments} rowKey={payment => payment.id ?? ''} caption={`Các khoản đã nhận tiền của đơn ${data.orderCode ?? ''}`} columns={[
-      { head: 'Lần thanh toán', nowrap: true, cell: payment => <Link to={paymentPath(payment.id)} className={LINK} label={`Mở thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>{payment.provider ?? 'Thanh toán'} {shortId(payment.id)}</Link> },
+      { head: 'Lần thanh toán', nowrap: true, cell: payment => <span className="font-medium">{payment.provider ?? 'Thanh toán'} {shortId(payment.id)}</span> },
       { head: 'Trạng thái', cell: payment => <Badge domain="payment" value={payment.status} /> },
       { head: 'Số tiền', nowrap: true, cell: payment => formatMoney(payment.amount) },
       { head: 'Thanh toán lúc', cell: payment => formatDateTime(payment.paidAt) },
@@ -259,6 +264,7 @@ function OrderFocus({ orderId, workOrderId, canRecord, open, clear }: {
           : <span className="text-xs text-muted-foreground">Chỉ quản trị viên có quyền hoàn tiền ghi nhận được.</span>
         return <span data-refund-blocked={found.why} className="block max-w-[48ch] text-[13px] text-muted-foreground">{blockedText(found, refundOf(data.refunds, payment.id))}</span>
       } },
+      { head: 'Thao tác', nowrap: true, cell: payment => <OpenButton to={paymentPath(payment.id)} label={`Chi tiết thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>Chi tiết</OpenButton> },
     ]} />}
     {back}
   </section>

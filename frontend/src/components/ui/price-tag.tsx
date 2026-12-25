@@ -5,7 +5,7 @@ import { cn } from '../../lib/cn.ts'
 import { discountReasonText } from '../../lib/price.ts'
 import type { PriceView } from '../../lib/price.ts'
 
-export const DISCOUNT_TAG = 'inline-flex items-center rounded-full bg-status-danger px-1.5 text-[11px] leading-5 font-semibold text-status-danger-foreground'
+export const DISCOUNT_TAG = 'inline-flex items-center rounded-full bg-status-danger px-1.5 text-caption leading-5 font-semibold text-status-danger-foreground'
 
 export function PriceTag({ view, reason, className, strong = false }: {
   view: PriceView

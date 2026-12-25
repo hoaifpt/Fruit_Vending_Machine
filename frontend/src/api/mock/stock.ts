@@ -2,7 +2,7 @@
 // (GET / PUT /inventory-settings), the per-slot threshold and refill target (stored on the slot, PUT
 // /machines/{id}/slots/{slotId}), the effective values (slot → default), the refill suggestion with its FEFO batch, the
 // stock map of a machine in one call (GET /machines/{id}/stock-map) and the `details` of a LOW_STOCK alert.
-import { Form, MockHttpError, ok } from './http.ts'
+import { conflict, Form, MockHttpError, ok } from './http.ts'
 import type { HandlerContext, Route } from './handlers.ts'
 import { headOf, presentItems } from './handlers.ts'
 import type { MockAlert, MockItem, MockStore } from './seed.ts'
@@ -11,10 +11,10 @@ import type { InventorySettings, LowStockDetails, StockMap, StockMapSlot } from 
 
 /** Default of the settings until an admin changes it (the backend's env value before V33). */
 export const DEFAULT_LOW_STOCK_THRESHOLD = 2
-export const THRESHOLD_MAX = 1000
+export const THRESHOLD_MAX = 100
 
 type MockSlot = MockStore['slots'][number] & { lowStockThreshold?: number | null; refillTarget?: number | null }
-export interface MockInventorySettings { defaultLowStockThreshold: number; updatedAt: string | null; updatedById: string | null }
+export interface MockInventorySettings { defaultLowStockThreshold: number; version: number; updatedAt: string; updatedById: string | null }
 
 const iso = (ms: number) => new Date(ms).toISOString()
 const decode = (value: string) => decodeURIComponent(value)
@@ -25,13 +25,15 @@ function route(method: string, template: string, policy: Route['policy'], handle
 
 /** InventorySettingsResponse: the threshold, when and by whom it was last changed. */
 export function settingsView(store: MockStore): InventorySettings {
-  const { defaultLowStockThreshold, updatedAt, updatedById } = settingsOf(store)
+  const { defaultLowStockThreshold, version, updatedAt, updatedById } = settingsOf(store)
   const user = store.users.find(candidate => candidate.id === updatedById)
-  return { defaultLowStockThreshold, updatedAt, updatedBy: user ? { id: user.id, fullName: user.fullName } : null }
+  return { defaultLowStockThreshold, version, updatedAt, updatedBy: user ? { id: user.id, fullName: user.fullName } : null }
 }
 
 export function settingsOf(store: MockStore): MockInventorySettings {
-  return (store.inventorySettings ??= { defaultLowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD, updatedAt: null, updatedById: null })
+  const settings = (store.inventorySettings ??= { defaultLowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD, version: 0, updatedAt: new Date(0).toISOString(), updatedById: null })
+  settings.version ??= 0 // a store saved before the version existed
+  return settings
 }
 /** Threshold of a slot: its own, else the default of the settings. */
 export function thresholdOf(store: MockStore, slot: MockSlot | undefined): number {
@@ -153,11 +155,13 @@ export function readSlotStockFields(form: Form, body: unknown, capacity: number)
 export const stockRoutes: Route[] = [
   route('GET', '/inventory-settings', 'admin', ctx => ok(settingsView(ctx.store))),
   route('PUT', '/inventory-settings', 'admin', (ctx: HandlerContext) => {
-    const form = new Form(ctx.body, ['defaultLowStockThreshold'])
+    const form = new Form(ctx.body, ['defaultLowStockThreshold', 'version'])
     const threshold = form.integer('defaultLowStockThreshold', 0, THRESHOLD_MAX)
+    const version = form.integer('version', 0, Number.MAX_SAFE_INTEGER)
     form.done()
     const settings = settingsOf(ctx.store)
-    Object.assign(settings, { defaultLowStockThreshold: threshold, updatedAt: iso(ctx.now), updatedById: ctx.user!.id })
+    if (version !== settings.version) throw conflict('CONCURRENT_UPDATE: the inventory settings were changed by someone else; reload them and try again')
+    if (threshold !== settings.defaultLowStockThreshold) Object.assign(settings, { defaultLowStockThreshold: threshold, version: version + 1, updatedAt: iso(ctx.now), updatedById: ctx.user!.id })
     return ok(settingsView(ctx.store))
   }),
   route('GET', '/machines/:machineId/stock-map', { permission: 'INVENTORY_READ' }, ctx => ok(stockMap(ctx.store, decode(ctx.params.machineId), ctx.now))),

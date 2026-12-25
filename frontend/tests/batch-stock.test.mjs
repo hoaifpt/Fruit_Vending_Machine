@@ -17,12 +17,10 @@ const row = (patch = {}) => ({
 test('stock of a batch: what is left in the warehouse out of the declared quantity, and what to do', () => {
   const ok = stockView(row(), NOW)
   assert.deepEqual([ok.text, ok.percent, ok.tone], ['12 / 20 hộp', 60, 'ok'])
-  assert.match(ok.note, /Còn 12 hộp chưa nạp/)
   assert.equal(ok.loadedText, 'Đã nạp 8 hộp: 5 trên máy · 2 đã bán · 1 đã rút')
   assert.equal(stockView(row({ expiresAt: new Date(NOW + DAY).toISOString() }), NOW).tone, 'soon')
   const expired = stockView(row({ expired: true, expiresAt: new Date(NOW - DAY).toISOString() }), NOW)
   assert.equal(expired.tone, 'expired')
-  assert.match(expired.note, /cần hủy/)
   const empty = stockView(row({ loaded: 20, remaining: 0 }), NOW)
   assert.deepEqual([empty.tone, empty.percent], ['empty', 0])
   assert.equal(stockView(row({ loaded: 0, inMachine: 0, sold: 0, removed: 0, remaining: 20 }), NOW).loadedText, 'Chưa nạp hộp nào vào máy.')

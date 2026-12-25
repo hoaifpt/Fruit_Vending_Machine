@@ -81,10 +81,10 @@ test('bowls: slot id from the machine slots by code; each row has its two links'
 
 test('dispensing from the allocations: DISPENSED handed out, RESERVED held (failed once the order is over), RELEASED returned', () => {
   const mixed = order({}, [allocation({ status: 'RESERVED' }), allocation({ id: 'a2', status: 'DISPENSED' }), allocation({ id: 'a3', status: 'RELEASED' })])
-  assert.deepEqual(dispenseTally(mixed), { total: 3, dispensed: 1, held: 1, released: 1 })
+  assert.deepEqual(dispenseTally(mixed), { total: 3, dispensed: 1, held: 1, released: 1, removed: 0 })
   assert.equal(failedBowls(mixed), 1)
   assert.equal(failedBowls({ ...mixed, status: 'DISPENSING' }), 0, 'a live order still waits for the machine')
-  assert.deepEqual(dispenseTally(order({ items: [] })), { total: 0, dispensed: 0, held: 0, released: 0 })
+  assert.deepEqual(dispenseTally(order({ items: [] })), { total: 0, dispensed: 0, held: 0, released: 0, removed: 0 })
 })
 
 // ---- timeline
@@ -182,6 +182,27 @@ async function signIn(state, account = 'admin') {
 }
 const orderId = n => `90000000-0000-0000-0000-${String(n).padStart(12, '0')}`
 
+test('BE #197 (ORD-1): a failed bowl thrown away is neither held nor handed out, and still needs its refund', () => {
+  const removed = allocation({ status: 'REMOVED', releasedAt: plus(600_000) })
+  const failed = order({ status: 'DISPENSE_FAILED', completedAt: undefined }, [removed])
+  assert.deepEqual(dispenseTally(failed), { total: 1, dispensed: 0, held: 0, released: 0, removed: 1 })
+  assert.equal(failedBowls(failed), 0)
+  assert.match(orderTimeline(failed).at(-1).detail, /1 hộp lỗi đã được lấy ra bỏ đi/)
+  assert.doesNotMatch(orderAttention(failed)[0].text, /đang chặn ngăn/)
+  assert.match(orderAttention(failed)[0].text, /Hoàn tiền thủ công/)
+
+  const completed = order({ payments: [{ id: 'p1', status: 'SUCCESS' }] }, [removed, allocation({ id: 'a2', status: 'DISPENSED' })])
+  const [, , dispense, done] = orderTimeline(completed)
+  assert.equal(dispense.state, 'failed')
+  assert.match(dispense.detail, /đã được lấy ra bỏ đi và khách chưa nhận/)
+  assert.doesNotMatch(done.detail, /Khách đã nhận hộp/)
+  assert.deepEqual(orderAttention(completed).map(item => item.key), ['box-removed'])
+
+  const refunded = orderTimeline(order({ status: 'REFUNDED' }, [removed]))[2]
+  assert.equal(refunded.state, 'failed')
+  assert.doesNotMatch(refunded.detail, /trả lại ngăn/)
+})
+
 test('mock: the seed orders carry allocations matching their status (one bowl failed in the third COMPLETED order)', async () => {
   const state = setup()
   await signIn(state, 'staff')
@@ -208,12 +229,12 @@ test('mock: a kiosk purchase goes PAID → DISPENSING → COMPLETED with the all
   state.clock += 10_000
   const paid = await ordersApi.get(created.data.id)
   assert.equal(paid.status, 'PAID')
-  assert.deepEqual(dispenseTally(paid), { total: 1, dispensed: 0, held: 1, released: 0 })
+  assert.deepEqual(dispenseTally(paid), { total: 1, dispensed: 0, held: 1, released: 0, removed: 0 })
   state.clock += 1_000
   assert.equal((await ordersApi.get(created.data.id)).status, 'DISPENSING')
   state.clock += 3_000
   const done = await ordersApi.get(created.data.id)
   assert.equal(done.status, 'COMPLETED')
-  assert.deepEqual(dispenseTally(done), { total: 1, dispensed: 1, held: 0, released: 0 })
+  assert.deepEqual(dispenseTally(done), { total: 1, dispensed: 1, held: 0, released: 0, removed: 0 })
   assert.deepEqual(keys(orderTimeline(done)), ['created:done', 'paid:done', 'dispense:done', 'completed:done'])
 })

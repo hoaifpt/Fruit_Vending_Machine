@@ -10,7 +10,7 @@
 // Edit, assign, unassign and cancel send the `version` last read: a stale one is 409 STALE_VERSION and the screen reloads.
 import { ApiError } from '../api/client.ts'
 import type {
-  Alert, CancelWorkOrderBody, CreateWorkOrderBody, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
+  Alert, CancelWorkOrderBody, CreateWorkOrderBody, Machine, MyWorkOrderQuery, UpdateWorkOrderBody, WorkOrder, WorkOrderEvent,
   WorkOrderListQuery, WorkOrderPriority, WorkOrderTaskInput, RestockLineInput, WorkOrderSource, WorkOrderStatus, WorkOrderType,
 } from '../api/resources.ts'
 import { formatDateTime, localDateTimeToInstant } from '../lib/format.ts'
@@ -239,6 +239,12 @@ export function creatorText(ticket: Pick<WorkOrder, 'createdBy' | 'source'>): st
   return ticket.createdBy?.id ? person(ticket.createdBy) : `Hệ thống (${sourceLabel(ticket.source).toLowerCase()})`
 }
 
+/** Title without its closing "· máy <code>" (system titles carry it), for a row that shows the machine on its own line. */
+export function ticketShortTitle(ticket: Pick<WorkOrder, 'title' | 'machineCode'>): string {
+  const title = ticket.title ?? '', suffix = ` · máy ${ticket.machineCode}`
+  return ticket.machineCode && title.length > suffix.length && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title
+}
+
 /** One sentence: what happens next and who does it, from the viewer's point of view. */
 export function nextStepText(ticket: WorkOrder, viewer: TicketViewer): string {
   const mine = isMine(ticket, viewer)
@@ -358,6 +364,17 @@ export function newRestockPath(machineId: string, alertId?: string | null): stri
   const query = new URLSearchParams({ new: 'restock', machineId })
   if (alertId) query.set('alertId', alertId)
   return `/admin/tickets?${query}`
+}
+
+/**
+ * Why no work order can be made for this machine yet; empty when it can. The backend refuses every work order of an
+ * INACTIVE machine; a RESTOCK also needs a machine that has connected once, since nobody can open its gates before that.
+ */
+export function machineBlock(machine: Pick<Machine, 'status' | 'lastSeenAt'> | undefined, type: string): string {
+  if (!machine) return ''
+  const inactive = machine.status === 'INACTIVE'
+  if (type === 'RESTOCK' && !machine.lastSeenAt) return `Máy chưa từng kết nối nên chưa nạp hàng được. Cấu hình để máy kết nối trước${inactive ? ', rồi chuyển máy sang Bảo trì hoặc Hoạt động' : ''}.`
+  return inactive ? 'Máy đang Ngừng hoạt động nên chưa tạo phiếu được. Chuyển máy sang Bảo trì hoặc Hoạt động trước.' : ''
 }
 
 function checkDue(values: Pick<TicketValues, 'dueAt'>, now: number, errors: Record<string, string>) {

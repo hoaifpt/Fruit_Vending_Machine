@@ -33,7 +33,7 @@ export const STATUS_CATALOG = {
     SOLD: { label: 'Đã bán', tone: 'neutral', icon: 'active', description: 'Hộp đã bán và nhả cho khách.' },
     EXPIRED: { label: 'Hết hạn', tone: 'danger', icon: 'expired', description: 'Hộp đã quá hạn sử dụng và không được bán. Cần rút khỏi ngăn.' },
     REMOVED: { label: 'Đã rút', tone: 'neutral', icon: 'ban', description: 'Hộp đã được rút khỏi ngăn.' },
-    DISPENSE_FAILED: { label: 'Nhả hàng thất bại', tone: 'danger', icon: 'boxBad', description: 'Máy không nhả được hộp này nên hộp chặn ngăn. Chuyển máy sang Bảo trì rồi bấm Rút hộp ở sơ đồ ngăn để máy đẩy hộp ra; xem đơn liên quan để hoàn tiền.' },
+    DISPENSE_FAILED: { label: 'Nhả hàng thất bại', tone: 'danger', icon: 'boxBad', description: 'Máy không nhả được hộp này nên hộp chặn ngăn. Tạo phiếu sự cố có việc “Rút hộp kẹt” của ngăn này để nhân viên lấy hộp ra tại máy; xem đơn liên quan để hoàn tiền.' },
   },
   order: {
     PENDING_PAYMENT: { label: 'Chờ thanh toán', tone: 'warning', icon: 'pending', description: 'Đơn đang chờ khách quét mã QR và thanh toán.' },
@@ -75,6 +75,13 @@ export const STATUS_CATALOG = {
     INACTIVE: { label: 'Ngừng hoạt động', tone: 'neutral', icon: 'pause', description: 'Ngăn không được dùng để bán. Quản trị viên bật lại khi cần.' },
     ERROR: { label: 'Lỗi', tone: 'danger', icon: 'failed', description: 'Ngăn đang báo lỗi và không bán được. Kiểm tra ngăn tại máy.' },
   },
+  /** What a switched-on slot can really do now, worked out by slotState (src/admin/machine-detail.ts); not a backend enum. */
+  slotState: {
+    SELLING: { label: 'Hoạt động', tone: 'success', icon: 'active', description: 'Ngăn có hộp và đang bán được.' },
+    NOT_READY: { label: 'Chưa sẵn sàng', tone: 'neutral', icon: 'dashed', description: 'Máy chưa từng kết nối nên ngăn chưa dùng được.' },
+    NOT_SELLING: { label: 'Chưa bán', tone: 'warning', icon: 'pause', description: 'Ngăn đang bật nhưng chưa bán được.' },
+    EMPTY: { label: 'Hết hàng', tone: 'warning', icon: 'alert', description: 'Ngăn không còn hộp nào. Cần nạp hộp.' },
+  },
   product: {
     ACTIVE: { label: 'Đang bán', tone: 'success', icon: 'active', description: 'Sản phẩm được phép bán trên kiosk.' },
     INACTIVE: { label: 'Ngừng bán', tone: 'neutral', icon: 'pause', description: 'Sản phẩm không hiện trên kiosk; hộp đã nạp vẫn còn trong ngăn.' },
@@ -99,6 +106,7 @@ export const STATUS_CATALOG = {
     RESERVED: { label: 'Đã giữ chỗ', tone: 'warning', icon: 'lock', description: 'Hộp đang được giữ cho đơn này.' },
     DISPENSED: { label: 'Đã nhả hàng', tone: 'success', icon: 'active', description: 'Máy đã nhả hộp này cho khách.' },
     RELEASED: { label: 'Đã trả lại ngăn', tone: 'neutral', icon: 'refund', description: 'Đơn không hoàn tất nên hộp được trả lại ngăn để bán tiếp.' },
+    REMOVED: { label: 'Đã bỏ đi', tone: 'neutral', icon: 'ban', description: 'Máy không nhả được hộp này; nhân viên đã lấy ra bỏ đi.' },
   },
   inventoryTransactionType: {
     LOAD: { label: 'Nạp hàng', tone: 'success', icon: 'boxOk', description: 'Hộp được nạp vào ngăn.' },
@@ -106,7 +114,8 @@ export const STATUS_CATALOG = {
     SALE: { label: 'Bán', tone: 'info', icon: 'active', description: 'Hộp đã bán và nhả cho khách.' },
     EXPIRE: { label: 'Hết hạn', tone: 'danger', icon: 'expired', description: 'Hộp quá hạn sử dụng và không được bán nữa.' },
     REMOVE: { label: 'Rút hộp', tone: 'neutral', icon: 'ban', description: 'Hộp được rút khỏi ngăn.' },
-    RETURN: { label: 'Trả lại ngăn', tone: 'info', icon: 'refund', description: 'Hộp đang giữ chỗ được trả lại ngăn để bán tiếp.' },
+    // Only the jammed bowl put back for sale is listed (BE #197); the release of a hold is not.
+    RETURN: { label: 'Đưa lại bán', tone: 'info', icon: 'refund', description: 'Hộp bị kẹt được kiểm tra và đưa lại bán.' },
     // Backend records ADJUSTMENT only for a failed dispense (RESERVED → DISPENSE_FAILED); other uses keep their own text (eventText).
     ADJUSTMENT: { label: 'Nhả hàng lỗi', tone: 'danger', icon: 'wrench', description: 'Máy không nhả được hộp của đơn; hộp chặn ngăn cho tới khi được lấy ra.' },
   },

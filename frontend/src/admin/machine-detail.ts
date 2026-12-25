@@ -11,8 +11,9 @@ import type { components } from '../api/schema'
 import type { UpdateSlotWithStock } from '../api/resources.ts'
 import { formatSort, oneOf, parseSort } from '../lib/table-query.ts'
 import type { SortRule, SortState } from '../lib/table-query.ts'
-import { MACHINE_NOT_FOUND, UNKNOWN_FIELD, translateFieldError as translateMachineFieldError } from './machines.ts'
+import { MACHINE_NOT_FOUND, SLOT_LIMITS, UNKNOWN_FIELD, parseCapacity, translateFieldError as translateMachineFieldError } from './machines.ts'
 import type { MachineStatus } from './machines.ts'
+export { parseCapacity } from './machines.ts'
 
 type S = components['schemas']
 export type SlotStatus = S['MachineSlotResponse']['status']
@@ -75,37 +76,15 @@ export function slotListQuery(filters: SlotFilters, size: number) {
 // ---- slot forms
 
 /** Limits of CreateMachineSlotRequest / UpdateMachineSlotRequest (capacity is a positive 32-bit integer). */
-export const SLOT_LIMITS = { slotCode: 1, capacityMax: 2_147_483_647 } as const
-/** The backend only accepts the two columns of the machine (CreateMachineSlotRequest.slotCode enum). */
-export const SLOT_CODES = ['A', 'B'] as const
-export type SlotCode = typeof SLOT_CODES[number]
 export type SlotValues = {
-  slotCode: string; capacity: string
+  capacity: string
   /** ĐX-4, edit only: "Ngưỡng cảnh báo" and "Mức nạp mục tiêu" (boxes); empty = the default threshold / the full capacity. */
   lowStockThreshold?: string; refillTarget?: string
 }
 
-export type CapacityResult = { ok: true; value: number } | { ok: false; message: string }
-
-/** Capacity typed by a person: a whole number of boxes from 1 to 2147483647, no decimals or separators. */
-export function parseCapacity(raw: string): CapacityResult {
-  const text = raw.trim()
-  if (!text) return { ok: false, message: 'Vui lòng nhập sức chứa.' }
-  if (!/^\d+$/.test(text)) return { ok: false, message: 'Sức chứa là số nguyên số hộp, ví dụ 6.' }
-  const value = Number(text)
-  if (value < 1) return { ok: false, message: 'Sức chứa phải lớn hơn 0.' }
-  if (value > SLOT_LIMITS.capacityMax) return { ok: false, message: `Sức chứa tối đa ${SLOT_LIMITS.capacityMax.toLocaleString('vi-VN')}.` }
-  return { ok: true, value }
-}
-
-/** Checks the backend also makes, shown beside the fields without a round trip. `slotCode` only when creating. */
-export function validateSlot(values: SlotValues, mode: 'create' | 'edit'): Record<string, string> {
+/** Checks the backend also makes, shown beside the fields without a round trip. */
+export function validateSlot(values: SlotValues): Record<string, string> {
   const errors: Record<string, string> = {}
-  if (mode === 'create') {
-    const code = values.slotCode.trim()
-    if (!code) errors.slotCode = 'Vui lòng nhập mã ngăn.'
-    else if (!SLOT_CODES.includes(code.toUpperCase() as SlotCode)) errors.slotCode = 'Mã ngăn chỉ là A hoặc B (máy có hai cột).'
-  }
   const capacity = parseCapacity(values.capacity)
   if (!capacity.ok) errors.capacity = capacity.message
   const max = capacity.ok ? capacity.value : SLOT_LIMITS.capacityMax
@@ -133,13 +112,6 @@ function capacityOf(values: SlotValues): number {
   return capacity.value
 }
 
-/** POST body: slotCode (uppercased as the backend stores it) and capacity, nothing else (status starts ACTIVE). */
-export function createSlotBody(values: SlotValues): S['CreateMachineSlotRequest'] {
-  const errors = validateSlot(values, 'create')
-  if (Object.keys(errors).length) throw new ValidationError(errors)
-  return { slotCode: values.slotCode.trim().toUpperCase() as SlotCode, capacity: capacityOf(values) }
-}
-
 /** PUT body: capacity, plus the threshold and refill target when the form has them (empty sends null: back to the default). The slot code never changes. */
 export function updateSlotBody(values: SlotValues): UpdateSlotWithStock {
   const capacity = capacityOf(values)
@@ -158,12 +130,13 @@ export function updateSlotBody(values: SlotValues): UpdateSlotWithStock {
 /** Form text of a slot's optional box count (null/absent = empty). */
 export const stockFieldText = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value))
 
-export const SLOT_CODE_TAKEN = 'Máy này đã có ngăn mang mã này (không phân biệt hoa thường). Hãy nhập mã khác; máy khác vẫn dùng được cùng mã.'
 export const SLOT_CONFLICT = 'Máy chủ từ chối vì ngăn vừa bị thay đổi ở nơi khác. Hãy tải lại danh sách ngăn rồi thử lại.'
+/** The machine runs fewer columns than it has slots (BE #195): the others cannot be switched on yet. */
+export const SLOT_UNSUPPORTED = 'Máy chưa hỗ trợ ngăn này nên chưa bật được. Ngăn bật được khi máy báo có đủ số ngăn.'
 export const SLOT_GONE = 'Không tìm thấy ngăn này trong máy (có thể đường dẫn đã cũ). Danh sách ngăn đã được tải lại.'
 export const MACHINE_GONE = MACHINE_NOT_FOUND
 export const MALFORMED = 'Dữ liệu gửi lên không đúng định dạng (sức chứa phải là số nguyên). Hãy kiểm tra rồi thử lại.'
-const SLOT_FIELDS = ['slotCode', 'capacity', 'lowStockThreshold', 'refillTarget'] as const
+const SLOT_FIELDS = ['capacity', 'lowStockThreshold', 'refillTarget'] as const
 
 /** Bean-validation messages for the slot fields (English) in Vietnamese; an unknown message is kept as is. */
 export function translateSlotFieldError(field: string, message: string): string {
@@ -175,19 +148,19 @@ export function translateSlotFieldError(field: string, message: string): string 
 }
 
 /**
- * Errors of POST/PUT slot shown where they belong:
- * - 409 on create: `(machine_id, slot_code)` is the only unique key of machine_slots (V2), so the service check
- *   ("Slot code is already in use for this machine") and the constraint hit by two simultaneous creates ("Request
- *   conflicts with existing data") both mean a taken code: shown once, in Vietnamese, under the slot code field.
- * - 409 on edit (code not sent): a Vietnamese form-level message.
- * - 404: the machine (create) or the slot (edit) is gone.
+ * Errors of PUT slot shown where they belong (ko 23/12/2026: the columns come with the machine, none is added later):
+ * - 409: a Vietnamese form-level message. 404: the slot is gone.
  * - 400 with field errors: under the fields in Vietnamese; an unknown field is named at form level.
  * - 400 "Unknown request field" / "Request body is missing or malformed": Vietnamese form-level messages.
  */
-export function describeSlotError(error: unknown, mode: 'create' | 'edit'): unknown {
+export function describeSlotError(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error
-  if (error.status === 409) return mode === 'create' ? new ValidationError({ slotCode: SLOT_CODE_TAKEN }) : new ApiError(409, SLOT_CONFLICT)
-  if (error.status === 404) return new ApiError(404, mode === 'create' ? MACHINE_GONE : SLOT_GONE)
+  if (error.status === 409 && errorCode(error) === 'CAPACITY_BELOW_STOCK') {
+    const physical = error.params?.physical
+    return new ValidationError({ capacity: typeof physical === 'number' ? `Trong ngăn đang có ${physical} hộp; sức chứa không được nhỏ hơn.` : 'Sức chứa nhỏ hơn số hộp đang có trong ngăn.' })
+  }
+  if (error.status === 409) return new ApiError(409, SLOT_CONFLICT)
+  if (error.status === 404) return new ApiError(404, SLOT_GONE)
   if (error.status !== 400) return error
   const entries = Object.entries(error.fieldErrors)
   if (!entries.length) {
@@ -207,6 +180,25 @@ export const SLOT_STATUS_HELP: Record<SlotStatus, string> = {
   ACTIVE: 'Ngăn nhận hộp và bán được khi máy đang Hoạt động.',
   INACTIVE: 'Ngăn tạm không dùng: không nạp hộp mới, kiosk không bán từ ngăn này. Hộp đang có vẫn ở trong ngăn.',
   ERROR: 'Ngăn hỏng hoặc kẹt: kiosk không bán từ ngăn này cho tới khi chuyển lại Hoạt động.',
+}
+
+export interface SlotState { value: 'SELLING' | 'NOT_READY' | 'NOT_SELLING' | 'EMPTY'; detail: string }
+
+/**
+ * What a slot really does now (ko 23/12/2026): its ACTIVE status only means nobody switched it off, so the machine and
+ * the boxes decide whether it sells. Null: the slot is INACTIVE or ERROR, which its own status already says.
+ * `summary` null: the boxes could not be read, so only the machine is judged.
+ */
+export function slotState(
+  slot: { status: SlotStatus }, machine: { status: MachineStatus; lastSeenAt?: string | null }, summary: { occupiedCount?: number; sellableCount?: number } | null,
+): SlotState | null {
+  if (slot.status !== 'ACTIVE') return null
+  if (!machine.lastSeenAt) return { value: 'NOT_READY', detail: 'Máy chưa kết nối' }
+  if (machine.status === 'INACTIVE') return { value: 'NOT_SELLING', detail: 'Máy đang ngừng hoạt động' }
+  if (machine.status === 'MAINTENANCE') return { value: 'NOT_SELLING', detail: 'Máy đang bảo trì' }
+  if (summary && !summary.occupiedCount) return { value: 'EMPTY', detail: 'Cần nạp hộp' }
+  if (summary && !summary.sellableCount) return { value: 'NOT_SELLING', detail: 'Không có hộp bán được' }
+  return { value: 'SELLING', detail: '' }
 }
 
 // ---- switching the machine status
@@ -274,6 +266,7 @@ export function describeStatusError(error: unknown): unknown {
 export function describeSlotStatusError(error: unknown): unknown {
   if (!(error instanceof ApiError)) return error
   if (error.status === 409 && errorCode(error) === 'COLUMN_OPEN') return new ApiError(409, 'Một cột của máy còn mở cổng nên chưa bật ngăn được. Đóng cổng bằng nút “Đóng tất cả” ở việc theo cột của phiếu đang làm tại máy rồi thử lại.')
+  if (error.status === 409 && errorCode(error) === 'COLUMN_NOT_SUPPORTED') return new ApiError(409, SLOT_UNSUPPORTED)
   if (error.status === 409 && errorCode(error) === 'REFILL_GATE_OPEN') return new ApiError(409, 'Cổng trên của ngăn đang mở nên chưa bật ngăn được. Bấm “Đóng ngăn trên” ở việc theo cột của phiếu đang làm tại máy rồi thử lại.')
   if (error.status === 409) return new ApiError(409, SLOT_CONFLICT)
   if (error.status === 404) return new ApiError(404, SLOT_GONE)

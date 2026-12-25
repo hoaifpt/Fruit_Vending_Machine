@@ -3,6 +3,7 @@ import { fieldMessageVi } from '../../api/field-errors.ts'
 import { authApi } from '../../api/resources.ts'
 import { safeNext, startSession } from '../../api/session.ts'
 import type { Session } from '../../api/session.ts'
+import { rememberAccount } from './remembered-account.ts'
 
 export type LoginField = 'email' | 'password'
 export type LoginFieldErrors = Partial<Record<LoginField, string>>
@@ -24,14 +25,16 @@ export class LoginError extends Error {
 }
 
 /**
- * Logs in and stores the access and refresh tokens: localStorage when `remember` (kept after closing the tab), else sessionStorage.
+ * Logs in and starts the session (it ends when the tab is closed). `remember`: keep the account for the next sign-in.
  * Throws a `LoginError` on failure.
  */
 export async function login(email: string, password: string, signal?: AbortSignal, remember = true): Promise<Session> {
   try {
     const result = await authApi.login({ email: email.trim(), password })
     if (!result?.accessToken) throw new Error('Phản hồi đăng nhập không hợp lệ. Vui lòng liên hệ quản trị viên.')
-    return startSession(result.accessToken, remember, result)
+    const session = startSession(result.accessToken, result)
+    rememberAccount(remember ? { email: email.trim(), password } : null)
+    return session
   } catch (error) {
     if (signal?.aborted) throw new LoginError({ message: 'Yêu cầu đã được hủy.', fieldErrors: {}, focus: 'form' })
     throw new LoginError(describeLoginError(error))

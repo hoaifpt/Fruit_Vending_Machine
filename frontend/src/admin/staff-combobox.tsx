@@ -43,7 +43,7 @@ export function StaffCombobox({ value, onChange, enabled, empty, placeholder = '
   return <Popover open={open} onOpenChange={next => { setOpen(next); if (!next) setTyped('') }}>
     <PopoverTrigger asChild>
       <button type="button" role="combobox" aria-expanded={open} aria-haspopup="listbox" {...button}
-        className={cn(control, 'flex h-10 items-center justify-between gap-2 text-left max-sm:h-11 max-sm:text-base', className)}>
+        className={cn(control, 'flex h-11 items-center justify-between gap-2 text-left font-normal max-sm:text-base', className)}>
         <span className={cn('truncate', !chosen && 'text-muted-foreground')}>{chosen ?? empty ?? placeholder}</span>
         <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>

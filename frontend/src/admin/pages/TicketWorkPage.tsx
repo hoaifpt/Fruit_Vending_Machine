@@ -18,7 +18,7 @@ import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { alertHeadline } from '../alerts.ts'
 import { PhotoPicker } from '../check-photos.tsx'
-import { ErrorState, Link, Loading, PageHead } from '../kit.tsx'
+import { ErrorState, Link, Loading, OpenButton, PageHead } from '../kit.tsx'
 import { ALL_PAIRS, anyOpen, gatesOf } from '../slot-control.ts'
 import { TicketGatesState, useTicketGates } from '../task-gates-parts.tsx'
 import {
@@ -35,12 +35,11 @@ import { TicketUnavailable, loadTicket } from '../work-order-load.ts'
 import { TASK_TYPE_HELP, isLegacy, taskTypeLabel } from '../work-order-tasks.ts'
 import { TasksPanel, mayWorkTasks } from '../work-order-tasks-parts.tsx'
 
-const PANEL = 'min-w-0 rounded-xl border bg-card p-4 shadow-xs sm:p-5'
+const PANEL = 'min-w-0 rounded-card border bg-card p-4 shadow-card sm:p-5'
 const ERROR_BOX = 'rounded-lg border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-[13px] text-destructive'
 const NOTE_BOX = 'rounded-lg border bg-muted/40 px-3.5 py-2.5 text-[13px]'
 const CARD = 'grid gap-3 rounded-lg border px-3.5 py-3'
 const BIG = 'h-11 w-full sm:w-auto'
-const LINK = 'font-medium text-primary underline underline-offset-4 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const HEADING = 'font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const CHECK = 'mt-0.5 size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 const BACK_LIST = { to: '/admin/tickets', label: 'Danh sách phiếu công việc' }
@@ -130,9 +129,7 @@ function WorkRun({ ticket, reloadTicket, back }: { ticket: WorkOrder; reloadTick
           {((withTasks && (tasks.data?.length ?? 0) > 0) || emptyHeads.length > 0) && <Button type="button" variant="outline" className={BIG} onClick={() => setChosen('operate')}>Quay lại: Thao tác ngăn</Button>}
         </div>
       </section>}
-      <p className="text-[13px] text-muted-foreground">
-        Mỗi bước được lưu trên máy chủ: tải lại trang hoặc mở lại phiếu trên máy khác sẽ tiếp tục đúng bước. <Link to={back.to} className={LINK}>Xem chi tiết phiếu</Link>
-      </p>
+      <OpenButton to={back.to}>Xem chi tiết phiếu</OpenButton>
     </div>
   </>
 }
@@ -182,7 +179,7 @@ function StartStep({ ticket, viewer, executes, started }: { ticket: WorkOrder; v
     <p className="text-muted-foreground">Tới máy <strong className="font-medium text-foreground">{ticket.machineCode}</strong>, chụp ảnh máy rồi check-in. Sau đó làm lần lượt: thao tác 6 nút của từng ngăn, nhập kết quả từng việc, đối chiếu và check-out.</p>
     {ticket.description?.trim() && <p className={cn(NOTE_BOX, 'whitespace-pre-wrap break-words')}>Mô tả: {ticket.description}</p>}
     {ticket.status === 'OPEN' && <p className={NOTE_BOX}>Phiếu chưa có người phụ trách. Quản trị viên phân công ở trang chi tiết phiếu.</p>}
-    {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở <Link to={ticketPath(ticket.id)} className={LINK}>trang chi tiết phiếu</Link> trước khi tới máy.</p>}
+    {ticket.status === 'ASSIGNED' && <p className={NOTE_BOX}>Phiếu chờ {assigneeText(ticket, viewer)} nhận việc. Bấm “Nhận việc” ở trang chi tiết phiếu trước khi tới máy.</p>}
     {ticket.status === 'ACCEPTED' && (executes
       ? <>
         <PhotoPicker files={photos} onChange={setPhotos} max={1} label="Ảnh tại máy" />

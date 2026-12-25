@@ -5,7 +5,7 @@ import { dateRangeToInstants, formatDateTime, formatMoney } from '../../lib/form
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, formatSort, oneOf, parseSort, sortParam, uuidParam } from '../../lib/table-query.ts'
 import type { SortRule } from '../../lib/table-query.ts'
-import { Badge, DataTable, DateFilter, Link, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, pageParam } from '../kit.tsx'
+import { Badge, DataTable, DateFilter, OpenButton, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, pageParam } from '../kit.tsx'
 import { useMachineOptions } from '../options.ts'
 import { useApi } from '../useApi.ts'
 
@@ -39,20 +39,21 @@ function OrdersPage() {
       <SelectFilter label="Trạng thái" value={status} onChange={value => update({ status: value })} options={enumOptions('order', ORDER_STATUSES)} />
       <SelectFilter label="Máy" value={machineId} onChange={value => update({ machineId: value })} options={machines} />
       <DateFilter label="Từ ngày" value={from} onChange={value => update({ from: value })} />
-      <DateFilter label="Đến ngày (gồm cả ngày này)" value={to} onChange={value => update({ to: value })} />
+      <DateFilter label="Đến ngày" value={to} onChange={value => update({ to: value })} />
     </FilterBar>
     <DataTable state={state} rows={state.data?.content} rowKey={order => order.id ?? ''} caption="Danh sách đơn hàng" empty="Không có đơn hàng phù hợp. Hãy đổi hoặc xóa bộ lọc."
       sort={sort} onSort={next => update({ sort: sortParam(next, SORT_RULE) })} columns={[
-        { head: 'Mã đơn', sortKey: 'orderCode', nowrap: true, cell: order => <Link to={`/admin/orders/${order.id}`}>{order.orderCode}</Link> },
-        { head: 'Máy', nowrap: true, cell: order => order.machineCode },
+        { head: 'Mã đơn', sortKey: 'orderCode', nowrap: true, cell: order => <span className="font-medium">{order.orderCode}</span> },
+        { head: 'Máy', nowrap: true, secondary: true, cell: order => order.machineCode },
         { head: 'Trạng thái', cell: order => <Badge domain="order" value={order.status} /> },
-        { head: 'Số dòng / số hộp', secondary: true, cell: order => `${order.itemCount ?? 0} / ${order.totalQuantity ?? 0}` },
+        { head: 'Dòng / hộp', secondary: true, cell: order => `${order.itemCount ?? 0} / ${order.totalQuantity ?? 0}` },
         // Near-expiry discount (FE 7.5, draft pricing-discount.yaml): the amount taken off, under the total, when there is one.
         { head: 'Tổng tiền', sortKey: 'totalAmount', firstDirection: 'desc', nowrap: true, cell: order => (order.discountAmount ?? 0) > 0
           ? <>{formatMoney(order.totalAmount)}<span className="block text-xs text-muted-foreground">Đã giảm {formatMoney(order.discountAmount)}</span></>
           : formatMoney(order.totalAmount) },
         { head: 'Tạo lúc', sortKey: 'createdAt', firstDirection: 'desc', cell: order => formatDateTime(order.createdAt) },
-        { head: 'Hết hạn thanh toán', secondary: true, cell: order => formatDateTime(order.expiresAt) },
+        { head: 'Hạn thanh toán', secondary: true, cell: order => formatDateTime(order.expiresAt) },
+        { head: 'Thao tác', nowrap: true, cell: order => <OpenButton to={`/admin/orders/${order.id}`} label={`Chi tiết đơn ${order.orderCode ?? ''}`}>Chi tiết đơn</OpenButton> },
       ]} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
   </>

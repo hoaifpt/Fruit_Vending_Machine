@@ -17,7 +17,7 @@ import { formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { statusMeta } from '../../lib/status.ts'
 import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
-import { Badge, ConfirmDialog, DataTable, FormSheet, LABELS, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
+import { Badge, ConfirmDialog, DataTable, FormSheet, LABELS, PAGE_SIZE, RowActionStack, PageHead, Pagination, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { errorMessage, useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
@@ -113,16 +113,16 @@ function RowActions({ user, blocks, onEdit, onReset, onLock, onActivate }: {
   const action = statusAction(user.status)
   const blocked = blocks.length > 0
   return <div className="flex flex-col items-end gap-1 @min-[681px]:items-start">
-    <div className="flex flex-wrap justify-end gap-1.5 @min-[681px]:justify-start @min-[1024px]:flex-nowrap">
-      <Button type="button" size="sm" variant="outline" data-focus-key={`user-edit-${user.id}`} aria-label={`Sửa ${user.fullName}`} onClick={onEdit}><Pencil aria-hidden="true" />Sửa</Button>
-      {onReset && <Button type="button" size="sm" variant="outline" data-focus-key={`user-reset-${user.id}`} aria-label={`Đặt lại mật khẩu của ${user.fullName}`} onClick={onReset}><KeyRound aria-hidden="true" />Đặt lại mật khẩu</Button>}
+    <RowActionStack>
+      <Button type="button" size="sm" variant="edit" data-focus-key={`user-edit-${user.id}`} aria-label={`Sửa ${user.fullName}`} onClick={onEdit}><Pencil aria-hidden="true" />Sửa</Button>
+      {onReset && <Button type="button" size="sm" variant="edit" data-focus-key={`user-reset-${user.id}`} aria-label={`Đặt lại mật khẩu của ${user.fullName}`} onClick={onReset}><KeyRound aria-hidden="true" />Đặt lại mật khẩu</Button>}
       {action.kind === 'lock'
-        ? <Button type="button" size="sm" variant="outline" data-focus-key={`user-status-${user.id}`} aria-label={`Khóa ${user.fullName}`}
+        ? <Button type="button" size="sm" variant={blocked ? 'ghost' : 'destructive-outline'} data-focus-key={`user-status-${user.id}`} aria-label={`Khóa ${user.fullName}`}
           aria-disabled={blocked || undefined} aria-describedby={blocked ? reasonId : undefined}
-          className={cn(blocked ? 'cursor-not-allowed text-muted-foreground hover:bg-card hover:text-muted-foreground active:translate-y-0' : 'text-destructive hover:text-destructive')}
+          className={cn(blocked && 'cursor-not-allowed text-muted-foreground hover:bg-status-neutral hover:text-muted-foreground active:translate-y-0')}
           onClick={() => { if (!blocked) onLock() }}><Lock aria-hidden="true" />Khóa</Button>
-        : <Button type="button" size="sm" variant="outline" data-focus-key={`user-status-${user.id}`} aria-label={`${action.label} ${user.fullName}`} onClick={() => onActivate(action.label)}><LockOpen aria-hidden="true" />{action.label}</Button>}
-    </div>
+        : <Button type="button" size="sm" variant="confirm" data-focus-key={`user-status-${user.id}`} aria-label={`${action.label} ${user.fullName}`} onClick={() => onActivate(action.label)}><LockOpen aria-hidden="true" />{action.label}</Button>}
+    </RowActionStack>
     {blocked && <p id={reasonId} className="max-w-[26ch] text-xs text-muted-foreground">{lockBlockReason(blocks)}</p>}
   </div>
 }

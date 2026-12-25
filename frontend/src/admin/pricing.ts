@@ -11,8 +11,8 @@ export const PRICING_STALE = 'Cài đặt giảm giá vừa được người kh
 /** One sentence for the inventory page: on/off and the percent, in words. */
 export function pricingText(setting: Pick<NearExpiryDiscount, 'enabled' | 'percent'>): string {
   return setting.enabled
-    ? `Đang bật: hộp có lô hết hạn trong ngày hôm nay (giờ Việt Nam) được bán giảm ${setting.percent} %.`
-    : 'Đang tắt: mọi hộp bán đúng giá niêm yết, kể cả hộp hết hạn trong ngày.'
+    ? `Đang bật: giảm ${setting.percent} %`
+    : 'Đang tắt'
 }
 
 export interface PricingValues { enabled: 'true' | 'false'; percent: string; [key: string]: string }

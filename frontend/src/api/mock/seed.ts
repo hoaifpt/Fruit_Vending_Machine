@@ -8,6 +8,7 @@ import { seedAuditLogs } from './audit-logs.ts'
 import type { MockAuditLog } from './audit-logs.ts'
 import { refundCandidates, seedRefunds } from './refunds.ts'
 import type { MockRefund } from './refunds.ts'
+import { vietnamDate } from '../../admin/maintenance-schedules.ts'
 import { boxPrice, lineDiscount, linePricing } from './pricing.ts'
 import type { MockPricing } from './pricing.ts'
 import { seedMaintenanceCommands, seedPlans, seedWorkOrders } from './work-orders.ts'
@@ -83,6 +84,8 @@ export interface MockStore {
   /** columnOpen / refillGateOpen: state of the pre-#118 column commands the mock still runs (not sent to the pages). */
   slots: (Omit<S['MachineSlotResponse'], 'lowerOpen' | 'upperOpen' | 'headReady' | 'effectiveLowStockThreshold' | 'effectiveRefillTarget'> & { lowerOpen?: boolean; upperOpen?: boolean; headReady?: boolean; effectiveLowStockThreshold?: number; effectiveRefillTarget?: number; gateOpenedAt?: string | null; gateAlertedAt?: string | null; columnOpen?: boolean; refillGateOpen?: boolean })[]
   credentials: MockCredential[]
+  /** Machines with a broker account (BE PR 199); the password is never kept. Machine ids. */
+  mqttAccounts?: string[]
   batches: MockBatch[]
   items: MockItem[]
   transactions: MockTransaction[]
@@ -221,7 +224,7 @@ export function createStore(nowMs: number): MockStore {
   const staffId = users[1].id
 
   const machine = (n: number, code: string, name: string, status: S['MachineResponse']['status'], lastSeenAt: string | null): MockStore['machines'][number] =>
-    ({ id: uuid('20000000', n), code, name, location: 'Local development', status, minTemperature: 2, maxTemperature: 8, lastSeenAt, connectivity: lastSeenAt ? 'ONLINE' : 'NEVER_SEEN', version: 0, ...stamp })
+    ({ id: uuid('20000000', n), code, name, location: 'Local development', status, minTemperature: 2, maxTemperature: 8, lastSeenAt, connectivity: lastSeenAt ? 'ONLINE' : 'NEVER_SEEN', supportedColumns: 2, version: 0, ...stamp })
   const machines = [
     machine(1, 'DEV-MACHINE-01', 'Development fruit machine', 'ACTIVE', iso(0)),
     // Unlike backend/db/dev/seed.sql (last_seen_at NULL), the mock has it silent for 35 minutes (FE 6.4): OFFLINE with a
@@ -232,9 +235,8 @@ export function createStore(nowMs: number): MockStore {
   ]
 
   const slot = (n: number, machineIndex: number, slotCode: string, capacity: number): MockStore['slots'][number] =>
-    // The real backend only allows slot codes A and B (one per column); the mock keeps its older multi-slot layout so the
-    // sample stock stays rich, hence the cast.
-    ({ id: uuid('30000000', n), machineId: machines[machineIndex].id, slotCode: slotCode as S['MachineSlotResponse']['slotCode'], capacity, status: 'ACTIVE', refillGateOpen: false, columnOpen: false, version: 0, ...stamp })
+    // The real backend names columns A to Z; the mock keeps its older multi-slot layout so the sample stock stays rich.
+    ({ id: uuid('30000000', n), machineId: machines[machineIndex].id, slotCode, capacity, status: 'ACTIVE', supported: true, refillGateOpen: false, columnOpen: false, version: 0, ...stamp })
   const slots = [slot(1, 0, 'A1', 10), slot(2, 0, 'A2', 10), slot(3, 0, 'B1', 10), slot(4, 1, 'A1', 8), slot(5, 1, 'A2', 8)]
 
   const product = (n: number, sku: string, name: string, price: number, status: S['ProductResponse']['status'] = 'ACTIVE'): S['ProductResponse'] =>
@@ -386,12 +388,12 @@ export function createStore(nowMs: number): MockStore {
   // Every seed line at its list price (discountReason NONE), as V18 backfilled old orders.
   for (const order of orders) for (const line of order.items) Object.assign(line, { originalUnitPrice: line.unitPrice, discountPercent: 0, discountReason: 'NONE' })
   // A completed order of a near-expiry mixed fruit bowl (backend #61): 35.000 ₫ sold at 17.500 ₫ (its batch expired the
-  // same business day, after the sale). Done before the webhook logs below.
+  // same business day, after the sale: its last millisecond, whatever the time of the sale). Done before the webhook logs below.
   const discounted = orders.find(order => order.id === uuid('90000000', 13))
   if (discounted) {
     const line = discounted.items[0]
     const sold = Date.parse(discounted.createdAt)
-    line.allocations[0].batchExpiresAt = new Date(sold + 60_000).toISOString()
+    line.allocations[0].batchExpiresAt = new Date(`${vietnamDate(sold)}T23:59:59.999+07:00`).toISOString()
     Object.assign(line, linePricing(boxPrice(line.unitPrice!, line.allocations[0].batchExpiresAt, sold, { enabled: true, percent: 50 }), line.quantity))
     Object.assign(discounted, { subtotal: line.originalUnitPrice! * line.quantity, totalAmount: line.totalPrice, discountAmount: lineDiscount(line) })
     for (const payment of payments) if (payment.orderId === discounted.id) payment.amount = line.totalPrice
@@ -452,7 +454,7 @@ export function createStore(nowMs: number): MockStore {
     customerReports: [], reportTokens: Object.fromEntries(machines.map(machine => [machine.id!, seedReportToken(machine.code!)])),
     reportRequestLog: [], formRequestLog: [], machineReportLog: {},
     permissions: SEED_PERMISSIONS.map(permission => ({ ...permission })), roles: seedRoles(),
-    inventorySettings: { defaultLowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD, updatedAt: null, updatedById: null },
+    inventorySettings: { defaultLowStockThreshold: DEFAULT_LOW_STOCK_THRESHOLD, version: 0, updatedAt: iso(-30 * 24 * HOUR), updatedById: null },
   }
   const refundable = refundCandidates(store).slice(0, 1).map(({ payment, order }) => ({ paymentId: payment.id!, orderCode: order.orderCode ?? '', machineId: order.machineId ?? null, at: Date.parse(payment.paidAt ?? iso(0)) }))
   seedNotifications(store, nowMs, refundable)

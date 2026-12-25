@@ -452,24 +452,38 @@ const PLAN_CONFLICTS: Readonly<Record<string, string>> = {
   INVALID_WORK_ORDER_TRANSITION: 'Phiếu đã hoàn tất hoặc đã hủy nên không đổi kế hoạch được nữa.',
   TASK_DUPLICATE: 'Ngăn này đã có việc “Xả cả cột” trong phiếu. Bỏ chọn “Xả cả cột trước khi nạp” rồi lưu lại.',
 }
+/** Backend #193, one product per column: the form can be put right on the spot, so nothing is reloaded. */
+const ONE_PRODUCT = new Set(['SLOT_HOLDS_ANOTHER_PRODUCT', 'SLOT_PLANNED_FOR_ANOTHER_PRODUCT'])
 /** Vietnamese text of a planning conflict code (also returned by POST /work-orders with restockLines). */
-export const planConflictText = (code: string | undefined) => (code ? PLAN_CONFLICTS[code] : undefined)
+export function planConflictText(code: string | undefined, params?: Readonly<Record<string, unknown>>): string | undefined {
+  if (!code) return undefined
+  const slot = typeof params?.slotCode === 'string' && params.slotCode ? params.slotCode : 'này'
+  if (code === 'SLOT_HOLDS_ANOTHER_PRODUCT') {
+    const names = Array.isArray(params?.products) ? params.products.filter(name => typeof name === 'string').join(', ') : ''
+    return `Ngăn ${slot} đang còn hộp ${names || 'của sản phẩm khác'}, mà mỗi ngăn chỉ chứa một loại. Chọn đúng sản phẩm đang có, hoặc chọn “${EMPTY_COLUMN_LABEL}”.`
+  }
+  if (code === 'SLOT_PLANNED_FOR_ANOTHER_PRODUCT') {
+    const name = typeof params?.product === 'string' ? params.product : ''
+    return `Phiếu này đã có dòng nạp ${name || 'sản phẩm khác'} cho ngăn ${slot}, mà mỗi ngăn chỉ chứa một loại. Sửa hoặc bỏ dòng đó trước.`
+  }
+  return PLAN_CONFLICTS[code]
+}
 
 /**
  * Lines typed in "Tạo phiếu" for a RESTOCK planned by hand (slots without stock have no known product, so the
- * suggestions skip them): every row filled, 1..capacity, a (slot, product) pair at most once, at least one row.
+ * suggestions skip them): every row filled, 1..capacity, a slot at most once (it holds one product), at least one row.
  * Returns the body lines, or the problem of the first bad row (1-based) in Vietnamese.
  */
 export function manualRestockLines(rows: readonly LineValues[], capacityOf: (slotId: string) => number | undefined): { lines?: RestockLineInput[]; error?: string } {
   if (!rows.length) return { error: 'Thêm ít nhất một dòng nạp (ngăn, sản phẩm, số hộp).' }
-  const seen = new Set<string>()
+  const productOf = new Map<string, string>()
   for (const [index, row] of rows.entries()) {
     const problems = validateLine(row, capacityOf(row.slotId))
     const first = problems.slotId ?? problems.productId ?? problems.plannedQuantity
     if (first) return { error: `Dòng ${index + 1}: ${first}` }
-    const key = `${row.slotId}|${row.productId}`
-    if (seen.has(key)) return { error: `Dòng ${index + 1}: ${PLAN_CONFLICTS.DUPLICATE_LINE}` }
-    seen.add(key)
+    const planned = productOf.get(row.slotId)
+    if (planned) return { error: `Dòng ${index + 1}: ${planConflictText(planned === row.productId ? 'DUPLICATE_LINE' : 'SLOT_PLANNED_FOR_ANOTHER_PRODUCT')}` }
+    productOf.set(row.slotId, row.productId)
   }
   return { lines: rows.map(lineInputBody) }
 }
@@ -487,7 +501,7 @@ export function describePlanError(error: unknown): { error: unknown; stale: bool
       ?? `Số hộp dự kiến phải là số nguyên từ 1 đến ${PLAN_LINE_MAX}, không vượt chỗ trống của ngăn (hoặc sức chứa nếu ngăn được xả trong phiếu này).`
     if (Object.keys(fields).length) return { error: new ValidationError(fields), stale: false }
   }
-  if (error.status === 409) return { error: new ApiError(409, (code && PLAN_CONFLICTS[code]) || 'Kế hoạch vừa thay đổi ở nơi khác. Trang đã tải lại; kiểm tra rồi thử lại.'), stale: true }
+  if (error.status === 409) return { error: new ApiError(409, planConflictText(code, error.params) || 'Kế hoạch vừa thay đổi ở nơi khác. Trang đã tải lại; kiểm tra rồi thử lại.'), stale: !code || !ONE_PRODUCT.has(code) }
   if (error.status === 404) return { error: new ApiError(404, 'Không tìm thấy dòng hoặc phiếu này nữa. Trang đã tải lại.'), stale: true }
   return { error, stale: false }
 }

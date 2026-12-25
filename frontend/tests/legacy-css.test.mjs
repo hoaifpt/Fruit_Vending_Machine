@@ -44,7 +44,7 @@ test('no source imports a per-page stylesheet', () => {
   for (const file of sources.filter(name => /\.tsx?$/.test(name))) {
     for (const match of readFileSync(join(SRC, file), 'utf8').matchAll(/import\s+'([^']+\.css)'/g)) imports.push(`${file} → ${match[1]}`)
   }
-  assert.deepEqual(imports.sort(), ['admin/AdminApp.tsx → @fontsource-variable/inter/wght.css', 'main.tsx → ./index.css', 'main.tsx → ./styles/app.css'])
+  assert.deepEqual(imports.sort(), ['main.tsx → ./index.css', 'main.tsx → ./styles/app.css'])
 })
 
 test('check-dist flags legacy CSS chunks and rules, and passes the current bundle shape', () => {

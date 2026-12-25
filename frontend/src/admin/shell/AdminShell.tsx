@@ -1,7 +1,8 @@
-import { ChevronDown, ChevronRight, Home, KeyRound, Leaf, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
+import { ChevronDown, ChevronRight, Home, KeyRound, LogOut, Menu, Monitor, Moon, PanelLeft, Search, Sun } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { Role } from '../../api/session.ts'
+import { BrandLogo } from '../../components/BrandLogo.tsx'
 import { Button } from '../../components/ui/button.tsx'
 import { Dialog, DialogContent, DialogTitle } from '../../components/ui/dialog.tsx'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../components/ui/dropdown-menu.tsx'
@@ -73,12 +74,12 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
       <TopProgress />
       <a href="#admin-main" className="fixed top-2 left-2 z-[70] -translate-y-16 rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground transition-transform focus:translate-y-0">Đến nội dung</a>
 
-      <aside className={cn('sticky top-0 hidden h-svh print:hidden! shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out lg:flex', collapsed ? 'w-[3.75rem]' : 'w-60')}>
+      <aside className={cn('sticky top-0 hidden h-svh print:hidden! shrink-0 flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-out lg:flex', collapsed ? 'w-[3.75rem]' : 'w-72')}>
         <SidebarBody nav={nav} route={route} collapsed={collapsed} />
       </aside>
 
       <Sheet open={drawer} onOpenChange={setDrawer}>
-        <SheetContent side="left" className="w-72 gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
+        <SheetContent side="left" className="gap-0 border-sidebar-border bg-sidebar p-0 text-sidebar-foreground">
           <SheetTitle className="sr-only">Điều hướng</SheetTitle>
           <SheetDescription className="sr-only">Các khu vực quản trị</SheetDescription>
           <SidebarBody nav={nav} route={route} collapsed={false} />
@@ -86,8 +87,8 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-2 border-b bg-background/85 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/70 sm:px-5">
-          <Button variant="ghost" size="icon-sm" className="lg:hidden" aria-label="Mở điều hướng" onClick={() => setDrawer(true)}><Menu /></Button>
+        <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-2 border-b bg-card/90 px-3 backdrop-blur supports-[backdrop-filter]:bg-card/80 sm:h-16 sm:px-6">
+          <Button variant="ghost" size="icon" className="lg:hidden" aria-label="Mở điều hướng" onClick={() => setDrawer(true)}><Menu /></Button>
           <Tooltip>
             <TooltipTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="hidden lg:inline-flex" aria-label={collapsed ? 'Mở rộng thanh bên' : 'Thu gọn thanh bên'} aria-pressed={collapsed} onClick={toggleCollapsed}><PanelLeft /></Button>
@@ -97,16 +98,16 @@ export function AdminShell({ nav, route, email, roles, onLogout, children, bell 
           <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
           <Breadcrumb route={route} />
           <div className="ml-auto flex items-center gap-1.5">
-            <Button variant="outline" size="sm" className="w-9 justify-start px-0 text-muted-foreground sm:w-56 sm:px-3" onClick={() => setPalette(true)}>
+            <Button variant="outline" size="sm" className="w-10 justify-start rounded-full border-transparent bg-muted px-0 text-muted-foreground sm:w-56 sm:px-3.5 md:w-72" onClick={() => setPalette(true)}>
               {/* Named by its visible text (WCAG 2.5.3); icon-only on phones, where the sr-only copy names it. */}
-              <Search className="mx-auto sm:mx-0" aria-hidden="true" /><span className="sr-only sm:hidden">Tìm màn hình</span><span className="hidden flex-1 text-left font-normal sm:inline">Tìm màn hình…</span><Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
+              <Search className="mx-auto sm:mx-0" aria-hidden="true" /><span className="sr-only sm:hidden">Tìm màn hình</span><span className="hidden flex-1 text-left text-[13px] font-normal tracking-normal sm:inline">Tìm màn hình…</span><Kbd className="hidden sm:inline-flex">Ctrl K</Kbd>
             </Button>
             {bell}
             <div className="mx-1 h-5 w-px bg-border" aria-hidden="true" />
             <AccountMenu {...account} />
           </div>
         </header>
-        <main id="admin-main" tabIndex={-1} className="vt-content admin-app mx-auto text-[14px] leading-normal text-foreground w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <main id="admin-main" tabIndex={-1} className="vt-content admin-app mx-auto text-[14px] leading-normal text-foreground w-full max-w-[1400px] flex-1 px-4 py-6 outline-none sm:px-6 lg:p-8">{children}</main>
       </div>
 
       <CommandPalette open={palette} onOpenChange={setPalette} nav={nav} onLogout={onLogout} onChangePassword={onChangePassword} />
@@ -121,16 +122,15 @@ function SidebarBody({ nav, route, collapsed }: { nav: NavItem[]; route: RouteMa
   const [folded, setFolded] = useState(readFolded)
   const currentGroup = nav.find(item => !!route && item.match.includes(route.page))?.group
   return <>
-    <div className={cn('flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border', collapsed ? 'justify-center px-0' : 'px-4')}>
+    <div className={cn('flex shrink-0 items-center gap-2.5 border-b border-sidebar-border', collapsed ? 'h-16 justify-center px-0' : 'h-20 px-5')}>
       {/* The accessible name starts with the visible text (WCAG 2.5.3); the destination is added for screen readers only. */}
-      <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"><Leaf className="size-4" aria-hidden="true" /></span>
+      <a href="/" className="flex min-w-0 items-center gap-3 rounded-lg">
         {collapsed
-          ? <span className="sr-only">Fruit Vending, về trang giới thiệu</span>
-          : <span className="min-w-0 leading-tight"><span className="block truncate text-sm font-semibold text-foreground">Fruit Vending</span><span className="block truncate text-xs text-muted-foreground">Quản trị</span><span className="sr-only">, về trang giới thiệu</span></span>}
+          ? <><BrandLogo shape="mark" className="h-10" /><span className="sr-only">, về trang giới thiệu</span></>
+          : <><BrandLogo className="h-11" /><span className="border-l border-sidebar-border pl-3 text-caption font-bold tracking-wider whitespace-nowrap text-primary uppercase">Quản trị</span><span className="sr-only">, về trang giới thiệu</span></>}
       </a>
     </div>
-    <nav aria-label="Quản trị" className="flex-1 overflow-y-auto px-2 py-3">
+    <nav aria-label="Quản trị" className="flex-1 overflow-y-auto px-3 py-4">
       {groups.map(group => {
         // Icon-only sidebar: every group shows (no headers to click).
         const open = collapsed || groupOpen(group, folded, currentGroup)
@@ -141,20 +141,19 @@ function SidebarBody({ nav, route, collapsed }: { nav: NavItem[]; route: RouteMa
             : <button type="button" aria-expanded={open} aria-controls={listId} disabled={group === currentGroup}
               title={group === currentGroup ? 'Nhóm của trang đang mở' : open ? `Thu gọn ${group}` : `Mở rộng ${group}`}
               onClick={() => setFolded(previous => { const next = toggleFolded(previous, group); storeFolded(next); return next })}
-              className="mb-1 flex w-full items-center justify-between rounded-md px-2.5 py-0.5 text-left text-xs! font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:cursor-default disabled:hover:text-muted-foreground">
+              className="mb-1 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-left text-caption! font-bold tracking-wider! text-subtle-foreground uppercase transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/40 focus-visible:outline-none disabled:cursor-default disabled:hover:text-subtle-foreground">
               <span>{group}</span>
               <ChevronDown aria-hidden="true" className={cn('size-3.5 transition-transform duration-150', !open && '-rotate-90', group === currentGroup && 'opacity-0')} />
             </button>}
-          {open && <ul id={listId} className="grid gap-0.5">
+          {open && <ul id={listId} className="grid gap-1">
             {nav.filter(item => item.group === group).map(item => {
               const current = !!route && item.match.includes(route.page)
               const Icon = NAV_ICONS[item.to]
-              const link = <a href={publicPath(item.to)} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined}
-                className={cn('group/nav relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150',
+              const link = <a href={publicPath(item.to)} onClick={linkHandler(item.to)} aria-current={current ? 'page' : undefined} aria-label={collapsed ? item.label : undefined}
+                className={cn('group/nav relative flex min-h-10 items-center gap-3 rounded-lg px-3 text-sm font-semibold transition-colors duration-200',
                   collapsed && 'justify-center px-0',
-                  current ? 'bg-sidebar-accent font-medium text-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-foreground')}>
-                {current && <span className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-primary" />}
-                {Icon && <Icon className={cn('size-4 shrink-0', current ? 'text-primary' : 'text-muted-foreground group-hover/nav:text-foreground')} />}
+                  current ? 'bg-sidebar-active text-sidebar-active-foreground' : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground')}>
+                {Icon && <Icon className={cn('size-4.5 shrink-0', !current && 'group-hover/nav:text-primary')} />}
                 {!collapsed && <span className="truncate">{item.label}</span>}
               </a>
               return <li key={item.to}>{collapsed ? <Tooltip><TooltipTrigger asChild>{link}</TooltipTrigger><TooltipContent side="right">{item.label}</TooltipContent></Tooltip> : link}</li>
@@ -174,13 +173,13 @@ function AccountMenu({ email, roles, onLogout, onChangePassword }: { email: stri
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <button type="button" aria-label={`Tài khoản: ${email || 'Tài khoản'}`}
-        className="grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:bg-accent">
-        <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{initial}</span>
+        className="grid size-10 shrink-0 place-items-center rounded-full transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:bg-accent">
+        <span aria-hidden="true" className="grid size-9 place-items-center rounded-full bg-primary-hover text-sm font-bold text-primary-foreground">{initial}</span>
       </button>
     </DropdownMenuTrigger>
     <DropdownMenuContent side="bottom" align="end" className="w-60">
       <DropdownMenuLabel className="flex items-center gap-2.5 font-normal">
-        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">{initial}</span>
+        <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-full bg-primary-hover text-sm font-bold text-primary-foreground">{initial}</span>
         <span className="min-w-0"><span className="block truncate text-sm font-medium text-foreground">{email}</span><span className="block text-xs">{roleText}</span></span>
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
@@ -206,7 +205,7 @@ function Breadcrumb({ route }: { route: RouteMatch | undefined }) {
         const last = index === trail.length - 1
         return <Fragment key={crumb.label}>
           {index > 0 && <ChevronRight className={cn('size-3.5 shrink-0', index === 1 && 'hidden md:block')} aria-hidden="true" />}
-          <li className={cn('truncate', index === 0 && 'hidden md:block', last && 'font-medium text-foreground')} aria-current={last ? 'page' : undefined}>
+          <li className={cn('truncate', index === 0 && 'hidden md:block', last && 'font-bold text-foreground')} aria-current={last ? 'page' : undefined}>
             {crumb.to && !last ? <a href={publicPath(crumb.to)} onClick={linkHandler(crumb.to)} className="transition-colors hover:text-foreground">{crumb.label}</a> : crumb.label}
           </li>
         </Fragment>

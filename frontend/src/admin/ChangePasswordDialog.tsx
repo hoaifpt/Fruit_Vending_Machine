@@ -2,7 +2,7 @@
 // token pair for this one, which replaces the stored session; the user stays signed in here.
 import { useState } from 'react'
 import { authApi } from '../api/resources.ts'
-import { renewSession } from '../api/session.ts'
+import { startSession } from '../api/session.ts'
 import { PasswordInput } from '../components/ui/password-input'
 import { describePasswordFailure, PASSWORD_HINT, validateNewPassword } from '../features/auth/password.ts'
 import type { PasswordErrors, PasswordField } from '../features/auth/password.ts'
@@ -21,7 +21,7 @@ export function ChangePasswordDialog({ close }: { close: () => void }) {
     if (Object.keys(checked).length) { setErrors(checked); throw new ValidationError(checked as Record<string, string>) }
     try {
       const pair = await authApi.changePassword(values)
-      renewSession(pair.accessToken, pair)
+      startSession(pair.accessToken, pair)
     } catch (error) {
       const failure = describePasswordFailure(error, 'change')
       if (Object.keys(failure.fieldErrors).length) { setErrors(failure.fieldErrors); throw new ValidationError(failure.fieldErrors as Record<string, string>) }

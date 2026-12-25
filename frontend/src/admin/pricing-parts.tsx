@@ -29,7 +29,7 @@ export function DiscountSetting() {
       <h2 id="discount-setting-title" className="font-semibold">Giảm giá hộp hết hạn trong ngày</h2>
       {setting ? <>
         <p>{pricingText(setting)}</p>
-        <p className="text-muted-foreground">Cập nhật {formatDateTime(setting.updatedAt)}{setting.updatedBy?.fullName ? ` bởi ${setting.updatedBy.fullName}` : ''}. Hộp được giảm có nhãn “Giảm giá hôm nay”.</p>
+        <p className="text-muted-foreground">Cập nhật {formatDateTime(setting.updatedAt)}{setting.updatedBy?.fullName ? ` bởi ${setting.updatedBy.fullName}` : ''}</p>
       </> : state.error
         ? <p role="alert" className="text-destructive">Không đọc được cài đặt giảm giá: {errorMessage(state.error)} <Button type="button" variant="link" className="h-auto p-0" onClick={state.reload}>Thử lại</Button></p>
         : <p className="text-muted-foreground">Đang tải cài đặt giảm giá…</p>}

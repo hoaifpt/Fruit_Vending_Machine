@@ -3,7 +3,7 @@
 import { useId } from 'react'
 import { Button } from '../components/ui/button.tsx'
 import { NativeSelect } from '../components/ui/input.tsx'
-import { Link } from './kit.tsx'
+import { Link, OpenButton } from './kit.tsx'
 import type { MachineWork } from './machine-work.ts'
 import { MY_WORK_PATH } from './my-work.ts'
 import { ticketPath } from './tickets.ts'
@@ -41,7 +41,7 @@ export function WorkOrderBar({ work, className }: { work: MachineWork; className
   </div>
 }
 
-/** Link to "Việc của tôi" for the NO_WORK_ORDER lock. */
+/** Button to "Việc của tôi" for the NO_WORK_ORDER lock. */
 export function MyWorkLink() {
-  return <Link to={MY_WORK_PATH} className={LINK}>Mở Việc của tôi</Link>
+  return <OpenButton to={MY_WORK_PATH} className="mt-2 flex">Mở Việc của tôi</OpenButton>
 }

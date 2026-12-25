@@ -3,6 +3,7 @@
 // the alerts not closed yet (backend default OPEN + ACKNOWLEDGED); closed ones are listed with status RESOLVED. Staff and
 // admins acknowledge an alert when they take it on and close it when it is fixed; both steps record who and when.
 // No delete. On a backend without /alerts (404) the screen says there is no data yet. Refreshes every 30 s like the bell.
+import { Check, CircleCheck } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { alertsApi } from '../../api/resources.ts'
 import type { Alert } from '../../api/resources.ts'
@@ -11,16 +12,14 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { formatDateTime } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
-import { AcknowledgeDialog, AlertWorkOrderLink, HandledBy, ResolveSheet } from '../alert-parts.tsx'
+import { AcknowledgeDialog, HandledBy, ResolveSheet } from '../alert-parts.tsx'
 import {
   ALERTS_MISSING, ALERT_DEFAULT_STATUS_LABEL, ALERT_FILTER_KEYS, ALERT_SEVERITIES, ALERT_STATUSES, ALERT_TYPES, ALERT_TYPE_LABELS, BELL_POLL_MS,
-  alertHeadline, alertListQuery, alertPath, alertRangeInvalid, alertText, alertTypeLabel, alertsAvailability, canAcknowledge, canResolve, machinePath, readAlertFilters,
+  alertHeadline, alertListQuery, alertPath, alertRangeInvalid, alertTypeLabel, alertsAvailability, canAcknowledge, canResolve, readAlertFilters,
 } from '../alerts.ts'
-import { Badge, DataTable, DateFilter, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, useDialog } from '../kit.tsx'
+import { Badge, DataTable, DateFilter, OpenButton, PAGE_SIZE, RowActionStack, PageHead, Pagination, SelectFilter, enumOptions, useDialog } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { useMachineOptions } from '../options.ts'
-import { inventoryMapPath } from '../order-detail.ts'
-import { LINK } from '../payment-parts.tsx'
 import { useApi } from '../useApi.ts'
 import { useSession } from '../useSession.ts'
 
@@ -32,7 +31,7 @@ function AlertsPage() {
   const { params, update } = useQueryParams()
   const filters = readAlertFilters(params)
   const { can } = useSession()
-  const canWrite = can('ALERT_MANAGE'), canMachines = can('MACHINE_READ'), canInventory = can('INVENTORY_READ')
+  const canWrite = can('ALERT_MANAGE')
   const machines = useMachineOptions()
   // A backend without /alerts answers 404: polling ends on that answer itself (no extra request), the screen explains.
   const state = useApi(signal => alertsApi.list(alertListQuery(filters, PAGE_SIZE), signal), params.toString(), { pollMs: BELL_POLL_MS, stopOn: isMissing })
@@ -45,32 +44,25 @@ function AlertsPage() {
 
   const columns: Column<Alert>[] = [
     { head: 'Mức độ', cell: alert => <Badge domain="alertSeverity" value={alert.severity} /> },
-    { head: 'Cảnh báo', cell: alert => <span className="grid max-w-[46ch] min-w-40 gap-0.5">
-      <Link to={alertPath(alert.id)} className={LINK}>{alertHeadline(alert)}</Link>
-      {alert.message && <span className="line-clamp-2 text-xs text-muted-foreground">{alertText(alert.message)}</span>}
-    </span> },
+    { head: 'Cảnh báo', cell: alert => <span className="block max-w-[46ch] min-w-40 font-medium">{alertHeadline(alert)}</span> },
     { head: 'Máy · ngăn', cell: alert => <span className="grid gap-0.5 text-[13px]">
-      {canMachines && machinePath(alert.machineId)
-        ? <Link to={machinePath(alert.machineId)} className={`${LINK} font-mono`} label={`Máy ${alert.machineCode}, mở chi tiết máy`}>{alert.machineCode}</Link>
-        : <span className="font-mono">{alert.machineCode}</span>}
-      {alert.slotCode && (canInventory
-        ? <Link to={inventoryMapPath(alert.machineId, alert.slotId ?? undefined)} className={LINK} label={`Ngăn ${alert.slotCode}, mở trên sơ đồ tồn kho`}>Ngăn {alert.slotCode}</Link>
-        : <span>Ngăn {alert.slotCode}</span>)}
+      <span className="font-mono">{alert.machineCode}</span>
+      {alert.slotCode && <span>Ngăn {alert.slotCode}</span>}
       {alert.errorCode && <span className="font-mono text-xs text-muted-foreground break-all">{alert.errorCode}</span>}
     </span> },
     { head: 'Trạng thái', cell: alert => <span className="grid gap-1"><Badge domain="alert" value={alert.status} /><HandledBy alert={alert} />
-      {alert.workOrderId && <span className="text-xs"><AlertWorkOrderLink alert={alert} /></span>}</span> },
+      {alert.workOrderId && <span className="text-xs text-muted-foreground">Phiếu {alert.workOrderCode || 'công việc'}</span>}</span> },
     { head: 'Phát sinh lúc', nowrap: true, secondary: true, cell: alert => formatDateTime(alert.triggeredAt) },
-    ...(canWrite ? [{ head: 'Thao tác', cell: (alert: Alert) => {
-      if (!canResolve(alert)) return <span className="text-xs text-muted-foreground">Đã đóng</span>
+    { head: 'Thao tác', cell: alert => {
       const what = `${alertTypeLabel(alert.type)} máy ${alert.machineCode}`
-      return <span className="flex flex-wrap gap-1.5">
-        {canAcknowledge(alert) && <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-label={`Xác nhận cảnh báo ${what}`}
-          onClick={() => action.open({ kind: 'acknowledge', alert })}>Xác nhận</Button>}
-        <Button type="button" size="sm" variant="outline" className="max-sm:h-11" aria-label={`Đóng cảnh báo ${what}`}
-          onClick={() => action.open({ kind: 'resolve', alert })}>Đóng</Button>
-      </span>
-    } }] : []),
+      return <RowActionStack>
+        <OpenButton to={alertPath(alert.id)} label={`Chi tiết cảnh báo ${what}`}>Chi tiết</OpenButton>
+        {canWrite && canResolve(alert) && canAcknowledge(alert) && <Button type="button" size="sm" variant="edit" className="max-sm:h-11" aria-label={`Xác nhận cảnh báo ${what}`}
+          onClick={() => action.open({ kind: 'acknowledge', alert })}><Check aria-hidden="true" />Xác nhận</Button>}
+        {canWrite && canResolve(alert) && <Button type="button" size="sm" variant="confirm" className="max-sm:h-11" aria-label={`Đóng cảnh báo ${what}`}
+          onClick={() => action.open({ kind: 'resolve', alert })}><CircleCheck aria-hidden="true" />Đóng</Button>}
+      </RowActionStack>
+    } },
   ]
 
   const rangeInvalid = alertRangeInvalid(filters)
@@ -97,12 +89,9 @@ function AlertsPage() {
         <SelectFilter label="Loại" value={filters.type} onChange={value => update({ type: value })} options={TYPE_OPTIONS} />
         <SelectFilter label="Máy" value={filters.machineId} onChange={value => update({ machineId: value })} options={machines} />
         <DateFilter label="Từ ngày" value={filters.from} onChange={value => update({ from: value })} />
-        <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => update({ to: value })} />
+        <DateFilter label="Đến ngày" value={filters.to} onChange={value => update({ to: value })} />
       </FilterBar>
-      <p className="mb-3! text-[13px] text-muted-foreground">
-        {filters.status === 'RESOLVED' ? 'Đang xem các cảnh báo đã xử lý.' : filters.status ? '' : 'Mặc định chỉ hiện cảnh báo đang xử lý. Muốn xem cảnh báo đã xử lý xong, chọn Trạng thái “Đã xử lý”.'}
-        {rangeInvalid && <span role="alert" className="block text-destructive">“Đến ngày” đang trước “Từ ngày” nên chưa áp dụng ngày kết thúc. Hãy chọn lại.</span>}
-      </p>
+      {rangeInvalid && <p role="alert" className="mb-3! text-[13px] text-destructive">“Đến ngày” đang trước “Từ ngày” nên chưa áp dụng ngày kết thúc. Hãy chọn lại.</p>}
     </>}
     <DataTable state={state} rows={rows} rowKey={alert => alert.id} caption="Danh sách cảnh báo"
       empty={activeFilterCount(ALERT_FILTER_KEYS.map(key => filters[key]))

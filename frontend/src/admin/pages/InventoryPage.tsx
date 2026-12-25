@@ -8,7 +8,7 @@
 // Connectivity (FE 6.4): the machine picker and the map header show "Trực tuyến" / "Mất kết nối (OFFLINE)" (180 s rule of
 // ../connection.ts), reloaded every 30 s, with a warning on the map while the machine is OFFLINE.
 import { useId, useState } from 'react'
-import { ArrowDownToLine, CircleAlert, Lock, PackageMinus, RefreshCw, TriangleAlert } from 'lucide-react'
+import { ArrowDownToLine, CircleAlert, History, Lock, PackageMinus, RefreshCw, TriangleAlert } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { inventoryApi, machinesApi, slotsApi } from '../../api/resources.ts'
 import type { InventoryItem, WorkOrder } from '../../api/resources.ts'
@@ -26,14 +26,14 @@ import {
   readListQuery, readMapQuery,
 } from '../inventory-map.ts'
 import type { InventoryView, MachineMap, SlotColumn } from '../inventory-map.ts'
-import { Badge, DataTable, ErrorState, Link, Loading, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, pageParam } from '../kit.tsx'
+import { Badge, DataTable, ErrorState, Link, Loading, OpenButton, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions, pageParam } from '../kit.tsx'
 import { useBatchOptions, useStockMachineOptions, useSlotOptions } from '../options.ts'
 import { ConnectionStatus, OfflineNotice } from '../connection-parts.tsx'
 import { CONNECTION_POLL_MS } from '../connection.ts'
 import type { Connectivity } from '../connection.ts'
 import { useApi } from '../useApi.ts'
 import { useLiveLastSeen } from '../useConnection.ts'
-import { isRestock, newRestockPath, ticketPath } from '../tickets.ts'
+import { isRestock, machineBlock, newRestockPath, ticketPath } from '../tickets.ts'
 import { restockPath } from '../restock.ts'
 import { ON_SITE_NO_MACHINE, ON_SITE_OTHER_MACHINE, ON_SITE_STOCK_NOTE, useMachineWork, useOnSiteMachines } from '../machine-work.ts'
 import { worksOnSite } from '../permissions.ts'
@@ -131,7 +131,7 @@ function OnSitePicker({ scope, choose }: { scope: OnSiteScope; choose: (machineI
   const titleId = useId()
   if (scope.error && !scope.machines) return <ErrorState error={scope.error} retry={scope.reload} />
   if (!scope.machines) return <Loading label="Đang tải máy của phiếu công việc…" rows={2} />
-  return <section aria-labelledby={titleId} className="rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4">
+  return <section aria-labelledby={titleId} className="rounded-card border bg-card p-5 shadow-card max-[680px]:p-4">
     <h2 id={titleId}>Chọn máy để xem tồn kho</h2>
     {scope.machines.length
       ? <ul className="mt-4 grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2">
@@ -154,7 +154,7 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
   if (state.error && !state.data) return <ErrorState error={state.error} retry={state.reload} />
   if (!state.data) return <Loading label="Đang tải danh sách máy…" rows={3} />
   const machines = state.data.content
-  return <section aria-labelledby={titleId} className="rounded-xl border bg-card p-5 shadow-xs max-[680px]:p-4">
+  return <section aria-labelledby={titleId} className="rounded-card border bg-card p-5 shadow-card max-[680px]:p-4">
     <h2 id={titleId}>Chọn máy để xem sơ đồ ngăn</h2>
     {machines.length
       ? <>
@@ -171,7 +171,7 @@ function MachinePicker({ choose }: { choose: (machineId: string) => void }) {
         </ul>
         <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={setPage} />
       </>
-      : <p className="mt-1! text-[13px] text-muted-foreground">Chưa có máy nào. Quản trị viên đăng ký máy và thêm ngăn ở mục Máy bán hàng trước khi nạp hộp.</p>}
+      : <p className="mt-1! text-[13px] text-muted-foreground">Chưa có máy nào. Quản trị viên đăng ký máy ở mục Máy bán hàng trước khi nạp hộp.</p>}
   </section>
 }
 
@@ -221,7 +221,7 @@ function MapBody({ state, data, slotId, canMaintain, workPath, showAll }: {
         </div>
         // Columns of a row stretch to the same height and stack from the bottom, so the heads share one floor line.
         : <ul aria-label="Các ngăn của máy" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] items-stretch gap-3">
-          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canMaintain={canMaintain} workPath={workPath} /></li>)}
+          {columns.map(column => <li key={column.slot.id} className="flex min-w-0"><Column column={column} canMaintain={canMaintain} workPath={workPath} restockBlock={machineBlock(data.machine, 'RESTOCK')} /></li>)}
         </ul>}
   </section>
 }
@@ -250,7 +250,7 @@ function Legend() {
 function MapSkeleton() {
   return <div role="status" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
     <span className="sr-only">Đang tải sơ đồ ngăn…</span>
-    {Array.from({ length: 3 }, (_, column) => <div key={column} className="grid gap-2 rounded-xl border bg-card p-3">
+    {Array.from({ length: 3 }, (_, column) => <div key={column} className="grid gap-2 rounded-card border bg-card p-3 shadow-card">
       <Skeleton className="h-5 w-24" /><Skeleton className="h-3 w-40" />
       {Array.from({ length: 5 }, (_, row) => <Skeleton key={row} className="h-11" style={{ opacity: 1 - row * 0.15 }} />)}
     </div>)}
@@ -266,7 +266,7 @@ const SALE_TONE: Record<SlotColumn['state']['kind'], string> = {
  * load Sheet for this slot when it can take boxes (slot ACTIVE, machine not INACTIVE, free places), with the batch of
  * the newest box suggested when it can still be loaded.
  */
-function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMaintain: boolean; workPath?: string }) {
+function Column({ column, canMaintain, workPath, restockBlock }: { column: SlotColumn; canMaintain: boolean; workPath?: string; restockBlock: string }) {
   const titleId = useId()
   const { slot, summary } = column
   const inactive = slot.status !== 'ACTIVE'
@@ -274,7 +274,7 @@ function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMain
   const canTicket = useSession().can('WORK_ORDER_MANAGE')
   const low = lowStockText(column)
   return <section aria-labelledby={titleId} tabIndex={-1} data-focus-key={`slot-${slot.id}`} data-slot-column={slot.slotCode}
-    className={cn('flex w-full flex-col gap-2 rounded-xl border bg-card p-3 shadow-xs outline-none focus-visible:ring-3 focus-visible:ring-ring/40', column.state.kind === 'blocked' && !inactive ? 'border-destructive/50' : low && 'border-status-warning-foreground/60 bg-status-warning/10')}
+    className={cn('flex w-full flex-col gap-2 rounded-card border bg-card p-3 shadow-card outline-none focus-visible:ring-3 focus-visible:ring-ring/40', column.state.kind === 'blocked' && !inactive ? 'border-destructive/50' : low && 'border-status-warning-foreground/60 bg-status-warning/10')}
     data-low-stock={low ? 'true' : undefined}>
     <header className="grid gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -296,7 +296,8 @@ function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMain
       </p>
       {low && <div className="grid gap-1.5 rounded-md border border-dashed border-status-warning-foreground/50 p-2 text-[13px] font-medium text-status-warning-foreground">
         <p className="flex items-start gap-1.5"><TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />{low}</p>
-        {canTicket && <Button asChild size="sm" variant="outline" className="w-fit max-sm:h-11"><a href={newRestockPath(slot.machineId)} onClick={linkHandler(newRestockPath(slot.machineId))}>Tạo việc nạp hàng</a></Button>}
+        {canTicket && restockBlock && <p>{restockBlock}</p>}
+        {canTicket && !restockBlock && <Button asChild size="sm" variant="outline" className="w-fit max-sm:h-11"><a href={newRestockPath(slot.machineId)} onClick={linkHandler(newRestockPath(slot.machineId))}>Tạo việc nạp hàng</a></Button>}
       </div>}
       {summary && <p className="text-xs text-muted-foreground">Bán được {summary.sellableCount ?? 0}{summary.expiredCount ? ` · hết hạn ${summary.expiredCount}` : ''}{summary.reservedCount ? ` · đang giữ ${summary.reservedCount}` : ''}</p>}
       {column.summaryFailed && <p className="text-xs text-muted-foreground">Không tải được số liệu tóm tắt của ngăn; các hộp bên dưới vẫn đúng theo danh sách.</p>}
@@ -311,8 +312,7 @@ function Column({ column, canMaintain, workPath }: { column: SlotColumn; canMain
       </li>}
       {!column.occupied && <li className="py-1 text-center text-xs text-muted-foreground">Chưa có hộp nào.</li>}
     </ol>
-    <a href={slotHistoryPath(slot.machineId, slot.id)} onClick={linkHandler(slotHistoryPath(slot.machineId, slot.id))} aria-label={`Lịch sử ngăn ${slot.slotCode}`}
-      className="inline-flex min-h-6 items-center self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử ngăn</a>
+    <OpenButton to={slotHistoryPath(slot.machineId, slot.id)} label={`Lịch sử ngăn ${slot.slotCode}`} className="self-start">Lịch sử ngăn</OpenButton>
   </section>
 }
 
@@ -338,23 +338,22 @@ function Box({ item, position, column, canMaintain, workPath }: { item: Inventor
   const headTone = blocking ? 'text-destructive' : state.kind === 'reserved' ? 'text-status-warning-foreground' : column.selling ? 'text-primary' : 'text-foreground'
   return <li data-box-status={item.status} data-head={head || undefined} data-blocking={blocking || undefined} className={cn('grid gap-1 rounded-md px-2 py-1.5', tone)}>
     <span className="sr-only">{boxDescription(item, position, column)}{item.discountEligibleToday ? `, ${DISCOUNT_TODAY.toLowerCase()}` : ''}</span>
-    {head && <span aria-hidden="true" className={cn('text-[11px] font-semibold tracking-wide uppercase', headTone)}>{headLabel(column)}</span>}
+    {head && <span aria-hidden="true" className={cn('text-caption font-semibold tracking-wide uppercase', headTone)}>{headLabel(column)}</span>}
     <div aria-hidden="true" className="flex items-start gap-1.5">
-      <span className="min-w-5 pt-px text-[11px] tabular-nums text-muted-foreground">#{position}</span>
+      <span className="min-w-5 pt-px text-caption tabular-nums text-muted-foreground">#{position}</span>
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="truncate text-[13px] font-medium" title={item.productName}>{item.productName}</span>
-        <span className="text-[11px] leading-tight whitespace-nowrap text-muted-foreground">HSD {formatDateTime(item.expiresAt)}</span>
-        <span className="truncate font-mono text-[11px] leading-tight text-muted-foreground" title={item.batchCode}>{item.batchCode}</span>
+        <span className="text-caption leading-tight whitespace-nowrap text-muted-foreground">HSD {formatDateTime(item.expiresAt)}</span>
+        <span className="truncate font-mono text-caption leading-tight text-muted-foreground" title={item.batchCode}>{item.batchCode}</span>
         {item.discountEligibleToday && <DiscountLabel />}
       </span>
     </div>
-    {status && !head && <span aria-hidden="true" className={cn('justify-self-start rounded-full px-1.5 text-[11px] font-medium', item.status === 'RESERVED' ? 'bg-status-warning text-status-warning-foreground' : 'bg-status-danger text-status-danger-foreground')}>{status}</span>}
+    {status && !head && <span aria-hidden="true" className={cn('justify-self-start rounded-full px-1.5 text-caption font-medium', item.status === 'RESERVED' ? 'bg-status-warning text-status-warning-foreground' : 'bg-status-danger text-status-danger-foreground')}>{status}</span>}
     {/* A held or plain head: its marker above already says it; an expired box behind a held head keeps its word. */}
-    {head && status && !blocking && state.kind !== 'reserved' && <span aria-hidden="true" className="justify-self-start rounded-full bg-status-danger px-1.5 text-[11px] font-medium text-status-danger-foreground">{status}</span>}
+    {head && status && !blocking && state.kind !== 'reserved' && <span aria-hidden="true" className="justify-self-start rounded-full bg-status-danger px-1.5 text-caption font-medium text-status-danger-foreground">{status}</span>}
     {blocking && <div className="mt-0.5 grid gap-1.5 border-t border-destructive/30 pt-1.5">
       <p id={describedBy} className="text-xs text-foreground"><strong className="text-destructive">{state.reason === 'expired' ? 'Hết hạn' : 'Nhả hàng thất bại'}.</strong> {blockedText(state, column.occupied - 1)}</p>
-      <a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))} aria-label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`}
-        className="inline-flex min-h-6 items-center justify-self-start text-xs font-medium text-primary no-underline hover:underline max-sm:min-h-11">Lịch sử hộp</a>
+      <OpenButton to={boxHistoryPath(item.id)} label={`Lịch sử hộp đáy ngăn ${column.slot.slotCode}`} className="justify-self-start">Lịch sử hộp</OpenButton>
       {canMaintain && workPath
         // Đợt 4 (ĐX-5): an expired head comes out with "Mở tất cả", a stuck one with "Mở ngăn dưới" (maintenance tab).
         ? <Button asChild size="sm" variant="destructive" className="justify-self-start max-sm:h-11">
@@ -362,7 +361,7 @@ function Box({ item, position, column, canMaintain, workPath }: { item: Inventor
             <PackageMinus aria-hidden="true" />{state.reason === 'dispenseFailed' ? 'Gỡ hộp kẹt (Mở ngăn dưới)' : 'Lấy hộp hết hạn (Mở tất cả)'}</a>
         </Button>
         : canMaintain
-          ? <p className="text-xs text-muted-foreground">Bạn chưa có phiếu đang làm của máy này. Bắt đầu phiếu ở <Link to="/admin/my-work" className="font-medium text-primary underline underline-offset-4">Việc của tôi</Link> rồi lấy hộp ra trong phiếu.</p>
+          ? <p className="text-xs text-muted-foreground">Bạn chưa có phiếu đang làm của máy này. Bắt đầu phiếu ở Việc của tôi rồi lấy hộp ra trong phiếu. <OpenButton to="/admin/my-work" className="mt-1.5 flex">Việc của tôi</OpenButton></p>
           : <p className="text-xs text-muted-foreground">{REMOVE_LOCKED} {lockedNextStep(isAdmin)}</p>}
     </div>}
   </li>
@@ -370,7 +369,7 @@ function Box({ item, position, column, canMaintain, workPath }: { item: Inventor
 
 /** "Giảm giá hôm nay": the box's batch expires today and the discount is on (words, not colour alone). */
 function DiscountLabel() {
-  return <span data-box-discount="" className="justify-self-start rounded-full bg-status-warning px-1.5 text-[11px] font-medium whitespace-nowrap text-status-warning-foreground">{DISCOUNT_TODAY}</span>
+  return <span data-box-discount="" className="justify-self-start rounded-full bg-status-warning px-1.5 text-caption font-medium whitespace-nowrap text-status-warning-foreground">{DISCOUNT_TODAY}</span>
 }
 
 // ---- list (boxes with filters)
@@ -437,8 +436,8 @@ function ListView({ scope }: { scope?: OnSiteScope }) {
       { head: 'Giảm giá', nowrap: true, cell: item => item.discountEligibleToday ? <DiscountLabel /> : <span className="text-muted-foreground">Không<span className="sr-only"> giảm giá</span></span> },
       { head: 'Nạp lúc', cell: item => formatDateTime(item.loadedAt) },
       { head: 'Thao tác', cell: item => <div className="flex flex-wrap items-center gap-1.5">
-        <Button asChild size="sm" variant="ghost"><a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))}
-          aria-label={['Lịch sử hộp', item.productName, item.slotCode && `ngăn ${item.slotCode}`, item.batchCode && `lô ${item.batchCode}`].filter(Boolean).join(', ')}>Lịch sử</a></Button>
+        <Button asChild size="sm" variant="view"><a href={boxHistoryPath(item.id)} onClick={linkHandler(boxHistoryPath(item.id))}
+          aria-label={['Lịch sử hộp', item.productName, item.slotCode && `ngăn ${item.slotCode}`, item.batchCode && `lô ${item.batchCode}`].filter(Boolean).join(', ')}><History aria-hidden="true" />Lịch sử</a></Button>
       </div> },
     ]} />}
     {readable && state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}

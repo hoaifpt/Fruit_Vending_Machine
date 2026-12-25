@@ -30,12 +30,11 @@ export interface NotificationQuery {
   unreadOnly?: boolean; page?: number; size?: number
   /** Draft (BE spec 9f): one type / one machine, for the "Thông báo" page. */
   type?: NotificationType; machineId?: string
-  /** Draft (BE spec 9f): `createdAt,desc` (default) or `severity,desc|asc` (then newest first). */
-  sort?: string
 }
 
 /** GET / PUT /inventory-settings (ADMIN): the system-wide low-stock threshold (sellable bowls ≤ it raise LOW_STOCK). */
-export interface InventorySettings { defaultLowStockThreshold: number; updatedAt?: string | null; updatedBy?: { id?: string; fullName?: string | null } | null }
+export type InventorySettings = Omit<S['InventorySettingsResponse'], 'updatedBy'> & { updatedBy?: S['InventorySettingsResponse']['updatedBy'] | null }
+export type UpdateInventorySettingsBody = S['UpdateInventorySettingsRequest']
 
 /** PUT /machines/{id}/slots/{slotId} of V33: two optional fields; null = use the default (threshold) / capacity (target). */
 export type UpdateSlotWithStock = S['UpdateMachineSlotRequest'] & { lowStockThreshold?: number | null; refillTarget?: number | null }

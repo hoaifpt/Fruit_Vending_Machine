@@ -1,11 +1,11 @@
-// C2 Máy bán hàng: list (server paging, sort, status/search filters in the URL) where each row says whether the kiosk
-// takes orders and, if not, why — from the administrative status only, shown apart from connectivity: "Trực tuyến" or
+// C2 Máy bán hàng: list (server paging, sort, status/search filters in the URL) where each row shows the
+// administrative status (why a machine does not sell is explained in its detail page) apart from connectivity: "Trực tuyến" or
 // "Mất kết nối (OFFLINE)" when the machine has been silent for more than 180 s (FE 6.4, ../connection.ts). The list
-// reloads every 30 s and a row turns OFFLINE on screen the moment its 180 s are up, without a reload. ADMIN registers a machine in a Sheet (it starts INACTIVE). No delete anywhere; the code of a row opens
+// reloads every 30 s and a row turns OFFLINE on screen the moment its 180 s are up, without a reload. ADMIN registers a machine in a Sheet (it starts INACTIVE). No delete anywhere; the button "Chi tiết máy" of a row opens
 // /admin/machines/:id where configuration, slots, kiosk keys and switching to ACTIVE live (FE 3.5).
 // ADMIN: view, register (MACHINE_WRITE). STAFF: view only (MACHINE_READ, route guard).
-// Each row shows the machine's photo thumbnail (backend #80), uploaded in the machine detail.
-import { Plus } from 'lucide-react'
+// Each row shows the machine's photo thumbnail (backend #80), uploaded in the machine detail; a machine icon without one.
+import { Plus, Refrigerator } from 'lucide-react'
 import { ApiError } from '../../api/client.ts'
 import { isStale, staleError } from '../form-error.ts'
 import { machinesApi, withVersion } from '../../api/resources.ts'
@@ -15,10 +15,9 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { FormField } from '../../components/ui/form-field.tsx'
 import { Input } from '../../components/ui/input.tsx'
 import { StatusBadge } from '../../components/ui/status-badge.tsx'
-import { cn } from '../../lib/cn.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
-import { DataTable, FormSheet, Link, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
+import { DataTable, FormSheet, OpenButton, PAGE_SIZE, PageHead, Pagination, SearchFilter, SelectFilter, enumOptions, useDialog, useForm } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import { ConnectionStatus } from '../connection-parts.tsx'
 import { CONNECTION_POLL_MS } from '../connection.ts'
@@ -27,7 +26,7 @@ import { useSession } from '../useSession.ts'
 import { Thumb } from '../media-parts.tsx'
 import {
   LIMITS, MACHINE_FILTER_KEYS, MACHINE_SORT, NEW_MACHINE, THRESHOLDS, createMachineBody, describeSaveError,
-  machineListQuery, machineValues, readMachineFilters, saleState, updateMachineBody, validateMachine,
+  machineListQuery, machineValues, readMachineFilters, registeredText, slotCountHint, updateMachineBody, validateMachine,
 } from '../machines.ts'
 import type { MachineValues } from '../machines.ts'
 
@@ -47,13 +46,14 @@ function MachinesPage() {
   const clearFilters = () => update(clearFiltersPatch(MACHINE_FILTER_KEYS))
 
   const columns: Column<Machine>[] = [
-    { head: 'Mã máy', sortKey: 'code', nowrap: true, cell: machine => <Link to={`/admin/machines/${machine.id}`} className="font-mono text-[13px] font-medium">{machine.code}</Link> },
+    { head: 'Mã máy', sortKey: 'code', cell: machine => <span className="font-mono text-[13px] font-medium">{machine.code}</span> },
     { head: 'Tên máy', sortKey: 'name', cell: machine => <span className="flex items-center gap-2.5">
-      <Thumb entity={machine} name={machine.name} /><span className="min-w-0 font-medium">{machine.name}</span>
+      <Thumb entity={machine} name={machine.name} icon={<Refrigerator className="size-5" />} /><span className="min-w-0 font-medium">{machine.name}</span>
     </span> },
-    { head: 'Vị trí', sortKey: 'location', cell: machine => machine.location || <span className="text-muted-foreground">Chưa có vị trí</span> },
-    { head: 'Bán hàng', sortKey: 'status', cell: machine => <SaleCell machine={machine} canManage={canManage} /> },
-    { head: 'Kết nối', cell: machine => <ConnectionStatus lastSeenAt={machine.lastSeenAt} connectivity={machine.connectivity} source={state} /> },
+    { head: 'Vị trí', secondary: true, sortKey: 'location', cell: machine => machine.location || <span className="text-muted-foreground">Chưa có vị trí</span> },
+    { head: 'Trạng thái', sortKey: 'status', cell: machine => <StatusBadge domain="machine" value={machine.status} describe={false} /> },
+    { head: 'Kết nối', cell: machine => <ConnectionStatus lastSeenAt={machine.lastSeenAt} connectivity={machine.connectivity} source={state} detail={!!machine.lastSeenAt} /> },
+    { head: 'Thao tác', nowrap: true, cell: machine => <OpenButton to={`/admin/machines/${machine.id}`} label={`Chi tiết máy ${machine.code}`}>Chi tiết máy</OpenButton> },
   ]
 
   const empty = pastEnd
@@ -79,20 +79,7 @@ function MachinesPage() {
 }
 
 /**
- * Administrative status badge, then in words whether the kiosk sells and, when it does not, why and what to do. The
- * badge's generic explanation is left out (the lines below say it for this machine); lines stay left-aligned in cards.
- */
-function SaleCell({ machine, canManage }: { machine: Machine; canManage: boolean }) {
-  const sale = saleState(machine, canManage)
-  return <span className="grid justify-items-start gap-1 text-left">
-    <StatusBadge domain="machine" value={machine.status} describe={false} />
-    <span className={cn('text-xs', sale.selling ? 'text-muted-foreground' : 'font-medium text-foreground')}>{sale.summary}</span>
-    {sale.next && <span className="text-xs text-muted-foreground">{sale.next}</span>}
-  </span>
-}
-
-/**
- * Register a machine (no `machine`: the seven contract fields; the server sets status INACTIVE and lastSeenAt null) or
+ * Register a machine (no `machine`: the server generates the code, creates the columns and sets status INACTIVE; the code is shown once saved) or
  * edit its configuration (name, location, thresholds; the code is fixed and the status has its own endpoint). Used by
  * the list (register) and by the detail page (edit).
  */
@@ -106,9 +93,10 @@ export function MachineSheet({ machine, close, done }: { machine?: Machine; clos
       const mode = editing ? 'edit' : 'create'
       const problems = validateMachine(values, mode)
       if (Object.keys(problems).length) form.fail(problems)
+      let registered: string | undefined
       try {
         if (machine) await machinesApi.update(machine.id, withVersion(updateMachineBody(values), machine.version))
-        else await machinesApi.create(createMachineBody(values))
+        else registered = registeredText((await machinesApi.create(createMachineBody(values))).code, values)
       } catch (error) {
         // Editing a machine that is gone (404) or changed meanwhile (409): reload behind the sheet, as for slots and status.
         if (editing && error instanceof ApiError && (error.status === 404 || error.status === 409)) done()
@@ -116,16 +104,19 @@ export function MachineSheet({ machine, close, done }: { machine?: Machine; clos
         throw describeSaveError(error, mode)
       }
       done()
+      return registered
     }}>
-    {editing
-      ? <FormField label="Mã máy" className="mb-4">
-        <Input value={machine.code} readOnly className="font-mono" /></FormField>
-      : <FormField label="Mã máy" required error={errors.code} className="mb-4">
-        <Input value={values.code} maxLength={LIMITS.code} autoComplete="off" spellCheck={false} autoCapitalize="characters" className="font-mono" onChange={event => form.set('code')(event.target.value)} /></FormField>}
+    {machine && <FormField label="Mã máy" className="mb-4"><Input value={machine.code} readOnly className="font-mono" /></FormField>}
     <FormField label="Tên máy" required error={errors.name} className="mb-4">
       <Input value={values.name} maxLength={LIMITS.name} autoComplete="off" onChange={event => form.set('name')(event.target.value)} /></FormField>
     <FormField label="Vị trí đặt máy" required error={errors.location} className="mb-4">
       <Input value={values.location} maxLength={LIMITS.location} autoComplete="off" onChange={event => form.set('location')(event.target.value)} /></FormField>
+    {!editing && <div className="grid grid-cols-2 gap-x-3 max-[420px]:grid-cols-1">
+      <FormField label="Số ngăn" required hint={slotCountHint(values.slotCount)} error={errors.slotCount} className="mb-4">
+        <Input value={values.slotCount} inputMode="numeric" maxLength={2} autoComplete="off" onChange={event => form.set('slotCount')(event.target.value)} /></FormField>
+      <FormField label="Sức chứa mỗi ngăn (số hộp)" required error={errors.slotCapacity} className="mb-4">
+        <Input value={values.slotCapacity} inputMode="numeric" autoComplete="off" onChange={event => form.set('slotCapacity')(event.target.value)} /></FormField>
+    </div>}
     <fieldset className="mb-2 rounded-lg border px-3.5 pt-2.5 pb-3.5">
       <legend className="px-1 text-[13px] font-medium">Ngưỡng môi trường</legend>
       <div className="grid grid-cols-2 gap-3 max-[420px]:grid-cols-1">

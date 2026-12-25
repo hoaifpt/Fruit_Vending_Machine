@@ -1,12 +1,12 @@
 // Rules of the Batches screen (I1) that do not need React: URL filter and sort limited to what GET /product-batches
 // accepts, the create form (dates checked as they are typed, request body limited to the contract fields), the
-// "loaded / declared" figure of each batch and Vietnamese wording of backend errors. Unit-tested.
+// "boxes left to load" figure of each batch and Vietnamese wording of backend errors. Unit-tested.
 // Contract: api-contract/api.yaml (listProductBatches, createProductBatch, listInventory); rules:
 // docs/product-batch-management.md, docs/inventory-management.md.
 //
-// "Đã nạp" (loaded): GET /product-batches has no stock figure, so it is the totalElements of GET /inventory?batchId=…
-// (size 1). Every inventory item is one box created by a load and never deleted, whatever its status later (SOLD,
-// REMOVED…), which is exactly what the backend counts against the batch quantity when loading.
+// "Đã nạp" (loaded): GET /product-batches has no stock figure, so it comes from GET /inventory/batch-stock (BE #128),
+// which counts every box loaded from the batch, whatever its status later (SOLD, REMOVED…). Not from GET /inventory:
+// that one shows staff only the machines of their open work orders (BE #136), so the count would be too low.
 import { ApiError } from '../api/client.ts'
 import { inventoryApi } from '../api/resources.ts'
 import type { CreateProductBatchRequestV } from '../api/drafts/product-sku'
@@ -128,39 +128,42 @@ export function expiryHint(manufacturedAt: string, now: number): string {
     : 'Giờ Việt Nam. Phải sau thời điểm sản xuất và sau hiện tại.'
 }
 
-// ---- loaded / declared
+// ---- boxes left to load
 
 export type LoadedCount = { ok: true; loaded: number } | { ok: false; error: unknown }
 
-/**
- * Boxes loaded from each batch: totalElements of GET /inventory?batchId=<id>&size=1, one request per batch of the page
- * (at most PAGE_SIZE), run together. One failing batch does not hide the others.
- */
-export async function countLoaded(batchIds: readonly string[], signal?: AbortSignal): Promise<Record<string, LoadedCount>> {
-  const results = await Promise.allSettled(batchIds.map(batchId => inventoryApi.list({ batchId, page: 0, size: 1 }, signal)))
-  return Object.fromEntries(batchIds.map((batchId, index) => {
-    const result = results[index]
-    return [batchId, result.status === 'fulfilled' ? { ok: true, loaded: result.value.totalElements } : { ok: false, error: result.reason }]
-  }))
-}
+const STOCK_PAGE = 100
 
-export type LoadState = 'none' | 'partial' | 'full'
-export interface LoadedView { text: string; state: LoadState; detail: string; percent: number }
+/**
+ * Boxes loaded from each batch, from GET /inventory/batch-stock: one read per product of the page (newest batches first,
+ * further pages only while a batch is missing), run together. One failing product does not hide the others.
+ */
+export async function countLoaded(batches: readonly { id: string; productId?: string }[], signal?: AbortSignal): Promise<Record<string, LoadedCount>> {
+  const products = [...new Set(batches.map(batch => batch.productId))]
+  const counts = await Promise.all(products.map(async (productId): Promise<[string, LoadedCount][]> => {
+    const wanted = new Set(batches.filter(batch => batch.productId === productId).map(batch => batch.id))
+    const found: [string, LoadedCount][] = []
+    const missing = (error: unknown) => [...wanted].map((id): [string, LoadedCount] => [id, { ok: false, error }])
+    try {
+      for (let page = 0; wanted.size; page += 1) {
+        const stock = await inventoryApi.batchStock({ productId, page, size: STOCK_PAGE, sort: 'createdAt,desc' }, signal)
+        for (const row of stock.content) if (wanted.delete(row.batchId)) found.push([row.batchId, { ok: true, loaded: row.loaded }])
+        if (page + 1 >= stock.totalPages) break
+      }
+    } catch (error) { return [...found, ...missing(error)] }
+    return [...found, ...missing(new ApiError(404, 'Batch not found'))]
+  }))
+  return Object.fromEntries(counts.flat())
+}
 
 const count = new Intl.NumberFormat('vi-VN')
 
 /**
- * "8 / 20 hộp" with what it means for the next load. An expired batch cannot be loaded any more (the backend refuses
- * it), so it never says how many boxes are left to load.
+ * Boxes that can still be loaded from the batch, "12 hộp" (ko 24/12/2026: only the rest, not "8 / 20"). None when the
+ * backend refuses the batch (expired, or taken off sale).
  */
-export function loadedView(loaded: number, declared: number, expired = false): LoadedView {
-  const remaining = Math.max(declared - loaded, 0)
-  const state: LoadState = loaded <= 0 ? 'none' : remaining === 0 ? 'full' : 'partial'
-  const detail = expired
-    ? 'Lô đã hết hạn, không nạp thêm được.'
-    : state === 'none' ? 'Chưa nạp hộp nào vào ngăn.' : state === 'full' ? 'Đã nạp đủ số khai báo, không nạp thêm được.' : `Còn nạp được ${count.format(remaining)} hộp.`
-  const percent = declared > 0 ? Math.min(100, Math.round((loaded / declared) * 100)) : 0
-  return { text: `${count.format(loaded)} / ${count.format(declared)} hộp`, state, detail, percent }
+export function remainingText(loaded: number, declared: number, refused: boolean): string {
+  return `${count.format(refused ? 0 : Math.max(declared - loaded, 0))} hộp`
 }
 
 // ---- save errors

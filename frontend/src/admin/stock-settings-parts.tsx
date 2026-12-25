@@ -8,7 +8,7 @@ import { FormField } from '../components/ui/form-field.tsx'
 import { Input } from '../components/ui/input.tsx'
 import { formatDateTime } from '../lib/format.ts'
 import { FormSheet, useForm } from './kit.tsx'
-import { STOCK_THRESHOLD_LIMITS, parseThreshold, thresholdText } from './stock-settings.ts'
+import { STOCK_THRESHOLD_LIMITS, parseThreshold, thresholdBody, thresholdError, thresholdText } from './stock-settings.ts'
 import { errorMessage, useApi } from './useApi.ts'
 import { useSession } from './useSession.ts'
 
@@ -27,7 +27,7 @@ export function LowStockSetting() {
       <h2 id="low-stock-setting-title" className="font-semibold">Ngưỡng “Ngăn sắp hết”</h2>
       {setting ? <>
         <p>{thresholdText(setting)}</p>
-        <p className="text-muted-foreground">Ngăn có ngưỡng riêng (sửa ở Chi tiết máy, tab Ngăn) dùng ngưỡng riêng.{setting.updatedAt ? ` Cập nhật ${formatDateTime(setting.updatedAt)}${setting.updatedBy?.fullName ? ` bởi ${setting.updatedBy.fullName}` : ''}.` : ''}</p>
+        {setting.updatedAt && <p className="text-muted-foreground">Cập nhật {formatDateTime(setting.updatedAt)}{setting.updatedBy?.fullName ? ` bởi ${setting.updatedBy.fullName}` : ''}</p>}
       </> : state.error
         ? <p role="alert" className="text-destructive">Không đọc được ngưỡng: {errorMessage(state.error)} <Button type="button" variant="link" className="h-auto p-0" onClick={state.reload}>Thử lại</Button></p>
         : <p className="text-muted-foreground">Đang tải ngưỡng…</p>}
@@ -38,22 +38,26 @@ export function LowStockSetting() {
 }
 
 function ThresholdSheet({ setting, close, saved }: { setting: InventorySettings; close: () => void; saved: () => void }) {
-  const form = useForm({ threshold: String(setting.defaultLowStockThreshold) })
+  const form = useForm({ defaultLowStockThreshold: String(setting.defaultLowStockThreshold) })
   const { values, errors } = form
   return <FormSheet title="Ngưỡng “Ngăn sắp hết” mặc định" submitLabel="Lưu ngưỡng" close={close} onFieldErrors={form.setErrors}
-    successMessage="Đã lưu ngưỡng" successDescription={`Ngưỡng mặc định ${values.threshold.trim()} hộp`}
+    successMessage="Đã lưu ngưỡng" successDescription={`Ngưỡng mặc định ${values.defaultLowStockThreshold.trim()} hộp`}
     onSubmit={async () => {
-      const parsed = parseThreshold(values.threshold)
-      if (!parsed.ok) form.fail({ threshold: parsed.message })
+      const parsed = parseThreshold(values.defaultLowStockThreshold)
+      if (!parsed.ok) form.fail({ defaultLowStockThreshold: parsed.message })
       else {
-        if (parsed.value === setting.defaultLowStockThreshold) throw new Error('Ngưỡng chưa đổi. Nhập số khác rồi bấm “Lưu ngưỡng”, hoặc bấm Hủy.')
-        await inventorySettingsApi.update({ defaultLowStockThreshold: parsed.value })
+        const body = thresholdBody(setting, parsed.value)
+        if (!body) throw new Error('Ngưỡng chưa đổi. Nhập số khác rồi bấm “Lưu ngưỡng”, hoặc bấm Hủy.')
+        try { await inventorySettingsApi.update(body) } catch (error) {
+          if (error instanceof ApiError && error.status === 409) saved()
+          throw thresholdError(error)
+        }
         saved()
       }
     }}>
-    <FormField label="Số hộp bán được còn lại" required error={errors.threshold}>
-      <Input type="number" inputMode="numeric" min={STOCK_THRESHOLD_LIMITS.min} max={STOCK_THRESHOLD_LIMITS.max} step={1} value={values.threshold} className="max-sm:h-11 max-sm:text-base"
-        onChange={event => form.set('threshold')(event.target.value)} />
+    <FormField label="Số hộp bán được còn lại" required error={errors.defaultLowStockThreshold}>
+      <Input type="number" inputMode="numeric" min={STOCK_THRESHOLD_LIMITS.min} max={STOCK_THRESHOLD_LIMITS.max} step={1} value={values.defaultLowStockThreshold} className="max-sm:h-11 max-sm:text-base"
+        onChange={event => form.set('defaultLowStockThreshold')(event.target.value)} />
     </FormField>
   </FormSheet>
 }

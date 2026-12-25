@@ -30,10 +30,10 @@ export const ALERT_TYPE_HINTS: Readonly<Record<AlertType, string>> = {
   HIGH_TEMPERATURE: 'Kiểm tra cửa máy và hệ thống làm lạnh. Hộp nằm ngoài ngưỡng nhiệt lâu có thể phải rút khỏi ngăn.',
   LOW_TEMPERATURE: 'Kiểm tra cài đặt làm lạnh của máy; trái cây có thể bị đông lạnh.',
   MACHINE_OFFLINE: 'Kiểm tra nguồn điện và mạng của máy. Máy mất kết nối không nhận được lệnh nhả hàng.',
-  PRODUCT_EXPIRED: 'Rút hộp hết hạn khỏi ngăn trên màn Tồn kho; hộp hết hạn ở đáy ngăn chặn cả ngăn.',
+  PRODUCT_EXPIRED: 'Mở phiếu nạp hàng có việc “Rút hộp hết hạn” để nhân viên lấy hộp ra tại máy; hộp hết hạn ở đáy ngăn chặn cả ngăn.',
   PRODUCT_EXPIRING: 'Ưu tiên bán hoặc lên kế hoạch rút hộp trước khi hết hạn.',
   DISPENSE_FAILED: 'Kiểm tra ngăn tại máy (mã lỗi bên dưới cho biết lý do), rồi đối soát đơn và hoàn tiền cho khách nếu cần.',
-  LOW_STOCK: 'Nạp thêm hộp vào ngăn trên màn Tồn kho.',
+  LOW_STOCK: 'Mở phiếu nạp hàng để nhân viên nạp thêm hộp vào ngăn tại máy.',
   HARDWARE_FAULT: 'Xem mã lỗi bên dưới và kiểm tra máy tại chỗ (cửa, cảm biến, dây nối). Máy thường đã chuyển sang bảo trì; chỉ bật bán lại khi đã xử lý xong.',
 }
 export function alertTypeLabel(type: string | undefined): string {
@@ -103,7 +103,7 @@ export function alertTypeHint(type: string | undefined): string {
  */
 export const ALERT_FILTER_KEYS = ['status', 'severity', 'type', 'machineId', 'from', 'to'] as const
 /** Label of the empty status option: what the list shows without a status. */
-export const ALERT_DEFAULT_STATUS_LABEL = 'Đang xử lý (đang mở và đã tiếp nhận)'
+export const ALERT_DEFAULT_STATUS_LABEL = 'Đang xử lý'
 
 export interface AlertFilters {
   status: typeof ALERT_STATUSES[number] | ''; severity: typeof ALERT_SEVERITIES[number] | ''; type: AlertType | ''
@@ -273,12 +273,12 @@ export const WORK_ORDER_TYPE_LABELS: Readonly<Record<WorkOrderType, string>> = {
 export const WORK_ORDER_PRIORITY_LABELS: Readonly<Record<WorkOrderPriority, string>> = { LOW: 'Thấp', NORMAL: 'Bình thường', HIGH: 'Cao', URGENT: 'Khẩn cấp' }
 export const WORK_ORDER_LIMITS = { title: 200, description: 1000 } as const
 
-/** Rule X6a (ko, 15/12/2026): a temperature or dispense-failed alert is an incident, not routine maintenance. */
-const INCIDENT_ALERTS: readonly string[] = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'DISPENSE_FAILED']
+/** Machine faults are incidents, not routine maintenance: the backend's INCIDENT_ALERTS (WorkOrderService, BE #158). */
+const INCIDENT_ALERTS: readonly string[] = ['HIGH_TEMPERATURE', 'LOW_TEMPERATURE', 'DISPENSE_FAILED', 'HARDWARE_FAULT']
 
 /**
  * The type and priority of a work order opened from an alert: type from the alert type (stock and expiry → Nạp hàng,
- * temperature and dispense failure → Sự cố, rule X6a, others → Bảo trì), priority from its severity.
+ * temperature, dispense failure and hardware fault → Sự cố, others → Bảo trì), priority from its severity. Same as the backend.
  */
 export function workOrderDefaults(alert: Pick<Alert, 'type' | 'severity'>): { type: WorkOrderType; priority: WorkOrderPriority } {
   const restock = alert.type === 'LOW_STOCK' || alert.type === 'PRODUCT_EXPIRED' || alert.type === 'PRODUCT_EXPIRING'
@@ -287,8 +287,8 @@ export function workOrderDefaults(alert: Pick<Alert, 'type' | 'severity'>): { ty
 }
 
 /**
- * The type to send when the form keeps "Theo cảnh báo": the backend still defaults these alerts to MAINTENANCE, so an
- * incident (X6a) is asked for explicitly; the other types are left to the backend.
+ * The type to send when the form keeps "Theo cảnh báo": an incident is asked for explicitly, so the work order
+ * is what the form showed; the other types are left to the backend, whose defaults are the same.
  */
 export function alertDefaultType(alert: Pick<Alert, 'type' | 'severity'> | undefined): WorkOrderType | undefined {
   return alert && workOrderDefaults(alert).type === 'INCIDENT' ? 'INCIDENT' : undefined

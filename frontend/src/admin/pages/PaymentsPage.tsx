@@ -10,16 +10,13 @@ import { FilterBar } from '../../components/ui/filter-bar.tsx'
 import { formatDateTime, formatMoney } from '../../lib/format.ts'
 import { useQueryParams } from '../../lib/router.ts'
 import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
-import { Badge, DataTable, DateFilter, IdChip, Link, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions } from '../kit.tsx'
+import { Badge, DataTable, DateFilter, IdChip, OpenButton, PAGE_SIZE, PageHead, Pagination, SelectFilter, enumOptions } from '../kit.tsx'
 import { shortId } from '../order-detail.ts'
 import { useMachineOptions } from '../options.ts'
 import { ATTENTION_PARAM, LIST_ANOMALY_TEXT, PAYMENT_FILTER_KEYS, PAYMENT_SORT_RULE, PAYMENT_STATUSES, listAnomalies, paymentListQuery, readPaymentFilters } from '../payments.ts'
 import type { Payment } from '../../api/resources.ts'
 import type { Column } from '../kit.tsx'
-import { LINK as BASE_LINK } from '../payment-parts.tsx'
 import { useApi } from '../useApi.ts'
-
-const LINK = `${BASE_LINK} whitespace-nowrap`
 
 function PaymentsPage() {
   const { params, update } = useQueryParams()
@@ -32,7 +29,7 @@ function PaymentsPage() {
   const anomalies = filters.attention && rows ? listAnomalies(rows) : undefined
 
   const columns: Column<Payment>[] = [
-    { head: 'Lần thanh toán', nowrap: true, cell: payment => <Link to={`/admin/payments/${payment.id}`} className={LINK} label={`Mở thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>{payment.provider ?? 'Thanh toán'} {shortId(payment.id)}</Link> },
+    { head: 'Lần thanh toán', cell: payment => <span className="font-medium">{payment.provider ?? 'Thanh toán'} {shortId(payment.id)}</span> },
     ...(anomalies ? [{ head: 'Bất thường', cell: (payment: Payment) => {
       const info = anomalies.get(payment.id ?? '')
       if (!info) return '—'
@@ -42,13 +39,14 @@ function PaymentsPage() {
         {info.kind === 'review' && <span className="text-xs text-muted-foreground">Mở chi tiết để biết loại</span>}
       </span>
     } }] : []),
-    { head: 'Đơn hàng', nowrap: true, cell: payment => payment.orderId ? <Link to={`/admin/orders/${payment.orderId}`} className={LINK} label={`Mở đơn ${payment.orderCode ?? ''}`}>{payment.orderCode ?? shortId(payment.orderId)}</Link> : '—' },
+    { head: 'Đơn hàng', cell: payment => payment.orderId ? payment.orderCode ?? shortId(payment.orderId) : '—' },
     { head: 'Máy', nowrap: true, secondary: true, cell: payment => payment.machineCode ?? '—' },
     { head: 'Trạng thái', cell: payment => <Badge domain="payment" value={payment.status} /> },
     { head: 'Số tiền', sortKey: 'amount', firstDirection: 'desc', nowrap: true, cell: payment => formatMoney(payment.amount) },
     { head: 'Mã giao dịch', secondary: true, cell: payment => payment.transactionId ? <span className="font-mono text-[13px] break-all">{payment.transactionId}</span> : '—' },
-    { head: 'Tạo lúc', sortKey: 'createdAt', firstDirection: 'desc', cell: payment => formatDateTime(payment.createdAt) },
+    { head: 'Tạo lúc', secondary: true, sortKey: 'createdAt', firstDirection: 'desc', cell: payment => formatDateTime(payment.createdAt) },
     { head: 'Thanh toán lúc', sortKey: 'paidAt', firstDirection: 'desc', cell: payment => formatDateTime(payment.paidAt) },
+    { head: 'Thao tác', nowrap: true, cell: payment => <OpenButton to={`/admin/payments/${payment.id}`} label={`Chi tiết thanh toán ${payment.provider ?? ''} ${shortId(payment.id)}`}>Chi tiết</OpenButton> },
   ]
 
   return <>
@@ -74,7 +72,7 @@ function PaymentsPage() {
       <SelectFilter label="Trạng thái" value={filters.status} onChange={value => update({ status: value })} options={enumOptions('payment', PAYMENT_STATUSES)} />
       <SelectFilter label="Máy" value={filters.machineId} onChange={value => update({ machineId: value })} options={machines} />
       <DateFilter label="Từ ngày" value={filters.from} onChange={value => update({ from: value })} />
-      <DateFilter label="Đến ngày (gồm cả ngày này)" value={filters.to} onChange={value => update({ to: value })} />
+      <DateFilter label="Đến ngày" value={filters.to} onChange={value => update({ to: value })} />
       {filters.orderId && <IdChip label={`Đang lọc đơn ${rows?.find(row => row.orderId === filters.orderId)?.orderCode ?? shortId(filters.orderId)}`} title={filters.orderId} onClear={() => update({ orderId: undefined })} />}
     </FilterBar>}
     <DataTable state={state} rows={rows} rowKey={payment => payment.id ?? ''} caption={filters.attention ? 'Thanh toán cần xử lý' : 'Danh sách thanh toán'}

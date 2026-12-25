@@ -14,7 +14,7 @@ export const BATCH_STOCK_FILTER_KEYS = ['productId', 'stock'] as const
 export const BATCH_STOCK_SORT: SortRule = { fields: ['expiresAt', 'remaining', 'batchCode', 'createdAt'], fallback: 'expiresAt,asc' }
 export const STOCK_FILTERS: readonly { value: NonNullable<BatchStockFilter>; label: string }[] = [
   { value: 'IN_STOCK', label: 'Còn trong kho' },
-  { value: 'EXPIRED_IN_STOCK', label: 'Hết hạn, còn trong kho (cần hủy)' },
+  { value: 'EXPIRED_IN_STOCK', label: 'Hết hạn, còn trong kho' },
   { value: 'EMPTY', label: 'Đã nạp hết' },
 ]
 
@@ -48,7 +48,6 @@ export interface StockView {
   percent: number
   tone: StockTone
   /** What to do about it, in one sentence. */
-  note: string
   /** Where the loaded boxes are now. */
   loadedText: string
 }
@@ -59,14 +58,8 @@ export function stockView(row: BatchStock, now = Date.now()): StockView {
   const percent = row.declared > 0 ? Math.min(100, Math.round((remaining / row.declared) * 100)) : 0
   const expiry = expiryState(row.expiresAt, now)
   const tone: StockTone = remaining === 0 ? 'empty' : row.expired || expiry === 'expired' ? 'expired' : expiry === 'soon' ? 'soon' : 'ok'
-  const note = {
-    empty: row.loaded > row.declared ? 'Đã nạp hết, vượt số khai báo.' : 'Đã nạp hết vào máy, kho không còn hộp của lô này.',
-    expired: `Lô đã hết hạn: ${boxes(remaining)} còn trong kho không nạp được nữa, cần hủy.`,
-    soon: `Sắp hết hạn: ưu tiên nạp ${boxes(remaining)} này trước.`,
-    ok: `Còn ${boxes(remaining)} chưa nạp vào máy.`,
-  }[tone]
   const loadedText = row.loaded
     ? `Đã nạp ${boxes(row.loaded)}: ${count.format(row.inMachine)} trên máy · ${count.format(row.sold)} đã bán · ${count.format(row.removed)} đã rút`
     : 'Chưa nạp hộp nào vào máy.'
-  return { text: `${count.format(remaining)} / ${count.format(row.declared)} hộp`, percent, tone, note, loadedText }
+  return { text: `${count.format(remaining)} / ${count.format(row.declared)} hộp`, percent, tone, loadedText }
 }

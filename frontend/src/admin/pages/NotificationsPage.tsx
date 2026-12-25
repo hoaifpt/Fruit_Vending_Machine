@@ -1,4 +1,4 @@
-// Thông báo: every notification of the signed-in admin on one page, newest first, paged, with filters kept in the URL
+// Thông báo: every notification of the signed-in account (Admin or Staff) on one page, newest first, paged, with filters kept in the URL
 // ("Chưa đọc" / "Tất cả", type). The bell of the top bar stays as it is and links here ("Xem tất cả").
 // Opening a row marks it read and goes to the page that handles it (same rules as the bell, ../notifications.ts).
 // API: GET /notifications/me (unreadOnly, page, size; type: draft, BE spec 9f), POST /notifications/{id}/read,
@@ -13,19 +13,23 @@ import { StatusBadge } from '../../components/ui/status-badge.tsx'
 import { cn } from '../../lib/cn.ts'
 import { formatDateTime } from '../../lib/format.ts'
 import { navigate, useQueryParams } from '../../lib/router.ts'
-import { activeFilterCount, clearFiltersPatch, sortParam } from '../../lib/table-query.ts'
+import { activeFilterCount, clearFiltersPatch } from '../../lib/table-query.ts'
 import { notifyAlertsChanged } from '../alert-bell.ts'
 import { DataTable, PAGE_SIZE, PageHead, Pagination } from '../kit.tsx'
 import type { Column } from '../kit.tsx'
 import {
-  NOTIFICATION_FILTER_KEYS, NOTIFICATION_SORT_RULE, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, notificationListQuery, notificationTarget,
-  notificationHint, notificationTypeLabel, notificationWorkOrderLine, readNotificationFilters,
+  NOTIFICATION_FILTER_KEYS, NOTIFICATION_TYPES, NOTIFICATION_TYPE_LABELS, STAFF_NOTIFICATION_TYPES, notificationAction, notificationListQuery,
+  notificationTypeLabel, notificationWorkOrderLine, readNotificationFilters,
 } from '../notifications.ts'
+import { canOpenPath } from '../routes.ts'
 import { errorMessage, useApi } from '../useApi.ts'
-
-const TYPE_OPTIONS = NOTIFICATION_TYPES.map(type => ({ value: type, label: NOTIFICATION_TYPE_LABELS[type] }))
+import { useSession } from '../useSession.ts'
 
 function NotificationsPage() {
+  const { can, subject } = useSession()
+  const manager = can('WORK_ORDER_MANAGE')
+  const reader = { manager, canOpen: (path: string) => canOpenPath(subject, path) }
+  const types = manager ? NOTIFICATION_TYPES : STAFF_NOTIFICATION_TYPES
   const { params, update } = useQueryParams()
   const filters = readNotificationFilters(params)
   const state = useApi(signal => notificationsApi.mine(notificationListQuery(filters, PAGE_SIZE), signal), params.toString())
@@ -36,7 +40,7 @@ function NotificationsPage() {
   const clear = () => update(clearFiltersPatch(NOTIFICATION_FILTER_KEYS.filter(key => key !== 'unread')))
 
   function open(notification: Notification) {
-    const target = notificationTarget(notification)
+    const { target } = notificationAction(notification, reader)
     if (!notification.read && notification.id) {
       setReadIds(previous => new Set(previous).add(notification.id!))
       notificationsApi.read(notification.id).then(notifyAlertsChanged, notifyAlertsChanged)
@@ -57,23 +61,22 @@ function NotificationsPage() {
 
   const columns: Column<Notification>[] = [
     { head: 'Thông báo', cell: row => {
-      const target = notificationTarget(row)
-      const hint = notificationHint(row)
+      const { target, hint } = notificationAction(row, reader)
       const workOrder = notificationWorkOrderLine(row)
       return <button type="button" onClick={() => open(row)} disabled={!target && row.read}
-        className="grid w-full gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
-        aria-label={`${row.read ? '' : 'Chưa đọc. '}${notificationTypeLabel(row)}: ${row.title}.${hint && target ? ` ${hint}.` : ''}`}>
+        className="grid w-full gap-0.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default">
+        {!row.read && <span className="sr-only">Chưa đọc. </span>}
         <span className={cn('flex items-start gap-2 break-words', row.read ? 'text-foreground' : 'font-semibold')}>
           <span aria-hidden="true" className={cn('mt-2 size-2 shrink-0 rounded-full', row.read ? 'bg-transparent' : 'bg-primary')} />{row.title}
         </span>
         {row.message && <span className="pl-4 text-[13px] text-muted-foreground">{row.message}</span>}
         {workOrder && <span className="pl-4 text-[13px] text-muted-foreground">{workOrder}</span>}
-        {hint && target && <span className="pl-4 text-[13px] text-primary">{hint} →</span>}
+        {hint && target && <span className="pl-4 text-[13px] text-primary">{hint} <span aria-hidden="true">→</span></span>}
       </button>
     } },
     { head: 'Loại', nowrap: true, cell: row => notificationTypeLabel(row) },
-    { head: 'Mức độ', sortKey: 'severity', firstDirection: 'desc', cell: row => row.severity && row.severity !== 'INFO' ? <StatusBadge domain="alertSeverity" value={row.severity} /> : <span className="text-muted-foreground">Thông tin</span> },
-    { head: 'Thời gian', sortKey: 'createdAt', firstDirection: 'desc', nowrap: true, cell: row => formatDateTime(row.createdAt) },
+    { head: 'Mức độ', nowrap: true, cell: row => row.severity && row.severity !== 'INFO' ? <StatusBadge domain="alertSeverity" value={row.severity} /> : <span className="text-muted-foreground">Thông tin</span> },
+    { head: 'Thời gian', nowrap: true, cell: row => formatDateTime(row.createdAt) },
     { head: 'Đã đọc', nowrap: true, secondary: true, cell: row => row.read ? (row.readAt ? formatDateTime(row.readAt) : 'Đã đọc') : <span className="font-medium text-primary">Chưa đọc</span> },
   ]
 
@@ -91,16 +94,15 @@ function NotificationsPage() {
       </div>
       <div className="flex items-center gap-2">
         <label htmlFor="notifications-type" className="text-muted-foreground">Loại</label>
-        <NativeSelect id="notifications-type" value={filters.type} className="h-8 w-52 max-sm:h-11" onChange={event => update({ type: event.target.value, page: undefined })}>
+        <NativeSelect id="notifications-type" value={filters.type} className="w-52" onChange={event => update({ type: event.target.value, page: undefined })}>
           <option value="">Tất cả</option>
-          {TYPE_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {types.map(type => <option key={type} value={type}>{NOTIFICATION_TYPE_LABELS[type]}</option>)}
         </NativeSelect>
       </div>
       {filterCount > 0 && <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={clear}><X aria-hidden="true" />Xóa bộ lọc ({filterCount})</Button>}
     </div>
     <DataTable state={state} rows={rows} rowKey={row => row.id ?? ''} caption="Danh sách thông báo"
-      empty={filters.unread ? 'Không có thông báo chưa đọc khớp bộ lọc.' : filterCount ? 'Không có thông báo nào khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.' : 'Chưa có thông báo nào.'}
-      sort={filters.sort} onSort={next => update({ sort: sortParam(next, NOTIFICATION_SORT_RULE), page: undefined })} columns={columns} />
+      empty={filters.unread ? 'Không có thông báo chưa đọc khớp bộ lọc.' : filterCount ? 'Không có thông báo nào khớp bộ lọc. Hãy đổi hoặc xóa bộ lọc.' : 'Chưa có thông báo nào.'} columns={columns} />
     {state.data && <Pagination page={state.data.page} totalPages={state.data.totalPages} totalElements={state.data.totalElements} onPage={next => update({ page: String(next) })} />}
   </>
 }

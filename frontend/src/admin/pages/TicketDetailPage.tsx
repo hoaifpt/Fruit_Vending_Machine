@@ -15,8 +15,8 @@ import type { WorkOrder } from '../../api/resources.ts'
 import { Button } from '../../components/ui/button.tsx'
 import { formatDate, formatDateTime } from '../../lib/format.ts'
 import { alertHeadline, alertPath, machinePath } from '../alerts.ts'
-import { Badge, ErrorState, Link, Loading, PageHead, Pagination, useDialog } from '../kit.tsx'
-import { HEADING, HINT, LINK, PANEL } from '../payment-parts.tsx'
+import { Badge, ErrorState, Link, Loading, OpenButton, PageHead, Pagination, useDialog } from '../kit.tsx'
+import { HEADING, HINT, PANEL } from '../payment-parts.tsx'
 import { DueText, PriorityText, TicketActionButtons, TicketActionDialog, TicketHistory } from '../ticket-parts.tsx'
 import type { TicketActionState } from '../ticket-parts.tsx'
 import { restockPath, restockSummaryText } from '../restock.ts'
@@ -83,18 +83,18 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
           {/* Code, type, status and priority are in the head; the history has every time. */}
           <dt>Nguồn</dt><dd>{sourceLabel(ticket.source)}</dd>
           <dt>Người phụ trách</dt><dd>{assigneeText(ticket, viewer)}</dd>
-          <dt>Máy</dt><dd>{canMachines && machine
-            ? <Link to={machine} className={LINK}><span className="font-mono">{ticket.machineCode}</span>{ticket.machineName ? ` · ${ticket.machineName}` : ''}</Link>
-            : <><span className="font-mono">{ticket.machineCode}</span>{ticket.machineName ? ` · ${ticket.machineName}` : ''}</>}</dd>
+          <dt>Máy</dt><dd><span className="font-mono">{ticket.machineCode}</span>{ticket.machineName ? ` · ${ticket.machineName}` : ''}</dd>
           <dt>Hạn</dt><dd><DueText ticket={ticket} overdue={isOverdue(ticket)} /></dd>
-          {ticket.maintenancePlan?.id && <><dt>Lịch bảo trì</dt><dd>{canPlans
-            ? <Link to={SCHEDULES_PATH} className={LINK}>{ticket.maintenancePlan.title}</Link>
-            : ticket.maintenancePlan.title}{ticket.scheduledFor ? ` · lần ${formatDate(ticket.scheduledFor)}` : ''}</dd></>}
+          {ticket.maintenancePlan?.id && <><dt>Lịch bảo trì</dt><dd>{ticket.maintenancePlan.title}{ticket.scheduledFor ? ` · lần ${formatDate(ticket.scheduledFor)}` : ''}</dd></>}
           <dt>Tạo bởi</dt><dd>{creatorText(ticket)} · {formatDateTime(ticket.createdAt)}</dd>
           {ticket.description?.trim() && <><dt>Mô tả</dt><dd className="whitespace-pre-wrap break-words">{ticket.description}</dd></>}
           {ticket.status === 'DONE' && <><dt>Kết quả</dt><dd className="whitespace-pre-wrap break-words">{ticket.resultNote || '—'}<span className="block text-xs text-muted-foreground">{ticket.completedBy?.fullName ?? ''} · {formatDateTime(ticket.checkedOutAt ?? ticket.completedAt)}</span></dd></>}
           {ticket.status === 'CANCELLED' && <><dt>Lý do hủy</dt><dd className="whitespace-pre-wrap break-words">{ticket.cancelReason || '—'}<span className="block text-xs text-muted-foreground">{ticket.cancelledBy?.fullName ?? ''} · {formatDateTime(ticket.cancelledAt)}</span></dd></>}
         </dl>
+        {((canMachines && machine) || (canPlans && ticket.maintenancePlan?.id)) && <div className="mt-4 flex flex-wrap gap-2">
+          {canMachines && machine && <OpenButton to={machine} label={`Chi tiết máy ${ticket.machineCode ?? ''}`}>Chi tiết máy</OpenButton>}
+          {canPlans && ticket.maintenancePlan?.id && <OpenButton to={SCHEDULES_PATH}>Lịch bảo trì</OpenButton>}
+        </div>}
       </section>
       <section className={PANEL} aria-labelledby="ticket-progress">
         <h2 id="ticket-progress" className={HEADING}>Tiến trình</h2>
@@ -116,7 +116,8 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
         <ul className="grid gap-2 text-[14px]">
           {ticket.linkedAlerts!.map(alert => <li key={alert.id} className="flex flex-wrap items-center gap-2">
             <Badge domain="alert" value={alert.status} />
-            {canAlerts && alert.id ? <Link to={alertPath(alert.id)} className={LINK}>{alertHeadline(alert)}</Link> : <span>{alertHeadline(alert)}</span>}
+            <span>{alertHeadline(alert)}</span>
+            {canAlerts && alert.id && <OpenButton to={alertPath(alert.id)} label={`Chi tiết cảnh báo: ${alertHeadline(alert)}`} className="ml-auto">Chi tiết</OpenButton>}
           </li>)}
         </ul>
         {open && <p className={`${HINT} mt-3!`}>Khi check-out, các cảnh báo còn mở ở đây được đóng (có thể bỏ chọn lúc check-out).</p>}
@@ -126,8 +127,9 @@ function TicketDetailPage({ ticketId }: { ticketId: string }) {
         <ul className="grid gap-2 text-[14px]">
           {ticket.linkedReports!.map(report => <li key={report.id ?? report.code} className="flex flex-wrap items-center gap-2">
             {report.status && <Badge domain="customerReport" value={report.status} />}
-            {canReports && report.id ? <Link to={customerReportPath(report.id)} className={`${LINK} font-mono`} label={`Mở phản ánh ${report.code ?? ''}`}>{report.code}</Link> : <span className="font-mono">{report.code}</span>}
+            <span className="font-mono">{report.code}</span>
             <span>· {incidentTypeLabel(report.type)}{report.verdict ? ` · ${verdictLabel(report.verdict)}` : ''}</span>
+            {canReports && report.id && <OpenButton to={customerReportPath(report.id)} label={`Chi tiết phản ánh ${report.code ?? ''}`} className="ml-auto">Chi tiết</OpenButton>}
           </li>)}
         </ul>
         <p className={`${HINT} mt-3!`}>Check-out phiếu không tự hoàn tiền và không đổi trạng thái đơn. Mở phản ánh để xem chi tiết; quản trị viên ghi nhận hoàn tiền từ đó (lần hoàn tiền được ghi chú vào phiếu này).</p>
