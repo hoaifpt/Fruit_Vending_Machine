@@ -167,8 +167,8 @@ public class AuthController {
     @Operation(operationId = "resetPassword", summary = "Set a new password through a reset link",
             description = "Issue #143. Public; the token travels in the body. 204: the password is changed, the link is used, every session of the user "
                     + "ends (refresh tokens revoked, older access tokens refused) and the user is told by email; nobody is signed in (go to the login page). "
-                    + "400 INVALID_RESET_TOKEN (the link cannot be used), fieldErrors.confirmNewPassword (mismatch) or fieldErrors.newPassword (policy: "
-                    + "PASSWORD_MIN_LENGTH, default 12, to 72 UTF-8 bytes); after a 400 for the password the link still works. 429 TOO_MANY_REQUESTS as verify. "
+                    + "400 INVALID_RESET_TOKEN (the link cannot be used), fieldErrors.confirmNewPassword (mismatch) or fieldErrors.newPassword (PASSWORD_UNCHANGED: same as "
+                    + "the password before the reset; or the policy: PASSWORD_MIN_LENGTH, default 12, to 72 UTF-8 bytes); after a 400 for the password the link still works. 429 TOO_MANY_REQUESTS as verify. "
                     + "Audited as PASSWORD_RESET.")
     @ApiResponses({
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "Password changed"),
