@@ -186,6 +186,9 @@ public class PasswordResetService {
         } catch (IllegalArgumentException ex) {
             throw new BadRequestException(com.fruitmachine.backend.common.error.ErrorCode.VALIDATION_FAILED, Map.of(), "Request validation failed", java.util.List.of(policy.passwordError("newPassword", ex.getMessage())));
         }
+        // As for change-password: the password in use (also a temporary one) cannot be chosen again; the link stays usable.
+        if (passwords.matches(request.newPassword(), user.getPasswordHash()))
+            throw BadRequestException.field("newPassword", com.fruitmachine.backend.common.error.ErrorCode.PASSWORD_UNCHANGED, Map.of(), "Mật khẩu mới phải khác mật khẩu trước đó");
         Instant changedAt = now.truncatedTo(ChronoUnit.SECONDS);
         user.setPasswordHash(passwords.encode(request.newPassword()));
         user.setPasswordChangedAt(changedAt);

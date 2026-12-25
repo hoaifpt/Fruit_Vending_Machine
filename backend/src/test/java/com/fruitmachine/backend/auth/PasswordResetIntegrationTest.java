@@ -147,6 +147,43 @@ class PasswordResetIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void thePasswordBeforeTheResetIsRefusedAndTheLinkStaysUsable() throws Exception {
+        var account = account();
+        var session = fixtures.response("POST", "/api/v1/auth/login", Map.of("email", account.email(), "password", PASSWORD), null, 200).path("data");
+        forgot(account.email(), 202);
+        String token = token(mailsTo(account.email(), "Đặt lại mật khẩu FreshVend", 1).getFirst());
+
+        var refused = reset(token, PASSWORD, PASSWORD, 400);
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(refused, "newPassword").path("code").asText()).isEqualTo("PASSWORD_UNCHANGED");
+        assertThat(refused.toString()).doesNotContain(PASSWORD);
+        // Nothing changed: the session, the password and the link still work, nobody is told of a change.
+        fixtures.response("GET", "/api/v1/auth/me", null, session.path("accessToken").asText(), 200);
+        fixtures.api("POST", "/api/v1/auth/reset-password/verify", Map.of("token", token), null, 200);
+        assertThat(count("SELECT count(*) FROM audit_logs WHERE action = 'PASSWORD_RESET' AND entity_id = ?", account.id())).isZero();
+        assertThat(mails.sent).noneMatch(mail -> mail.subject().equals("Mật khẩu FreshVend đã được đổi"));
+
+        // Upper and lower case count: another password is accepted with the same link.
+        clock.advance(Duration.ofSeconds(2));
+        String other = PASSWORD.equals(PASSWORD.toUpperCase()) ? PASSWORD.toLowerCase() : PASSWORD.toUpperCase();
+        reset(token, other, other, 204);
+        fixtures.response("POST", "/api/v1/auth/login", Map.of("email", account.email(), "password", PASSWORD), null, 401);
+        fixtures.response("POST", "/api/v1/auth/login", Map.of("email", account.email(), "password", other), null, 200);
+    }
+
+    @Test
+    void onlyTheLastPasswordIsRefusedNotAnOlderOne() throws Exception {
+        var account = account();
+        forgot(account.email(), 202);
+        reset(token(mailsTo(account.email(), "Đặt lại mật khẩu FreshVend", 1).getFirst()), NEW_PASSWORD, NEW_PASSWORD, 204);
+        clock.advance(Duration.ofSeconds(2));
+        forgot(account.email(), 202);
+        String second = token(mailsTo(account.email(), "Đặt lại mật khẩu FreshVend", 2).get(1));
+        assertThat(com.fruitmachine.backend.support.ErrorBodies.field(reset(second, NEW_PASSWORD, NEW_PASSWORD, 400), "newPassword").path("code").asText())
+                .isEqualTo("PASSWORD_UNCHANGED");
+        reset(second, PASSWORD, PASSWORD, 204);
+    }
+
+    @Test
     void unknownDisabledAndLockedEmailsGetTheSameAnswerAndNothingElse() throws Exception {
         forgot("nobody-" + UUID.randomUUID() + "@example.invalid", 202);
         for (String status : List.of("INACTIVE", "LOCKED")) {

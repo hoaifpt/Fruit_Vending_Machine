@@ -12,7 +12,7 @@ public record ResetPasswordRequest(
                 description = "The token from the reset link.") String token,
         @NotBlank @Size(max = 72)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "password", accessMode = Schema.AccessMode.WRITE_ONLY, maxLength = 72,
-                description = "At least PASSWORD_MIN_LENGTH (default 12) characters and at most 72 UTF-8 bytes.") String newPassword,
+                description = "At least PASSWORD_MIN_LENGTH (default 12) characters and at most 72 UTF-8 bytes; different from the current one.") String newPassword,
         @NotBlank @Size(max = 72)
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, format = "password", accessMode = Schema.AccessMode.WRITE_ONLY, maxLength = 72,
                 description = "The new password again.") String confirmNewPassword) {

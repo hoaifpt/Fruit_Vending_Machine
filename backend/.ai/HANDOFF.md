@@ -1,3 +1,11 @@
+# Chat handoff - a password reset cannot set the password that was in use, 2026-12-25
+
+Branch fix/reset-password-unchanged from origin/dev c663c70, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. Verification: `mvn clean verify` (3 forks, in a copy): 1508 tests, 0 failures, BUILD SUCCESS.
+Frontend: nothing to change, the page already shows a text for PASSWORD_UNCHANGED. Not verified: staging (case AU08 of the Test Report).
+
+---
+
 # Chat handoff - issue #208 no hand-over of a jammed bowl, check-in always stops the machine, 2026-12-25
 
 Branch feature/208-remove-hand-over from origin/dev 29318db, worked in place. Git delivery: see git log; no PR opened.
