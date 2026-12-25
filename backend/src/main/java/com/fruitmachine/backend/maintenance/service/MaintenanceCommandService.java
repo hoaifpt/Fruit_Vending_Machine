@@ -400,12 +400,15 @@ public class MaintenanceCommandService {
         Machine machine = machines.findForShareById(machineId).orElseThrow();
         MaintenanceCommand command = commands.findForUpdateById(commandId).orElseThrow();
         Instant now = now();
-        if (NOT_ACCEPTED.contains(command.getStatus()) || nextStepDue(command, now)) publish(command, machine, now);
+        if (NOT_ACCEPTED.contains(command.getStatus()) || currentStepDue(command, now)) publish(command, machine, now);
     }
 
-    /** Issue #174: an accepted command whose current step is a later one (sent after the previous step COMPLETED) and is due. */
-    private static boolean nextStepDue(MaintenanceCommand command, Instant now) {
-        return command.getStatus() == MaintenanceCommandStatus.ACCEPTED && command.getStepIndex() > 0
+    /**
+     * An accepted command whose current step is due (issue #174: a later one may wait) and not COMPLETED yet. The first step counts too: its
+     * COMPLETED can be lost on the way (the firmware publishes QoS 0), and asking again is what ends the wait before the complete timeout.
+     */
+    private static boolean currentStepDue(MaintenanceCommand command, Instant now) {
+        return command.getStatus() == MaintenanceCommandStatus.ACCEPTED && !command.getOperation().steps().isEmpty()
                 && (command.getStepDueAt() == null || !command.getStepDueAt().isAfter(now));
     }
 
@@ -440,9 +443,10 @@ public class MaintenanceCommandService {
                             properties.completeTimeout());
                     return;
                 }
-                // Issue #174: a later step is (re-)sent until the machine reports it; the firmware answers a repeated step id with its result.
+                // The current step is re-sent until the machine reports it COMPLETED; the firmware answers a repeated step id with ACCEPTED
+                // (still running) or its remembered result, and moves nothing.
                 Instant last = lastAttempt.get(commandId);
-                if (nextStepDue(command, now) && (last == null || !last.plus(properties.resendInterval()).isAfter(now))) publish(command, machine, now);
+                if (currentStepDue(command, now) && (last == null || !last.plus(properties.resendInterval()).isAfter(now))) publish(command, machine, now);
             }
             default -> lastAttempt.remove(commandId);
         }

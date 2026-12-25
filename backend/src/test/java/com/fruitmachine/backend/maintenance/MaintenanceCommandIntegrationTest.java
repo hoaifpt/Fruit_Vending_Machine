@@ -470,6 +470,38 @@ class MaintenanceCommandIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void aLostResultOfTheFirstStepIsAskedForAgain() throws Exception {
+        var rig = rig(0, 0);
+        for (String operation : List.of("OPEN_UPPER", "OPEN_ALL")) {
+            UUID slot = operation.equals("OPEN_UPPER") ? rig.a() : rig.b();
+            transport.sent.clear();
+            var command = created(rig, slot, body(operation, null));
+            String code = command.path("commandCode").asText();
+            assertThat(transport.sent).hasSize(1);
+            String first = transport.sent.getFirst();
+            report(rig, operation, "ACCEPTED", code);
+            // The machine finished, but its COMPLETED never arrived: the same step id is sent again after the re-send interval, not before.
+            clock.advance(Duration.ofSeconds(4));
+            service.expireOrResend(id(command));
+            assertThat(transport.sent).hasSize(1);
+            clock.advance(Duration.ofSeconds(2));
+            service.expireOrResend(id(command));
+            service.expireOrResend(id(command));
+            assertThat(transport.sent).containsExactly(first, first);
+            // Still running: ACCEPTED again changes nothing.
+            report(rig, operation, "ACCEPTED", code);
+            assertThat(status(code)).isEqualTo("ACCEPTED");
+            report(rig, operation, "COMPLETED", code);
+            assertThat(status(code)).isEqualTo("COMPLETED");
+            clock.advance(Duration.ofSeconds(6));
+            int sent = transport.sent.size();
+            service.expireOrResend(id(command));
+            assertThat(transport.sent).hasSize(sent);
+            online(rig.machine());
+        }
+    }
+
+    @Test
     void timeoutsFailOrHandOverToStaffAndLateResultsApplyOnce() throws Exception {
         // Never delivered: no ACCEPTED within 30 s.
         var rig = rig(2, 0);
