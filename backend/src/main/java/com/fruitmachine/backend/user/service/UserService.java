@@ -42,6 +42,7 @@ public class UserService {
     private final PasswordEncoder encoder;
     private final UserMapper mapper;
     private final org.springframework.context.ApplicationEventPublisher events;
+    private final com.fruitmachine.backend.audit.service.AuditWriter auditWriter;
 
     @Transactional(readOnly = true)
     @PreAuthorize(Permissions.HAS_USER_READ)
@@ -119,6 +120,9 @@ public class UserService {
         membership.setRole(staff);
         memberships.saveAndFlush(membership);
         user.getRoleMemberships().add(membership);
+        auditWriter.write(com.fruitmachine.backend.audit.service.AuditActions.USER_CREATED, com.fruitmachine.backend.audit.service.AuditActions.USER, user.getId(), null,
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode().put("fullName", com.fruitmachine.backend.audit.service.AuditWriter.text(user.getFullName()))
+                        .put("role", RoleName.STAFF.name()).put("status", user.getStatus().name()));
         changed(user.getId());
         return mapper.toResponse(user);
     }
@@ -127,9 +131,12 @@ public class UserService {
     @PreAuthorize(Permissions.HAS_USER_WRITE)
     public UserResponse updateUser(UUID id, UpdateUserRequest request) {
         User user = users.findForUpdateById(id).orElseThrow(() -> notFound());
-        user.setFullName(request.fullName().strip());
-        user.setPhone(phone(request.phone()));
+        String fullName = request.fullName().strip(), phone = phone(request.phone());
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("fullName", user.getFullName(), fullName).hidden("phone", user.getPhone(), phone);
+        user.setFullName(fullName);
+        user.setPhone(phone);
         users.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.USER_UPDATED, com.fruitmachine.backend.audit.service.AuditActions.USER, id, null);
         changed(id);
         return mapper.toResponse(user);
     }
@@ -155,8 +162,10 @@ public class UserService {
                 throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.LAST_ADMIN, java.util.Map.of(), "The last active administrator cannot be disabled or locked");
             }
         }
+        var changes = new com.fruitmachine.backend.audit.service.AuditChanges().field("status", user.getStatus(), request.status());
         user.setStatus(request.status());
         users.flush();
+        changes.write(auditWriter, com.fruitmachine.backend.audit.service.AuditActions.USER_STATUS_CHANGED, com.fruitmachine.backend.audit.service.AuditActions.USER, id, null);
         changed(id);
         if (request.status() != UserStatus.ACTIVE) events.publishEvent(new UserSessionsEndedEvent(id));
         return mapper.toResponse(user);

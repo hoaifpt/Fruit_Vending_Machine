@@ -314,7 +314,7 @@ class MachineEventLoggingIntegrationTest extends AbstractWebhookIntegrationTest 
         assertThat(role.path("newValue").path("permissions")).hasSize(staffCodes.size());
         assertThat(role.path("oldValue").path("permissions")).hasSize(staffCodes.size());
 
-        var bySystem = fixtures.api("GET", "/api/v1/audit-logs?entityType=Machine&entityId=" + machine, null, admin.token(), 200);
+        var bySystem = fixtures.api("GET", "/api/v1/audit-logs?entityType=Machine&action=MACHINE_MAINTENANCE_AUTO&entityId=" + machine, null, admin.token(), 200);
         assertThat(bySystem.path("totalElements").asLong()).isEqualTo(1);
         var auto = bySystem.path("content").get(0);
         assertThat(auto.path("action").asText()).isEqualTo("MACHINE_MAINTENANCE_AUTO");

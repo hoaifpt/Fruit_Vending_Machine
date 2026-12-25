@@ -258,6 +258,21 @@ class SlotThresholdIntegrationTest extends AbstractOrderIntegrationTest {
     }
 
     @Test
+    void aBowlHeldForAnOpenOrderDoesNotMakeTheColumnLow() throws Exception {
+        UUID machine = fixtures.machine(admin.token()), slot = createSlot(machine, "A", 6), product = createProduct("Dưa hấu", "35000");
+        setSlot(machine, slot, 6, 2, 6, 200);
+        load(batch(product, 4, 3), slot, 4);
+        jdbc.update("UPDATE inventory_items SET status = 'RESERVED', reserved_at = now() WHERE id = (SELECT id FROM inventory_items WHERE slot_id = ? ORDER BY loaded_at, id LIMIT 1)", slot);
+        check(machine);
+        assertThat(stockMap(machine, slot).path("belowThreshold").asBoolean()).as("4 bowls, one held, threshold 2").isFalse();
+        assertThat(lowStock(slot)).as("the alert follows the same rule").isNull();
+        jdbc.update("UPDATE inventory_items SET status = 'REMOVED', removed_at = now() WHERE id IN (SELECT id FROM inventory_items WHERE slot_id = ? AND status = 'AVAILABLE' LIMIT 2)", slot);
+        check(machine);
+        assertThat(stockMap(machine, slot).path("belowThreshold").asBoolean()).as("2 bowls, one held").isTrue();
+        assertThat(lowStock(slot)).isNotNull();
+    }
+
+    @Test
     void aBadBowlMeansEmptyingFirstAndAnEmptyColumnKeepsItsLastProduct() throws Exception {
         UUID machine = fixtures.machine(admin.token()), bad = createSlot(machine, "A", 10), empty = createSlot(machine, "B", 6), product = createProduct("Ổi", "35000");
         setSlot(machine, bad, 10, null, 8, 200);

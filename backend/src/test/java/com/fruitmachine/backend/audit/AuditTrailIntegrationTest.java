@@ -122,6 +122,72 @@ class AuditTrailIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void machinesAndTheirColumnsWriteWhoChangedWhat() throws Exception {
+        var body = Map.<String, Object>of("name", "Máy audit", "location", "Sảnh A", "minTemperature", 2, "maxTemperature", 8, "slotCount", 2, "slotCapacity", 6);
+        UUID machine = TestDataFactory.id(fixtures.api("POST", "/api/v1/machines", body, admin.token(), 201));
+        String path = "/api/v1/machines/" + machine;
+        Row created = last(machine, AuditActions.MACHINE_CREATED);
+        assertThat(created.entityType()).isEqualTo("Machine");
+        assertThat(created.user()).isEqualTo(admin.id());
+        assertThat(created.ip()).isNotBlank();
+        assertThat(created.before()).isNull();
+        assertThat(created.after().path("name").asText()).isEqualTo("Máy audit");
+        assertThat(created.after().path("status").asText()).isEqualTo("INACTIVE");
+        assertThat(created.after().path("columns").asInt()).isEqualTo(2);
+
+        var edit = Map.<String, Object>of("name", "Máy audit", "location", "Sảnh B", "minTemperature", 2, "maxTemperature", 9);
+        fixtures.api("PUT", path, edit, admin.token(), 200);
+        Row updated = last(machine, AuditActions.MACHINE_UPDATED);
+        assertThat(updated.before().toString()).isEqualTo(json.readTree("{\"location\":\"Sảnh A\",\"temperatureMax\":\"8\"}").toString());
+        assertThat(updated.after().path("location").asText()).isEqualTo("Sảnh B");
+        assertThat(updated.after().path("temperatureMax").asText()).isEqualTo("9");
+        fixtures.api("PUT", path, edit, admin.token(), 200);
+        last(machine, AuditActions.MACHINE_UPDATED);
+
+        fixtures.api("PATCH", path + "/status", Map.of("status", "ACTIVE"), admin.token(), 200);
+        fixtures.api("PATCH", path + "/status", Map.of("status", "ACTIVE"), admin.token(), 200);
+        Row status = last(machine, AuditActions.MACHINE_STATUS_CHANGED);
+        assertThat(status.before().path("status").asText()).isEqualTo("INACTIVE");
+        assertThat(status.after().path("status").asText()).isEqualTo("ACTIVE");
+
+        UUID slot = TestDataFactory.id(fixtures.api("POST", path + "/slots", Map.of("capacity", 5), admin.token(), 201));
+        assertThat(last(machine, AuditActions.MACHINE_SLOT_CREATED).after().path("slotCode").asText()).isEqualTo("C");
+        fixtures.api("PUT", path + "/slots/" + slot, Map.of("capacity", 7), admin.token(), 200);
+        Row column = last(machine, AuditActions.MACHINE_SLOT_UPDATED);
+        assertThat(column.before().path("capacity").asText()).isEqualTo("5");
+        assertThat(column.after().path("capacity").asText()).isEqualTo("7");
+        assertThat(column.after().path("slotCode").asText()).isEqualTo("C");
+        fixtures.api("PATCH", path + "/slots/" + slot + "/status", Map.of("status", "ERROR"), admin.token(), 200);
+        assertThat(last(machine, AuditActions.MACHINE_SLOT_STATUS_CHANGED).after().path("status").asText()).isEqualTo("ERROR");
+
+        long before = total();
+        fixtures.response("PATCH", path + "/status", Map.of("status", "INACTIVE"), staff.token(), 403);
+        fixtures.response("PATCH", path + "/slots/" + slot + "/status", Map.of("status", "ACTIVE"), admin.token(), 409);
+        assertThat(total()).as("a refused request writes nothing").isEqualTo(before);
+    }
+
+    @Test
+    void accountsWriteWhoChangedWhatWithoutContactData() throws Exception {
+        String email = "audit-" + UUID.randomUUID() + "@example.com";
+        UUID user = TestDataFactory.id(fixtures.api("POST", "/api/v1/users", Map.of("email", email, "password", "Audit-passphrase-1", "fullName", "An", "phone", "0901234567"),
+                admin.token(), 201));
+        Row created = last(user, AuditActions.USER_CREATED);
+        assertThat(created.entityType()).isEqualTo("User");
+        assertThat(created.user()).isEqualTo(admin.id());
+        assertThat(created.after().path("role").asText()).isEqualTo("STAFF");
+        fixtures.api("PUT", "/api/v1/users/" + user, Map.of("fullName", "Bình", "phone", "0907654321"), admin.token(), 200);
+        Row updated = last(user, AuditActions.USER_UPDATED);
+        assertThat(updated.before().path("fullName").asText()).isEqualTo("An");
+        assertThat(updated.after().path("fullName").asText()).isEqualTo("Bình");
+        assertThat(updated.after().path("phoneChanged").asBoolean()).isTrue();
+        fixtures.api("PATCH", "/api/v1/users/" + user + "/status", Map.of("status", "LOCKED"), admin.token(), 200);
+        Row status = last(user, AuditActions.USER_STATUS_CHANGED);
+        assertThat(status.before().path("status").asText()).isEqualTo("ACTIVE");
+        assertThat(status.after().path("status").asText()).isEqualTo("LOCKED");
+        for (Row row : rows(user)) assertThat(String.valueOf(row.before()) + row.after()).doesNotContain(email, "0901234567", "0907654321", "passphrase");
+    }
+
+    @Test
     void theWorkOrderLifeCycleAndItsTasksAreAudited() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 6);

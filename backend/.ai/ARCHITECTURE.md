@@ -339,6 +339,7 @@ Inventory transactions and audit logs provide traceability.
 Issue #137: `audit.service.AuditWriter` is the one writer of audit_logs (caller's transaction; actor = authenticated user or null for the
 system; request address when there is one; `writeSystem` / `writeAs` for exact control). `AuditActions` lists every action and entity
 type, documented in api.yaml as AuditAction / AuditEntityType (AuditActionCode / AuditEntityType enums, kept in step by a test).
+`AuditChanges` collects the changed fields of an edit (machines, columns, accounts); nothing changed = no row; `hidden` records only that a field changed.
 MediaAudit and ReportAudit delegate to it. The stored client address (audit rows, refresh tokens) is resolved by `ClientIpResolver`: behind Caddy,
 X-Forwarded-For is honoured only from trusted proxies (`REPORT_TRUSTED_PROXIES`), otherwise the remote address. Work order and task rows come from `WorkOrderService.record` (one audit row per audited
 history event: created, updated, assigned, unassigned, accepted, declined, checked in / out, cancelled, alert linked / unlinked, task

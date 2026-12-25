@@ -3,7 +3,7 @@ package com.fruitmachine.backend.audit.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 /** Issue #137: documentation of {@code AuditAction} in api.yaml; the values are AuditActions.ALL. AuditActionCodesTest keeps both in step. */
-@Schema(name = "AuditAction", enumAsRef = true, description = "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines, their broker accounts (MACHINE_MQTT_*) and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).")
+@Schema(name = "AuditAction", enumAsRef = true, description = "Issue #137: every action written to the audit log (the action column stays free text: rows from before a code was listed keep theirs). PRODUCT_*: catalog; BATCH_*: product batches; MACHINE_*, KIOSK_*: machines, their columns (MACHINE_SLOT_*, entity Machine, newValue.slotCode), their broker accounts (MACHINE_MQTT_*) and kiosk pairing; INVENTORY_SETTINGS_UPDATED, PRICING_NEAR_EXPIRY_UPDATED: settings; MAINTENANCE_COMMAND_RECONCILED, MAINTENANCE_PLAN_*: machine work; WORK_ORDER_*: work order life cycle, alert links and column tasks; RESTOCK_LINE_*: restock planning; ALERT_*: manual alert handling; DISPENSE_*, PAYMENT_*: sales anomalies and refunds; CUSTOMER_REPORT_*: customer reports; REPORT_EXPORTED: sales report exports; PASSWORD_CHANGED: a user changed their own password (issue #141); PASSWORD_RESET: a password set through a reset link (issue #143); LOGIN, LOGIN_FAILED (an existing account only), LOGOUT, SESSION_REVOKED: sessions (issue #155); USER_CREATED, USER_UPDATED, USER_STATUS_CHANGED: accounts (no email, phone or password in the values); USER_PASSWORD_RESET: an administrator reset a user's password (issue #160); ROLE_PERMISSIONS_CHANGED: legacy (before issue #104).")
 public enum AuditActionCode {
     PRODUCT_CREATED,
     PRODUCT_UPDATED,
@@ -13,6 +13,12 @@ public enum AuditActionCode {
     BATCH_CREATED,
     BATCH_SALE_BLOCKED,
     BATCH_SALE_UNBLOCKED,
+    MACHINE_CREATED,
+    MACHINE_UPDATED,
+    MACHINE_STATUS_CHANGED,
+    MACHINE_SLOT_CREATED,
+    MACHINE_SLOT_UPDATED,
+    MACHINE_SLOT_STATUS_CHANGED,
     MACHINE_MAINTENANCE_AUTO,
     MACHINE_ACTIVATED_AUTO,
     MACHINE_COLUMNS_DEACTIVATED_AUTO,
@@ -76,6 +82,9 @@ public enum AuditActionCode {
     LOGIN_FAILED,
     LOGOUT,
     SESSION_REVOKED,
+    USER_CREATED,
+    USER_UPDATED,
+    USER_STATUS_CHANGED,
     USER_PASSWORD_RESET,
     ROLE_PERMISSIONS_CHANGED
 }
