@@ -726,6 +726,8 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - Check-in stops an ACTIVE machine (`MachineService.enterMaintenanceBySystem`) for every type. `WorkOrderService.finish` is the one place with
   the effects of finished work: alerts resolved, typed summaries, the machine back to ACTIVE (`activateBySystem`) unless another work order of
   it is IN_PROGRESS or a column / refill gate is open, then `WorkOrderCompletedEvent`.
+- Check-in stops an ACTIVE machine for every type (2026-12-25): the `stopMachine` choice of issue #124 and STOP_MACHINE_REQUIRED are gone.
+  The CHECKED_IN event keeps `machineStopped` and `machineStatus`; older rows still carry `stopMachine`.
 - Issue #132: only the assignee executes a work order (`WorkOrderAccess.requireAssignee`): accept, decline, check-in / out, photos, checklist ticks,
   task done / skip / reopen / inspection / result, restock loads, column commands, reconcile while IN_PROGRESS, removal by hand. A caller with
   WORK_ORDER_READ_ALL who is not the assignee gets 403 NOT_ASSIGNEE (`ForbiddenException`), anyone else 404. A manager takes the work first
@@ -764,14 +766,14 @@ ACTIVE only), target, optional dedupe key and the actor, who is never told of th
 - BATCH_SPOILAGE_SUSPECTED: at least 2 orders with SPOILED_FRUIT reports (not rejected) about a batch within 24 hours, once per batch and 24
   hours, written in the submission's transaction under an advisory lock. Nothing is blocked automatically.
 
-## 29. Handing a jammed bowl over — Issue #116
+## 29. A jammed bowl is never handed over — Issues #116, #208
 
-- `ManualDeliveryService` is the only place that delivers an order by hand. Its two callers take the bowl out: `MaintenanceEffectApplier.removeHead`
-  (CLOSE_LOWER COMPLETED or reconciled DONE, #118) and `InventoryService.removeInventoryItem`.
-- Lock order: Order first (as refunds and dispense results), then Slot, InventoryItem. A refund and a hand-over of one order therefore exclude each other.
-- Checked at the request and again at the effect. Refused at the effect (e.g. refunded meanwhile): the command becomes NEEDS_RECONCILIATION with
-  HAND_OVER_NOT_ALLOWED; Staff reconciles NOT_DONE and removes the bowl without an order.
-- `OrderHandedOverEvent` closes the open customer reports in the same transaction. A late DISPENSE_COMPLETED is ignored and audited as before.
+- Issue #208 removed the hand-over of issue #116: no API call completes a failed order by hand. A jammed bowl is discarded (REMOVED) or put back
+  for sale (AVAILABLE, RETURN JAM_CLEARED); in both cases the order stays DISPENSE_FAILED and waits for its refund.
+- Old data stays readable: `orders.delivered_manually*` (also for the Staff who did it), `maintenance_commands.handed_to_order_id`, SALE rows with reason
+  HANDED_OVER in the work log, ReportResolution.DELIVERED_MANUALLY. Nothing writes them any more.
+- A command stored with `handed_to_order_id` is an ordinary removal of its `removed_count` 1; a retry of its Idempotency-Key is 409.
+- `InventorySettingsService.update` announces INVENTORY without id and machine: every stock screen follows the default low-stock threshold.
 
 ## Six column controls (issue #118)
 

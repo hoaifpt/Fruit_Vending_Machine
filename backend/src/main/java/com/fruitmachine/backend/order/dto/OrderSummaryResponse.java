@@ -11,7 +11,7 @@ public record OrderSummaryResponse(UUID id, String orderCode, UUID machineId, St
         @Schema(description = "Total number of bowls ordered (sum of line quantities).") long totalQuantity,
         @Schema(description = "subtotal - totalAmount; 0 without a discount.") BigDecimal discountAmount,
         BigDecimal totalAmount, Instant createdAt, Instant expiresAt, Instant cancelledAt,
-        @Schema(description = "Issue #116: Staff handed the jammed bowl to the customer (shown as \"Đã giao tay\").") boolean deliveredManually,
-        @Schema(nullable = true) Instant deliveredManuallyAt,
-        @Schema(nullable = true, description = "Who handed it over.") OrderActorResponse deliveredManuallyBy) {
+        @Schema(description = "History, no longer written (issue #208): Staff handed the jammed bowl to the customer (issue #116, shown as \"Đã giao tay\").") boolean deliveredManually,
+        @Schema(nullable = true, description = "History, no longer written (issue #208): when it was handed over.") Instant deliveredManuallyAt,
+        @Schema(nullable = true, description = "History, no longer written (issue #208): who handed it over.") OrderActorResponse deliveredManuallyBy) {
 }

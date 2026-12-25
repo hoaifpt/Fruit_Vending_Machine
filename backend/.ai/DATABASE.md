@@ -648,6 +648,8 @@ the request DTO and OrderService, deliberately without a CHECK quantity = 1.
 
 ## 43. Issue #116 — V40 manual delivery
 
+History since issue #208: the columns, constraints and values stay for old rows; the application no longer writes them.
+
 - `orders.delivered_manually` with `_at`, `_by` (CHECK: set together, only COMPLETED or REFUNDED). `completed_at` is the hand-over, so it is a
   sale of that day in every report.
 - `maintenance_commands.handed_to_order_id` (CHECK: REMOVE_ITEM only): applied when the command takes effect.

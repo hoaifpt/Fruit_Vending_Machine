@@ -52,7 +52,7 @@ public class WorkOrderController {
             + "reassigning it to themself (POST …/assign, IN_PROGRESS kept). Notes, assign, cancel, edit and the checklist before check-in stay management actions. "
             + "409 messages start with a code: INVALID_WORK_ORDER_TRANSITION, STALE_VERSION, MACHINE_INACTIVE, MACHINE_HAS_ACTIVE_ORDERS, "
             + "MACHINE_COMMAND_IN_PROGRESS, ALERT_ALREADY_HANDLED, ALERT_RESOLVED, WORK_ORDER_NOT_IN_PROGRESS, WORK_ORDER_NOT_FINISHED, EVIDENCE_INCOMPLETE, "
-            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, STOP_MACHINE_REQUIRED, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
+            + "EVIDENCE_LIMIT_REACHED, CHECK_PHOTO_KEPT, COLUMN_OPEN, HEAD_NOT_READY, TASKS_INCOMPLETE, RESTOCK_VARIANCE_REASON_REQUIRED.";
 
     private final WorkOrderService service;
     private final CheckInOutService checkInOut;
@@ -227,8 +227,8 @@ public class WorkOrderController {
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
     @Operation(operationId = "checkInWorkOrder", summary = "Check in at the machine",
             description = "WORK_ORDER_EXECUTE, the assignee. Issue #109: ACCEPTED -> IN_PROGRESS. multipart/form-data: `photo` (required, JPEG or PNG by content, at most "
-                    + "10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters), `version` (stale: 409 STALE_VERSION) and, issue #124, `stopMachine` (default true; only an INCIDENT may "
-                    + "keep its machine selling, 409 STOP_MACHINE_REQUIRED when it has column tasks). An ACTIVE machine that is stopped goes to MAINTENANCE: 409 "
+                    + "10 MB; missing: 400 CHECK_IN_PHOTO_REQUIRED), optional `note` (at most 500 characters) and `version` (stale: 409 STALE_VERSION). "
+                    + "An ACTIVE machine goes to MAINTENANCE, whatever the type of the work order: 409 "
                     + "MACHINE_HAS_ACTIVE_ORDERS / MACHINE_COMMAND_IN_PROGRESS while customers are served; an INACTIVE machine is 409 MACHINE_INACTIVE; a RESTOCK without "
                     + "lines is 409 RESTOCK_WITHOUT_LINES. On any error nothing changes.")
     @ApiResponses({
@@ -239,9 +239,8 @@ public class WorkOrderController {
     public ResponseEntity<ApiResponse<WorkOrderResponse>> checkIn(@PathVariable @Parameter(description = "Work order UUID.") UUID id,
             @RequestPart(name = "photo", required = false) @Parameter(description = "The photo taken at the machine (required).") MultipartFile photo,
             @RequestParam(required = false) @Parameter(description = "Optional note, at most 500 characters.") String note,
-            @RequestParam(required = false) @Parameter(description = "Optional: the version last read.") Long version,
-            @RequestParam(required = false) @Parameter(description = "Issue #124, INCIDENT only: false keeps an ACTIVE machine selling. Default true.") Boolean stopMachine) {
-        return ok("Checked in", checkInOut.checkIn(id, photo, note, version, stopMachine));
+            @RequestParam(required = false) @Parameter(description = "Optional: the version last read.") Long version) {
+        return ok("Checked in", checkInOut.checkIn(id, photo, note, version));
     }
 
     @PostMapping(value = "/api/v1/work-orders/{id}/check-out", consumes = org.springframework.http.MediaType.MULTIPART_FORM_DATA_VALUE)

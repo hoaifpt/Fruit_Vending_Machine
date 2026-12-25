@@ -28,7 +28,7 @@ public record MaintenanceCommandResponse(
         @Schema(nullable = true) Instant sentAt,
         @Schema(nullable = true) Instant acceptedAt,
         @Schema(nullable = true) Instant finishedAt,
-        @Schema(nullable = true, description = "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, LOADS_NOT_POSSIBLE (issue #118: the batch or the column changed meanwhile), ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (issue #116: the order was refunded meanwhile) or a contract reason.")
+        @Schema(nullable = true, description = "ACCEPT_TIMEOUT, COMPLETE_TIMEOUT, LOADS_NOT_POSSIBLE (issue #118: the batch or the column changed meanwhile), ACCEPTED_AFTER_TIMEOUT, CONTROLLER_FAULT, ABORTED[_<reason>], HAND_OVER_NOT_ALLOWED (history: a hand-over whose order was refunded meanwhile) or a contract reason.")
         String failureReason,
         @Schema(nullable = true, description = "Issue #118: bowls taken out, as entered when the gate was closed; limited to the stock of the column when it took effect.") Integer removedCount,
         @Schema(nullable = true) ReconciliationOutcome reconciliationOutcome,
@@ -41,7 +41,7 @@ public record MaintenanceCommandResponse(
                 + "(informational; stacked bowls may count as one).") Integer bowlCount,
         @Schema(requiredMode = Schema.RequiredMode.REQUIRED, description = "Issue #118: the sensor count, or the stock of the column, differs from what the person entered. "
                 + "Not blocking: to be checked on site.") boolean countMismatch,
-        @Schema(nullable = true, format = "uuid", description = "The jammed bowl was given to the customer of this order (issue #116).") UUID handedToOrderId,
+        @Schema(nullable = true, format = "uuid", description = "History, no longer written (issue #208): the jammed bowl was to be given to the customer of this order (issue #116).") UUID handedToOrderId,
         @Schema(description = "CLOSE_UPPER: what was loaded, in loading order; empty otherwise.") List<MaintenanceLoad> loads) {
 
     public record MaintenanceLoad(UUID lineId, UUID batchId, String batchCode, int quantity) { }

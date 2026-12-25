@@ -48,7 +48,6 @@ public class InventoryService {
     private final com.fruitmachine.backend.workorder.service.ColumnOperationGuard columnGuard;
     private final com.fruitmachine.backend.workorder.task.service.TaskScope taskScope;
     private final com.fruitmachine.backend.workorder.task.service.TaskProgress taskProgress;
-    private final com.fruitmachine.backend.order.service.ManualDeliveryService handOver;
     private final com.fruitmachine.backend.order.repository.OrderItemAllocationRepository allocations;
     private final PricingService pricing;
     private final PricingSettingsService pricingSettings;
@@ -89,8 +88,6 @@ public class InventoryService {
     @PreAuthorize(Permissions.HAS_INVENTORY_REMOVE_EXECUTE)
     public InventoryItemResponse removeInventoryItem(UUID id, @Valid RemoveInventoryRequest request) {
         UUID slotId = items.findSlotIdById(id);
-        // Issue #116: the order before the slot, as refunds and the dispense results take it first.
-        var order = request.handedToCustomer() == null ? null : handOver.lock(request.handedToCustomer().orderId());
         // Removal only takes Slot -> Item locks; it cannot form a cycle with loading.
         if (slotId != null) slots.findForUpdateById(slotId).orElseThrow(() -> missing("Machine slot"));
         var item = items.findForUpdateById(id).orElseThrow(() -> missing("Inventory item"));
@@ -114,8 +111,6 @@ public class InventoryService {
             reason = request.reason();
         } else {
             var used = taskScope.forManualRemoval(workOrder, slot, item, request.taskId(), clock.instant());
-            if (request.handedToCustomer() != null && used.getType() != com.fruitmachine.backend.workorder.task.enums.WorkOrderTaskType.REMOVE_JAMMED)
-                throw com.fruitmachine.backend.order.service.ManualDeliveryService.notAllowed("a bowl is handed over for a REMOVE_JAMMED task, not " + used.getType());
             var why = request.reason() == null ? com.fruitmachine.backend.workorder.task.service.TaskScope.defaultReason(workOrder, used) : maintenanceReason(request.reason());
             com.fruitmachine.backend.workorder.task.service.TaskScope.requireNote(why, request.note());
             task = used.getId();
@@ -123,24 +118,17 @@ public class InventoryService {
             reason = why.name() + (request.note() == null ? "" : ": " + request.note());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (order != null) {
-            if (!item.getBatch().getExpiresAt().isAfter(now)) throw com.fruitmachine.backend.order.service.ManualDeliveryService.notAllowed("the bowl has expired");
-            handOver.requireAllowed(order, item);
-            handOver.deliver(order.get(), item, machineId, reference, actor, now);
-        } else {
-            item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
-            append(item, machineId, slotId, InventoryTransactionType.REMOVE,
-                    reference, actor, reason.length() > 500 ? reason.substring(0, 500) : reason, before, InventoryStatus.REMOVED);
-            allocations.removeLiveOf(id, now);
-        }
+        item.setStatus(InventoryStatus.REMOVED); item.setRemovedAt(now);
+        append(item, machineId, slotId, InventoryTransactionType.REMOVE,
+                reference, actor, reason.length() > 500 ? reason.substring(0, 500) : reason, before, InventoryStatus.REMOVED);
+        allocations.removeLiveOf(id, now);
         items.flush(); history.flush();
         // Issue #118: an empty column has nothing to move into the selling position.
         if (slot != null && items.countBySlotIdAndStatusIn(slotId, InventoryLoader.PHYSICAL) == 0 && !slot.isHeadReady()) {
             slot.setHeadReady(true);
             events.publishEvent(DataChangedEvent.of(RealtimeTopic.MACHINE, machineId, machineId));
         }
-        // Issue #185: a hand-over announces its bowl itself.
-        if (order == null) events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slotId, machineId));
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slotId, machineId));
         if (task != null) taskProgress.removed(task, 1);
         taskProgress.slotChanged(slotId, now);
         return mapper.item(item, now, discountWindow(now));

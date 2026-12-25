@@ -438,39 +438,35 @@ class WorkOrderCheckInOutIntegrationTest extends AbstractOrderIntegrationTest {
                 .isEqualTo("OPEN");
     }
 
+    /** The check-in has no choice any more: every type stops an ACTIVE machine until its check-out, whatever an older client still sends. */
     @Test
-    void anIncidentMayLeaveTheMachineSellingUnlessItHasColumnTasks() throws Exception {
+    void everyCheckInStopsAnActiveMachineAndTheCheckOutGivesItBack() throws Exception {
         UUID machine = fixtures.machine(admin.token());
         UUID slot = createSlot(machine, "A", 6);
         jdbc.update("UPDATE machines SET status = 'ACTIVE' WHERE id = ?", machine);
         var incident = create("INCIDENT", machine, staff.id());
-        fixtures.accept(id(incident), staff.token());
-        var checkedIn = fixtures.check(id(incident), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false), staff.token(), 200).path("data");
-        assertThat(checkedIn.path("status").asText()).isEqualTo("IN_PROGRESS");
-        assertThat(checkedIn.path("machineStatus").asText()).isEqualTo("ACTIVE");
-        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
-        // Column commands need the machine stopped, as before.
-        var command = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/machines/" + machine + "/slots/" + slot + "/maintenance-commands")
-                .header("Authorization", "Bearer " + staff.token()).header("Idempotency-Key", "incident-124").contentType("application/json")
-                .content(json.writeValueAsString(Map.of("operation", "OPEN_UPPER", "workOrderId", id(incident))))).andReturn().getResponse();
-        assertThat(command.getStatus()).isEqualTo(409);
-        assertThat(code(json.readTree(command.getContentAsString()))).isEqualTo("MACHINE_NOT_IN_MAINTENANCE");
-        var done = checkOutForm(incident, 1, Map.of("note", "Màn hình chạy lại"), staff.token(), 200).path("data");
-        assertThat(done.path("machineStatus").asText()).isEqualTo("ACTIVE");
-
-        // With a column task the machine must stop.
         var withTask = fixtures.api("POST", BASE, Map.of("type", "INCIDENT", "machineId", machine, "title", "Kẹt", "assigneeId", staff.id(),
                 "tasks", List.of(Map.of("slotId", slot, "type", "REMOVE_JAMMED"))), admin.token(), 201);
-        fixtures.accept(id(withTask), staff.token());
-        assertThat(code(fixtures.check(id(withTask), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false), staff.token(), 409)))
-                .isEqualTo("STOP_MACHINE_REQUIRED");
-        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
-        // RESTOCK / MAINTENANCE ignore the value: the machine stops.
         var maintenance = create("MAINTENANCE", machine, staff.id());
-        fixtures.accept(id(maintenance), staff.token());
-        fixtures.check(id(maintenance), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false, "version", reload(maintenance).path("version").asLong()), staff.token(), 200);
-        assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
-        assertThat(code(fixtures.check(id(withTask), "check-in", TestDataFactory.photo(), Map.of("version", 0), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        for (var order : List.of(incident, withTask, maintenance)) {
+            assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
+            fixtures.accept(id(order), staff.token());
+            var checkedIn = fixtures.check(id(order), "check-in", TestDataFactory.photo(), Map.of("stopMachine", false, "version", reload(order).path("version").asLong()),
+                    staff.token(), 200).path("data");
+            assertThat(checkedIn.path("status").asText()).isEqualTo("IN_PROGRESS");
+            assertThat(checkedIn.path("machineStatus").asText()).isEqualTo("MAINTENANCE");
+            assertThat(machineStatus(machine)).isEqualTo("MAINTENANCE");
+            var event = jdbc.queryForMap("SELECT details ->> 'machineStopped' AS stopped, details ->> 'stopMachine' AS choice FROM work_order_events"
+                    + " WHERE work_order_id = ? AND type = 'CHECKED_IN'", uuid(order));
+            assertThat(event).containsEntry("stopped", "true").containsEntry("choice", null);
+            for (var task : fixtures.api("GET", BASE + "/" + id(order) + "/tasks", null, staff.token(), 200))
+                fixtures.api("POST", BASE + "/" + id(order) + "/tasks/" + task.path("id").asText() + "/skip", Map.of("reason", "Không kẹt"), staff.token(), 200);
+            assertThat(checkOutForm(order, 1, Map.of("note", "Xong"), staff.token(), 200).at("/data/machineStatus").asText()).isEqualTo("ACTIVE");
+        }
+        var stale = create("INCIDENT", machine, staff.id());
+        fixtures.accept(id(stale), staff.token());
+        assertThat(code(fixtures.check(id(stale), "check-in", TestDataFactory.photo(), Map.of("version", 0), staff.token(), 409))).isEqualTo("STALE_VERSION");
+        assertThat(machineStatus(machine)).isEqualTo("ACTIVE");
     }
 
     @Test

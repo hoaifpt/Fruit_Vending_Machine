@@ -1,3 +1,13 @@
+# Chat handoff - issue #208 no hand-over of a jammed bowl, check-in always stops the machine, 2026-12-25
+
+Branch feature/208-remove-hand-over from origin/dev 29318db, worked in place. Git delivery: see git log; no PR opened.
+Delivered and decisions: see CURRENT_TASK.md. **Run its SQL check before the deploy.** Verification: `mvn clean verify` (3 forks, in a copy): 1506
+tests, 2 failures, neither related: MachineEventLoggingIntegrationTest.auditLogShows... (order of audit rows by time; alone it passed twice) and
+AzuriteMediaStorageTest.privateBlobsNeedASignedUrlThatExpires (Docker clock of this PC steps back; alone it passed once and failed once).
+Frontend: the page no longer offers the hand-over; leftover code and schema.d.ts to clean up. Not verified: staging.
+
+---
+
 # Chat handoff - audit rows for machines and accounts, low stock with a held bowl, 2026-12-25
 
 Branch fix/audit-and-low-stock from origin/dev 2dda676, worked in place. Git delivery: see git log; no PR opened.

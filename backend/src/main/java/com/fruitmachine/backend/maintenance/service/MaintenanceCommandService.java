@@ -5,14 +5,12 @@ import com.fruitmachine.backend.machine.service.Gates;
 import com.fruitmachine.backend.maintenance.dto.MaintenanceLoadInput;
 import com.fruitmachine.backend.maintenance.entity.MaintenanceCommandLoad;
 import com.fruitmachine.backend.maintenance.repository.MaintenanceCommandLoadRepository;
-import com.fruitmachine.backend.order.repository.OrderRepository;
 import com.fruitmachine.backend.realtime.event.DataChangedEvent;
 import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.restock.service.RestockLoads;
 import com.fruitmachine.backend.workorder.task.entity.WorkOrderTask;
 import com.fruitmachine.backend.workorder.task.service.TaskScope;
 import org.springframework.security.access.AccessDeniedException;
-import com.fruitmachine.backend.order.service.ManualDeliveryService;
 import com.fruitmachine.backend.alert.enums.AlertSeverity;
 import com.fruitmachine.backend.notification.service.NotificationPublisher;
 import com.fruitmachine.backend.notification.service.NotificationRequest;
@@ -30,7 +28,6 @@ import com.fruitmachine.backend.config.properties.MaintenanceCommandProperties;
 import com.fruitmachine.backend.dispense.enums.DispenseStatus;
 import com.fruitmachine.backend.dispense.repository.DispenseCommandRepository;
 import com.fruitmachine.backend.dispense.service.MachineCommandGateway;
-import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.enums.InventoryStatus;
 import com.fruitmachine.backend.inventory.repository.InventoryItemRepository;
 import com.fruitmachine.backend.machine.entity.Machine;
@@ -160,8 +157,6 @@ public class MaintenanceCommandService {
     private final TaskScope taskScope;
     private final com.fruitmachine.backend.machine.service.MachineEventRecorder machineEvents;
     private final NotificationPublisher publisher;
-    private final ManualDeliveryService handOver;
-    private final OrderRepository orders;
     private final RestockLoads restockLoads;
     private final MaintenanceCommandLoadRepository commandLoads;
     private final com.fruitmachine.backend.common.time.BusinessCalendar calendar;
@@ -186,8 +181,7 @@ public class MaintenanceCommandService {
             removedCount = request.removed().count();
             reason = request.removed().reason();
         }
-        Wanted wanted = new Wanted(request.operation(), reason, request.note(), request.workOrderId(), request.taskId(),
-                request.handedToCustomer() == null ? null : request.handedToCustomer().orderId(), removedCount, request.loads() == null ? List.of() : request.loads());
+        Wanted wanted = new Wanted(request.operation(), reason, request.note(), request.workOrderId(), request.taskId(), removedCount, request.loads() == null ? List.of() : request.loads());
         wanted.validate();
         return createCommand(machineId, slotId, idempotencyKey, wanted);
     }
@@ -196,33 +190,30 @@ public class MaintenanceCommandService {
     @PreAuthorize(Permissions.HAS_MACHINE_RESET)
     public Created reset(UUID machineId, String idempotencyKey, @Valid ResetMachineRequest request) {
         return createCommand(machineId, null, idempotencyKey,
-                new Wanted(MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null, null, List.of()));
+                new Wanted(MaintenanceOperation.RESET, null, request == null ? null : request.note(), null, null, null, List.of()));
     }
 
     /** What the caller asked for; the body rules that need no data. */
-    private record Wanted(MaintenanceOperation operation, MaintenanceReason reason, String note, UUID workOrderId, UUID taskId, UUID handedToOrderId,
+    private record Wanted(MaintenanceOperation operation, MaintenanceReason reason, String note, UUID workOrderId, UUID taskId,
             Integer removedCount, List<MaintenanceLoadInput> loads) {
         void validate() {
             boolean closesLower = operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL;
-            if (handedToOrderId != null && operation != MaintenanceOperation.CLOSE_LOWER) throw new BadRequestException("handedToCustomer is only used with CLOSE_LOWER");
             if (!loads.isEmpty() && operation != MaintenanceOperation.CLOSE_UPPER) throw new BadRequestException("loads is only used with CLOSE_UPPER");
             if (removedCount != null && !closesLower) throw new BadRequestException("removedCount is only used with CLOSE_LOWER and CLOSE_ALL");
-            if (removedCount != null && handedToOrderId != null) throw new BadRequestException("send removedCount or handedToCustomer, not both");
             if (operation == MaintenanceOperation.CLOSE_LOWER && removedCount != null && removedCount > 1)
                 throw new BadRequestException("removedCount must be 0 or 1 with CLOSE_LOWER; use OPEN_ALL and CLOSE_ALL for more bowls");
             if (reason != null && (removedCount == null || removedCount == 0)) throw new BadRequestException("reason is only used when bowls are removed");
             TaskScope.requireNote(reason, note);
         }
 
-        /** The retry of a command; what the backend chose itself (reason, task, batch) may be left out. */
+        /** The retry of a command; what the backend chose itself (reason, task, batch) may be left out. A stored hand-over (before issue #208) never matches. */
         boolean matches(MaintenanceCommand command) {
             return command.getOperation() == operation && (reason == null || reason == command.getReason()) && Objects.equals(note, command.getNote())
                     && Objects.equals(workOrderId, command.getWorkOrderId()) && (taskId == null || taskId.equals(command.getTaskId()))
-                    && Objects.equals(handedToOrderId, command.getHandedToOrderId()) && sameCount(command) && sameLoads(command.getLoads());
+                    && command.getHandedToOrderId() == null && sameCount(command) && sameLoads(command.getLoads());
         }
 
         private boolean sameCount(MaintenanceCommand command) {
-            if (handedToOrderId != null) return true;
             Integer stored = command.getRemovedCount();
             // Limited to the stock when it took effect.
             return Objects.equals(removedCount, stored) || (command.isCountMismatch() && removedCount != null && stored != null && removedCount > stored);
@@ -293,10 +284,7 @@ public class MaintenanceCommandService {
             if (!legacy && (wanted.removedCount() != null || !wanted.loads().isEmpty()) && !jamClose && taskScope.awaitsResult(workOrder, slot))
                 throw conflict(TaskScope.USE_TASK_RESULT, "column " + slot.getSlotCode() + " has a task finished through its result: close the gate without counts "
                         + "and enter the bowls with POST /work-orders/" + workOrder.getId() + "/tasks/{taskId}/result");
-            if (wanted.handedToOrderId() != null) {
-                requireHandOver(wanted.handedToOrderId(), slot.getId());
-                reason = MaintenanceReason.DISPENSE_FAILED;
-            } else if (wanted.removedCount() != null && wanted.removedCount() > 0) {
+            if (wanted.removedCount() != null && wanted.removedCount() > 0) {
                 long stock = items.countBySlotIdAndStatusIn(slot.getId(), MaintenanceEffectApplier.REMOVABLE);
                 if (wanted.removedCount() > stock)
                     throw new ConflictException(com.fruitmachine.backend.common.error.ErrorCode.REMOVED_COUNT_EXCEEDS_STOCK,
@@ -322,8 +310,7 @@ public class MaintenanceCommandService {
         command.setWorkOrderId(wanted.workOrderId());
         command.setParentCommandId(parent == null ? null : parent.getId());
         command.setTaskId(task);
-        command.setHandedToOrderId(wanted.handedToOrderId());
-        command.setRemovedCount(wanted.handedToOrderId() == null ? wanted.removedCount() : Integer.valueOf(1));
+        command.setRemovedCount(wanted.removedCount());
         commands.saveAndFlush(command);
         loads.forEach(load -> load.setCommandId(command.getId()));
         commandLoads.saveAllAndFlush(loads);
@@ -374,13 +361,6 @@ public class MaintenanceCommandService {
         boolean lowerLeft = last.getOperation().lower() && close.lower() && closed.stream().noneMatch(MaintenanceOperation::lower);
         boolean upperLeft = last.getOperation().upper() && close.upper() && closed.stream().noneMatch(MaintenanceOperation::upper);
         return lowerLeft || upperLeft ? last : null;
-    }
-
-    /** Issue #116: checked again when the bowl is out. */
-    private void requireHandOver(UUID orderId, UUID slotId) {
-        InventoryItem bowl = orders.findById(orderId).flatMap(order -> effects.jammedBowl(slotId, order, false))
-                .orElseThrow(() -> ManualDeliveryService.notAllowed("no jammed bowl of this column was reserved for that paid, DISPENSE_FAILED, not refunded order"));
-        handOver.requireAllowed(orderId, bowl, now());
     }
 
     private static boolean holds(String permission) {
@@ -597,9 +577,8 @@ public class MaintenanceCommandService {
             return Outcome.IGNORED;
         }
         if (effect.result() != MaintenanceEffectApplier.Result.APPLIED) {
-            // Nothing was booked, e.g. the order was refunded or the batch taken off sale while the command ran. What happened is for the Staff to say.
-            boolean handedOver = effect.result() == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED;
-            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, handedOver ? ManualDeliveryService.HAND_OVER_NOT_ALLOWED : LOADS_NOT_POSSIBLE, now);
+            // Nothing was booked, e.g. the batch was taken off sale while the command ran. What happened is for the Staff to say.
+            finish(command, MaintenanceCommandStatus.NEEDS_RECONCILIATION, LOADS_NOT_POSSIBLE, now);
             log.warn("Maintenance command {} completed but could not be booked ({}): needs reconciliation", command.getCommandCode(), effect.why());
             return Outcome.APPLIED;
         }
@@ -688,8 +667,6 @@ public class MaintenanceCommandService {
         String before = command.getStatus().name();
         if (request.outcome() == ReconciliationOutcome.DONE) {
             var effect = effects.apply(command, now);
-            if (effect.result() == MaintenanceEffectApplier.Result.HAND_OVER_REFUSED)
-                throw ManualDeliveryService.notAllowed("the order can no longer be delivered by hand; reconcile NOT_DONE and close the gate again with removedCount");
             if (effect.result() == MaintenanceEffectApplier.Result.SUPERSEDED)
                 throw conflict(EFFECT_NOT_POSSIBLE, "the gate was closed again and that close was booked; reconcile this one NOT_DONE");
             if (effect.result() == MaintenanceEffectApplier.Result.LOADS_REFUSED)

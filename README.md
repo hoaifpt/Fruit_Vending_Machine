@@ -395,14 +395,15 @@ và tính hạn kế tiếp khi hoàn thành. Mọi ngày theo giờ Việt Nam.
 Admin xem danh sách cần hoàn (nhả lỗi, trả trễ, trả trùng) kèm tài khoản người trả từ webhook đã xác thực, tự chuyển khoản rồi ghi nhận
 mã giao dịch; payment (và order khi phù hợp) thành `REFUNDED`, có audit, danh sách và tổng hợp cho báo cáo. Xem [docs/refunds.md](docs/refunds.md).
 
-## Giao tay tô bị kẹt cho khách — Issue #116
+## Tô bị kẹt: bỏ đi hoặc bán tiếp — Issue #208
 
-Máy nhả lỗi nhưng khách còn ở đó: Staff lấy tô kẹt ra (`OPEN_LOWER` rồi `CLOSE_LOWER`, hoặc gỡ bằng tay) kèm `handedToCustomer: {orderId}`. Đơn thành `COMPLETED`
-(đã giao tay), rời danh sách cần hoàn tiền, phản ánh của đơn tự đóng. Không gửi trường này thì tô bị bỏ và đơn chờ hoàn tiền như trước.
+Máy nhả lỗi thì Staff lấy tô kẹt ra bỏ (`CLOSE_LOWER` với `removedCount: 1`, hoặc gỡ bằng tay) hay để lại bán tiếp (`removedCount: 0`). Cả hai cách
+đơn đều giữ `DISPENSE_FAILED` và chờ hoàn tiền. Không giao tay cho khách nữa (issue #116 đã bỏ): gửi `handedToCustomer` bị trả 400. Các lần giao
+tay cũ vẫn đọc được ở đơn hàng, phản ánh và hồ sơ làm việc.
 
 ## Sáu nút điều khiển cột (issue #118)
 
-Mở / đóng cửa dưới, cửa trên, cả hai, và thả một tô; khi đóng cửa thì nhập số tô đã lấy, đã nạp hoặc đã giao. Cần firmware 0.5.0 (trừ cửa trên). Chi tiết:
+Mở / đóng cửa dưới, cửa trên, cả hai, và thả một tô; khi đóng cửa thì nhập số tô đã lấy hoặc đã nạp. Cần firmware 0.5.0 (trừ cửa trên). Chi tiết:
 [docs/machine-maintenance.md](docs/machine-maintenance.md). **Trước khi triển khai V41**: không được còn lệnh bảo trì đang chạy hoặc chờ đối soát, nếu không
 migration dừng và backend không khởi động.
 

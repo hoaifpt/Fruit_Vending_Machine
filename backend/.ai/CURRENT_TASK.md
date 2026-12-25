@@ -1,16 +1,26 @@
-# Audit rows for machines, columns and accounts; low stock while an order holds a bowl
+# No hand-over of a jammed bowl (#208), check-in always stops the machine, default threshold announced
 
-Branch: fix/audit-and-low-stock from origin/dev 2dda676. No GitHub issue (found by the staging test of 2026-12-25: UI-02, UI-03). No migration.
+Branch: feature/208-remove-hand-over from origin/dev 29318db. No migration. Issue #208, plus the removal of `stopMachine` (no issue: asked by
+the user on 2026-12-25 after UI-04 of the staging test).
 
 ## Scope delivered
-- 9 new audit actions: MACHINE_CREATED / _UPDATED / _STATUS_CHANGED, MACHINE_SLOT_CREATED / _UPDATED / _STATUS_CHANGED (entity Machine, new_value.slotCode),
-  USER_CREATED / _UPDATED / _STATUS_CHANGED. Changed fields only (`AuditChanges`); an edit that changes nothing writes no row. No email, phone, password.
-- Stock map `belowThreshold` uses the count of the LOW_STOCK alert (issue #162): a bowl reserved for an open order still counts.
-- api.yaml: AuditAction enum and description, `belowThreshold` description.
+- `handedToCustomer` removed from POST /machines/{m}/slots/{s}/maintenance-commands and POST /inventory/{id}/remove: sent (also null) it is an unknown
+  field, 400, nothing changed. ManualDeliveryService, OrderHandedOverEvent, HAND_OVER_NOT_ALLOWED and the code behind them are gone.
+- A jammed bowl is discarded or put back; the order stays DISPENSE_FAILED and waits for its refund.
+- PUT /inventory-settings: a changed default threshold is announced as INVENTORY without id and machine.
+- POST /work-orders/{id}/check-in: parameter `stopMachine` and STOP_MACHINE_REQUIRED removed. An ACTIVE machine goes to MAINTENANCE for every type,
+  INCIDENT included. CHECKED_IN details and the audit row no longer carry `stopMachine`; `machineStopped` / `machineStatus` stay.
 
-## Not changed
-- Restock suggestions keep the head rule (a reserved head counts as 0 sellable).
-- Frontend: labels of the 9 actions; UI-01, UI-04, UI-05 of the staging test.
+## Decisions
+- Old hand-overs stay readable: deliveredManually*, handedToOrderId, handedToCustomer in the work log, DELIVERED_MANUALLY. api.yaml marks them as history.
+- A command stored with handed_to_order_id is an ordinary removal of its removed_count 1; a retry of its Idempotency-Key is 409.
+- A client that still sends `stopMachine` is not refused: the parameter is ignored.
+
+## Before the deploy
+This must return no row (finish or reconcile the commands first; a leftover would be booked as REMOVED, the order as waiting for a refund):
+
+    SELECT command_code, status FROM maintenance_commands
+    WHERE handed_to_order_id IS NOT NULL AND status IN ('PENDING','SENT','ACCEPTED','NEEDS_RECONCILIATION');
 
 ## Status and verification
 See HANDOFF.md.

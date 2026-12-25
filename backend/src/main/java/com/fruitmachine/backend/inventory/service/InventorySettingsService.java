@@ -8,6 +8,8 @@ import com.fruitmachine.backend.inventory.entity.InventorySettings;
 import com.fruitmachine.backend.inventory.repository.InventorySettingsRepository;
 import com.fruitmachine.backend.media.service.MediaAudit;
 import com.fruitmachine.backend.pricing.dto.PricingActorResponse;
+import com.fruitmachine.backend.realtime.event.DataChangedEvent;
+import com.fruitmachine.backend.realtime.event.RealtimeTopic;
 import com.fruitmachine.backend.security.permission.Permissions;
 import com.fruitmachine.backend.user.repository.UserRepository;
 import jakarta.validation.Valid;
@@ -15,6 +17,7 @@ import java.time.Clock;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,6 +34,7 @@ public class InventorySettingsService {
     private final InventorySettingsRepository settings;
     private final UserRepository users;
     private final MediaAudit audit;
+    private final ApplicationEventPublisher events;
     private final Clock clock;
 
     @Transactional(readOnly = true)
@@ -54,6 +58,8 @@ public class InventorySettingsService {
         settings.flush();
         audit.write(AUDIT_ACTION, AUDIT_ENTITY, row.getId(), JsonNodeFactory.instance.objectNode().put("defaultLowStockThreshold", before),
                 JsonNodeFactory.instance.objectNode().put("defaultLowStockThreshold", after));
+        // Issue #208: every stock screen shows labels that follow the default.
+        events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, null, null));
         return response(row);
     }
 
