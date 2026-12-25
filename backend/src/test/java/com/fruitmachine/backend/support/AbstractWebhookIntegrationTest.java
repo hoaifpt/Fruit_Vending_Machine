@@ -14,6 +14,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 public abstract class AbstractWebhookIntegrationTest extends AbstractPaymentIntegrationTest {
     protected static final String WEBHOOK = "/api/v1/webhooks/payments/testpay";
 
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("dispenseExecutor")
+    private org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor dispenseExecutor;
+
     protected static String sign(String rawBody) {
         return HmacSha256.hex(ControllableGateway.WEBHOOK_SECRET, rawBody);
     }
@@ -26,7 +30,16 @@ public abstract class AbstractWebhookIntegrationTest extends AbstractPaymentInte
     protected MvcResult webhook(String path, String rawBody, String signature) throws Exception {
         var request = post(path).contentType("application/json").content(rawBody);
         if (signature != null) request.header("X-Mock-Signature", signature);
-        return mvc.perform(request).andReturn();
+        var result = mvc.perform(request).andReturn();
+        awaitFirstDelivery();
+        return result;
+    }
+
+    /** The first delivery of a dispense command runs on its own threads after the response: wait until they are idle. */
+    protected void awaitFirstDelivery() {
+        var pool = dispenseExecutor.getThreadPoolExecutor();
+        org.awaitility.Awaitility.await().pollDelay(java.time.Duration.ZERO).pollInterval(java.time.Duration.ofMillis(5)).atMost(java.time.Duration.ofSeconds(20))
+                .until(() -> pool.getQueue().isEmpty() && pool.getActiveCount() == 0 && pool.getCompletedTaskCount() == pool.getTaskCount());
     }
 
     protected int send(String rawBody) throws Exception {

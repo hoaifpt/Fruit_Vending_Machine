@@ -48,6 +48,8 @@ import org.springframework.stereotype.Component;
 public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackExtended {
     private static final int QOS = 1;
     private static final long RETRY_SECONDS = 5;
+    // Commands sent but not yet confirmed by the broker; above it a publish fails and the sweep repeats it.
+    private static final int MAX_INFLIGHT = 1000;
     // Mosquitto Dynamic Security plugin (broker accounts); the broker answers on the response topic.
     private static final String CONTROL_TOPIC = "$CONTROL/dynamic-security/v1", CONTROL_RESPONSE_TOPIC = CONTROL_TOPIC + "/response";
     private static final long CONTROL_TIMEOUT_SECONDS = 5;
@@ -88,6 +90,7 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
         options.setCleanSession(true);
         options.setConnectionTimeout(10);
         options.setKeepAliveInterval(30);
+        options.setMaxInflight(MAX_INFLIGHT);
         if (!properties.username().isBlank()) options.setUserName(properties.username());
         if (!properties.password().isBlank()) options.setPassword(properties.password().toCharArray());
         if (tls != null) {
@@ -202,7 +205,10 @@ public class MqttMachineGateway implements MachineCommandGateway, MqttCallbackEx
             var message = new MqttMessage(json.writeValueAsBytes(envelope));
             message.setQos(QOS);
             message.setRetained(false);
-            client.publish(properties.commandTopic(machineCode), message);
+            // Handed to the client without waiting for the broker's PUBACK. Callers hold the lock of the machine row, and incoming messages of
+            // that machine wait for it on Paho's only receiving path: waiting here would keep the PUBACK itself from being read, until the
+            // connection is dropped. A command that gets lost is sent again by the sweep, and the machine runs a commandId only once.
+            client.getTopic(properties.commandTopic(machineCode)).publish(message);
             return true;
         } catch (Exception ex) {
             log.warn("Publishing command {} to {} failed: {}", commandCode, machineCode, ex.getMessage());

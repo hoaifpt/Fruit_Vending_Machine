@@ -3,6 +3,7 @@ package com.fruitmachine.backend.dispense.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -16,6 +17,12 @@ public class DispenseDispatcher {
     private static final int SWEEP_BATCH = 50;
     private final DispenseService dispense;
 
+    /**
+     * On its own threads: a listener that runs on the thread of the payment webhook still holds the connection of the committed
+     * transaction, and send() needs another one. With as many simultaneous payments as the pool has connections, all of them would wait
+     * for each other until the connection timeout.
+     */
+    @Async(DispenseExecutorConfig.EXECUTOR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onRequested(DispenseRequestedEvent event) {
         try {
