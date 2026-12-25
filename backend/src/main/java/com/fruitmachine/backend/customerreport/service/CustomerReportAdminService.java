@@ -203,12 +203,6 @@ public class CustomerReportAdminService {
         return closeForOrder(orderId, actor, note, ReportResolution.REFUNDED);
     }
 
-    /** Issue #116: the customer has the bowl: the open reports of the order are closed by whoever handed it over. */
-    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
-    public int closeForHandOver(UUID orderId, User actor) {
-        return closeForOrder(orderId, actor, "Đã giao tay hộp bị kẹt cho khách", ReportResolution.DELIVERED_MANUALLY);
-    }
-
     private int closeForOrder(UUID orderId, User actor, String note, ReportResolution resolution) {
         int closed = 0;
         for (CustomerReport report : reports.findForUpdateByOrderIdAndStatusIn(orderId, ReportStatus.OPEN)) {

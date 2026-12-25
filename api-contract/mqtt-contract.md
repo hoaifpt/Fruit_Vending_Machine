@@ -188,8 +188,8 @@ commandId   MC-<32 lowercase hex> per operation; the machine sees MC-…-<step>.
             another type than the step's is ignored
 firmware    below 0.5.0 (or unknown): no gate operation is sent (409 FIRMWARE_UNSUPPORTED); RESET only
 open        sets the flags of its gates, no inventory change
-close       clears them and books what the person entered: bowls taken out (head first), the jammed bowl handed to its customer, or the
-            loads of restock lines. bowlCount is stored for reference only (issue #168): never compared, never used as the stock change
+close       clears them and books what the person entered: bowls taken out (head first) or the loads of
+            restock lines. bowlCount is stored for reference only (issue #168): never compared, never used as the stock change
 FEED_ONE    only with both gates of the column closed (409 GATE_ALREADY_OPEN); marks the selling position as filled (head_ready); no
             inventory change
 gate open   any gate of the machine: nothing is sold or dispensed, no slot or machine is activated, no check-out (409 GATES_OPEN).

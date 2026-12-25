@@ -34,7 +34,7 @@ public record WorkLogResponse(
             @Schema(description = "Issue #118: the sensor or the stock differs from what was entered; to be checked.") boolean countMismatch) { }
 
     public record WorkLogStock(String columnCode, long loaded, long removed,
-            @Schema(description = "Jammed bowls handed to their customers (issue #116).") long handedToCustomer,
+            @Schema(description = "History, no longer written (issue #208): jammed bowls handed to their customers (issue #116).") long handedToCustomer,
             @Schema(nullable = true, description = "Bowls the machine counted while emptying the column; null when it reported none.") Long sensorCount) { }
 
     public record WorkLogNote(Instant at, @Schema(nullable = true, description = "null = the system.") WorkOrderUser author, String note) { }

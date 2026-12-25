@@ -377,10 +377,10 @@ class InventoryManagementIntegrationTest {
             context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(principal,null,principal.getAuthorities()));
             // Issue #68: STAFF no longer loads directly (INVENTORY_LOAD_DIRECT is ADMIN only); issue #124: nor removes by hand.
             assertThatThrownBy(()->service.loadInventory(new LoadInventoryRequest(batch.getId(),slot.getId(),0))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
-            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x",null,null,null))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x",null,null))).isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
             var admin=new AuthenticatedUser(adminId,"admin@example.invalid","",com.fruitmachine.backend.user.enums.UserStatus.ACTIVE,com.fruitmachine.backend.support.SeededAuthorities.of("ADMIN"));
             context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(admin,null,admin.getAuthorities()));
-            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x".repeat(501),null,null,null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
+            assertThatThrownBy(()->service.removeInventoryItem(UUID.randomUUID(),new RemoveInventoryRequest(null,"x".repeat(501),null,null))).isInstanceOf(jakarta.validation.ConstraintViolationException.class);
         } finally { org.springframework.security.core.context.SecurityContextHolder.clearContext(); }
     }
     @Test void capacityIncludesAllPhysicalStatesButNotSoldOrRemovedAndBatchCountsAllRegistrations() throws Exception {

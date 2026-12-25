@@ -18,11 +18,9 @@ import com.fruitmachine.backend.workorder.entity.WorkOrder;
 import com.fruitmachine.backend.workorder.enums.WorkOrderStatus;
 import com.fruitmachine.backend.workorder.enums.WorkOrderType;
 import com.fruitmachine.backend.workorder.repository.WorkOrderRepository;
-import com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -30,7 +28,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -80,9 +77,9 @@ class WorkOrderCheckInTest {
         SecurityContextHolder.clearContext();
     }
 
-    void refused(Class<? extends RuntimeException> type, String code, Long version, Boolean stopMachine) {
+    void refused(Class<? extends RuntimeException> type, String code, Long version) {
         WorkOrderStatus before = order.getStatus();
-        assertThatThrownBy(() -> service.checkIn(id, null, version, stopMachine, o -> {
+        assertThatThrownBy(() -> service.checkIn(id, null, version, o -> {
             throw new AssertionError("the photo must not be stored");
         })).isInstanceOf(type).hasMessageStartingWith(code);
         assertThat(order.getStatus()).isEqualTo(before);
@@ -94,18 +91,18 @@ class WorkOrderCheckInTest {
     @EnumSource(value = WorkOrderStatus.class, mode = EnumSource.Mode.EXCLUDE, names = "ACCEPTED")
     void onlyAnAcceptedWorkOrderIsCheckedInTo(WorkOrderStatus status) {
         order.setStatus(status);
-        refused(ConflictException.class, WorkOrderService.INVALID_TRANSITION, null, null);
+        refused(ConflictException.class, WorkOrderService.INVALID_TRANSITION, null);
     }
 
     @Test
     void aStaleVersionIsRefused() {
-        refused(ConflictException.class, WorkOrderService.STALE_VERSION, 2L, null);
+        refused(ConflictException.class, WorkOrderService.STALE_VERSION, 2L);
     }
 
     @Test
     void theWorkOfSomebodyElseIsNotVisibleToStaff() {
         order.setAssignee(UnitMocks.withId(new User(), UUID.randomUUID()));
-        refused(ResourceNotFoundException.class, "Work order not found", null, null);
+        refused(ResourceNotFoundException.class, "Work order not found", null);
     }
 
     @Test
@@ -114,42 +111,30 @@ class WorkOrderCheckInTest {
         var other = UnitMocks.withId(new User(), UUID.randomUUID());
         other.setFullName("An");
         order.setAssignee(other);
-        refused(ForbiddenException.class, "NOT_ASSIGNEE", null, null);
+        refused(ForbiddenException.class, "NOT_ASSIGNEE", null);
     }
 
     @Test
     void anUnknownWorkOrderIsNotFound() {
         when(workOrders.findMachineIdById(id)).thenReturn(Optional.empty());
-        refused(ResourceNotFoundException.class, "Work order not found", null, null);
+        refused(ResourceNotFoundException.class, "Work order not found", null);
     }
 
     @Test
     void anInactiveMachineIsNotWorkedOn() {
         machine.setStatus(MachineStatus.INACTIVE);
-        refused(ConflictException.class, WorkOrderService.MACHINE_INACTIVE, null, null);
+        refused(ConflictException.class, WorkOrderService.MACHINE_INACTIVE, null);
     }
 
     @Test
     void aCustomerOrderFinishesFirst() {
         when(orders.existsByMachineIdAndStatusIn(eq(machineId), any())).thenReturn(true);
-        refused(ConflictException.class, WorkOrderService.MACHINE_HAS_ACTIVE_ORDERS, null, null);
+        refused(ConflictException.class, WorkOrderService.MACHINE_HAS_ACTIVE_ORDERS, null);
     }
 
     @Test
     void aRunningDispenseFinishesFirst() {
         when(dispenses.existsByMachineIdAndStatusIn(eq(machineId), any())).thenReturn(true);
-        refused(ConflictException.class, WorkOrderService.MACHINE_COMMAND_IN_PROGRESS, null, null);
-    }
-
-    @Test
-    void anIncidentWithColumnWorkMustStopTheMachine() {
-        order.setType(WorkOrderType.INCIDENT);
-        var hooks = mock(WorkOrderTaskHooks.class);
-        @SuppressWarnings("unchecked")
-        ObjectProvider<WorkOrderTaskHooks> provider = mock(ObjectProvider.class);
-        when(provider.getObject()).thenReturn(hooks);
-        when(hooks.summaries(any())).thenReturn(Map.of(id, new WorkOrderTaskSummary(1, 0, 0)));
-        ReflectionTestUtils.setField(service, "taskHooks", provider);
-        refused(ConflictException.class, WorkOrderService.STOP_MACHINE_REQUIRED, null, false);
+        refused(ConflictException.class, WorkOrderService.MACHINE_COMMAND_IN_PROGRESS, null);
     }
 }

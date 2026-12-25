@@ -13,12 +13,9 @@ import org.springframework.context.ApplicationEventPublisher;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Pageable;
-import com.fruitmachine.backend.order.entity.Order;
-import com.fruitmachine.backend.order.service.ManualDeliveryService;
 import com.fruitmachine.backend.inventory.entity.InventoryItem;
 import com.fruitmachine.backend.inventory.entity.InventoryTransaction;
 import com.fruitmachine.backend.inventory.enums.InventoryStatus;
@@ -39,8 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * What a COMPLETED (or reconciled DONE) control did (issues #64, #91, #118). Opening only sets the gate flags; closing clears them and books what
- * the person entered: bowls taken out (REMOVED, one history row each, reference = command id, actor = requester), a jammed bowl handed to its
- * customer (SOLD), or the loads of restock lines. Lock order: Order, Product, Batch, Slot, InventoryItems in id order. Machine and slot status
+ * the person entered: bowls taken out (REMOVED, one history row each, reference = command id, actor = requester) or the loads of restock
+ * lines. A command stored with a hand-over before issue #208 is an ordinary removal of its one bowl. Lock order: Product, Batch, Slot, InventoryItems in id order. Machine and slot status
  * never change.
  */
 @Slf4j
@@ -55,8 +52,8 @@ public class MaintenanceEffectApplier {
     static final Set<MaintenanceOperation> OPENS = EnumSet.of(MaintenanceOperation.OPEN_LOWER, MaintenanceOperation.OPEN_UPPER, MaintenanceOperation.OPEN_ALL);
     private static final Comparator<InventoryItem> JAMMED_FIRST = Comparator.comparingInt(i -> i.getStatus() == InventoryStatus.DISPENSE_FAILED ? 0 : 1);
 
-    /** The refusals changed nothing: the hand-over (issue #116) or the loads (issue #118) are no longer possible; {@code why} starts with a code. */
-    public enum Result { APPLIED, HAND_OVER_REFUSED, LOADS_REFUSED,
+    /** A refusal changed nothing: the loads (issue #118) are no longer possible; {@code why} starts with a code. */
+    public enum Result { APPLIED, LOADS_REFUSED,
         /** A later close of the same gate was booked already: booking this one too would count the same bowls twice. */
         SUPERSEDED }
 
@@ -70,7 +67,6 @@ public class MaintenanceEffectApplier {
     private final MaintenanceCommandRepository commands;
     private final MaintenanceCommandLoadRepository commandLoads;
     private final TaskProgress taskProgress;
-    private final ManualDeliveryService handOver;
     private final RestockLoads restockLoads;
     private final com.fruitmachine.backend.order.repository.OrderItemAllocationRepository allocations;
     private final ApplicationEventPublisher events;
@@ -111,7 +107,6 @@ public class MaintenanceEffectApplier {
         MaintenanceOperation operation = command.getOperation();
         if (commands.findClosesAfter(command.getId(), CLOSES).stream().anyMatch(c -> (c.lower() && operation.lower()) || (c.upper() && operation.upper())))
             return new Effect(Result.SUPERSEDED, "a later close of this gate was booked");
-        Order order = command.getHandedToOrderId() == null ? null : handOver.lock(command.getHandedToOrderId()).orElseThrow();
         List<MaintenanceCommandLoad> loads = operation == MaintenanceOperation.CLOSE_UPPER ? commandLoads.findByCommandIdOrderByPosition(command.getId()) : List.of();
         Map<UUID, ProductBatch> batches = restockLoads.lock(loads);
         MachineSlot slot = lockSlot(command);
@@ -119,13 +114,7 @@ public class MaintenanceEffectApplier {
 
         int taken = 0;
         boolean putBack = false;
-        if (order != null) {
-            InventoryItem jammed = jammedBowl(slot.getId(), order, true).orElse(null);
-            if (jammed == null) return new Effect(Result.HAND_OVER_REFUSED, ManualDeliveryService.HAND_OVER_NOT_ALLOWED);
-            handOver.deliver(order, jammed, command.getMachineId(), command.getId(), command.getRequestedBy(), now);
-            taken = 1;
-            compare(command, 1, 1);
-        } else if ((operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL) && command.getRemovedCount() != null
+        if ((operation == MaintenanceOperation.CLOSE_LOWER || operation == MaintenanceOperation.CLOSE_ALL) && command.getRemovedCount() != null
                 && command.getRemovedCount() == 0) {
             // Issue #168 (FLOW-4b), #172 (also CLOSE_ALL): 0 on a column with a jammed bowl: the bowl went back into the selling position; without
             // one, only the gates close.
@@ -152,8 +141,8 @@ public class MaintenanceEffectApplier {
         items.flush();
         history.flush();
         announce(before, slot, command);
-        // The hand-over and the loads announce their own bowls.
-        if (putBack || (taken > 0 && order == null))
+        // The loads announce their own bowls.
+        if (putBack || taken > 0)
             events.publishEvent(DataChangedEvent.of(RealtimeTopic.INVENTORY, slot.getId(), command.getMachineId()));
         return Effect.APPLIED;
     }
@@ -220,14 +209,6 @@ public class MaintenanceEffectApplier {
         history.save(event);
         log.info("Maintenance command {}: jammed bowl {} of column {} put back for sale", command.getCommandCode(), bowl.getId(), slot.getSlotCode());
         return true;
-    }
-
-    /** Issue #116: the jammed bowl of the column that can be handed to this order. */
-    @Transactional(propagation = Propagation.MANDATORY)
-    public Optional<InventoryItem> jammedBowl(UUID slotId, Order order, boolean lock) {
-        Set<InventoryStatus> jammed = EnumSet.of(InventoryStatus.DISPENSE_FAILED);
-        var bowls = lock ? items.findForUpdateBySlotIdAndStatusInOrderById(slotId, jammed) : items.findHeadCandidates(slotId, jammed, Pageable.unpaged());
-        return bowls.stream().filter(bowl -> handOver.allowed(order, bowl)).findFirst();
     }
 
     private MachineSlot lockSlot(MaintenanceCommand command) {

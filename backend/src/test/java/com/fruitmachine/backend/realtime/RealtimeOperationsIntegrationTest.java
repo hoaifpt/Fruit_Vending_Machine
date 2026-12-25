@@ -358,6 +358,33 @@ class RealtimeOperationsIntegrationTest extends AbstractWebhookIntegrationTest {
     }
 
     @Test
+    void theDefaultLowStockThresholdIsAnnouncedOnceWithoutAColumnAndOnlyWhenItChanged() throws Exception {
+        // Issue #208.
+        String settings = "/api/v1/inventory-settings";
+        JsonNode before = fixtures.api("GET", settings, null, admin.token(), 200);
+        long version = before.path("version").asLong();
+        int old = before.path("defaultLowStockThreshold").asInt(), changed = old + 1;
+        RealtimeClient manager = connect(admin);
+        settle();
+        // The same value, and a stale version.
+        fixtures.api("PUT", settings, Map.of("defaultLowStockThreshold", old, "version", version), admin.token(), 200);
+        fixtures.response("PUT", settings, Map.of("defaultLowStockThreshold", changed, "version", version + 5), admin.token(), 409);
+        RealtimeClient.pause(1000);
+        assertThat(manager.changes(INVENTORY)).isZero();
+
+        fixtures.api("PUT", settings, Map.of("defaultLowStockThreshold", changed, "version", version), admin.token(), 200);
+        try {
+            JsonNode message = manager.awaitChange(INVENTORY, null);
+            assertThat(message.has("machineId")).isFalse();
+            assertThat(fixtures.api("GET", settings, null, admin.token(), 200).path("defaultLowStockThreshold").asInt()).isEqualTo(changed);
+            RealtimeClient.pause(600);
+            assertThat(manager.changes(INVENTORY)).isEqualTo(1);
+        } finally {
+            jdbc.update("UPDATE inventory_settings SET default_low_stock_threshold = ?", old);
+        }
+    }
+
+    @Test
     void staffHearsOfManyStockChangesAtMostTwiceInFiveSecondsAndOfTheLastOne() {
         RealtimeClient worker = connect(staff), manager = connect(admin);
         settle();

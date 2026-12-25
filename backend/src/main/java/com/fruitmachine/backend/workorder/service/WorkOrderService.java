@@ -1,6 +1,5 @@
 package com.fruitmachine.backend.workorder.service;
 
-import com.fruitmachine.backend.workorder.task.dto.WorkOrderTaskSummary;
 import java.util.function.Function;
 import com.fruitmachine.backend.workorder.dto.DeclineWorkOrderRequest;
 import com.fruitmachine.backend.workorder.dto.CheckOutRequest;
@@ -80,7 +79,6 @@ import org.springframework.validation.annotation.Validated;
 @RequiredArgsConstructor
 public class WorkOrderService {
     public static final String INVALID_TRANSITION = "INVALID_WORK_ORDER_TRANSITION";
-    public static final String STOP_MACHINE_REQUIRED = "STOP_MACHINE_REQUIRED";
     public static final String STALE_VERSION = "STALE_VERSION";
     public static final String MACHINE_INACTIVE = "MACHINE_INACTIVE";
     public static final String MACHINE_HAS_ACTIVE_ORDERS = "MACHINE_HAS_ACTIVE_ORDERS";
@@ -591,7 +589,7 @@ public class WorkOrderService {
      * needs no active order and no unfinished dispense command. {@code photo} stores the check-in photo and describes it for the history.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public WorkOrderResponse checkIn(UUID id, String note, Long version, Boolean stopMachine, Function<WorkOrder, ObjectNode> photo) {
+    public WorkOrderResponse checkIn(UUID id, String note, Long version, Function<WorkOrder, ObjectNode> photo) {
         User actor = actor();
         Machine machine = lockMachineOf(id);
         WorkOrder order = lockAsAssignee(id, actor);
@@ -599,12 +597,8 @@ public class WorkOrderService {
         if (order.getStatus() != WorkOrderStatus.ACCEPTED) throw transition(order, "check in to");
         startChecks.orderedStream().filter(check -> check.supports(order.getType())).forEach(check -> check.check(order));
         if (machine.getStatus() == MachineStatus.INACTIVE) throw conflict(MACHINE_INACTIVE, "the machine is INACTIVE");
-        // Issue #124: an INCIDENT may leave the machine selling (e.g. a screen fault); column work always needs it stopped.
-        boolean stop = order.getType() != WorkOrderType.INCIDENT || !Boolean.FALSE.equals(stopMachine);
-        if (!stop && taskHooks.getObject().summaries(List.of(order.getId())).getOrDefault(order.getId(), new WorkOrderTaskSummary(0, 0, 0)).open() > 0)
-            throw conflict(STOP_MACHINE_REQUIRED, "this work order has column tasks; the machine must stop (stopMachine=true)");
         boolean stopped = false;
-        if (stop && machine.getStatus() == MachineStatus.ACTIVE) {
+        if (machine.getStatus() == MachineStatus.ACTIVE) {
             if (orders.existsByMachineIdAndStatusIn(machine.getId(), ACTIVE_ORDERS))
                 throw conflict(MACHINE_HAS_ACTIVE_ORDERS, "a customer order is still open on this machine; retry within the reservation time (5 min)");
             if (dispenseCommands.existsByMachineIdAndStatusIn(machine.getId(), OPEN_DISPENSE))
@@ -616,7 +610,7 @@ public class WorkOrderService {
         order.setStartedAt(now);
         order.setCheckedInAt(now);
         workOrders.flush();
-        ObjectNode details = photo.apply(order).put("machineStopped", stopped).put("stopMachine", stop).put("machineStatus", machine.getStatus().name());
+        ObjectNode details = photo.apply(order).put("machineStopped", stopped).put("machineStatus", machine.getStatus().name());
         record(order, WorkOrderEventType.CHECKED_IN, WorkOrderStatus.ACCEPTED, WorkOrderStatus.IN_PROGRESS, actor, note, details);
         return response(id);
     }
@@ -1106,7 +1100,7 @@ public class WorkOrderService {
             case CHECKED_IN -> {
                 action = AuditActions.WORK_ORDER_CHECKED_IN;
                 from.put("status", before == null ? null : before.name());
-                to.put("status", after.name()).put("machineStatus", d.path("machineStatus").asText(null)).put("stopMachine", d.path("stopMachine").asBoolean())
+                to.put("status", after.name()).put("machineStatus", d.path("machineStatus").asText(null))
                         .put("photoMediaId", d.path("mediaId").asText(null));
             }
             case CHECKED_OUT -> {

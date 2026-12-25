@@ -61,16 +61,16 @@ Repeats of one change within 300 ms become one message. Order between messages i
 
 | `topic` | `id` | When | Who is told |
 |---|---|---|---|
-| `ORDER` | order | created, cancelled, expired, paid, dispensing, completed, failed, handed over, refunded | `ORDER_READ` and `WORK_ORDER_READ_ALL` (Staff is not told) |
+| `ORDER` | order | created, cancelled, expired, paid, dispensing, completed, failed, refunded | `ORDER_READ` and `WORK_ORDER_READ_ALL` (Staff is not told) |
 | `PAYMENT` | payment | attempt created / ready / failed / expired, paid, refunded | `PAYMENT_READ` |
-| `REFUND` | **order** | an order enters or leaves the refund list: failed dispense, late or duplicate payment, late success, hand-over, refund recorded, customer report about the order received or decided | `REFUND_READ` |
+| `REFUND` | **order** | an order enters or leaves the refund list: failed dispense, late or duplicate payment, late success, refund recorded, customer report about the order received or decided | `REFUND_READ` |
 | `ALERT` | alert | raised, details updated, acknowledged, resolved (by a person or the system) | `ALERT_READ` |
 | `NOTIFICATION` | the notification when one was marked read; absent for new ones and "mark all read" | the user's own notifications changed | exactly those users |
 | `WORK_ORDER` | work order | created, edited, assigned, accepted, declined, checked in / out, cancelled, overdue; notes, checklist, photos, tasks (also finished automatically), restock lines and loads | `WORK_ORDER_READ_ALL`; the assignee; on a change of assignee also **the previous one** |
 | `MAINTENANCE_COMMAND` | command | created, sent, accepted (each step), completed, failed, needs reconciliation, reconciled | `MAINTENANCE_COMMAND_READ` |
 | `MACHINE` | machine | created, edited, status, image; a column created, edited or its status; a gate or the selling position changed; went offline, first heard from or back online; firmware version changed | `MACHINE_READ` |
-| `INVENTORY` | **slot**; absent = any slot (a batch taken off sale or back on sale) | bowls loaded, reserved, released, sold, jammed, expired, removed | `INVENTORY_READ` and `WORK_ORDER_READ_ALL`: the whole message. `INVENTORY_READ` only (Staff): **without `id` and `machineId`**, see below |
-| `CUSTOMER_REPORT` | report | received, taken into review, resolved, rejected, closed by a refund or a hand-over | `CUSTOMER_REPORT_READ` (Staff is not told) |
+| `INVENTORY` | **slot**; absent = any slot (a batch taken off sale or back on sale; the default low-stock threshold changed, issue #208) | bowls loaded, reserved, released, sold, jammed, expired, removed | `INVENTORY_READ` and `WORK_ORDER_READ_ALL`: the whole message. `INVENTORY_READ` only (Staff): **without `id` and `machineId`**, see below |
+| `CUSTOMER_REPORT` | report | received, taken into review, resolved, rejected, closed by a refund | `CUSTOMER_REPORT_READ` (Staff is not told) |
 | `CATALOG` | machine; absent = every kiosk | what `GET /kiosk/catalog` shows may have changed: stock, a gate, the status or the connection of the machine; for every kiosk: a product edited, its status or image, a batch taken off or back on sale, the near-expiry discount setting | kiosks only, see §6 |
 | `USER` | user | created, edited, status changed | `USER_READ` (Staff is not told) |
 | `PRODUCT` | product | created, edited, status, image replaced or removed | `PRODUCT_READ` |

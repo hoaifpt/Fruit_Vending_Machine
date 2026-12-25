@@ -56,11 +56,11 @@ public class CheckInOutService {
 
     @Transactional
     @PreAuthorize(Permissions.HAS_WORK_ORDER_EXECUTE)
-    public WorkOrderResponse checkIn(UUID workOrderId, MultipartFile photo, String note, Long version, Boolean stopMachine) {
+    public WorkOrderResponse checkIn(UUID workOrderId, MultipartFile photo, String note, Long version) {
         String text = note == null || note.isBlank() ? null : note.strip();
         if (text != null && text.length() > NOTE_MAX) throw new BadRequestException("note is too long", Map.of("note", "at most " + NOTE_MAX + " characters"));
         if (photo == null || photo.isEmpty()) throw missing(CHECK_IN_PHOTO_REQUIRED, "photo");
-        return workOrders.checkIn(workOrderId, text, version, stopMachine, attach(List.of(photo), AttachmentPhase.CHECK_IN));
+        return workOrders.checkIn(workOrderId, text, version, attach(List.of(photo), AttachmentPhase.CHECK_IN));
     }
 
     @Transactional

@@ -5,7 +5,6 @@ import com.fruitmachine.backend.inventory.dto.InventoryQuantityDeserializer;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import java.util.List;
-import com.fruitmachine.backend.order.dto.HandedToCustomer;
 import jakarta.validation.Valid;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.fruitmachine.backend.maintenance.enums.MaintenanceOperation;
@@ -24,7 +23,7 @@ public record CreateMaintenanceCommandRequest(
                 example = "CLOSE_ALL") MaintenanceOperation operation,
         @Min(0) @Max(1000) @JsonDeserialize(using = InventoryQuantityDeserializer.class)
         @Schema(types = {"integer", "null"}, minimum = "0", maximum = "1000", example = "3", description = "CLOSE_ALL: required, the bowls taken out (the head first). "
-                + "CLOSE_LOWER: 0 or 1, required without handedToCustomer. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise. "
+                + "CLOSE_LOWER: 0 or 1, required. More than the column holds: 409 REMOVED_COUNT_EXCEEDS_STOCK. Not allowed otherwise. "
                 + "Issue #172: on a column with a jammed bowl and an OPEN REMOVE_JAMMED task, CLOSE_LOWER or CLOSE_ALL with 0 puts the bowl back for sale and 1 "
                 + "(reason DISPENSE_FAILED) discards it first, also when another task of the column finishes through its result (else 409 USE_TASK_RESULT).") Integer removedCount,
         @Schema(description = "Why the bowls were taken out; only with removedCount > 0. Left out: the hint of the task, DISPENSE_FAILED for CLEAR_JAM, else RESTOCK "
@@ -32,9 +31,6 @@ public record CreateMaintenanceCommandRequest(
         MaintenanceReason reason,
         @Size(max = 500) @Schema(description = "Optional, at most 500 characters; required when reason is OTHER. Blank means none.", types = {"string", "null"},
                 maxLength = 500) String note,
-        @Valid @Schema(nullable = true, description = "Issues #116, #118, CLOSE_LOWER only, instead of removedCount: the jammed bowl was given to the customer of this order; once "
-                + "the machine confirms (or Staff reconciles DONE) the bowl is SOLD and the order COMPLETED. Discarded instead: removedCount 1, the order waits for a refund. "
-                + "409 HAND_OVER_NOT_ALLOWED unless the bowl was reserved for this paid, DISPENSE_FAILED, not refunded order.") HandedToCustomer handedToCustomer,
         @Valid @Schema(nullable = true, description = "Issue #124, CLOSE_LOWER: the same as removedCount and reason, as one object; with them: 400.") RemovedBowls removed,
         @Valid @Size(max = 50) @Schema(types = {"array", "null"}, description = "CLOSE_UPPER only, may be left out or empty: the bowls loaded per restock line of this slot, in "
                 + "loading order (403 without RESTOCK_EXECUTE).") List<@NotNull @Valid MaintenanceLoadInput> loads,

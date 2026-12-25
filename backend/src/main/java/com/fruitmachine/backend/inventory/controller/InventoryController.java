@@ -55,18 +55,18 @@ public class InventoryController {
             description = "INVENTORY_REMOVE_EXECUTE (Staff or Admin), under an IN_PROGRESS work order of the bowl's machine, by its assignee only "
                     + "(issue #132); the history row keeps who did it (workOrderId missing: 400 WORK_ORDER_REQUIRED; another caller: 403 NOT_ASSIGNEE for another caller who can see the work order (an Administrator reassigns it to themself to take over), 404 for one who cannot; other machine: 409 WORK_ORDER_OTHER_MACHINE; not "
                     + "IN_PROGRESS: 409 WORK_ORDER_NOT_IN_PROGRESS). AVAILABLE, EXPIRED or DISPENSE_FAILED -> REMOVED with removedAt; other states 409. Stock corrections without moving a gate (issue #118). "
-                    + "A DISPENSE_FAILED bowl may be handed to the customer of its order instead (handedToCustomer, issue #116): -> SOLD, one SALE history row, order COMPLETED. "
+                    + "Issue #208: the order of a DISPENSE_FAILED bowl stays DISPENSE_FAILED and waits for its refund. "
                     + "Locks Slot then Item, preserves last location and original batch quantity. One atomic REMOVE history row stores actor, reason, "
                     + "the reference and before/after status snapshots. No deletion or arbitrary status changes. Issue #93: the bowl must be in an OPEN "
                     + "task of the work order on its slot (409 OPERATION_NOT_IN_TASKS); the task gives the default reason (issue #118; OTHER needs "
                     + "a note), is the history reference and counts the removal. Work orders started before tasks existed keep the free "
                     + "reason and the work order as reference.")
     @ApiResponses({
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Item retained as REMOVED, or SOLD when handed over"),
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Item retained as REMOVED"),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Validation failure or WORK_ORDER_REQUIRED", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Missing INVENTORY_REMOVE_EXECUTE; or (issue #132) 403 NOT_ASSIGNEE: the caller sees the work order but is not its assignee", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
         @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "404", description = "Item not found, or work order not found / not visible to the caller", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
-        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, HAND_OVER_NOT_ALLOWED, invalid transition or database conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+        @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409", description = "WORK_ORDER_OTHER_MACHINE, WORK_ORDER_NOT_IN_PROGRESS, invalid transition or database conflict", content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
     public ResponseEntity<ApiResponse<InventoryItemResponse>> remove(@PathVariable @Parameter(description = "Inventory item UUID.") UUID id, @Valid @RequestBody RemoveInventoryRequest request) {
         return ok("Inventory removed", inventory.removeInventoryItem(id, request));
