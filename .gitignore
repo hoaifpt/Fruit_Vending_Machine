@@ -17,3 +17,7 @@
 /package-lock.json
 __pycache__/
 
+# Performance testing (issue #47): perf secrets, generated data, results and dashboards.
+/performance/env/perf.env
+/performance/out/
+/performance/data/*.csv

@@ -1,0 +1,11 @@
+# Backend: sends dispense commands and reads machine events/status (same rights as infra/mosquitto/acl).
+user backend
+topic readwrite vending/#
+
+# Simulated machines (perf only): one account answers for every perf machine.
+user sim
+topic read vending/+/commands
+topic write vending/+/events
+topic write vending/+/status
+topic write vending/+/heartbeat
+topic write vending/+/telemetry
