@@ -8,8 +8,7 @@ Keys (firmware/.env.example):
   FV_WIFI_SSID, FV_WIFI_PASSWORD             Wi-Fi 2.4 GHz at the machine; empty SSID = Serial-only (servo tests)
   FV_MQTT_HOST, FV_MQTT_PORT, FV_MQTT_TLS     broker; staging: mqtt.<domain>, 8883, true (api-contract/mqtt-contract.md §8.1)
   FV_MACHINE_CODE, FV_MQTT_PASSWORD           machine code in the backend = broker username; its broker password
-  FV_PORTAL_PASSWORD                          dev only, optional, 8..63 characters: fixed access point password of the staff portal
-                                              (without it every board makes its own and prints it on Serial)
+The access point password of the staff portal is fixed (PORTAL_PASSWORD in include/app_config.h).
 
 Passwords are never printed. The build stops with a message when a value is invalid.
 """
@@ -18,8 +17,8 @@ import re
 
 Import("env")  # noqa: F821  (provided by PlatformIO)
 
-KEYS = ["FV_BUILD", "FV_WIFI_SSID", "FV_WIFI_PASSWORD", "FV_MQTT_HOST", "FV_MQTT_PORT", "FV_MQTT_TLS", "FV_MACHINE_CODE", "FV_MQTT_PASSWORD", "FV_PORTAL_PASSWORD"]
-SECRET = {"FV_WIFI_PASSWORD", "FV_MQTT_PASSWORD", "FV_PORTAL_PASSWORD"}
+KEYS = ["FV_BUILD", "FV_WIFI_SSID", "FV_WIFI_PASSWORD", "FV_MQTT_HOST", "FV_MQTT_PORT", "FV_MQTT_TLS", "FV_MACHINE_CODE", "FV_MQTT_PASSWORD"]
+SECRET = {"FV_WIFI_PASSWORD", "FV_MQTT_PASSWORD"}
 
 
 def read_dotenv(path):
@@ -58,7 +57,7 @@ if profile not in ("dev", "production"):
     fail(f"FV_BUILD must be dev or production, got '{profile}'")
 if profile == "production":
     # Names only: a value could be a password.
-    present = [key for key in ("FV_MACHINE_CODE", "FV_MQTT_PASSWORD", "FV_WIFI_SSID", "FV_WIFI_PASSWORD", "FV_PORTAL_PASSWORD") if config.get(key)]
+    present = [key for key in ("FV_MACHINE_CODE", "FV_MQTT_PASSWORD", "FV_WIFI_SSID", "FV_WIFI_PASSWORD") if config.get(key)]
     if present:
         fail("FV_BUILD=production is one image for every machine and must not contain " + ", ".join(present)
              + ": leave them empty, they are set in the staff portal")
@@ -71,7 +70,8 @@ host = config.get("FV_MQTT_HOST", "")
 port_text = config.get("FV_MQTT_PORT", "") or "8883"
 machine = config.get("FV_MACHINE_CODE", "").strip().upper()
 mqtt_password = config.get("FV_MQTT_PASSWORD", "")
-portal_password = config.get("FV_PORTAL_PASSWORD", "")
+if config.get("FV_PORTAL_PASSWORD") or os.environ.get("FV_PORTAL_PASSWORD"):
+    print("Device config: FV_PORTAL_PASSWORD is no longer used, the staff portal has a fixed password")
 
 if not port_text.isdigit() or not 1 <= int(port_text) <= 65535:
     fail(f"FV_MQTT_PORT must be 1..65535, got '{port_text}'")
@@ -87,13 +87,11 @@ else:
     fail(f"FV_MQTT_TLS must be true or false, got '{tls_text}'")
 
 for key, value, limit in (("FV_WIFI_SSID", ssid, 32), ("FV_WIFI_PASSWORD", wifi_password, 63), ("FV_MQTT_HOST", host, 64),
-                          ("FV_MACHINE_CODE", machine, 64), ("FV_MQTT_PASSWORD", mqtt_password, 64), ("FV_PORTAL_PASSWORD", portal_password, 63)):
+                          ("FV_MACHINE_CODE", machine, 64), ("FV_MQTT_PASSWORD", mqtt_password, 64)):
     if len(value) > limit:
         fail(f"{key} is longer than {limit} characters")
-    if any(c in value for c in "\"\\n\r"):
+    if any(c in value for c in "\"\\\n\r"):
         fail(f"{key} must not contain quotes, backslashes or line breaks")
-if portal_password and len(portal_password) < 8:
-    fail("FV_PORTAL_PASSWORD must have 8..63 characters (WPA2 access point password)")
 if host or ssid:
     if not host:
         fail("FV_MQTT_HOST is required when FV_WIFI_SSID is set")
@@ -105,14 +103,13 @@ if host or ssid:
         fail("FV_MQTT_TLS needs the broker host name (mqtt.<domain>), not an IP: the certificate check would fail")
 
 defines = [("APP_WIFI_SSID", ssid), ("APP_WIFI_PASSWORD", wifi_password), ("APP_MQTT_HOST", host),
-           ("APP_MACHINE_CODE", machine), ("APP_MQTT_PASSWORD", mqtt_password), ("APP_PORTAL_PASSWORD", portal_password)]
+           ("APP_MACHINE_CODE", machine), ("APP_MQTT_PASSWORD", mqtt_password)]
 env.Append(CPPDEFINES=[(name, env.StringifyMacro(value)) for name, value in defines]  # noqa: F821
            + [("APP_MQTT_PORT", port), ("APP_MQTT_TLS", "true" if tls else "false")])
 
 source = ".env" if os.path.isfile(dotenv_path) else "environment"
 if ssid or host:
     print(f"Device config ({source}, {profile}): machine {machine or '(set in the staff portal)'}, Wi-Fi '{ssid or '(set in the staff portal)'}', MQTT {host}:{port} {'TLS' if tls else 'plain'}"
-          f", passwords set: wifi={'yes' if wifi_password else 'no'} mqtt={'yes' if mqtt_password else 'no'}"
-          f" portal={'yes' if portal_password else 'no (made by each board)'}")
+          f", passwords set: wifi={'yes' if wifi_password else 'no'} mqtt={'yes' if mqtt_password else 'no'}")
 else:
     print(f"Device config ({source}, {profile}): no broker and no Wi-Fi built in; all of it is set in the staff portal")

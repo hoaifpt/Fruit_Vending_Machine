@@ -331,9 +331,6 @@ static void bowlPolicyTests()
 
 // ---- issue #181: field provisioning
 
-static uint32_t fakeRandomNext = 0;
-static uint32_t fakeRandom() { return fakeRandomNext++; }
-
 static void provisioningTests()
 {
     using namespace ProvisioningRules;
@@ -426,18 +423,6 @@ static void provisioningTests()
     CHECK(std::strcmp(name, "FreshVend-FV-02") == 0);
     accessPointName(std::string(64, 'Z').c_str(), "A1B2C3", name);
     CHECK(std::strlen(name) == 32);
-
-    // Over all 256 byte values each of the 31 characters comes 8 times: bytes 248..255 are drawn again.
-    int seen[256] = {};
-    char pass[PORTAL_PASSWORD_LENGTH + 1];
-    fakeRandomNext = 0;
-    std::string all;
-    while (all.size() < 240) { makePortalPassword(fakeRandom, pass); CHECK(std::strlen(pass) == 10); all += pass; }
-    for (char c : all) { ++seen[static_cast<unsigned char>(c)]; CHECK(std::strchr("23456789abcdefghjkmnpqrstuvwxyz", c) != nullptr); }
-    CHECK(seen['2'] == 8 && seen['0'] == 0 && seen['o'] == 0 && seen['1'] == 0 && seen['l'] == 0 && seen['i'] == 0);
-    fakeRandomNext = 248;
-    makePortalPassword(fakeRandom, pass);
-    CHECK(std::strcmp(pass, "23456789ab") == 0);
 }
 
 static void holdButtonTests()

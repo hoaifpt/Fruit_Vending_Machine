@@ -32,7 +32,7 @@ Tủ kín, quán tính nhiệt lớn, không có làm lạnh, nhiệt thay đổ
 
 ## 5. Portal Wi-Fi cho staff
 
-AP WPA2 `FreshVend-<mã máy>` (mật khẩu `FV_PORTAL_PASSWORD`, để trống là tắt), trang tiếng Việt quét Wi-Fi, nhập mật khẩu, thử kết nối 20 s, **chỉ lưu NVS khi kết nối thành công** rồi reboot. Mở khi chưa có Wi-Fi, mất Wi-Fi 3 phút, giữ BOOT 3 s, hoặc Serial `WIFI_PORTAL`; chỉ mở khi máy IDLE/FAULT, tự đóng sau 10 phút hoặc khi có lệnh xuất. `WIFI_RESET` xoá cấu hình đã lưu. Lưu ý: mật khẩu Wi-Fi nằm dạng thường trong NVS; portal chạy HTTP (không HTTPS) trong AP có mật khẩu.
+AP WPA2 `FreshVend-<mã máy>` (mật khẩu cố định `Aa12345678@`, giống nhau ở mọi máy), trang tiếng Việt quét Wi-Fi, nhập mật khẩu, thử kết nối 20 s, **chỉ lưu NVS khi kết nối thành công** rồi reboot. Mở khi chưa có Wi-Fi, mất Wi-Fi 3 phút, giữ BOOT 3 s, hoặc Serial `WIFI_PORTAL`; chỉ mở khi máy IDLE/FAULT, tự đóng sau 10 phút hoặc khi có lệnh xuất. `WIFI_RESET` xoá cấu hình đã lưu. Lưu ý: mật khẩu Wi-Fi nằm dạng thường trong NVS; portal chạy HTTP (không HTTPS) trong AP có mật khẩu.
 
 ### Dashboard và hợp nhất hai luồng cấu hình (env và UI)
 

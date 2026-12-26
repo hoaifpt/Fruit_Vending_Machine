@@ -2,7 +2,6 @@
 
 #include <Preferences.h>
 #include <WiFi.h>
-#include <esp_random.h>
 
 #include <cstring>
 
@@ -14,7 +13,7 @@ namespace
 {
     constexpr char WIFI[] = "fvm_wifi";
     constexpr char CONFIG[] = "fvm_cfg";
-    constexpr char PORTAL[] = "fvm_portal";
+    constexpr char PORTAL[] = "fvm_portal"; // the password a board made for itself before it was fixed (AppConfig::PORTAL_PASSWORD)
     constexpr char KEY[] = "v1";
 
     // One NVS blob each: a power cut leaves the old value or the new one, never a mix.
@@ -135,7 +134,11 @@ void DeviceConfig::begin()
     moveOldSettings();
     loadWifi();
     loadIdentity();
-    loadPortalPassword();
+    char oldPortalPassword[11] = {};
+    if (load(PORTAL, oldPortalPassword))
+    {
+        wipe(PORTAL);
+    }
     ProvisioningRules::accessPointName(id.machineCode, board, apName);
 
     if (!provisioned())
@@ -205,28 +208,6 @@ void DeviceConfig::loadIdentity()
         identityFromPortal = true;
     }
     memset(&saved, 0, sizeof(saved));
-}
-
-void DeviceConfig::loadPortalPassword()
-{
-    if (AppConfig::PORTAL_PASSWORD[0] != '\0')
-    {
-        copyText(apPassword, AppConfig::PORTAL_PASSWORD); // dev builds only (scripts/device_env.py)
-        return;
-    }
-    char saved[ProvisioningRules::PORTAL_PASSWORD_LENGTH + 1] = {};
-    if (load(PORTAL, saved) && strlen(saved) == ProvisioningRules::PORTAL_PASSWORD_LENGTH)
-    {
-        copyText(apPassword, saved);
-        return;
-    }
-    WiFi.mode(WIFI_STA); // esp_random() is only a true random source while the radio runs
-    ProvisioningRules::makePortalPassword([]() -> uint32_t { return esp_random(); }, saved);
-    copyText(apPassword, saved);
-    if (!store(PORTAL, saved))
-    {
-        Logger::error("PORTAL", "The portal password could not be saved: it will be another one after the next boot");
-    }
 }
 
 bool DeviceConfig::save(const char *newSsid, const char *newPassword, bool wifiChanged, const Identity &identity, bool identityChanged)

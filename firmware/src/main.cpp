@@ -417,7 +417,7 @@ void onMqttReset(const char *commandId)
     mqttService.publishEvent("RESET_REJECTED", details);
 }
 
-// The access point of the staff portal, for the machine label (issue #181 §4). On purpose the only password this firmware ever prints: it
+// The access point of the staff portal (issue #181 §4). On purpose the only password this firmware ever prints: it
 // opens nothing without standing next to the machine, and whoever reads this Serial port already holds the board.
 static void printPortalInfo()
 {

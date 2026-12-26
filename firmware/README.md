@@ -86,7 +86,7 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | `STATUS` | `STATE <state> [<commandId>]` | IDLE, DISPENSING, RUNNING_SEQUENCE (a column command), MANUAL_MOVE, FAULT |
 | `GATES` | `GATES A <lo> <up> B <lo> <up>` | the gate state remembered in NVS (1 = open) |
 | `SWITCHES` | `SWITCHES A <a> B <b>` | live J11/J12 travel switch state (1 = pressed, 0 = released, `-` = not wired); every press is also logged `# [INFO] Input DROP_A PRESS seq=…` |
-| `PORTAL_INFO` | `Portal: FreshVend-<id> / <password>` | access point of the staff portal, for the machine label (also printed at every boot) |
+| `PORTAL_INFO` | `Portal: FreshVend-<id> / <password>` | access point of the staff portal (also printed at every boot) |
 | `WIFI_PORTAL` | `OK WIFI_PORTAL …` | opens the staff portal with all settings |
 | `WIFI_RESET`, `FACTORY_RESET` | `OK …`, then a reboot | forget the saved Wi-Fi; `FACTORY_RESET` also the machine code, MQTT password and broker |
 | `DISPENSE <commandId> [A\|B]` | `ACK <id>` then `DONE <id> OK` | one full cycle (about 3.9 s) on the selected column: lower opens → bowl falls out → lower closes → upper opens → next bowl falls into position → upper closes. Omitting the column keeps the Serial compatibility default `A`. |
@@ -166,15 +166,15 @@ Each board then holds (what is saved in the portal wins over the build default):
 | Wi-Fi | 2.4 GHz, WPA2 or open. A dev build flashed later with **another** `.env` Wi-Fi replaces the saved one | `fvm_wifi` |
 | machine code, MQTT password | code `A-Z 0-9 _ -`, 1..64, upper-cased; password 1..64 characters, the one given to `infra/mosquitto/add-user.sh` (use a long random one: the broker is on the Internet) | `fvm_cfg` |
 | broker host, port, TLS | saved only when they differ from the build's broker, so a later image can move every machine to a new one | `fvm_cfg` |
-| portal password | 10 characters the board makes at first boot; kept by a factory reset | `fvm_portal` |
+| portal password | `Aa12345678@`, the same on every board (`PORTAL_PASSWORD` in `include/app_config.h`) | not stored |
 
 A board without a machine code or MQTT password is **unprovisioned**: no MQTT attempt, the portal opens at boot and stays open, Serial prints
 `READY 0.6.0 UNPROVISIONED`.
 
 ## Staff portal (browser)
 
-1. At every boot, and on Serial `PORTAL_INFO`, the board prints `Portal: FreshVend-A1B2C3 / <password>`. Copy it onto the machine label when
-   the board is flashed. The name is `FreshVend-<board id>` (last 3 bytes of the MAC) and becomes `FreshVend-<machine code>` once provisioned.
+1. At every boot, and on Serial `PORTAL_INFO`, the board prints `Portal: FreshVend-A1B2C3 / Aa12345678@`. The password is the same on every
+   board; do not put it on the outside of the machine. The name is `FreshVend-<board id>` (last 3 bytes of the MAC) and becomes `FreshVend-<machine code>` once provisioned.
 2. Join that Wi-Fi with a phone; the page opens by itself (or browse to `http://192.168.4.1`). It shows the machine state and the form:
    **Wi-Fi**, **Máy** (machine code, MQTT password), **Nâng cao** (broker host, port, TLS).
 3. **Kiểm tra** only tries a login at the broker with the typed machine code and MQTT password (15 s, TLS checked as in normal operation) and says
@@ -193,8 +193,7 @@ belongs to the old account); a saved password is never shown, only *đã đặt*
 | Wi-Fi unreachable for 3 minutes | 10 min without a request | only the Wi-Fi |
 | BOOT (GPIO0) held **3 s**, or Serial `WIFI_PORTAL` | 10 min without a request | everything |
 
-**Factory reset:** keep BOOT held for **10 s**, or Serial `FACTORY_RESET`. Erases the Wi-Fi and the machine identity and reboots. The portal password
-(the label stays right), the command journal and the gate states are kept. `WIFI_RESET` erases only the Wi-Fi.
+**Factory reset:** keep BOOT held for **10 s**, or Serial `FACTORY_RESET`. Erases the Wi-Fi and the machine identity and reboots. The command journal and the gate states are kept. `WIFI_RESET` erases only the Wi-Fi.
 
 The portal never moves a servo; it opens, tests and reboots only while the controller is IDLE or FAULT, and closes when a gate command
 starts. The page is served to the board's own access point only, not to the shop's Wi-Fi.
@@ -202,7 +201,7 @@ starts. The page is served to the board's own access point only, not to the shop
 ## Protection of the stored passwords
 
 - `partitions_fvm.csv` adds `fvm_sec`, an NVS partition encrypted (XTS-AES) with keys the board generates itself at first boot (`nvs_keys`).
-  All three namespaces above live there. The Wi-Fi driver's own plain copy is off (`WiFi.persistent(false)`), and there is no core dump
+  Both namespaces above live there. The Wi-Fi driver's own plain copy is off (`WiFi.persistent(false)`), and there is no core dump
   partition: a core dump is a copy of the RAM, passwords included.
 - **Without flash encryption** the values are not readable in a flash dump, but the keys are in the same flash: someone with the board and enough
   knowledge can still decrypt them. Flash encryption closes that gap.
@@ -219,7 +218,7 @@ erases the gate states).
 > **Not tried on hardware yet.** Try it on a board you can afford to lose. A wrong step makes the board unusable. From then on it only starts
 > encrypted images made with its own key: lose the key file and the board can never be updated by USB again.
 
-Do it **before** provisioning and labelling: the board makes new settings keys and a new portal password afterwards.
+Do it **before** provisioning: the board makes new settings keys afterwards.
 
 1. One key per board, kept offline (never in Git): `espsecure generate-flash-encryption-key fv-<board id>.key`
 2. Burn it: `espefuse --port COM5 burn-key BLOCK_KEY0 fv-<board id>.key XTS_AES_128_KEY`

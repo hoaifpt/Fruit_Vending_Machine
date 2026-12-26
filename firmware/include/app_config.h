@@ -36,10 +36,6 @@
 #define APP_MQTT_PASSWORD ""
 #endif
 
-#ifndef APP_PORTAL_PASSWORD
-#define APP_PORTAL_PASSWORD ""
-#endif
-
 namespace AppConfig
 {
     constexpr char FIRMWARE_VERSION[] = "0.6.0";
@@ -140,8 +136,10 @@ namespace AppConfig
     constexpr char MQTT_PASSWORD[] = APP_MQTT_PASSWORD;
 
     // Staff portal (services/WifiPortal): an access point plus a web page where staff set the Wi-Fi and the machine identity (issue #181).
-    // Always built in. Every board makes its own access point password; a dev build may fix it with FV_PORTAL_PASSWORD (8..63 characters).
-    constexpr char PORTAL_PASSWORD[] = APP_PORTAL_PASSWORD;
+    // Always built in. The access point password is the same on every board and public to anyone who can read this repository: while the
+    // portal is open, whoever knows it and stands near the machine can change these settings. Saved passwords are never shown.
+    constexpr char PORTAL_PASSWORD[] = "Aa12345678@";
+    static_assert(sizeof(PORTAL_PASSWORD) > 8 && sizeof(PORTAL_PASSWORD) <= 64, "WPA2 needs 8..63 characters");
     constexpr unsigned long PORTAL_AUTO_OPEN_AFTER_MS = 180000UL;    // Wi-Fi not reached for 3 minutes: open the portal
     constexpr unsigned long PORTAL_IDLE_CLOSE_MS = 600000UL;         // no page opened for 10 minutes: close it
     constexpr unsigned long PORTAL_BUTTON_HOLD_MS = 3000UL;          // hold BOOT (GPIO0, SW2) this long to open it

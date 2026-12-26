@@ -615,7 +615,7 @@ void WifiPortal::loop(bool controllerSafe, bool staConnected)
         resetRequested = false;
         if (config->factoryReset())
         {
-            Logger::warn("Factory reset: Wi-Fi and machine identity erased (portal password and gate states kept); rebooting");
+            Logger::warn("Factory reset: Wi-Fi and machine identity erased (gate states kept); rebooting");
             Serial.flush();
             ESP.restart();
         }

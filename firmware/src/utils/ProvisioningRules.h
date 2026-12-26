@@ -11,7 +11,6 @@ namespace ProvisioningRules
     constexpr size_t MQTT_PASSWORD_MAX = 64; // no minimum: the broker decides which password is right
     constexpr size_t HOST_MAX = 64;
     constexpr size_t SSID_MAX = 32;
-    constexpr size_t PORTAL_PASSWORD_LENGTH = 10;
 
     struct Identity
     {
@@ -163,18 +162,5 @@ namespace ProvisioningRules
         const char *id = machineCode[0] != '\0' ? machineCode : boardId;
         const size_t room = SSID_MAX - (sizeof(prefix) - 1), n = strlen(id);
         memcpy(out + sizeof(prefix) - 1, id, n < room ? n : room);
-    }
-
-    // 10 characters without look-alikes (0/o, 1/l/i), every one equally likely: random bytes that would favour some are drawn again.
-    inline void makePortalPassword(uint32_t (*random32)(), char (&out)[PORTAL_PASSWORD_LENGTH + 1])
-    {
-        static const char alphabet[] = "23456789abcdefghjkmnpqrstuvwxyz";
-        constexpr unsigned count = sizeof(alphabet) - 1;
-        for (size_t i = 0; i < PORTAL_PASSWORD_LENGTH;)
-        {
-            const unsigned byte = random32() & 0xFFu;
-            if (byte < 256u - 256u % count) out[i++] = alphabet[byte % count];
-        }
-        out[PORTAL_PASSWORD_LENGTH] = '\0';
     }
 }
