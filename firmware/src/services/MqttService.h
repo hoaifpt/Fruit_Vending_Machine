@@ -22,6 +22,13 @@ public:
 
     MqttService();
 
+    enum class LoginResult : uint8_t { OK, BAD_CREDENTIALS, UNREACHABLE };
+    // Logs in once with its own client and disconnects again (issue #181: "Kiểm tra" in the staff portal). Blocks for
+    // up to timeoutMs; with TLS the clock must be set first (clockSet()). Never logs the password.
+    static LoginResult testCredentials(const char *host, uint16_t port, bool tls, const char *user, const char *password, uint32_t timeoutMs);
+    // TLS checks certificate dates: true once NTP has set the clock. Starts NTP when needed.
+    static bool clockSet();
+
     bool begin(DeviceConfig &config);
     void loop();
     bool connected();
@@ -59,7 +66,6 @@ private:
     WiFiClient plainClient;
     WiFiClientSecure secureClient;
     bool tls = false;
-    bool ntpStarted = false;
     bool clockLogged = false;
     PubSubClient mqttClient;
     char statusTopic[96] = {};

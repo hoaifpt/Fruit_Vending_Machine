@@ -3,24 +3,36 @@
 #include <Arduino.h>
 
 #include "app_config.h"
+#include "utils/ProvisioningRules.h"
 
-// The machine's Wi-Fi / MQTT settings. Two sources are merged for the Wi-Fi (the portal wins, but only while firmware/.env is unchanged since
-// it was saved: a new .env Wi-Fi flashed later replaces the saved one, so the person who flashes is never surprised by an old setting).
-// MQTT host/port/TLS, machine code and MQTT password are built into the firmware from firmware/.env by scripts/device_env.py.
-// The portal's Wi-Fi is kept in NVS namespace "fvm_wifi" and removed by WIFI_RESET or the dashboard's "use default Wi-Fi".
+// The machine's settings (issue #181). What staff saved in the portal wins; otherwise the build default applies:
+//   Wi-Fi, machine code, MQTT password   firmware/.env in a dev build, nothing in a production build (one image for every machine)
+//   broker host, port, TLS               firmware/.env in every build
+// Kept in SecureStore (encrypted NVS on the ESP32-S3): "fvm_wifi" and "fvm_cfg". The access point password is fixed
+// (AppConfig::PORTAL_PASSWORD). No getter for a password may be used for a log line or an answer.
 class DeviceConfig
 {
 public:
-    // Loads the saved Wi-Fi settings and removes the ones an older firmware stored through its captive portal.
+    using Identity = ProvisioningRules::Identity;
+
+    // Call after SecureStore::begin(). Moves the Wi-Fi an older firmware saved in plain NVS.
     void begin();
 
-    // Saves Wi-Fi settings typed in the portal (validated by the caller). False when NVS fails.
-    bool saveWifi(const char *ssid, const char *password);
-    // Forgets the saved settings; the build-time ones apply again after the next begin().
+    // Saves what the portal has tested. The identity is written only when it changed, so an untouched build default stays a default.
+    bool save(const char *ssid, const char *password, bool wifiChanged, const Identity &identity, bool identityChanged);
+    // Forgets the saved Wi-Fi; the build-time one applies again after the next boot.
     void clearSavedWifi();
-    bool wifiSavedByPortal() const { return fromPortal; }
+    // Forgets the Wi-Fi and the machine identity. Keeps the command journal and the gate states.
+    bool factoryReset();
+
+    // A machine code and an MQTT password are known; without them the board never contacts a broker.
+    bool provisioned() const { return id.provisioned(); }
+    const Identity &identity() const { return id; }
+    bool identitySavedByPortal() const { return identityFromPortal; }
+
+    bool wifiSavedByPortal() const { return wifiFromPortal; }
     // "portal" (saved in the browser), "env" (built from firmware/.env) or "none".
-    const char *wifiSource() const { return fromPortal ? "portal" : (ssid[0] != '\0' ? "env" : "none"); }
+    const char *wifiSource() const { return wifiFromPortal ? "portal" : (ssid[0] != '\0' ? "env" : "none"); }
     // The firmware/.env Wi-Fi exists, so "use the default Wi-Fi" is possible.
     bool envWifiAvailable() const { return AppConfig::WIFI_SSID[0] != '\0'; }
     // True when a saved Wi-Fi was dropped at boot because firmware/.env changed since it was saved.
@@ -28,15 +40,28 @@ public:
 
     const char *wifiSsid() const { return ssid; }
     const char *wifiPassword() const { return password; }
-    const char *mqttHost() const { return AppConfig::MQTT_HOST; }
-    uint16_t mqttPort() const { return AppConfig::MQTT_PORT; }
-    bool mqttTls() const { return AppConfig::MQTT_TLS; }
-    const char *machineCode() const { return AppConfig::MACHINE_CODE; }
-    const char *mqttPassword() const { return AppConfig::MQTT_PASSWORD; }
+    const char *mqttHost() const { return id.host; }
+    uint16_t mqttPort() const { return id.port; }
+    bool mqttTls() const { return id.tls; }
+    const char *machineCode() const { return id.machineCode; }
+    const char *mqttPassword() const { return id.mqttPassword; }
+
+    // Last 3 bytes of the MAC address, e.g. "A1B2C3": what an unprovisioned board is called.
+    const char *boardId() const { return board; }
+    // "FreshVend-<machine code>" or "FreshVend-<board id>".
+    const char *portalSsid() const { return apName; }
+    const char *portalPassword() const { return AppConfig::PORTAL_PASSWORD; }
 
 private:
     char ssid[33] = {};
     char password[64] = {};
-    bool fromPortal = false;
+    Identity id;
+    char board[7] = {};
+    char apName[ProvisioningRules::SSID_MAX + 1] = {};
+    bool wifiFromPortal = false;
+    bool identityFromPortal = false;
     bool supersededByEnv = false;
+
+    void loadWifi();
+    void loadIdentity();
 };

@@ -12,6 +12,7 @@
 #include "hal/ServoDriver.h"
 #include "services/CommandLog.h"
 #include "services/MqttService.h"
+#include "services/SecureStore.h"
 #include "services/DeviceConfig.h"
 #include "services/SerialCommandService.h"
 #include "services/WifiPortal.h"
@@ -416,20 +417,32 @@ void onMqttReset(const char *commandId)
     mqttService.publishEvent("RESET_REJECTED", details);
 }
 
-// Serial: WIFI_PORTAL opens the staff Wi-Fi portal now; WIFI_RESET forgets the Wi-Fi saved by it and reboots.
+// The access point of the staff portal (issue #181 §4). On purpose the only password this firmware ever prints: it
+// opens nothing without standing next to the machine, and whoever reads this Serial port already holds the board.
+static void printPortalInfo()
+{
+    Serial.printf("Portal: %s / %s\n", deviceConfig.portalSsid(), deviceConfig.portalPassword());
+}
+
+// Serial: WIFI_PORTAL opens the staff portal with all settings; PORTAL_INFO prints its access point; WIFI_RESET forgets the saved Wi-Fi
+// and reboots; FACTORY_RESET also forgets the machine identity.
 static bool onExtraSerialCommand(const char *command, const char *)
 {
     if (strcmp(command, "WIFI_PORTAL") == 0)
     {
-        if (!AppConfig::PORTAL_ENABLED)
-        {
-            Serial.println("ERR PORTAL_DISABLED (set FV_PORTAL_PASSWORD in firmware/.env)");
-        }
-        else
-        {
-            wifiPortal.requestOpen();
-            Serial.println("OK WIFI_PORTAL (opens when the controller is IDLE or FAULT)");
-        }
+        wifiPortal.requestOpen();
+        Serial.println("OK WIFI_PORTAL (opens when the controller is IDLE or FAULT)");
+        return true;
+    }
+    if (strcmp(command, "PORTAL_INFO") == 0)
+    {
+        printPortalInfo();
+        return true;
+    }
+    if (strcmp(command, "FACTORY_RESET") == 0)
+    {
+        wifiPortal.requestFactoryReset();
+        Serial.println("OK FACTORY_RESET (erases the Wi-Fi and the machine identity, then reboots; waits while a gate moves)");
         return true;
     }
     if (strcmp(command, "SWITCHES") == 0)
@@ -490,6 +503,7 @@ void setup()
 {
     Serial.begin(AppConfig::SERIAL_BAUD);
     delay(200);
+    WiFi.persistent(false); // before any use of WiFi: the driver would keep its own plain copy of the Wi-Fi and portal passwords in NVS
 
     if (!servoDriver.begin(PinConfig::SERVO_1, PinConfig::SERVO_2, PinConfig::SERVO_3, PinConfig::SERVO_4))
     {
@@ -501,7 +515,9 @@ void setup()
     temperatureSensor.begin(PinConfig::TEMPERATURE_SENSOR);
     dispenser.begin();
     commandLog.begin();
+    SecureStore::begin();
     deviceConfig.begin();
+    printPortalInfo();
     wifiService.begin(deviceConfig);
     wifiPortal.begin(deviceConfig, wifiService);
     mqttService.onDispense(onMqttDispense);
@@ -510,7 +526,7 @@ void setup()
     mqttService.begin(deviceConfig);
     serialCommands.onExtraCommand(onExtraSerialCommand);
     serialCommands.onMaintenanceStarted(onColumnCommandStarted);
-    serialCommands.begin();
+    serialCommands.begin(deviceConfig.machineCode());
 
     // Queued now, sent in order right after the first MQTT connection (contract §4.2, §6.2, §6.3).
     // Contract §4.2 (#118): every gate remembered open in NVS. The servos cannot report their position, so the firmware never
@@ -644,7 +660,8 @@ void loop()
     wifiPortal.loop(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT,
                     WiFi.status() == WL_CONNECTED);
     // Reconnecting blocks for seconds (TLS handshake): only while every gate is still, so a gate's stop time is never missed.
-    mqttService.allowConnect(dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT);
+    // And not while the staff portal tries other settings on the same Wi-Fi interface.
+    mqttService.allowConnect((dispenser.state() == DispenseState::IDLE || dispenser.state() == DispenseState::FAULT) && !wifiPortal.testing());
     mqttService.loop();
     reportFaultChanges();
 }

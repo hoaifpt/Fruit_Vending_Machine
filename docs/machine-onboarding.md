@@ -20,11 +20,10 @@ Giá trị staging hiện tại:
 
 Firmware trên nhánh `dev` đã có `columnCode`, heartbeat 30 s, telemetry nhiệt độ (DS18B20), lệnh `MAINTENANCE_*` / `RESET`, sự kiện
 `FAULT` / `BOOT`, MQTT qua **TLS** (`WiFiClientSecure` + ISRG Root X1, kiểm tên miền, đồng bộ giờ NTP trước khi kết nối; contract
-§8.1). Cấu hình máy (Wi-Fi, broker, mã máy, mật khẩu) được **build vào firmware** từ `firmware/.env`: nạp code là máy được onboard, không
-còn trang cấu hình `FreshVend-Setup`. Trước khi lắp máy đầu tiên:
+§8.1). Từ firmware **0.6.0** (issue #181), mọi máy dùng **chung một bản firmware**: chỉ địa chỉ broker được build sẵn, còn Wi-Fi, mã máy và mật
+khẩu MQTT được nhập tại chỗ bằng điện thoại (B4). Trước khi lắp máy đầu tiên:
 
-- [ ] Firmware nạp vào board là bản `dev` hiện tại (log khởi động có `Machine <mã>, Wi-Fi …`, `Clock synced over NTP` rồi
-      `MQTT connected`).
+- [ ] Build được bản chung `FV_BUILD=production` từ nhánh `dev` hiện tại (B3) và đã thử trên một bo mạch.
 - [ ] **Đối chiếu**: tin firmware gửi phải giống tin máy ảo gửi (log console của `scripts/virtual_machine.py`) và các mẫu trong
       `api-contract/mqtt/examples/`.
 
@@ -66,60 +65,67 @@ cd /opt/afvm-server/Fruit_Vending_Machine
 sudo ./infra/mosquitto/add-user.sh FV-01
 ```
 
-- Mật khẩu riêng cho từng máy, chỉ gồm chữ và số; script tự khởi động lại broker (máy khác và backend kết nối lại trong vài giây).
+- Mật khẩu riêng cho từng máy, tối đa 64 ký tự, chỉ gồm chữ và số; nên dài và ngẫu nhiên vì broker mở ra Internet; script tự khởi động lại broker (máy khác và backend kết nối lại trong vài giây).
 - Cảnh báo `owner is not root` là bình thường; **không** `chown root` file `passwd` (broker sẽ không đọc được).
 - Kiểm tra ngay:
   `sudo docker exec -it fruit-vending-mosquitto mosquitto_pub -h 127.0.0.1 -p 1883 -u FV-01 -P '<mật khẩu>' -t vending/FV-01/status -m '{}'`
   (không in gì = đúng).
-- Giao mật khẩu cho người nạp firmware qua kênh riêng, không gửi công khai.
+- Giao mã máy và mật khẩu cho người lắp máy qua kênh riêng, không gửi công khai. Người nạp firmware không cần biết.
 
-### B3. Nạp firmware
+### B3. Nạp firmware chung và dán nhãn
 
-1. Tạo `firmware/.env` từ `firmware/.env.example` (Git bỏ qua file này) và điền cho đúng máy sẽ nạp:
+1. Trong `firmware/.env` chỉ điền broker (Wi-Fi, mã máy và các mật khẩu **để trống**, nếu không bản build sẽ dừng):
 
    ```text
-   FV_WIFI_SSID=<Wi-Fi 2.4 GHz tại nơi đặt máy>
-   FV_WIFI_PASSWORD=<mật khẩu Wi-Fi>
+   FV_BUILD=production
    FV_MQTT_HOST=mqtt.104-214-184-23.sslip.io
    FV_MQTT_PORT=8883
    FV_MQTT_TLS=true
-   FV_MACHINE_CODE=FV-01
-   FV_MQTT_PASSWORD=<mật khẩu broker của FV-01 (B2)>
    ```
 
-   Broker phải là **tên miền** (bản build từ chối IP khi dùng TLS). Nạp máy tiếp theo: đổi `FV_MACHINE_CODE` / `FV_MQTT_PASSWORD` trong
-   `.env` (hoặc đặt biến môi trường cùng tên) rồi nạp lại. File firmware đã build (`.pio/`) có chứa mật khẩu: không chia sẻ.
-
-2. Nạp và xem log (cần driver USB của board, ví dụ CP210x):
+2. Nạp và xem log. Bản này nạp được cho mọi máy, không cần sửa gì giữa hai máy:
 
    ```bash
    pio run -t upload
    ```
 
-   Lúc build phải in `Device config (.env): machine FV-01, Wi-Fi '…', MQTT mqtt.104-214-184-23.sslip.io:8883 TLS, passwords set: …`.
-
    ```bash
    pio device monitor -b 115200
    ```
 
-   Phải thấy `Clock synced over NTP` rồi `MQTT connected as FV-01, listening on vending/FV-01/commands`. Lỗi `MQTT TLS error: …`:
-   sai tên miền, TLS với cổng 1883, hoặc chưa có giờ NTP (mạng chặn cổng UDP 123). Không vào được Wi-Fi: máy thử lại liên tục; sửa
-   `.env` (Wi-Fi 2.4 GHz, đúng mật khẩu) rồi nạp lại.
+3. [ ] Log có `Portal: FreshVend-<mã bo mạch> / <mật khẩu>` (gõ `PORTAL_INFO` để in lại) và `READY 0.6.0 UNPROVISIONED`.
+4. [ ] **Chép mật khẩu đó lên nhãn dán ở mặt trong máy.** Mỗi bo mạch một mật khẩu riêng, không đổi khi xóa cấu hình.
 
-### B4. Kiểm tra kết nối trên web
+### B4. Cài đặt tại chỗ bằng điện thoại
+
+1. Bật máy, vào Wi-Fi `FreshVend-<mã bo mạch>` bằng mật khẩu trên nhãn. Trang cài đặt tự mở (hoặc vào `http://192.168.4.1`).
+2. Chọn Wi-Fi 2.4 GHz của cửa hàng, nhập mật khẩu Wi-Fi, **mã máy** (B1) và **mật khẩu MQTT** (B2). Mục *Nâng cao* giữ nguyên.
+3. Bấm **Kiểm tra**. Máy thử đăng nhập broker (MQTT) và báo kết quả, chưa lưu gì. Máy chưa có mạng thì phải vào Wi-Fi vừa chọn trước; máy đang có
+   mạng thì dùng mạng đó và **không** thử Wi-Fi mới chọn.
+
+   | Trang báo | Kiểm tra |
+   | --- | --- |
+   | Chưa kiểm tra được MQTT vì máy không vào được Wi-Fi | đúng tên và mật khẩu, mạng 2.4 GHz |
+   | Sai mã máy hoặc mật khẩu MQTT | đúng mã máy, tài khoản đã tạo ở B2 |
+   | Không tới được máy chủ MQTT | Wi-Fi có Internet, không chặn cổng 8883 và UDP 123 (giờ NTP), broker đang chạy |
+
+4. [ ] Khi trang báo **Đăng nhập MQTT thành công**, bấm **Lưu**: máy lưu và tự khởi động lại. Nút này không tự kiểm tra: lưu sai mã máy hoặc mật khẩu MQTT
+   thì máy OFFLINE, phải giữ BOOT 3 giây để sửa. Từ lần sau, Wi-Fi của máy có tên `FreshVend-<mã máy>`.
+
+### B5. Kiểm tra kết nối trên web
 
 - [ ] Máy **ONLINE**, "Lần cuối thấy máy" cập nhật, có phiên bản firmware.
 - [ ] Có nhiệt độ / độ ẩm (nếu đã gắn cảm biến); giá trị hợp lý.
 - [ ] Rút điện máy → trong khoảng 1 phút máy **OFFLINE** và có cảnh báo MACHINE_OFFLINE; cắm lại → ONLINE, cảnh báo tự đóng.
 
-### B5. Nạp hàng cho khớp thực tế
+### B6. Nạp hàng cho khớp thực tế
 
 1. Chuyển máy sang **MAINTENANCE** (Admin).
 2. Với từng cột: lệnh `OPEN_UPPER` (cửa trên mở) → nạp tô → `CLOSE_UPPER` kèm `loads` ([machine-maintenance.md](machine-maintenance.md)).
 3. Ghi nhận trên web: Admin tạo lô sản phẩm (hạn dùng thật; từ issue #122 Staff chỉ chọn lô có sẵn), nạp vào khay A / B (work order RESTOCK, hoặc nạp trực tiếp với quyền ADMIN).
 4. [ ] Số tô trên hệ thống = số tô thật trong từng cột, đúng sản phẩm từng cột.
 
-### B6. Kiosk (tablet)
+### B7. Kiosk (tablet)
 
 - [ ] Mở `https://vending-machine-fe.vercel.app/buy` trên tablet.
 - [ ] Ghép: Admin tạo mã ghép cho máy (`Ghép kiosk`, mã `XXXX-XXXX`, 10 phút) → nhập trên màn hình cài đặt của `/buy` (khi frontend
@@ -129,7 +135,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
       `reason: OFFLINE`, tablet không cho đặt hàng (đặt hàng → 409 `MACHINE_OFFLINE`, không giữ tô, không tạo QR); cắm lại → bán lại ở lần
       poll kế tiếp. Máy chưa từng kết nối cũng là OFFLINE.
 
-### B7. Chạy thử với tiền thật
+### B8. Chạy thử với tiền thật
 
 1. Chuyển máy sang **ACTIVE**.
 2. [ ] Mua một tô ở khay **A** (số tiền nhỏ, payOS) → máy nhả đúng cột A, đơn **COMPLETED**, tồn kho giảm 1.
@@ -137,7 +143,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 4. [ ] Lịch sử sự kiện của máy có `DISPENSE_ACCEPTED`, `DISPENSE_COMPLETED`.
 5. [ ] (Tùy chọn) In QR "Báo sự cố" trên kiosk và gửi thử một phản ánh.
 
-### B8. Dọn dẹp
+### B9. Dọn dẹp
 
 - [ ] Tắt mọi máy ảo đang dùng cùng mã máy (hai thiết bị cùng mã sẽ đá nhau khỏi broker liên tục).
 - [ ] Thu hồi kiosk key / mã ghép thử nghiệm không dùng nữa.
@@ -147,10 +153,11 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 
 | Tình huống | Làm gì |
 | --- | --- |
-| Thay bo mạch ESP32 | nạp firmware với cùng mã máy và mật khẩu (hoặc đổi mật khẩu bằng `add-user.sh`); không cần sửa backend |
-| Đổi Wi-Fi | sửa `FV_WIFI_SSID` / `FV_WIFI_PASSWORD` trong `firmware/.env`, nạp lại |
+| Thay bo mạch ESP32 | nạp bản firmware chung, dán nhãn mới (B3), nhập lại mã máy và mật khẩu MQTT (B4); không cần sửa backend |
+| Đổi Wi-Fi | mất Wi-Fi 3 phút thì máy tự phát `FreshVend-<mã máy>` (hoặc giữ BOOT 3 giây): vào trang và chọn Wi-Fi mới (B4) |
+| Chuyển bo mạch sang máy khác | giữ BOOT 3 giây, nhập mã máy mới và mật khẩu MQTT của mã đó; hoặc giữ BOOT 10 giây để xóa cấu hình rồi làm lại B4 |
 | Thay / reset tablet | Admin tạo mã ghép mới, ghép lại (key cũ bị thu hồi) |
-| Lộ mật khẩu broker | `sudo ./infra/mosquitto/add-user.sh <mã>` đặt mật khẩu mới, nạp lại firmware |
+| Lộ mật khẩu broker | `sudo ./infra/mosquitto/add-user.sh <mã>` đặt mật khẩu mới; giữ BOOT 3 giây và nhập mật khẩu mới ở trang cài đặt (B4) |
 | Gỡ máy | chuyển máy sang **INACTIVE**, thu hồi kiosk key; xóa tài khoản broker bằng `mosquitto_passwd -D` (trong container, như `add-user.sh`) rồi khởi động lại broker |
 
 ## D. Sự cố thường gặp
@@ -158,7 +165,7 @@ sudo ./infra/mosquitto/add-user.sh FV-01
 | Hiện tượng | Nguyên nhân / cách xử lý |
 | --- | --- |
 | Log firmware / máy ảo: `not authorized` | sai mật khẩu hoặc chưa có tài khoản: đặt lại bằng `add-user.sh`, thử bằng `mosquitto_pub` trong container (B2) |
-| Lỗi TLS / chứng chỉ (`MQTT TLS error`) | dùng **tên** `mqtt.<domain>` (không dùng IP), cổng 8883 + kiểu TLS trong trang cấu hình; đồng hồ ESP32 phải đúng (NTP, cần UDP 123 ra internet) |
+| Lỗi TLS / chứng chỉ (`MQTT TLS error`) | dùng **tên** `mqtt.<domain>` (không dùng IP), cổng 8883 và bật TLS ở mục Nâng cao của trang cài đặt; đồng hồ ESP32 phải đúng (NTP, cần UDP 123 ra internet) |
 | Không kết nối được, không lỗi rõ ràng | cổng 8883 chưa mở trong NSG; Wi-Fi 5 GHz (ESP32 chỉ hỗ trợ 2.4 GHz) |
 | Máy ONLINE nhưng không nhận lệnh nhả | máy hoặc khay không ACTIVE; backend chưa kết nối broker (A2); mã máy trên firmware khác mã trên backend |
 | Nhả nhầm cột | firmware chưa đọc `columnCode` (A1) |

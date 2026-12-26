@@ -86,6 +86,9 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 | `STATUS` | `STATE <state> [<commandId>]` | IDLE, DISPENSING, RUNNING_SEQUENCE (a column command), MANUAL_MOVE, FAULT |
 | `GATES` | `GATES A <lo> <up> B <lo> <up>` | the gate state remembered in NVS (1 = open) |
 | `SWITCHES` | `SWITCHES A <a> B <b>` | live J11/J12 travel switch state (1 = pressed, 0 = released, `-` = not wired); every press is also logged `# [INFO] Input DROP_A PRESS seq=…` |
+| `PORTAL_INFO` | `Portal: FreshVend-<id> / <password>` | access point of the staff portal (also printed at every boot) |
+| `WIFI_PORTAL` | `OK WIFI_PORTAL …` | opens the staff portal with all settings |
+| `WIFI_RESET`, `FACTORY_RESET` | `OK …`, then a reboot | forget the saved Wi-Fi; `FACTORY_RESET` also the machine code, MQTT password and broker |
 | `DISPENSE <commandId> [A\|B]` | `ACK <id>` then `DONE <id> OK` | one full cycle (about 3.9 s) on the selected column: lower opens → bowl falls out → lower closes → upper opens → next bowl falls into position → upper closes. Omitting the column keeps the Serial compatibility default `A`. |
 | | `BUSY <id> <state>` | another cycle/test is running or the controller is in FAULT |
 | | `ERR COLUMN_OPEN <id>` | a gate of the machine is open (see `GATES`): nothing moves |
@@ -119,7 +122,7 @@ Send one command per line (`\n`). Lines starting with `# ` are logs. At boot the
 ## MQTT test (optional)
 
 Backend repo: create machine `FV-DEV-001`, start the broker (`infra/mosquitto`, reachable from the LAN) and the backend with
-`MQTT_ENABLED=true` (`docs/mqtt-dispense.md`). In `firmware/.env`: `FV_MQTT_HOST` = LAN IP of the computer, `FV_MQTT_PORT=1883`,
+`MQTT_ENABLED=true`. In `firmware/.env` (dev build), or in the portal under *Nâng cao*: `FV_MQTT_HOST` = LAN IP of the computer, `FV_MQTT_PORT=1883`,
 `FV_MQTT_TLS=false`, the machine code and its broker password; then flash. Expected: `# MQTT connected as FV-DEV-001`; the backend
 receives `status` ONLINE at every connect, `heartbeat` every 30 s, `events` DISPENSE_* / MAINTENANCE_* / BOWL_SENSOR_TRIGGERED, and
 `status` OFFLINE (Last Will) when the board loses power. Telemetry starts after DS18B20 initialization; the payload is
@@ -134,63 +137,98 @@ on port 8883) the firmware:
   renewals need no reflash) and checks the broker host name against the certificate (never `setInsecure()`);
 - syncs the clock over NTP (`pool.ntp.org`, `time.google.com`) before the first TLS connect (certificate dates); the log shows
   `Waiting for NTP time before the TLS connection`, then `Clock synced over NTP`;
-- must be given the broker **host name** (`mqtt.<domain>`), not an IP: the build refuses an IP with TLS.
+- must be given the broker **host name** (`mqtt.<domain>`), not an IP: the build and the portal refuse an IP with TLS.
 
 A failed handshake logs `MQTT TLS error: …` (wrong host name, clock not set, port 1883 with TLS, broker certificate from another CA).
 Plain MQTT (port 1883) is for a trusted LAN broker only.
 
-## Machine settings (firmware/.env) — onboarding at flash time
+## Machine settings: one image, provisioned on site (firmware 0.6.0, issue #181)
 
-Flashing a board onboards it as one machine: the Wi-Fi, broker and machine credentials are **built into the firmware** from
-`firmware/.env` by `scripts/device_env.py` (PlatformIO pre-build script). Staff can change only the **Wi-Fi** later in a browser (see
-"Staff Wi-Fi portal" below); every other setting is changed by editing `.env` and flashing again.
+| Profile | What is compiled in | For |
+| --- | --- | --- |
+| `FV_BUILD=production` | only the broker (`FV_MQTT_*`). A machine code, a Wi-Fi or any password in the settings **stops the build** | every machine: the same image is flashed on all boards |
+| `FV_BUILD=dev` (default) | everything in `firmware/.env`, as defaults of this one board; what is saved in the portal overrides it | the bench |
 
 ```bash
-cp .env.example .env      # then fill it in (Git ignores firmware/.env)
-pio run -t upload         # prints: Device config (.env): machine FV-01, Wi-Fi '…', MQTT mqtt.…:8883 TLS, passwords set: …
+cp .env.example .env                        # dev: fill it in (Git ignores firmware/.env)
+pio run -t upload                           # prints: Device config (.env, dev): machine FV-01, …
+FV_BUILD=production pio run -t upload       # the common image (with FV_MACHINE_CODE, the passwords and FV_WIFI_* empty)
 pio device monitor -b 115200
 ```
 
-| Key | Value |
-| --- | --- |
-| `FV_WIFI_SSID`, `FV_WIFI_PASSWORD` | Wi-Fi **2.4 GHz** where the machine stands; empty SSID = Serial-only build |
-| `FV_MQTT_HOST` | staging: `mqtt.<domain>` (a name, never an IP with TLS); LAN: the broker computer's IP |
-| `FV_MQTT_PORT`, `FV_MQTT_TLS` | staging: `8883`, `true`; LAN: `1883`, `false` (empty TLS = TLS exactly on 8883) |
-| `FV_MACHINE_CODE`, `FV_MQTT_PASSWORD` | the backend machine code (= broker username) and its broker password (`infra/mosquitto/add-user.sh`) |
-| `FV_PORTAL_PASSWORD` | optional, 8..63 characters: password of the staff Wi-Fi access point; empty = portal disabled |
+Environment variables override `.env`. The build stops with a clear message on an invalid value; passwords are never printed. A dev `.bin`
+contains the credentials of `.env`: do not share it.
 
-Environment variables with the same names override `.env` (one `.env` per workstation, or `FV_MACHINE_CODE=FV-02 pio run -t upload`
-for the next machine). The build stops with a clear message on an invalid value (port, IP with TLS, missing machine code or password,
-quotes / backslashes); passwords are never printed. The compiled firmware (`.pio/`, ignored by Git) contains the credentials: do not
-share the `.bin`.
+Each board then holds (what is saved in the portal wins over the build default):
 
-At boot the firmware logs `Machine FV-01, Wi-Fi …, MQTT …:8883 (TLS)`; if the Wi-Fi is not reached it keeps retrying (and opens the staff portal when enabled). Settings an older firmware stored through its configuration portal are erased from the chip at the first boot.
+| Setting | Rule | NVS namespace |
+| --- | --- | --- |
+| Wi-Fi | 2.4 GHz, WPA2 or open. A dev build flashed later with **another** `.env` Wi-Fi replaces the saved one | `fvm_wifi` |
+| machine code, MQTT password | code `A-Z 0-9 _ -`, 1..64, upper-cased; password 1..64 characters, the one given to `infra/mosquitto/add-user.sh` (use a long random one: the broker is on the Internet) | `fvm_cfg` |
+| broker host, port, TLS | saved only when they differ from the build's broker, so a later image can move every machine to a new one | `fvm_cfg` |
+| portal password | `Aa12345678@`, the same on every board (`PORTAL_PASSWORD` in `include/app_config.h`) | not stored |
 
-## Staff dashboard and Wi-Fi portal (browser, ESP32-S3)
+A board without a machine code or MQTT password is **unprovisioned**: no MQTT attempt, the portal opens at boot and stays open, Serial prints
+`READY 0.6.0 UNPROVISIONED`.
 
-With `FV_PORTAL_PASSWORD` set, the board can serve a page from its own access point: a **status dashboard** (Wi-Fi, MQTT, dispenser state,
-temperature, the two bowl contacts, events waiting to be sent, IP/RSSI, uptime, free memory; refreshed every 3 s) and the **Wi-Fi form**.
+## Staff portal (browser)
 
-1. The portal opens when no Wi-Fi is configured, when the configured Wi-Fi has been unreachable for 3 minutes, when **BOOT (GPIO0) is held 3 s**,
-   or on Serial `WIFI_PORTAL`. It opens only while the controller is IDLE or FAULT and closes by itself after 10 minutes without a
-   click (the dashboard's own refresh does not count) or when a dispense starts. The servos are never moved by it.
-2. On a phone join the Wi-Fi **`FreshVend-<machine code>`** with the `FV_PORTAL_PASSWORD`; the page opens by itself (or browse to `http://192.168.4.1`).
-3. Pick the network (or type its name), enter the password, press *Kết nối & lưu*. The machine joins it for up to 20 s; only if that works
-   the settings are saved (NVS namespace `fvm_wifi`) and the board reboots and connects to the backend over that Wi-Fi. A wrong password saves nothing.
+1. At every boot, and on Serial `PORTAL_INFO`, the board prints `Portal: FreshVend-A1B2C3 / Aa12345678@`. The password is the same on every
+   board; do not put it on the outside of the machine. The name is `FreshVend-<board id>` (last 3 bytes of the MAC) and becomes `FreshVend-<machine code>` once provisioned.
+2. Join that Wi-Fi with a phone; the page opens by itself (or browse to `http://192.168.4.1`). It shows the machine state and the form:
+   **Wi-Fi**, **Máy** (machine code, MQTT password), **Nâng cao** (broker host, port, TLS).
+3. **Kiểm tra** only tries a login at the broker with the typed machine code and MQTT password (15 s, TLS checked as in normal operation) and says
+   the result: *Đăng nhập MQTT thành công*, *Sai mã máy hoặc mật khẩu MQTT* or *Không tới được máy chủ MQTT*. It uses the network the board is on
+   and does not try a newly picked Wi-Fi. A board without network first joins the typed (or saved) Wi-Fi (20 s), there is no other way to the
+   broker. It saves nothing.
+4. **Lưu** saves what is typed and reboots. Only the format is checked, a test before is recommended but not required: with a wrong Wi-Fi the
+   portal opens again by itself after 3 minutes; with a wrong machine code or MQTT password the board stays offline until someone holds BOOT 3 s.
 
-**How firmware/.env and the browser work together (Wi-Fi only; broker, machine code and passwords always come from `.env`):**
+An empty Wi-Fi or MQTT password field keeps the saved value (with another machine code or broker the MQTT password must be typed: the saved one
+belongs to the old account); a saved password is never shown, only *đã đặt* / *chưa đặt*.
 
-| Situation | Wi-Fi used |
-| --- | --- |
-| `.env` has `FV_WIFI_*`, nothing saved | the `.env` Wi-Fi |
-| `.env` has no `FV_WIFI_*` (portal-only build) | none until staff save one in the browser |
-| staff saved one in the browser | the saved one (the dashboard says so) |
-| a new firmware is flashed with a **different** `.env` Wi-Fi after a save | the new `.env` Wi-Fi: the saved one records which `.env` it was saved over, and is dropped when that changes |
-| staff press *Dùng lại Wi-Fi mặc định (.env)* on the dashboard, or Serial `WIFI_RESET` | the `.env` Wi-Fi again (button only when the build has one) |
+| Opens | Closes | May change |
+| --- | --- | --- |
+| at boot while unprovisioned | stays open | everything |
+| Wi-Fi unreachable for 3 minutes | 10 min without a request | only the Wi-Fi |
+| BOOT (GPIO0) held **3 s**, or Serial `WIFI_PORTAL` | 10 min without a request | everything |
 
-The saved Wi-Fi password is stored in plain text in the chip's NVS (as the build-time one is in the firmware image). Only 2.4 GHz networks
-and WPA2/open networks are supported; text from the device (Wi-Fi names) is never inserted into the page as HTML. The page is HTTP inside a
-WPA2 access point; it is not served over the shop's Wi-Fi.
+**Factory reset:** keep BOOT held for **10 s**, or Serial `FACTORY_RESET`. Erases the Wi-Fi and the machine identity and reboots. The command journal and the gate states are kept. `WIFI_RESET` erases only the Wi-Fi.
+
+The portal never moves a servo; it opens, tests and reboots only while the controller is IDLE or FAULT, and closes when a gate command
+starts. The page is served to the board's own access point only, not to the shop's Wi-Fi.
+
+## Protection of the stored passwords
+
+- `partitions_fvm.csv` adds `fvm_sec`, an NVS partition encrypted (XTS-AES) with keys the board generates itself at first boot (`nvs_keys`).
+  Both namespaces above live there. The Wi-Fi driver's own plain copy is off (`WiFi.persistent(false)`), and there is no core dump
+  partition: a core dump is a copy of the RAM, passwords included.
+- **Without flash encryption** the values are not readable in a flash dump, but the keys are in the same flash: someone with the board and enough
+  knowledge can still decrypt them. Flash encryption closes that gap.
+- The log masks the value of any field named `*password*`. `Portal: …` is the one password printed on purpose (Serial needs the board in hand).
+- The ESP32 DevKit (`esp32dev`) has no such partition: its settings stay in plain NVS, with a warning at boot. Production builds refuse it.
+
+**Updating a board from 0.5.0:** the partition table changes, so update by USB (`pio run -t upload`). The command journal, the gate states and a
+Wi-Fi saved in the portal are kept (moved to the encrypted partition). A production image knows no machine code: provision it once. Old plain
+copies can remain in unused flash; for a machine going to a customer run `pio run -t erase` first, **with every gate closed** (it also
+erases the gate states).
+
+### Flash encryption (burns eFuses: cannot be undone)
+
+> **Not tried on hardware yet.** Try it on a board you can afford to lose. A wrong step makes the board unusable. From then on it only starts
+> encrypted images made with its own key: lose the key file and the board can never be updated by USB again.
+
+Do it **before** provisioning: the board makes new settings keys afterwards.
+
+1. One key per board, kept offline (never in Git): `espsecure generate-flash-encryption-key fv-<board id>.key`
+2. Burn it: `espefuse --port COM5 burn-key BLOCK_KEY0 fv-<board id>.key XTS_AES_128_KEY`
+3. Encrypt each image at its own address (`bootloader.bin` 0x0, `partitions.bin` 0x8000, `boot_app0.bin` 0xe000, `firmware.bin` 0x10000):
+   `espsecure encrypt-flash-data --aes-xts --keyfile fv-<board id>.key --address 0x10000 --output firmware.enc firmware.bin`, then flash the
+   four `.enc` files with `esptool write-flash`.
+4. Switch it on. **DEVELOPMENT (test boards):** `espefuse --port COM5 burn-efuse SPI_BOOT_CRYPT_CNT 1`. The USB download mode stays open, so new
+   images can be flashed (encrypted, step 3).
+5. **RELEASE (production boards only)**, once the board has started from encrypted flash: `burn-efuse SPI_BOOT_CRYPT_CNT 7`, `DIS_DOWNLOAD_ICACHE 1`,
+   `DIS_DOWNLOAD_DCACHE 1`, `DIS_DOWNLOAD_MANUAL_ENCRYPT 1`, `DIS_PAD_JTAG 1`, `DIS_USB_JTAG 1`, `DIS_DIRECT_BOOT 1`, `ENABLE_SECURITY_DOWNLOAD 1`.
 
 ## Input contacts and temperature (FV-CTRL Rev-S3)
 
@@ -219,7 +257,8 @@ WPA2 access point; it is not served over the shop's Wi-Fi.
 
 ## Tests
 
-Pure logic (`src/utils/*.h`: contact filter, temperature reporter, event queue, bowl policy, Wi-Fi rules) is unit-tested on a PC with
+Pure logic (`src/utils/*.h`: contact filter, temperature reporter, event queue, bowl policy, Wi-Fi and provisioning rules,
+BOOT button, log mask, command journal) is unit-tested on a PC with
 only g++: `sh tests/host/run.sh`; `sh tests/host/coverage.sh` prints gcov line/branch coverage and fails below 95 % lines (currently 100 %).
 Not covered by host tests (needs the ESP32-S3 toolchain and a board): the interrupt/driver glue, the portal's web handlers, MQTT/TLS.
 

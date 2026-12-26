@@ -455,8 +455,9 @@ backend URL     tcp://127.0.0.1:1883          ssl://mqtt.<staging-domain>:8883 w
 ```
 
 ESP32 (IMPLEMENTED, firmware `MqttService` + `include/mqtt_ca.h`): `WiFiClientSecure` + `setCACert(ISRG Root X1)`, host name and port
-8883, NTP time sync before connecting; host, port, TLS, machine code and broker password built into the firmware from
-`firmware/.env` (`scripts/device_env.py`, Git-ignored). Plain MQTT stays selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
+8883, NTP time sync before connecting. Firmware 0.6.0 (issue #181): one image for every machine; the broker is built in, the machine code and
+its broker password (1..64 characters) are set on site in the staff portal, which can test the login at the broker and keeps them encrypted
+(`firmware/README.md`). Plain MQTT stays selectable for a LAN broker on 1883. A private CA replaces ISRG Root X1 only when no domain is available (`infra/mosquitto/README.md`).
 
 ---
 

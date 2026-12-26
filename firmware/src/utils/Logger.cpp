@@ -2,6 +2,8 @@
 
 #include <cstdarg>
 
+#include "utils/LogMask.h"
+
 namespace Logger
 {
     void info(const char *format, ...)
@@ -11,6 +13,7 @@ namespace Logger
         va_start(args, format);
         vsnprintf(line, sizeof(line), format, args);
         va_end(args);
+        LogMask::maskPasswords(line);
         Serial.print("# [INFO] ");
         Serial.println(line);
     }
@@ -22,6 +25,7 @@ namespace Logger
         va_start(args, format);
         vsnprintf(line, sizeof(line), format, args);
         va_end(args);
+        LogMask::maskPasswords(line);
         Serial.print("# [WARN] ");
         Serial.println(line);
     }
@@ -33,6 +37,7 @@ namespace Logger
         va_start(args, format);
         vsnprintf(line, sizeof(line), format, args);
         va_end(args);
+        LogMask::maskPasswords(line);
         Serial.printf("# [ERROR][%s] ", errorCode ? errorCode : "ERR");
         Serial.println(line);
     }

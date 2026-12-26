@@ -6,6 +6,8 @@
 
 #include <cctype>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "app_config.h"
 #include "error_codes.h"
@@ -55,6 +57,11 @@ MqttService::MqttService()
 bool MqttService::begin(DeviceConfig &config)
 {
     deviceConfig = &config;
+    if (!config.provisioned())
+    {
+        Logger::warn("MQTT is off: this board has no machine code or MQTT password yet (staff portal)");
+        return false;
+    }
     if (config.mqttHost()[0] == '\0')
     {
         Logger::warn("MQTT broker is not configured; running Serial-only");
@@ -195,24 +202,85 @@ bool MqttService::connect()
 }
 
 // Certificate dates need a real UTC clock: NTP is started once Wi-Fi is up and TLS connects wait until it is set.
-bool MqttService::clockReady()
+bool MqttService::clockSet()
 {
+    static bool started = false;
     if (time(nullptr) >= AppConfig::NTP_VALID_AFTER)
     {
-        if (!clockLogged)
-        {
-            Logger::info("Clock synced over NTP");
-            clockLogged = true;
-        }
         return true;
     }
-    if (!ntpStarted)
+    if (!started)
     {
         configTime(0, 0, AppConfig::NTP_SERVER_1, AppConfig::NTP_SERVER_2);
-        ntpStarted = true;
+        started = true;
         Logger::info("Waiting for NTP time before the TLS connection");
     }
     return false;
+}
+
+bool MqttService::clockReady()
+{
+    if (!clockSet())
+    {
+        return false;
+    }
+    if (!clockLogged)
+    {
+        Logger::info("Clock synced over NTP");
+        clockLogged = true;
+    }
+    return true;
+}
+
+MqttService::LoginResult MqttService::testCredentials(const char *host, uint16_t port, bool tls, const char *user, const char *password,
+                                                      uint32_t timeoutMs)
+{
+    const unsigned long startedAt = millis();
+    std::unique_ptr<WiFiClient> client; // on the heap: a TLS client is large and lives only for this test
+    bool reached = false;
+    if (tls)
+    {
+        auto *secure = new (std::nothrow) WiFiClientSecure();
+        client.reset(secure);
+        if (secure != nullptr)
+        {
+            secure->setCACert(MqttCa::ISRG_ROOT_X1); // same trust as the real connection, never setInsecure()
+            secure->setHandshakeTimeout(timeoutMs * 2 / 3000);
+            reached = secure->connect(host, port, static_cast<int32_t>(timeoutMs / 3)) == 1;
+            char reason[96];
+            if (!reached && secure->lastError(reason, sizeof(reason)) != 0)
+            {
+                Logger::warn("Broker test: TLS error: %s", reason);
+            }
+        }
+    }
+    else
+    {
+        client.reset(new (std::nothrow) WiFiClient());
+        reached = client && client->connect(host, port, static_cast<int32_t>(timeoutMs * 2 / 3)) == 1;
+    }
+    if (!reached)
+    {
+        Logger::warn("Broker test: %s:%u%s not reached", host, port, tls ? " (TLS)" : "");
+        return LoginResult::UNREACHABLE;
+    }
+
+    PubSubClient probe(*client);
+    probe.setBufferSize(384); // CONNECT with three 64-character fields
+    const unsigned long used = millis() - startedAt;
+    const unsigned long leftS = used < timeoutMs ? (timeoutMs - used) / 1000UL : 0UL;
+    probe.setSocketTimeout(static_cast<uint16_t>(leftS < 3UL ? 3UL : leftS));
+    // Client id = user name = machine code, as in connect(): the broker must accept exactly the login the machine will use.
+    const bool ok = probe.connect(user, user, password);
+    const int state = probe.state();
+    probe.disconnect();
+    client->stop();
+    Logger::info("Broker test: %s:%u%s as %s: %s (state=%d)", host, port, tls ? " (TLS)" : "", user, ok ? "accepted" : "refused", state);
+    if (ok)
+    {
+        return LoginResult::OK;
+    }
+    return state == MQTT_CONNECT_BAD_CREDENTIALS || state == MQTT_CONNECT_UNAUTHORIZED ? LoginResult::BAD_CREDENTIALS : LoginResult::UNREACHABLE;
 }
 
 void MqttService::setLastError(const char *code)
