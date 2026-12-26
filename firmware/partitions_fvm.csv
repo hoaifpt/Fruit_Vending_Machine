@@ -1,0 +1,11 @@
+# FreshVend ESP32-S3, 8 MB (issue #181). Apps, nvs (command journal, gate states) and otadata are where default_8MB.csv has them, so an
+# update by USB keeps them. nvs_keys holds the keys of fvm_sec, the encrypted NVS partition with the Wi-Fi, machine and portal passwords.
+# No coredump partition on purpose: a core dump is a copy of the RAM, passwords included, in plain flash.
+# Name,   Type, SubType,  Offset,   Size,     Flags
+nvs,      data, nvs,      0x9000,   0x5000,
+otadata,  data, ota,      0xe000,   0x2000,
+app0,     app,  ota_0,    0x10000,  0x330000,
+app1,     app,  ota_1,    0x340000, 0x330000,
+spiffs,   data, spiffs,   0x670000, 0x170000,
+nvs_keys, data, nvs_keys, 0x7E0000, 0x1000,   encrypted
+fvm_sec,  data, nvs,      0x7E1000, 0x6000,

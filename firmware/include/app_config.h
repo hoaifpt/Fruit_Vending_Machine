@@ -42,7 +42,7 @@
 
 namespace AppConfig
 {
-    constexpr char FIRMWARE_VERSION[] = "0.5.0";
+    constexpr char FIRMWARE_VERSION[] = "0.6.0";
 
     // Continuous-rotation servos: a gate opens by turning for SERVO_OPEN_TIME_MS and closes by turning back for
     // SERVO_CLOSE_TIME_MS, then stops.
@@ -139,12 +139,14 @@ namespace AppConfig
     constexpr char MACHINE_CODE[] = APP_MACHINE_CODE;
     constexpr char MQTT_PASSWORD[] = APP_MQTT_PASSWORD;
 
-    // Staff Wi-Fi portal (services/WifiPortal): an access point plus a web page where staff pick the Wi-Fi of the place. The portal
-    // is built in only when FV_PORTAL_PASSWORD (8..63 characters, the AP password) is set in firmware/.env.
+    // Staff portal (services/WifiPortal): an access point plus a web page where staff set the Wi-Fi and the machine identity (issue #181).
+    // Always built in. Every board makes its own access point password; a dev build may fix it with FV_PORTAL_PASSWORD (8..63 characters).
     constexpr char PORTAL_PASSWORD[] = APP_PORTAL_PASSWORD;
-    constexpr bool PORTAL_ENABLED = sizeof(APP_PORTAL_PASSWORD) > 8; // 8 characters + the terminating NUL at least
     constexpr unsigned long PORTAL_AUTO_OPEN_AFTER_MS = 180000UL;    // Wi-Fi not reached for 3 minutes: open the portal
     constexpr unsigned long PORTAL_IDLE_CLOSE_MS = 600000UL;         // no page opened for 10 minutes: close it
     constexpr unsigned long PORTAL_BUTTON_HOLD_MS = 3000UL;          // hold BOOT (GPIO0, SW2) this long to open it
-    constexpr unsigned long PORTAL_CONNECT_TEST_MS = 20000UL;        // time to join the typed Wi-Fi before it is saved
+    constexpr unsigned long FACTORY_RESET_HOLD_MS = 10000UL;         // keep holding BOOT this long: forget the Wi-Fi and the machine identity
+    constexpr unsigned long PORTAL_CONNECT_TEST_MS = 20000UL;        // "Kiểm tra" on a board without network: time to join the Wi-Fi
+    constexpr unsigned long MQTT_TEST_TIMEOUT_MS = 15000UL;          // "Kiểm tra": time to log in to the broker
+    constexpr unsigned long PORTAL_REBOOT_DELAY_MS = 3000UL;         // the phone still reads "Đã lưu" before the access point disappears
 }

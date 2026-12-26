@@ -12,7 +12,7 @@ bool WifiService::begin(DeviceConfig &config)
     deviceConfig = &config;
     if (config.wifiSsid()[0] == '\0')
     {
-        Logger::warn("Wi-Fi is not configured (no firmware/.env value, nothing saved by the staff portal); running Serial-only");
+        Logger::warn("Wi-Fi is not configured (no firmware/.env value, nothing saved by the staff portal)");
         return false;
     }
 
